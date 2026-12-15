@@ -106,6 +106,8 @@ class Bridge:
                 return {}
             if cmd == "wifi.enable":
                 w.set_enabled(bool(req["enabled"]))
+                if req["enabled"] and hasattr(w, "restore"):
+                    threading.Thread(target=w.restore, daemon=True).start()  # rejoin without blocking the reply
                 return w.status()
         except (KeyError, TypeError):  # missing/invalid field or unknown settings key
             raise ValueError("bad_request")
@@ -127,7 +129,10 @@ def make_server(path, bridge):
                     out = {"v": API, "id": rid, "ok": False, "error": str(e) if str(e) in ("bad_request", "unknown_cmd", "bad_value") else "bad_request"}
                 except Exception as e:  # never die on a backend fault
                     out = {"v": API, "id": rid, "ok": False, "error": "internal", "detail": str(e)}
-                self.wfile.write((json.dumps(out) + "\n").encode())
+                try:
+                    self.wfile.write((json.dumps(out) + "\n").encode())
+                except (BrokenPipeError, ConnectionResetError):
+                    return  # client hung up before the reply: not an error
 
     class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         daemon_threads = True

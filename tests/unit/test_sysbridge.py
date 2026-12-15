@@ -186,6 +186,17 @@ class NMTest(unittest.TestCase):
         f = FakeNmcli(); w = NMWifi(f); w.set_enabled(False); w.set_enabled(True)
         self.assertEqual([c for c in f.cmds if c[0] == "rfkill" and c[1] != "-n"], [["rfkill", "block", "wifi"], ["rfkill", "unblock", "wifi"]])
 
+    def test_restore_rescans_then_rejoins_last_slot(self):
+        f = FakeNmcli(); w = NMWifi(f); w.sleep = lambda s: None
+        w.connect(2); f.cmds.clear(); w.restore()
+        kinds = [c[1:4] for c in f.cmds if c[0] == "nmcli"]
+        self.assertLess(kinds.index(["device", "wifi", "rescan"]), kinds.index(["-w", "25", "connection"]))
+        self.assertTrue(any(c[:5] == ["nmcli", "-w", "25", "connection", "up"] and c[5] == "eternalos-slot2" for c in f.cmds))
+
+    def test_restore_never_raises(self):
+        f = FakeNmcli(up_rc=4, up_err="Error: Connection activation failed: Secrets were required"); w = NMWifi(f); w.sleep = lambda s: None
+        w.restore()
+
 
 class Rec:
     """Records subprocess.run calls."""

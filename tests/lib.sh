@@ -8,14 +8,18 @@ tapseq() { TAPWAIT=${TAPWAIT:-3} $T/ui.sh "$@"; }          # tapseq <name> tap X
 bridge() { gx "printf '%s\\n' '$1' | python3 -c \"import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect('/run/sysbridge.sock'); s.send(sys.stdin.read().encode()); print(s.makefile().readline().strip())\""; }
 fixture_up() { gx '/opt/eternalos/tests/wifi-fixture.sh up && sleep 8 && echo fixture-ready'; }
 # 3DS UI coordinates (1280x800 screen, bottom screen below y=400)
-settings_open() { TAPWAIT=8 tapseq nav-settings tap 500 664 tap 768 779 >/dev/null; }
+settings_open() { TAPWAIT=${NAVWAIT:-15} tapseq nav-settings tap 500 664 tap 768 779 >/dev/null; }
 inet_settings() { TAPWAIT=3 tapseq nav-inet tap 515 552 >/dev/null; }
 check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; FAILED=1; fi; }
 # fresh image state (no connection saved): Settings > Internet Settings > Connection Settings > New Connection > Manual Setup > Search for Access Point
-nav_search_ap() { settings_open; TAPWAIT=3 tapseq nav-ap tap 515 552 tap 640 773 tap 640 773 tap 640 773 tap 640 493 tap 640 485 tap 527 663 tap 640 485 >/dev/null; }
+nav_search_ap() { settings_open; TAPWAIT=${NAVTAP:-5} tapseq nav-ap tap 515 552 tap 640 773 tap 640 773 tap 640 773 tap 640 493 tap 640 485 tap 527 663 tap 640 485 >/dev/null; }
 aclog() { gx "grep -a 'Service.AC\|Service <Error>.*ac:' /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt | tail -${1:-8} | cut -c1-260"; }
 # status-bar Internet pill colour from a screenshot: blue = Internet, grey = Enabled/Disabled
 pill() { python3 -c "
 from PIL import Image; import sys
 p=Image.open('$S/$1.png').convert('RGB').getpixel((360,8)); print('internet' if p[2]>200 and p[0]<100 else 'idle')"; }
 jq_() { python3 -c "import sys,json; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); print(eval(sys.argv[1]))" "$1"; }
+aclog_unimpl() { gx "grep -a 'unimplemented function' /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt | grep -a \"port='ac:\|port='frd:u\" | cut -c1-200"; }
+blue() { python3 -c "
+from PIL import Image
+p=Image.open('$S/$1.png').convert('RGB').getpixel(($2,$3)); print('blue' if p[2]>200 and p[0]<120 else 'other')"; }

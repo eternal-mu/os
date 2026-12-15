@@ -85,6 +85,12 @@ class FakeWifi:
             if not on:
                 self.current = None
 
+    def restore(self, settle=0):
+        try:
+            self.connect(self.current_slot if getattr(self, "current_slot", 0) else 1)
+        except WifiError:
+            pass
+
 
 def run(cmd, timeout=60):
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -114,7 +120,7 @@ class NMWifi:
     """NetworkManager via nmcli (a D-Bus client). `runner` is injectable for tests."""
 
     def __init__(self, runner=run, ifname=None):
-        self.run, self.ifname = runner, ifname
+        self.run, self.ifname, self.last_slot, self.sleep = runner, ifname, 0, time.sleep
 
     def _nm(self, *args, timeout=60):
         return self.run(["nmcli", *args], timeout)
@@ -129,9 +135,22 @@ class NMWifi:
                 return d[0]
         raise WifiError("failed")
 
+    def _rfkill_target(self):
+        """rfkill id of this interface's own radio (so a multi-radio box only blocks ours), else the whole 'wifi' class."""
+        import glob
+        try:
+            hits = glob.glob("/sys/class/net/%s/phy80211/rfkill*" % self._if())
+            return hits[0].rsplit("rfkill", 1)[1] if hits else "wifi"
+        except WifiError:
+            return "wifi"
+
     def _blocked(self):
-        _, out, _ = self.run(["rfkill", "-n", "-o", "TYPE,SOFT,HARD"], 10)
-        rows = [l.split() for l in out.splitlines() if l.split()[:1] == ["wlan"]]
+        t = self._rfkill_target()
+        _, out, _ = self.run(["rfkill", "-n", "-o", "ID,TYPE,SOFT,HARD"] if t != "wifi" else ["rfkill", "-n", "-o", "TYPE,SOFT,HARD"], 10)
+        rows = [l.split() for l in out.splitlines() if l.strip()]
+        if t != "wifi":
+            rows = [r[1:] for r in rows if r[0] == t]
+        rows = [r for r in rows if r[0] == "wlan"]
         return bool(rows) and all(r[1] == "blocked" or r[2] == "blocked" for r in rows)
 
     def scan(self, rescan=False):
@@ -201,6 +220,7 @@ class NMWifi:
             raise WifiError("not_found")
         rc, out, err = self._nm("-w", "25", "connection", "up", con, timeout=40)
         if rc == 0:
+            self.last_slot = slot
             return
         txt = (out + err).lower()
         code = ("bad_password" if "secrets were required" in txt or "supplicant" in txt
@@ -217,6 +237,18 @@ class NMWifi:
         self._nm("connection", "delete", "eternalos-slot%d" % slot)
 
     def set_enabled(self, on):
-        self.run(["rfkill", "unblock" if on else "block", "wifi"], 10)
+        self.run(["rfkill", "unblock" if on else "block", self._rfkill_target()], 10)
         if on:
             self._nm("radio", "wifi", "on")
+
+    def restore(self, settle=4):
+        """After the radio comes back: NM's own autoconnect runs before the first scan and gives up ('ssid-not-found'),
+        so rescan and rejoin the last used slot (else the first saved one) ourselves. Errors are ignored: best effort."""
+        self._nm("device", "wifi", "rescan", "ifname", self._if())
+        self.sleep(settle)
+        for slot in ([self.last_slot] if self.last_slot else []) + [1, 2, 3]:
+            try:
+                return self.connect(slot)
+            except WifiError as e:
+                if e.code != "not_found":
+                    return
