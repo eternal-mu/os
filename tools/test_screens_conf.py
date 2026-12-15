@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Unit tests for tools/screens_conf.py. Run: python3 -B -m unittest tools/test_screens_conf.py"""
+import json, subprocess, sys, tempfile, unittest
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+import screens_conf as sc
+
+OK = '''[top]
+output = "A-1"
+mode = "640x480"
+[bottom]
+output = "A-2"
+mode = "320x240"
+transform = "90"
+[touch]
+bottom = "ts1"
+ignore = ["ts0"]
+'''
+
+
+def write(text):
+    f = tempfile.NamedTemporaryFile('w', suffix='.toml', delete=False); f.write(text); f.close(); return f.name
+
+
+class ScreensConf(unittest.TestCase):
+    def test_conf_pins_each_output_and_places_bottom_right_of_top(self):
+        c = sc.sway_conf(sc.load(write(OK)))
+        self.assertIn('output A-1 mode 640x480 transform normal pos 0 0', c)
+        self.assertIn('output A-2 mode 320x240 transform 90 pos 640 0', c)
+        self.assertIn('workspace 1 output A-1', c)
+        self.assertIn('workspace 2 output A-2', c)
+
+    def test_files_written_for_the_image(self):
+        d = tempfile.mkdtemp()
+        subprocess.run([sys.executable, '-B', sc.__file__, write(OK), d], check=True)
+        self.assertEqual(json.loads((Path(d) / 'etc/eternalos/screens.json').read_text())['touch']['bottom'], 'ts1')
+        self.assertTrue((Path(d) / 'etc/eternalos/sway.conf').read_text().startswith('# generated'))
+
+    def test_rejects_same_output_for_both_screens(self):
+        with self.assertRaises(SystemExit):
+            sc.load(write(OK.replace('A-2', 'A-1')))
+
+    def test_rejects_bottom_touch_in_ignore_list(self):
+        with self.assertRaises(SystemExit):
+            sc.load(write(OK.replace('["ts0"]', '["ts1"]')))
+
+    def test_rejects_bad_transform_and_bad_mode(self):
+        with self.assertRaises(SystemExit):
+            sc.load(write(OK.replace('"90"', '"45"')))
+        with self.assertRaises(ValueError):
+            sc.load(write(OK.replace('320x240', 'wide')))
+
+    def test_shipped_device_files_load(self):
+        for f in (Path(__file__).parent.parent / 'devices').glob('*.screens.toml'):
+            sc.load(f)
+
+
+if __name__ == '__main__':
+    unittest.main()

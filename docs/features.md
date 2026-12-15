@@ -24,6 +24,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 | sysbridge: one settings store, versioned emulator-neutral API, device profiles | In progress | `docs/sysbridge-api.md` |
 | Wi-Fi from 3DS System Settings (NetworkManager, ac:i HLE) | In progress | |
 | Battery, clock, brightness, volume, HOME/power/sleep, crash restart to HOME | In progress | |
+| Two screens: 3DS top and bottom on the two panels (sway, Azahar separate windows, per-device screen map, bottom-panel touch) | Done in VM, not yet on the RG DS | `docs/screens.md`, `tools/test-two-screens.sh` |
 | Integration suite (same tests on the VM and a real device; failing tests are the benchmark) | Planned, after sysbridge | |
 | Settings app: native 3DS homebrew (CIA on HOME) talking to sysbridge | Planned, after the RG DS boots to HOME | |
 | Quick overlay: hotkey pauses and shows live settings; off by default, enabled in the settings app; looks native to the OS under it | Planned, after the RG DS boots to HOME | |

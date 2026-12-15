@@ -1,0 +1,18 @@
+# Screen map for the Anbernic RG DS (RK3568): one file per device, read by tools/screens_conf.py at image build.
+# Two panels, two DRM outputs, one GT9xx touch controller per panel (see devices/rgds.md "Q4 both screens").
+# UNVERIFIED on hardware: which DSI is the top panel and which gt9xx sits on which panel. Fix here after the first
+# runtime tap test; nothing else changes.
+[top]
+output = "DSI-1"
+mode = "640x480"
+transform = "normal"      # normal | 90 | 180 | 270
+
+[bottom]
+output = "DSI-2"
+mode = "640x480"
+transform = "normal"
+
+[touch]
+# Touch controllers are matched by the input device name (swaymsg -t get_inputs).
+bottom = "gt9xx-1"        # mapped to the bottom output = the 3DS touch screen
+ignore = ["gt9xx-0"]      # top panel's controller: events disabled
