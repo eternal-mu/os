@@ -44,25 +44,35 @@ class FakeWifi:
                     "level": link_level(self.enabled, cur is not None, sig),
                     "ip": "10.0.0.2" if cur else None}
 
-    def connect(self, slot, ssid, security, passphrase):
-        if not self.enabled:
-            raise WifiError("rfkill")
-        net = self.nets.get(ssid)
-        if net is None:
-            raise WifiError("not_found")
-        if net["security"] not in ("open", "wep", "wpa", "wpa2") and security != net["security"]:
-            raise WifiError("unsupported")
-        if net["security"] != "open" and net.get("psk") != passphrase:
-            raise WifiError("bad_password")
+    def slot_set(self, slot, ssid, security, passphrase):
         with self.lock:
             self.profiles[slot] = {"ssid": ssid, "security": security, "passphrase": passphrase}
-            self.current = ssid
+
+    def slot_get(self, slot):
+        p = self.profiles.get(slot)
+        return dict(p, configured=True) if p else {"configured": False}
+
+    def connect(self, slot):
+        p = self.profiles.get(slot)
+        if p is None:
+            raise WifiError("not_found")
+        if not self.enabled:
+            raise WifiError("rfkill")
+        net = self.nets.get(p["ssid"])
+        if net is None:
+            raise WifiError("not_found")
+        if net["security"] == "wpa3":
+            raise WifiError("unsupported")  # WPA3-only: the 3DS has no way to express it
+        if net["security"] != "open" and net.get("psk") != p["passphrase"]:
+            raise WifiError("bad_password")
+        with self.lock:
+            self.current = p["ssid"]
 
     def disconnect(self):
         with self.lock:
             self.current = None
 
-    def forget(self, slot):
+    def slot_delete(self, slot):
         with self.lock:
             p = self.profiles.pop(slot, None)
             if p and p["ssid"] == self.current:
@@ -158,21 +168,37 @@ class NMWifi:
         return {"enabled": True, "linked": linked, "ssid": ssid, "signal": sig,
                 "level": link_level(True, linked, sig), "ip": kv.get("IP4.ADDRESS[1]", "").split("/")[0] or None}
 
-    def connect(self, slot, ssid, security, passphrase):
-        if self._blocked():
-            raise WifiError("rfkill")
-        if security in ("wpa3",):
+    def slot_set(self, slot, ssid, security, passphrase):
+        if security == "wpa3":
             raise WifiError("unsupported")  # 3DS settings only knows open/WEP/WPA/WPA2
         con = "eternalos-slot%d" % slot
         self._nm("connection", "delete", con)
         add = ["connection", "add", "type", "wifi", "ifname", self._if(), "con-name", con, "ssid", ssid,
-               "connection.autoconnect", "yes", "ipv6.method", "disabled"]
+               "connection.autoconnect", "yes", "connection.autoconnect-priority", str(10 - slot), "ipv6.method", "disabled"]
         if security != "open":
             add += ["wifi-sec.key-mgmt", "none" if security == "wep" else "wpa-psk",
                     "wifi-sec.psk" if security != "wep" else "wifi-sec.wep-key0", passphrase]
-        rc, _, err = self._nm(*add)
-        if rc:
+        if self._nm(*add)[0]:
             raise WifiError("failed")
+
+    def slot_get(self, slot):
+        rc, out, _ = self._nm("-s", "-t", "-f", "802-11-wireless.ssid,802-11-wireless-security.key-mgmt,802-11-wireless-security.psk,"
+                              "802-11-wireless-security.wep-key0", "connection", "show", "eternalos-slot%d" % slot)
+        if rc:
+            return {"configured": False}
+        kv = dict(l.split(":", 1) for l in out.splitlines() if ":" in l)
+        km = kv.get("802-11-wireless-security.key-mgmt", "")
+        sec = "open" if km in ("", "--") else "wep" if km == "none" else "wpa2"
+        pw = kv.get("802-11-wireless-security.psk", "") or kv.get("802-11-wireless-security.wep-key0", "")
+        return {"configured": True, "ssid": kv.get("802-11-wireless.ssid", ""), "security": sec,
+                "passphrase": "" if pw == "--" else pw}
+
+    def connect(self, slot):
+        if self._blocked():
+            raise WifiError("rfkill")
+        con = "eternalos-slot%d" % slot
+        if not self.slot_get(slot)["configured"]:
+            raise WifiError("not_found")
         rc, out, err = self._nm("-w", "25", "connection", "up", con, timeout=40)
         if rc == 0:
             return
@@ -187,7 +213,7 @@ class NMWifi:
     def disconnect(self):
         self._nm("device", "disconnect", self._if())
 
-    def forget(self, slot):
+    def slot_delete(self, slot):
         self._nm("connection", "delete", "eternalos-slot%d" % slot)
 
     def set_enabled(self, on):

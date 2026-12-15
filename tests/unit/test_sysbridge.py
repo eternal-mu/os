@@ -42,28 +42,42 @@ class ServerTest(unittest.TestCase):
         self.assertEqual({n["ssid"] for n in r}, set(NETS))
         self.assertEqual(next(n for n in r if n["ssid"] == "CoffeeOpen")["security"], "open")
 
-    def test_connect_ok_wrong_password_missing_field(self):
-        r = self.c.call(id=1, cmd="wifi.connect", slot=1, ssid="HomeWPA2", security="wpa2", passphrase="correct horse")
-        self.assertTrue(r["ok"]); self.assertEqual(r["result"]["ssid"], "HomeWPA2"); self.assertEqual(r["result"]["level"], 3)
-        self.assertEqual(self.c.call(id=2, cmd="wifi.connect", slot=1, ssid="HomeWPA2", security="wpa2", passphrase="bad")["error"], "bad_password")
-        self.assertEqual(self.c.call(id=3, cmd="wifi.connect", slot=1)["error"], "bad_request")
+    def slot(self, n, ssid, sec, pw=""):
+        return self.c.call(id=n, cmd="wifi.slot_set", slot=n, ssid=ssid, security=sec, passphrase=pw)
+
+    def test_slot_roundtrip_and_connect_ok(self):
+        self.assertFalse(self.c.call(id=1, cmd="wifi.slot_get", slot=1)["result"]["configured"])
+        self.assertTrue(self.slot(1, "HomeWPA2", "wpa2", "correct horse")["ok"])
+        g = self.c.call(id=2, cmd="wifi.slot_get", slot=1)["result"]
+        self.assertEqual((g["configured"], g["ssid"], g["security"], g["passphrase"]), (True, "HomeWPA2", "wpa2", "correct horse"))
+        r = self.c.call(id=3, cmd="wifi.connect", slot=1)
+        self.assertTrue(r["ok"]); self.assertEqual((r["result"]["ssid"], r["result"]["level"]), ("HomeWPA2", 3))
+
+    def test_wrong_password_and_missing_field_and_unsaved_slot(self):
+        self.slot(1, "HomeWPA2", "wpa2", "bad")
+        self.assertEqual(self.c.call(id=2, cmd="wifi.connect", slot=1)["error"], "bad_password")
+        self.assertEqual(self.c.call(id=3, cmd="wifi.slot_set", slot=1)["error"], "bad_request")
+        self.assertEqual(self.c.call(id=4, cmd="wifi.connect", slot=3)["error"], "not_found")
 
     def test_unsupported_and_missing(self):
-        self.assertEqual(self.c.call(id=1, cmd="wifi.connect", slot=1, ssid="Sae3", security="wpa2", passphrase="x")["error"], "unsupported")
-        self.assertEqual(self.c.call(id=2, cmd="wifi.connect", slot=1, ssid="Gone", security="open")["error"], "not_found")
+        self.slot(1, "Sae3", "wpa2", "x")
+        self.assertEqual(self.c.call(id=1, cmd="wifi.connect", slot=1)["error"], "unsupported")
+        self.slot(2, "Gone", "open")
+        self.assertEqual(self.c.call(id=2, cmd="wifi.connect", slot=2)["error"], "not_found")
 
     def test_enable_off_drops_link_and_blocks_connect(self):
-        self.c.call(id=1, cmd="wifi.connect", slot=1, ssid="CoffeeOpen", security="open")
+        self.slot(1, "CoffeeOpen", "open"); self.c.call(id=1, cmd="wifi.connect", slot=1)
         st = self.c.call(id=2, cmd="wifi.enable", enabled=False)["result"]
         self.assertEqual((st["enabled"], st["linked"], st["level"]), (False, False, 0))
         self.assertEqual(self.c.call(id=3, cmd="wifi.scan")["result"]["networks"], [])
-        self.assertEqual(self.c.call(id=4, cmd="wifi.connect", slot=1, ssid="CoffeeOpen", security="open")["error"], "rfkill")
+        self.assertEqual(self.c.call(id=4, cmd="wifi.connect", slot=1)["error"], "rfkill")
         self.assertTrue(self.c.call(id=5, cmd="wifi.enable", enabled=True)["result"]["enabled"])
 
-    def test_forget_disconnects_slot_network(self):
-        self.c.call(id=1, cmd="wifi.connect", slot=2, ssid="CoffeeOpen", security="open")
-        self.c.call(id=2, cmd="wifi.forget", slot=2)
+    def test_delete_slot_disconnects_its_network(self):
+        self.slot(2, "CoffeeOpen", "open"); self.c.call(id=1, cmd="wifi.connect", slot=2)
+        self.c.call(id=2, cmd="wifi.slot_delete", slot=2)
         self.assertFalse(self.c.call(id=3, cmd="wifi.status")["result"]["linked"])
+        self.assertFalse(self.c.call(id=4, cmd="wifi.slot_get", slot=2)["result"]["configured"])
 
     def test_backend_fault_is_reported_not_fatal(self):
         self.wifi.scan = lambda: 1 / 0
@@ -112,33 +126,47 @@ class NMTest(unittest.TestCase):
     def test_scan_empty_when_rfkill_blocked(self):
         self.assertEqual(NMWifi(FakeNmcli(blocked=True)).scan(), [])
 
-    def test_connect_builds_profile_and_activates(self):
-        f = FakeNmcli(); NMWifi(f).connect(2, "HomeWPA2", "wpa2", "pw")
+    def test_slot_set_builds_profile(self):
+        f = FakeNmcli(); NMWifi(f).slot_set(2, "HomeWPA2", "wpa2", "pw")
         add = next(c for c in f.cmds if c[:3] == ["nmcli", "connection", "add"])
         self.assertIn("eternalos-slot2", add); self.assertIn("wpa-psk", add); self.assertEqual(add[add.index("wifi-sec.psk") + 1], "pw")
-        self.assertTrue(any(c[:5] == ["nmcli", "-w", "25", "connection", "up"] for c in f.cmds))
 
-    def test_connect_open_has_no_security(self):
-        f = FakeNmcli(); NMWifi(f).connect(1, "Open", "open", "")
+    def test_slot_set_open_has_no_security(self):
+        f = FakeNmcli(); NMWifi(f).slot_set(1, "Open", "open", "")
         self.assertFalse(any("wifi-sec.key-mgmt" in c for c in f.cmds))
+
+    def test_connect_activates_saved_slot(self):
+        f = FakeNmcli(); NMWifi(f).connect(2)
+        self.assertTrue(any(c[:5] == ["nmcli", "-w", "25", "connection", "up"] and c[5] == "eternalos-slot2" for c in f.cmds))
 
     def test_wrong_password_classified_and_profile_not_left_up(self):
         f = FakeNmcli(up_rc=4, up_err="Error: Connection activation failed: Secrets were required, but not provided.")
         with self.assertRaises(WifiError) as e:
-            NMWifi(f).connect(1, "HomeWPA2", "wpa2", "bad")
+            NMWifi(f).connect(1)
         self.assertEqual(e.exception.code, "bad_password")
+        self.assertIn(["nmcli", "connection", "down", "eternalos-slot1"], f.cmds)
 
     def test_wpa3_only_refused_before_touching_nm(self):
         f = FakeNmcli()
         with self.assertRaises(WifiError) as e:
-            NMWifi(f).connect(1, "Sae", "wpa3", "x")
+            NMWifi(f).slot_set(1, "Sae", "wpa3", "x")
         self.assertEqual(e.exception.code, "unsupported")
         self.assertFalse(any(c[:3] == ["nmcli", "connection", "add"] for c in f.cmds))
 
     def test_connect_refused_when_rfkill_blocked(self):
         with self.assertRaises(WifiError) as e:
-            NMWifi(FakeNmcli(blocked=True)).connect(1, "Open", "open", "")
+            NMWifi(FakeNmcli(blocked=True)).connect(1)
         self.assertEqual(e.exception.code, "rfkill")
+
+    def test_slot_get_parses_nmcli_secrets(self):
+        f = FakeNmcli()
+        orig = f.__call__
+        def call(cmd, timeout=60):
+            if "show" in cmd and cmd[-1] == "eternalos-slot1":
+                return 0, "802-11-wireless.ssid:HomeWPA2\n802-11-wireless-security.key-mgmt:wpa-psk\n802-11-wireless-security.psk:pw:with:colons\n", ""
+            return orig(cmd, timeout)
+        g = NMWifi(call).slot_get(1)
+        self.assertEqual((g["ssid"], g["security"], g["passphrase"]), ("HomeWPA2", "wpa2", "pw:with:colons"))
 
     def test_enable_toggles_rfkill(self):
         f = FakeNmcli(); w = NMWifi(f); w.set_enabled(False); w.set_enabled(True)

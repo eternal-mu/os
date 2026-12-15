@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """sysbridge: owns the Linux system for the 3DS HLE services. One JSON object per line over a Unix socket.
   -> {"id":1,"cmd":"wifi.scan"}      <- {"id":1,"ok":true,"result":{...}}   (or {"ok":false,"error":"code"})
-Commands: ping, wifi.scan, wifi.status, wifi.connect{slot,ssid,security,passphrase}, wifi.disconnect,
-wifi.forget{slot}, wifi.enable{enabled}."""
+Commands: ping, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
+wifi.slot_delete{slot}, wifi.connect{slot}, wifi.disconnect, wifi.enable{enabled}."""
 import argparse
 import json
 import os
@@ -26,14 +26,19 @@ class Bridge:
                 return {"networks": w.scan()}
             if cmd == "wifi.status":
                 return w.status()
+            if cmd == "wifi.slot_set":
+                w.slot_set(int(req["slot"]), req["ssid"], req.get("security", "open"), req.get("passphrase", ""))
+                return {}
+            if cmd == "wifi.slot_get":
+                return w.slot_get(int(req["slot"]))
+            if cmd == "wifi.slot_delete":
+                w.slot_delete(int(req["slot"]))
+                return {}
             if cmd == "wifi.connect":
-                w.connect(int(req["slot"]), req["ssid"], req.get("security", "open"), req.get("passphrase", ""))
+                w.connect(int(req["slot"]))
                 return w.status()
             if cmd == "wifi.disconnect":
                 w.disconnect()
-                return {}
-            if cmd == "wifi.forget":
-                w.forget(int(req["slot"]))
                 return {}
             if cmd == "wifi.enable":
                 w.set_enabled(bool(req["enabled"]))
