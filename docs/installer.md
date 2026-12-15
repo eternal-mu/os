@@ -27,6 +27,59 @@ Ranked fallback if `fastboot boot` is refused on the RG DS: the site drives **We
 e.g. Tango/ya-webadb **[mem]**) to run a one-time root-free helper; but a non-root Android app cannot write raw SD
 sectors, so this only works for a card the user pre-formatted, see option C below.
 
+## Prototype (2026-12-15): what is built and proven
+
+Code in `installer/` (README there). Proven without a device by `installer/test/run-vm.sh`: the loader on a virtual USB
+device controller (`dummy_hcd`) in a QEMU guest, driven by the page's own modules over the `usb` package's WebUSB API.
+**[dev-less]** means proven only against the virtual controller, not on hardware.
+- Loader: configfs gadget + FunctionFS, one vendor interface (`FF/44/53`), bulk in/out. **[dev-less]**
+- Chunk protocol (`installer/PROTOCOL.md`): CRC32 per message, 256 KiB chunks, bad chunk retried, per-entry readback
+  CRC, resume from the loader's committed counts. **[dev-less]**
+- Windows: MS OS **1.0** descriptors (string `0xEE` = `MSFT100`, vendor code `0xCD`, compat ID `WINUSB`) are served and
+  read back correctly in the VM. **[dev-less]** An MS OS **2.0** BOS descriptor is *not* served: the kernel's
+  configfs/FunctionFS exposes OS 1.0 and a WebUSB landing-page capability only, and no hook for the OS 2.0 platform
+  capability **[mem, not verified in source]**. Windows 8.1+ still honours OS 1.0 for devices it has not seen, but this
+  must be confirmed on a Windows machine (it caches per VID/PID: use a fresh PID for tests).
+- Site: WebUSB check with a "please switch browsers" panel; `android-fastboot` 1.1.3 (kdrag0n/fastboot.js, MIT, last
+  release 2023-01, repo pushed 2024-11, used by the LineageOS web installer) vendored unmodified in `site/vendor/` for
+  `getVariable` + `boot`; `showDirectoryPicker` with `<input webkitdirectory>` fallback; local file checks
+  (`site/lib/rules.mjs`: key file, firmware package set with container header word, sizes; no hashes or names of
+  Nintendo files); RemoteBlob over HTTP Range for the OS image; progress and resume. The page was **not** run in a
+  real browser against hardware; fastboot.js's `boot` against locked U-Boot is untested.
+- User files land under `private/` on the OS data partition (first boot decrypts and installs them with the existing
+  `tools/` pipeline; that step is not part of the installer).
+- Layout the checks expect (our definition, from `tools/`): `sysdata/aes_keys.txt`, `firmware/*.cia`, optional `nand/`,
+  `sdmc/`.
+- Data-partition writes: the loader writes the image raw, asks the kernel to re-read the partition table, mounts
+  partition 2 (ext4) and writes the files there (`--mount`). Only the plain-directory path (`--files-root`) is tested.
+  The OS image must carry the Rockchip idblock at LBA 64 and the GPT, since the installer writes it verbatim.
+- Open: no resumability across a loader restart (the counts are RAM only; writes are idempotent so it just resends);
+  stop-and-wait per chunk (SD write speed, not USB, is the expected limit); the pid.codes test PID `1209:0001`.
+
+### RG DS: entering the bootloader without USB debugging (searched 2026-12-15)
+**No documented button combination found.** Searched Anbernic's system-update page, ROCKNIX/Knulli/GammaOS install guides,
+retrohandhelds.gg, Notebookcheck, the Handhelds Wiki (403 to automated fetch, not read), and GitHub issues. Every
+install guide for the RG DS is "card in, power on" and none enters a bootloader mode.
+- The only confirmed route is software: `adb reboot bootloader` / `adb reboot recovery` from running Android, which
+  needs USB debugging **[dev, devices/rgds.md; gist: "adb reboot recovery"]**.
+  Source: https://gist.github.com/ggtylerr/75750b7b26627d6b9cd95edf12b6b92d
+- Rockchip convention, unconfirmed for this model: Vol+ held at power-on = loader (rockusb) mode, Vol- = maskrom; one
+  RG DS Plus bug report cites it but the author's unit never enumerated.
+  Source: https://github.com/JorreFog/BananaLinux/issues/183 . Loader/maskrom is rockusb, not fastboot, so it does not
+  feed this installer anyway (option E above).
+- Maskrom appears on its own when the eMMC is blank and no SD is inserted (a side effect of wiping Android, not an entry
+  method). Source: https://github.com/Bananalinux/BananaLinux/issues/383
+- Related RGxx3 work: U-Boot patches add a maskrom/download entry by holding the function button at power-up, read via
+  ADC. Not shown for the RG DS. https://lists.denx.de/pipermail/u-boot/2023-October/534908.html
+- Consequence: the page's step 3 must say "turn on USB debugging" (Settings > About > tap Build number, then Developer
+  options). To avoid that, the site could drive WebADB (Tango/ya-webadb) to run `reboot bootloader` itself, which still
+  needs debugging on, or the first run of ds-os-on-SD could be reached by the user just inserting a card (see below).
+  To find a hardware combo, the cheap test is on the device: power off, hold each of Vol+/Vol-/L/R/Start + Power
+  while connected to a PC and watch `lsusb` for `2207:0006`/`18d1:4d00`. Not run (no device access this session).
+- Alternative that needs no bootloader mode at all: card-in boot. Stock U-Boot already boots a valid SD
+  (`devices/rgds.md` Q3). The loader's job (write the SD) then has to be done by something else running on the card,
+  i.e. the Etcher path this design exists to avoid. Keep fastboot `boot` as the design.
+
 ## Why not the obvious routes
 
 - **Raw SD card from the browser: impossible.** WebUSB's protected interface classes (Mass Storage among them) cannot
@@ -75,7 +128,7 @@ conflicting on the exact bcdUSB cutoff; verify]**. Web Serial on Windows uses th
 | | RG DS (RK3568) | Retroid Pocket Duo (Qualcomm) |
 |---|---|---|
 | Bootloader | U-Boot 2017.09, fastboot present, locked (`unlocked:no`) **[dev]** | Qualcomm ABL fastboot; Lineage supports the Duo (`rpduo`) per a third-party list, unlock policy unconfirmed **[src: thecustomrom]** |
-| Enter bootloader | `adb reboot bootloader` (needs USB debugging); button combo unknown | Vol-Down + Power on the sibling RP6 **[src: LineageOS wiki]**; Duo unconfirmed |
+| Enter bootloader | `adb reboot bootloader` (needs USB debugging); no button combo documented (searched, see Prototype section) | Vol-Down + Power on the sibling RP6 **[src: LineageOS wiki]**; Duo unconfirmed |
 | Path | WebUSB fastboot `boot` of a <= 4 MB stage, then stream to SD; cap is the ~9 MB stall **[dev]** | fastboot flash the ds-os boot/vendor_boot/system images, as the Lineage web tool does |
 | Where the OS lives | **microSD** (Android kept, card-out = Android). eMMC dual boot would mean eMMC writes: avoid | UFS only; A/B slots could hold Android in one and ds-os in the other (unproven); else replaces Android |
 | User steps | enable USB debugging (hard-ish: tap build number), plug in, click, wait | unlock bootloader (wipes data, waiting period on some OEMs), button combo, plug in, click |
