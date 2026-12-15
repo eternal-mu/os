@@ -46,9 +46,7 @@ Boot to first HOME frame (median of 5, interleaved, host load ~35, so noisy): ba
 uptime; new image single-screen (cage) 23.4 / 14.4; new image two-screen 22.2 / 14.0 (+11% wall, +6% guest vs baseline).
 
 ## RG DS risks (nothing here ran on hardware)
-- Which DSI is the top panel, and which `gt9xx` sits on which panel, are guesses in `devices/rgds.screens.toml`; fix after a
-  runtime tap test (swap names in the file only). Rotation/`transform` per panel is also unchecked.
-- Touch devices are matched by evdev name; if both GT911s report the same name the match needs vendor/product or a udev rule.
+- Settled from the device tree and ROCKNIX on 2026-12-15 (`devices/rgds.md`, "Screens and touch"): top = DSI-2, bottom = DSI-1, both `normal`; not yet confirmed by a finger. The touch controllers cannot be told apart by name (both `Goodix Capacitive TouchScreen`), only by I2C path, so `eternalos-inputs` needs path matching.
 - The VM runs Azahar's OpenGL renderer; the RG DS uses Vulkan (PanVK, `docs/gpu.md`). Two windows each get a swapchain: not
   tested on Mali, and sway's own renderer (wlroots GLES2/Vulkan on Panfrost) is untested too.
 - Window matching depends on Azahar's titles (`Secondary Window` suffix, bare `Azahar` on HOME). A version that changes them

@@ -1,18 +1,27 @@
 # Screen map for the Anbernic RG DS (RK3568): one file per device, read by tools/screens_conf.py at image build.
-# Two panels, two DRM outputs, one GT9xx touch controller per panel (see devices/rgds.md "Q4 both screens").
-# UNVERIFIED on hardware: which DSI is the top panel and which gt9xx sits on which panel. Fix here after the first
-# runtime tap test; nothing else changes.
+# Settled on the device 2026-12-15 (ROCKNIX 20261201, kernel 7.3.5): see devices/rgds.md "Screens and touch (on hardware)".
+# Evidence: DRM connector DSI-1 = dsi@fe060000 = DT panel0 ("anbernic,rg-ds-display-bottom", backlight0), DSI-2 =
+# dsi@fe070000 = panel1 (...-top, backlight1); ROCKNIX puts EmulationStation on DSI-2 and moves "Secondary" windows to DSI-1.
+# Not confirmed by eye or finger (no person at the device); the first tap/look check should confirm it.
 [top]
-output = "DSI-1"
+output = "DSI-2"
 mode = "640x480"
-transform = "normal"      # normal | 90 | 180 | 270
+transform = "normal"      # normal | 90 | 180 | 270; both panels are native 640x480 landscape, ROCKNIX sets no transform on either
 
 [bottom]
-output = "DSI-2"
+output = "DSI-1"
 mode = "640x480"
 transform = "normal"
 
 [touch]
-# Touch controllers are matched by the input device name (swaymsg -t get_inputs).
-bottom = "gt9xx-1"        # mapped to the bottom output = the 3DS touch screen
-ignore = ["gt9xx-0"]      # top panel's controller: events disabled
+# Both GT911s are named "Goodix Capacitive TouchScreen" with the same sway identifier 1046:911, so a name cannot tell them
+# apart (the old gt9xx-0/-1 names do not exist on this kernel). They differ by I2C path:
+#   bottom panel: platform-fe5e0000.i2c (i2c5, /dev/input/event3)    top panel: platform-fe5c0000.i2c (i2c3, event2)
+# ROCKNIX's udev rule (quirks/devices/Anbernic RG DS/touchcontrol) scales each into one half of the 1280x480 layout (top
+# panel x 0..0.5 = DSI-2 at pos 0, bottom x 0.5..1 = DSI-1 at pos 640), which is why this file keeps top at pos 0 and bottom at
+# pos 640. With that, no map_to_output is needed. eternalos-inputs matches by name only, so here it maps BOTH to the bottom
+# output; fix by matching on path (bottom_path / top_path) in eternalos-inputs before shipping.
+bottom = "Goodix Capacitive TouchScreen"
+ignore = []
+bottom_path = "platform-fe5e0000.i2c"
+top_path = "platform-fe5c0000.i2c"
