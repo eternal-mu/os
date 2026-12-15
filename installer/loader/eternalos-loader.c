@@ -242,7 +242,8 @@ static void do_end_entry(uint16_t seq, const uint8_t *p, uint32_t len) {
   struct entry *e = &ents[idx];
   if (e->committed != e->size) { send_err(seq, E_STATE, (uint32_t)e->committed, "entry %u incomplete: %llu of %llu", idx, (unsigned long long)e->committed, (unsigned long long)e->size); return; }
   if (!e->complete) {
-    int fd = e->size ? entry_fd(e, seq) : -1; if (e->size && fd < 0) return;
+    int fd = (e->size || e->kind == K_FILE) ? entry_fd(e, seq) : -1; // empty files are still created
+    if (fd < 0 && (e->size || e->kind == K_FILE)) return;
     uint32_t c = 0;
     if (e->size && crc_range(fd, e->kind == K_RAW ? e->offset : 0, e->size, &c) < 0) { send_err(seq, E_IO, 0, "readback: %s", strerror(errno)); return; }
     if (c != e->crc) {

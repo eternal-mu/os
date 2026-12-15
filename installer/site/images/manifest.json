@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "devices": [
+    {
+      "id": "rgds",
+      "name": "Anbernic RG DS",
+      "available": false,
+      "note": "Images are built by the release pipeline and published next to this file. Until then the installer shows this device as coming soon.",
+      "fastbootProduct": "evb_rk3568",
+      "loader": { "url": "images/rgds/loader.img", "size": 0, "crc32": 0 },
+      "os": { "url": "images/rgds/ds-os.img", "size": 0, "crc32": 0, "offset": 0 },
+      "enterInstallMode": [
+        "Turn the device off.",
+        "Plug it into this computer with a USB cable.",
+        "Put it in fastboot mode (the exact button combo is still being confirmed; see docs/installer.md)."
+      ]
+    }
+  ]
+}

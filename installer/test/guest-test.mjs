@@ -38,6 +38,7 @@ async function withLoader(name, fn, { maxChunk = 262144 } = {}) {
   try { await fn(ctx); } finally { p.kill('SIGTERM'); await new Promise((r) => p.once('exit', r)); }
   return ctx;
 }
+const settle = () => new Promise((r) => setTimeout(r, 400)); // spawnSync blocks this loop: let the loader's log lines arrive
 function client(args, ctx) {
   const r = spawnSync('node', [path.join(here, 'client.mjs'), ...args], { encoding: 'utf8', timeout: 180000 });
   const line = (r.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
@@ -55,22 +56,22 @@ function verifyTarget(name, ctx) {
 
 // 0. descriptors Windows reads
 await withLoader('probe', async (ctx) => {
-  const r = client(['--probe'], ctx);
+  const r = client(['--probe'], ctx); await settle();
   check('descriptors: MSFT100 string at 0xEE, vendor code 0xCD', r.sig === 'MSFT100' && r.vendorCode === 0xcd, JSON.stringify(r));
   check('descriptors: compat ID is WINUSB', r.compatId === 'WINUSB', JSON.stringify(r));
 });
 
 // 1. happy path
 await withLoader('happy', async (ctx) => {
-  const r = client(std(path.join(W, 'tree')), ctx);
+  const r = client(std(path.join(W, 'tree')), ctx); await settle();
   check('happy: install reports ok', r.ok === true && r.retries === 0, JSON.stringify(r));
   verifyTarget('happy', ctx);
-  check('happy: loader said all done', ctx.log().includes('all done'), ctx.log().slice(-300));
+  check('happy: loader logged the plan and "all done"', ctx.log().includes('plan: 9 entries') && ctx.log().includes('all done'), ctx.log().slice(-300));
 });
 
 // 2. a corrupted chunk is retried
 await withLoader('corrupt', async (ctx) => {
-  const r = client(std(path.join(W, 'tree'), ['--corrupt-chunk', '3']), ctx);
+  const r = client(std(path.join(W, 'tree'), ['--corrupt-chunk', '3']), ctx); await settle();
   check('corrupt: install ok after retry', r.ok === true && r.retries === 1, JSON.stringify(r));
   check('corrupt: loader rejected the bad chunk', ctx.log().includes('payload crc mismatch'), ctx.log().slice(-300));
   verifyTarget('corrupt', ctx);
@@ -86,7 +87,7 @@ for (const [label, mutate] of [
 ]) {
   const t2 = path.join(W, 'tree-bad'); fs.rmSync(t2, { recursive: true, force: true }); makeTree(t2); mutate(t2);
   await withLoader('refuse', async (ctx) => {
-    const r = client(std(t2), ctx);
+    const r = client(std(t2), ctx); await settle();
     check(`refuse (${label}): site refuses`, r.refused === true && r.problems.length > 0, JSON.stringify(r));
     check(`refuse (${label}): no plan reached the loader`, !ctx.log().includes('plan:'), ctx.log().slice(-200));
     check(`refuse (${label}): target untouched`, fs.readFileSync(ctx.target).every((x) => x === SENT) && files(ctx.root).length === 0, 'target or files changed');
