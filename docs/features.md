@@ -12,7 +12,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 ## Devices
 | Device | Role | Status |
 |---|---|---|
-| RG DS (RK3568, Mali-G52) | First real target; goal is full integration, not speed | Waiting on ROCKNIX microSD flash, then SSH bring-up |
+| RG DS (RK3568, Mali-G52) | First real target; goal is full integration, not speed | Waiting on ROCKNIX microSD flash, then SSH bring-up. GPU: use Azahar's Vulkan renderer (PanVK, GLES 3.1 Panfrost can't); on-device `vulkaninfo` check pending, `docs/gpu.md` |
 | QEMU VM | Day-to-day development and the integration suite | Boots to HOME in about 19 s |
 | RG Vita | Test device only | Not probed |
 | Retroid Pocket Duo | Later target (LineageOS kernel source as reference) | Research done |
