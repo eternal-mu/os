@@ -28,7 +28,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 | Settings app: native 3DS homebrew (CIA on HOME) talking to sysbridge | Planned, after the RG DS boots to HOME | |
 | Quick overlay: hotkey pauses and shows live settings; off by default, enabled in the settings app; looks native to the OS under it | Planned, after the RG DS boots to HOME | |
 | OTA updates (below) | Planned, with the settings app | |
-| Web installer (below) | Planned | |
+| Web installer (below) | Planned, research done (`docs/installer.md`) | |
 | DSi and DS modes | Later | Share sysbridge and the settings app |
 
 ## OTA updates
@@ -43,3 +43,6 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 - The installer is a website. At install time it asks for the user's own 3DS system files and installs them
   together with the OS; the files stay on the user's machine and device.
 - Uses WebUSB (Chrome and Edge). A browser without WebUSB is asked to switch.
+- Researched (`docs/installer.md`): WebUSB fastboot boots a small stage image that the site streams the OS and the
+  user's checked files through. RG DS installs to microSD (Android kept, no unlock); Retroid Duo flashes over
+  fastboot (needs bootloader unlock). Untested: locked U-Boot `fastboot boot`, WinUSB descriptors on Windows.
