@@ -23,3 +23,7 @@ aclog_unimpl() { gx "grep -a 'unimplemented function' /home/kiosk/.local/share/a
 blue() { python3 -c "
 from PIL import Image
 p=Image.open('$S/$1.png').convert('RGB').getpixel(($2,$3)); print('blue' if p[2]>200 and p[0]<120 else 'other')"; }
+# colour class of a screenshot pixel: blue | orange | other
+hue() { python3 -c "
+from PIL import Image
+r,g,b=Image.open('$S/$1.png').convert('RGB').getpixel(($2,$3)); print('blue' if b>200 and r<120 else 'orange' if r>200 and 80<g<170 and b<100 else 'other')"; }

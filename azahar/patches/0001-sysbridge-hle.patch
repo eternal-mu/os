@@ -1244,3 +1244,99 @@ index 8bec1c7..bfb0ab5 100644
          {0x002E, nullptr, "GetServerTimeInterval"},
          {0x002F, nullptr, "AllowHalfAwake"},
          {0x0030, nullptr, "GetServerTypes"},
+diff --git a/src/input_common/main.cpp b/src/input_common/main.cpp
+index 5ac1b68..4706ba5 100644
+--- a/src/input_common/main.cpp
++++ b/src/input_common/main.cpp
+@@ -15,6 +15,7 @@
+ #include "input_common/main.h"
+ #include "input_common/motion_emu.h"
+ #include "input_common/sdl/sdl.h"
++#include "input_common/sysbridge_power.h"
+ #include "input_common/sdl/sdl_impl.h"
+ #include "input_common/touch_from_button.h"
+ #include "input_common/udp/udp.h"
+@@ -242,6 +243,9 @@ void ReloadInputDevices() {
+ }
+ 
+ BatteryState GetSystemBatteryState() {
++    BatteryState bridged{};
++    if (SysbridgePower(bridged.percentage, bridged.charging))
++        return bridged; // eternalos: the real battery, through sysbridge
+ #ifdef HAVE_SDL2
+     BatteryState new_state{};
+     sdl->GetSystemBatteryState(new_state.percentage, new_state.charging);
+diff --git a/src/input_common/sysbridge_power.h b/src/input_common/sysbridge_power.h
+new file mode 100644
+index 0000000..bbfbee2
+--- /dev/null
++++ b/src/input_common/sysbridge_power.h
+@@ -0,0 +1,68 @@
++// eternalos: battery state from the sysbridge daemon (Linux). One short request, cached for 2 s.
++#pragma once
++#ifdef __linux__
++#include <chrono>
++#include <cstdlib>
++#include <string>
++#include <sys/socket.h>
++#include <sys/time.h>
++#include <sys/un.h>
++#include <unistd.h>
++
++namespace InputCommon {
++
++inline bool SysbridgePower(float& percentage, bool& charging) {
++    static std::chrono::steady_clock::time_point at{};
++    static bool ok = false;
++    static float pct = 1.f;
++    static bool chg = false;
++    const auto now = std::chrono::steady_clock::now();
++    if (at.time_since_epoch().count() != 0 && now - at < std::chrono::seconds(2)) {
++        percentage = pct, charging = chg;
++        return ok;
++    }
++    at = now;
++    ok = false;
++    const char* env = std::getenv("ETERNALOS_SYSBRIDGE");
++    const std::string path = env ? env : "/run/sysbridge.sock";
++    int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
++    if (fd >= 0) {
++        sockaddr_un a{};
++        a.sun_family = AF_UNIX;
++        path.copy(a.sun_path, sizeof(a.sun_path) - 1);
++        timeval tv{0, 300000};
++        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
++        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
++        if (::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0) {
++            static const char req[] = "{\"cmd\":\"power.status\"}\n";
++            std::string reply;
++            char buf[512];
++            if (::write(fd, req, sizeof(req) - 1) > 0) {
++                ssize_t n;
++                while ((n = ::read(fd, buf, sizeof(buf))) > 0) {
++                    reply.append(buf, static_cast<size_t>(n));
++                    if (reply.find('\n') != std::string::npos)
++                        break;
++                }
++            }
++            const auto p = reply.find("\"percent\":");
++            if (p != std::string::npos && reply.find("\"ok\": true") != std::string::npos) {
++                pct = static_cast<float>(std::atoi(reply.c_str() + p + 10)) / 100.f;
++                chg = reply.find("\"charging\": true") != std::string::npos;
++                ok = true;
++            }
++        }
++        ::close(fd);
++    }
++    percentage = pct, charging = chg;
++    return ok;
++}
++
++} // namespace InputCommon
++#else
++namespace InputCommon {
++inline bool SysbridgePower(float&, bool&) {
++    return false;
++}
++} // namespace InputCommon
++#endif
