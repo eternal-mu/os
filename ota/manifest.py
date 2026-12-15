@@ -1,0 +1,94 @@
+"""Signed update manifest: verify the signature over the exact bytes first, only then parse and validate."""
+import base64
+import binascii
+import json
+import re
+
+from . import ed25519
+from .errors import OtaError
+
+FORMAT = 1
+MAX_MANIFEST = 256 * 1024
+_HEX = re.compile(r"^[0-9a-f]{64}$")
+CHANNELS = ("stable", "beta")
+KINDS = ("raw", "tar")
+
+
+def load_pubkeys(text):
+    """Key file: one 64-hex-digit ed25519 public key per line; '#' comments and blank lines ignored."""
+    keys = []
+    for line in text.splitlines():
+        line = line.split("#")[0].strip()
+        if line:
+            try:
+                k = bytes.fromhex(line)
+            except ValueError:
+                raise OtaError("bad_keyfile", "not hex")
+            if len(k) != 32:
+                raise OtaError("bad_keyfile", "wrong key length")
+            keys.append(k)
+    if not keys:
+        raise OtaError("bad_keyfile", "no keys")
+    return keys
+
+
+def verify_signature(raw, sig_b64, pubkeys):
+    if not raw:
+        raise OtaError("empty_manifest")
+    if len(raw) > MAX_MANIFEST:
+        raise OtaError("bad_manifest", "too large")
+    try:
+        sig = base64.b64decode(sig_b64.strip(), validate=True)
+    except (binascii.Error, ValueError):
+        raise OtaError("unsigned", "signature is not base64")
+    if len(sig) != 64:
+        raise OtaError("unsigned", "signature length")
+    if not any(ed25519.verify(k, raw, sig) for k in pubkeys):
+        raise OtaError("bad_signature")
+
+
+def _piece(p, what, need_rev=False):
+    if not isinstance(p, dict):
+        raise OtaError("bad_manifest", what)
+    url, size, sha, kind = p.get("url"), p.get("size"), p.get("sha256"), p.get("kind", "raw")
+    if not isinstance(url, str) or not url or url.startswith(("/", "\\")) or ".." in url.split("/") or ":" in url.split("/")[0]:
+        raise OtaError("bad_manifest", f"{what}.url must be a relative path")
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+        raise OtaError("bad_manifest", f"{what}.size")
+    if not isinstance(sha, str) or not _HEX.match(sha):
+        raise OtaError("bad_manifest", f"{what}.sha256")
+    if kind not in KINDS:
+        raise OtaError("bad_manifest", f"{what}.kind")
+    if need_rev and (not isinstance(p.get("rev"), int) or isinstance(p.get("rev"), bool)):
+        raise OtaError("bad_manifest", f"{what}.rev")
+    return {"url": url, "size": size, "sha256": sha, "kind": kind, "rev": p.get("rev")}
+
+
+def parse(raw, sig_b64, pubkeys, channel, device):
+    """Verify, then validate against the channel asked for and this device. Returns a normalised dict."""
+    verify_signature(raw, sig_b64, pubkeys)
+    try:
+        m = json.loads(raw)
+    except ValueError:
+        raise OtaError("bad_manifest", "not JSON")
+    if not isinstance(m, dict):
+        raise OtaError("bad_manifest", "not an object")
+    if m.get("format") != FORMAT:
+        raise OtaError("unsupported_format")
+    if m.get("channel") != channel:
+        raise OtaError("wrong_channel", f"manifest is for {m.get('channel')!r}")
+    build, minb = m.get("build"), m.get("min_build", 0)
+    for name, v in (("build", build), ("min_build", minb)):
+        if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+            raise OtaError("bad_manifest", name)
+    if not isinstance(m.get("version"), str) or not m["version"] or len(m["version"]) > 40:
+        raise OtaError("bad_manifest", "version")
+    boots = m.get("boot")
+    if not isinstance(boots, dict):
+        raise OtaError("bad_manifest", "boot")
+    if device not in boots:
+        raise OtaError("no_boot_for_device", device)
+    return {"channel": channel, "version": m["version"], "build": build, "min_build": minb,
+            "released": str(m.get("released", "")), "notes": str(m.get("notes", ""))[:4000],
+            "system": _piece(m.get("system"), "system"),
+            "boot": _piece(boots[device], f"boot.{device}", need_rev=True)}

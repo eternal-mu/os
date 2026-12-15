@@ -1,0 +1,142 @@
+# OTA updates: design (2026-12-15)
+
+Engine in `ota/`, API in `docs/sysbridge-api.md` (`ota.*`), release tool `tools/ota-make-release`, tests `tests/unit/test_ota*.py`.
+Product behaviour (what the user sees) is in `docs/features.md` "OTA updates". This file is how it works underneath.
+
+## Scope and rules
+- One updater, inside sysbridge's process family. It replaces **only the ds-os system**. It never downloads, carries,
+  reads or touches 3DS firmware, keys or the user's 3DS files. Nothing Nintendo is hosted or fetched, ever.
+- Hosting is static files on our own server (any web server or object store; no server code, no database).
+- The device ships only the **public** key. The signing key stays offline. The repo holds a **test key only**
+  (`ota/testkey.py`, a fixed seed that the device image never trusts).
+- Never write the active slot. Refuse an empty, unsigned, wrong-channel, wrong-device or mismatched manifest.
+
+## Image layout: what is updated
+| Piece | What | Shipped | Slots |
+|---|---|---|---|
+| **system** | Debian userland, Azahar, sysbridge, apps; one read-only image, identical for every device | every release | `system_a` / `system_b` |
+| **boot** | kernel, device tree, boot files, the `devices/<dev>` file; one per device | only when its sha256 changed | `boot_a` / `boot_b` |
+| **data** | sysbridge store (`/var/lib/eternalos`), Azahar user data, `private/` and the user's 3DS files | never | one, never replaced |
+
+**One slot flag per device, system and boot switch together.** An update writes the inactive slot's system and boot, then
+flips the flag once. If the device's boot piece did not change, the engine copies the active slot's boot piece to the
+inactive slot locally (no download), so both slots always hold a matching pair and the flag stays a single bit. The
+manifest therefore only has to carry a boot piece when it changed; the device decides by comparing sha256 with what
+it has installed.
+
+Everything mutable lives on **data**. The system image is read-only. The engine's own state is `/var/lib/eternalos/ota/`.
+The update touches nothing else on data. Roll-forward/back safety for the store: sysbridge refuses to overwrite a
+settings file with a newer `schema`; before switching, the engine copies `settings.json` to `ota/backup/` and
+`reconcile()` restores the copy when, after a rollback, the live file is newer than the running sysbridge understands.
+
+## Boot families
+| | Android-style A/B (Qualcomm: Retroid Pocket Duo, AYN Thor) | U-Boot (Rockchip: RG DS, Anbernic DDS) |
+|---|---|---|
+| Slot flag | GPT slot attributes via the boot-control HAL / `abctl` / `fastboot set_active`: per slot `active`, `successful`, `unbootable`, `retry_count` | U-Boot env: `boot_slot` (a/b), `boot_try` (tries left), `boot_ok` |
+| Switch | `set_active(slot)`: sets priority, `successful=0`, `retry_count=3` | `boot_slot=<new> boot_try=3 boot_ok=0`, saved to the env |
+| Boot-success mark | `mark_boot_successful` | `boot_ok=1 boot_try=3` |
+| Automatic rollback | **bootloader**: each boot of an unverified slot decrements `retry_count`; at 0 the slot is `unbootable` and the other slot boots. Nothing of ours needs to run | **boot script**: if `boot_ok=0` then `boot_try=$((boot_try-1))`; at 0 swap `boot_slot`, set `boot_ok=1`, mark the old slot bad (`bootcount`/`altbootcmd` pattern) |
+| System slot | `system_a/b` partitions on UFS | `system_a/b` partitions on the microSD |
+| Boot slot | `boot_a/b` (+ `dtbo`, `vendor_boot` as needed), raw image | `boot_a/b` partitions holding a boot image, raw |
+| Backend class | `AndroidAB` | `UBootEnv` |
+| Status | slot layout on the Duo is unconfirmed (installer.md: "unproven") | **open:** the locked stock U-Boot may not read our env/script. If the SD carries our own U-Boot (idblock/u-boot at fixed LBAs, as ROCKNIX does) this is the standard bootcount path. If it must be the stock one, the single-copy boot piece is an initramfs that reads a slot byte from a small block on the SD and mounts `system_<slot>`; the engine's `BootControl` interface does not change |
+
+`BootControl` (see `ota/bootctl.py`) is the only thing the engine knows about boot: `booted()`, `active()`,
+`set_active(slot)` (unverified, N tries), `mark_successful(slot)`, `is_successful(slot)`, `mark_unbootable(slot)`,
+`tries_left(slot)`, and `target(kind, slot)` (the block device or file to write). `FakeBootControl` is a file-backed
+simulation of the bootloader, including the retry countdown, so the whole lifecycle runs in tests. `AndroidAB` and
+`UBootEnv` run external tools through an injectable runner and are tested against a fake runner; they are **not yet run
+on hardware**.
+
+## Manifest (`<channel>/manifest.json`, signed)
+```json
+{"format": 1, "channel": "stable", "version": "0.3.0", "build": 30, "released": "2026-12-20T10:00:00Z",
+ "min_build": 20, "notes": "Faster HOME launch.",
+ "system": {"url": "blobs/<sha256>.img", "size": 123456789, "sha256": "<hex>", "kind": "raw"},
+ "boot": {"rgds":  {"rev": 4, "url": "blobs/<sha256>.boot", "size": 2570240, "sha256": "<hex>", "kind": "raw"},
+          "rpduo": {"rev": 7, "url": "...", "size": 0, "sha256": "...", "kind": "raw"}}}
+```
+- `build` is a monotonic integer; **it** orders releases (`version` is for display). A device only moves to a higher
+  `build` than it runs (downgrade and replay protection); only a user rollback goes back, and only to the slot it still
+  holds. Switching channel never downgrades: a beta user going to stable waits until stable's build passes the one
+  running.
+- `min_build`: the lowest installed build that may apply this directly. A device below it is told `too_old` (the release
+  tool is then asked to publish a bridge release; the engine does not chain updates).
+- `boot` has one entry per supported device name (`device.json` `name`). No entry for this device means **refuse** (never
+  install a system whose boot piece is missing).
+- `url` is relative to the manifest's directory; blobs are named by sha256, so they cache forever and a re-uploaded
+  release cannot change a blob under a signed manifest.
+- `kind`: `raw` (written byte for byte to the slot target) or `tar` (extracted into the slot's boot directory, for a
+  device whose boot slots are directories rather than partitions; extraction rejects absolute and `..` paths).
+- Detached signature `manifest.json.sig`: base64 of the 64-byte ed25519 signature over the **exact bytes** of
+  `manifest.json` (no canonical-JSON step to get wrong). The device's key file holds one or more hex public keys, one per
+  line; any match verifies (rotation: ship the next key in an update, then sign with it).
+- ed25519 is implemented in pure Python (`ota/ed25519.py`, RFC 8032, checked against the RFC vectors): the device image has
+  no extra Python packages to carry, and verification of a few KB takes milliseconds.
+
+## Flow
+1. **check**: fetch `manifest.json` and `.sig` for the channel; verify signature, then structure; compare `build`.
+   Result `available` with version, notes, sizes (system size only if the system differs; boot size only if changed).
+2. **download + write** (resumable): the inactive slot is marked unbootable/invalid first. Raw blobs stream **straight into
+   the inactive slot** (no staging space needed on a small data partition). State records the byte offset; a resume
+   re-hashes what is already written, then continues with an HTTP `Range` request (server answers 206; a 200 restarts
+   from 0). `tar` blobs stage to a file in `ota/` then extract. Size must equal the manifest, sha256 must match.
+3. **verify before switch**: read the slot back and check sha256 again (catches a bad write). Only then `set_active`.
+4. **switch + reboot**: state records `pending` (from-slot, to-slot, build). The caller reboots (the engine never
+   reboots by itself; sysbridge/NIM HLE decides when).
+5. **boot-success mark**: after boot, sysbridge calls `mark_good` once the health check passes (HOME menu process alive
+   60 s, `ota good` run by a systemd timer after `kiosk.service`). That marks the slot successful and makes the previous
+   slot the rollback target.
+6. **automatic rollback**: if the new slot never gets marked (crash loop, no HOME), the bootloader falls back after N=3
+   failed boots (table above). On the old slot `reconcile()` sees `pending` but booted != pending target, records
+   `rolled_back: true, failed_build`, marks the failed slot invalid, and the settings app can show "the update failed".
+   The failed build is not retried automatically.
+7. **user rollback**: `rollback` is allowed when the other slot holds a valid, previously-good image: it sets the other
+   slot active and returns `reboot_required`. Rolling back marks the slot we leave as the new rollback target (symmetric,
+   so "undo the rollback" works while the slot is intact). The next update overwrites it.
+
+Auto-update (setting): when on, `maintenance()` (called by sysbridge on a timer and after Wi-Fi connects) does check +
+download + write + verify and leaves the slot ready (`state: ready`); the **switch** still waits for the user's
+reboot or the NIM HLE's "update now" screen, so a game is never interrupted.
+
+## What survives an update
+sysbridge store and the engine state (`/var/lib/eternalos`), Azahar user data, the user's 3DS files under `private/` and
+`sdmc`, Wi-Fi profiles: all on **data**, never written by an update. The engine never opens anything under
+those paths except its own `ota/` directory and the one-file store backup above.
+
+## Hosting
+```
+https://<the host>/ota/<channel>/manifest.json
+https://<the host>/ota/<channel>/manifest.json.sig
+https://<the host>/ota/<channel>/blobs/<sha256>.img | .boot
+```
+Static only, plain files, served with `Accept-Ranges`. `tools/ota-make-release serve` is a local range-capable server
+for tests. The device's base URL and key file are in `/etc/eternalos/ota.json`
+(`{"base_url", "pubkeys": "/etc/eternalos/ota-pubkeys", "channel_default": "stable"}`); HTTPS is used, but trust comes from the
+signature, not the transport.
+
+## Compared tools
+| | RAUC | SWUpdate | Mender | OSTree | systemd-sysupdate | **ours (`ota/`)** |
+|---|---|---|---|---|---|---|
+| Model | A/B slot images in a signed bundle | A/B or any handler, `.swu` | A/B + hosted server | content-addressed file trees, deploys | versioned partitions or files, picks the newest | A/B slot images, signed manifest |
+| Boot families | U-Boot, GRUB, EFI, barebox **and a custom backend** | U-Boot env, GRUB, custom | U-Boot, GRUB (Android A/B: no) | needs a bootloader integration (GRUB, U-Boot) | EFI/BLS (systemd-boot); no U-Boot | Android A/B **and** U-Boot env behind one interface |
+| Android A/B (Qualcomm) | no (custom backend only) | no | no | no | no | yes (`AndroidAB`) |
+| Delivery | whole bundle (squashfs + manifest), streaming install | whole `.swu`, streaming | whole artifact | per-file deltas (fits many small updates) | per-image files over HTTP | per-blob over HTTP, boot piece only if changed |
+| Signing | X.509/CMS (OpenSSL) | CMS or RSA | server-side keys | GPG / ed25519 | none by itself (dm-verity/GPG on the file) | ed25519, 64-byte sig, no libs |
+| Size on a small device | C + glib, dbus, OpenSSL | C, Lua, many libs | Go client (~10 MB) + hosted server | C, glib, libostree + a repo | part of systemd, small | stdlib Python, ~1k lines |
+| Fits our two needs | partly: U-Boot yes, Qualcomm no | partly: same | no: Android A/B missing, needs a server | no: our updates are whole images, and it does not solve boot slots | no: no U-Boot, no rollback counters | yes |
+
+**Pick: our own, small engine.** RAUC is the nearest fit and would be adopted for the Rockchip family alone, but nothing on
+the list drives Android-style A/B on Qualcomm (the first device), none of them does "one shared system image, one boot
+piece per device, boot piece only when changed" without a custom layer, and each adds a native dependency and a
+bundle format we would still have to wrap to run in the sysbridge process and answer `ota.status` for a settings app.
+The unavoidable part of any choice is the same either way: a per-family boot-control shim of ~50 lines (`AndroidAB`,
+`UBootEnv`). Everything else here is ~1k lines of stdlib Python that runs unchanged on the dev Mac and in CI. If the
+Rockchip U-Boot path turns out to want RAUC's installer features, `UBootEnv` can be replaced by RAUC's `rauc status
+mark-good` / `mark-active` without touching the API above.
+
+## Not done yet (honest list)
+- `AndroidAB` / `UBootEnv` have not run on a device; slot layouts are as described, not measured.
+- No NIM HLE and no settings app: both will call the `ota.*` sysbridge commands only.
+- No delta updates, no bridge-release chaining, no manifest `expires` (the device clock is unreliable).
+- The health check that calls `mark_good` is specified here, not yet wired into systemd.

@@ -30,3 +30,32 @@ A file with a newer `schema` is read-only (never overwritten). Older schemas are
 
 ## Device profile (`/etc/eternalos/device.json`, sources in `profiles/`)
 Screens, inputs, `battery.path`, `backlight.path`, `audio.backend`, `wifi.interface`. A different handheld = a different file, no code change.
+
+## OTA (`ota.*`, engine in `ota/`, design in `docs/ota.md`)
+`hello` reports `ota: true` when `/etc/eternalos/ota.json` exists; without it every `ota.*` command answers `ota_unavailable`.
+Callers: the settings app (everything) and the NIM HLE ("System Update": `check`, `apply`, poll `status`, then reboot).
+The engine never reboots; the caller does, after `reboot_required`.
+
+| cmd | args | result |
+|---|---|---|
+| `ota.status` | | `ota` (command-set version), `state`, `version`, `build`, `slot`, `channel`, `auto`, `update`, `can_rollback`, `previous` (`{version,build}` or null), `progress` (`{piece,done,total}` or null), `last_result`, `last_error`, `busy` |
+| `ota.check` | | `{available, version, build, notes, released, download_bytes, boot_changed, checked_at}`, or `{available:false}` (`blocked:"too_old"` when the device is below the release's `min_build`). Verifies the signature before using anything |
+| `ota.apply` | `switch?` (default true) | `{started:true}` and returns at once. Runs check (if needed) → download → write inactive slot → read-back verify → switch. `switch:false` stops at `state:"ready"`. Poll `ota.status` |
+| `ota.cancel` | | `{}`; the running download stops at the next chunk and can resume |
+| `ota.mark_good` | | `{slot,version}`: confirm the running slot. Called by the boot-health timer, not by clients |
+| `ota.rollback` | | `{reboot_required:true,slot,version}`: next boot is the previous slot (only when it holds a good image) |
+| `ota.channel` | `channel?` (`stable`\|`beta`) | `{channel}` (sets when given) |
+| `ota.auto` | `enabled?` (bool) | `{enabled}` (sets when given). On: `maintenance()` fetches and verifies in the background, never switches |
+
+`state`: `idle` · `available` (a newer signed release exists) · `downloading` · `ready` (written and verified, not switched) ·
+`reboot_required` (switched; reboot now) · `unconfirmed` (running the new slot, waiting for `mark_good`).
+`last_result.kind`: `updated` · `rolled_back` (the new slot failed to boot; `build`, `version`, `reason`) · `rolled_back_by_user`.
+`progress.piece`: `system` or `boot`.
+
+OTA errors: `network`, `empty_manifest`, `unsigned`, `bad_signature`, `bad_manifest`, `unsupported_format`, `wrong_channel`,
+`no_boot_for_device`, `nothing_to_apply`, `too_old`, `busy`, `hash_mismatch`, `too_big`, `bad_blob`, `slot_unavailable`,
+`nothing_staged`, `no_previous`, `cancelled`, `bootctl_failed`, `bad_config`, `bad_keyfile`, `bad_value`, `ota_unavailable`.
+
+Device files: `/etc/eternalos/ota.json` `{base_url, pubkeys, release, state_dir?, channel_default?, bootctl:{type: android_ab|uboot|fake, targets|root}}`;
+`pubkeys` = file of hex ed25519 public keys; `release` = the image's own `{version, build, system_sha256, boot_sha256, boot_rev}`.
+`python3 -m ota status|check|apply|rollback|good|channel X|auto on|off` is the same engine for scripts and the boot-health timer.

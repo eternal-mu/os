@@ -30,7 +30,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 | Integration suite (same tests on the VM and a real device; failing tests are the benchmark) | Planned, after sysbridge | |
 | Settings app: native 3DS homebrew (CIA on HOME) talking to sysbridge | Planned, after the RG DS boots to HOME | |
 | Quick overlay: hotkey pauses and shows live settings; off by default, enabled in the settings app; looks native to the OS under it | Planned, after the RG DS boots to HOME | |
-| OTA updates (below) | Planned, with the settings app | |
+| OTA updates (below) | Engine built and tested without a device (A/B slots, signed manifest, resume, rollback; `ota/`, `docs/ota.md`, `ota.*` in sysbridge). Not on hardware; no settings-app or NIM HLE screens yet | `tests/unit/test_ota*.py`, `tools/ota-make-release` |
 | Web installer (below) | Prototype: site, loader and protocol proven without a device (`installer/`, `docs/installer.md`); device run pending | |
 | OS base: Debian + donor kernel via OpenABL (Qualcomm), per-SoC image split (Rockchip RG DS separate) | Researched, device checks pending | `docs/os-base.md` |
 | Shared system image (squashfs, read-only, A/B-ready) + per-device boot pieces | **arm64 VM boots to HOME**: first boots 25.4 / 23.1 s, then 13.5 / 13.9 / 13.6 s (median 13.6 s), `system-arm64.img` 244 MB; `rgds` piece built (ROCKNIX kernel + libmali + U-Boot), not flashed; `duo` recipe only, unverified; amd64 unbuilt, tap tests need a primed HOME | `docs/image.md`, `tools/build-vm.sh`, `devices/*/boot/` |
@@ -43,6 +43,10 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 - Our settings app shows what Nintendo's screen can't: ds-os version, update notes, channel (stable/beta),
   automatic updates on or off, roll back to the previous version.
 - Optional: "update available" through the 3DS notifications applet.
+- Built (2026-12-15, no device): the engine underneath, our own small Python one (RAUC and the rest compared in
+  `docs/ota.md`). One shared system image in A/B slots plus a per-device boot piece shipped only when it changed; ed25519-signed
+  manifest, resumable download, read-back verify before switching, automatic rollback after 3 failed boots, user rollback.
+  The settings app and the NIM HLE only call the `ota.*` commands (`docs/sysbridge-api.md`).
 
 ## Web installer
 - The installer is a website. At install time it asks for the user's own 3DS system files and installs them

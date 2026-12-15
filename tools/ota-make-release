@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""ota-make-release: build a signed OTA release from a system image and per-device boot pieces, or serve one locally.
+
+  ota-make-release build --out DIR --channel stable --version 0.3.0 --build 30 [--min-build N] [--notes TEXT]
+        --system system.img --boot rgds=boot-rgds.img[:raw|tar[:REV]] [--boot rpduo=...]   (--test-key | --key SEEDFILE)
+  ota-make-release serve DIR [--port 8080]
+  ota-make-release keygen --out SEEDFILE      (writes a new seed, hex, mode 600; prints the public key)
+
+--test-key signs with the PUBLIC test key (ota/testkey.py): only for tests. A real key file must live outside this repo;
+the tool refuses a --key / keygen path inside it."""
+import argparse
+import os
+import sys
+import time
+
+REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, REPO)
+from ota import ed25519, release  # noqa: E402
+from ota.errors import OtaError  # noqa: E402
+from ota.testkey import TEST_SEED  # noqa: E402
+
+
+def outside_repo(path):
+    p = os.path.realpath(path)
+    if p == REPO or p.startswith(REPO + os.sep):
+        sys.exit("refusing: a signing key must not live inside the repo")
+    return p
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="c", required=True)
+    b = sub.add_parser("build")
+    b.add_argument("--out", required=True); b.add_argument("--channel", default="stable", choices=["stable", "beta"])
+    b.add_argument("--version", required=True); b.add_argument("--build", type=int, required=True)
+    b.add_argument("--min-build", type=int, default=0); b.add_argument("--notes", default="")
+    b.add_argument("--system", required=True); b.add_argument("--boot", action="append", default=[], metavar="DEV=FILE[:KIND[:REV]]")
+    k = b.add_mutually_exclusive_group(required=True)
+    k.add_argument("--test-key", action="store_true"); k.add_argument("--key", help="file holding the 32-byte seed as 64 hex digits")
+    s = sub.add_parser("serve"); s.add_argument("root"); s.add_argument("--port", type=int, default=8080)
+    g = sub.add_parser("keygen"); g.add_argument("--out", required=True)
+    a = ap.parse_args()
+    if a.c == "keygen":
+        out = outside_repo(a.out)
+        seed = os.urandom(32)
+        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(seed.hex() + "\n")
+        print("public key:", ed25519.public_key(seed).hex())
+        return
+    if a.c == "serve":
+        srv, url = release.serve(a.root, a.port)
+        print("serving", a.root, "at", url, "(ctrl-c to stop)")
+        try:
+            while True:
+                time.sleep(3600)
+        except KeyboardInterrupt:
+            return
+    boots = {}
+    for spec in a.boot:
+        dev, _, rest = spec.partition("=")
+        parts = rest.split(":")
+        boots[dev] = (parts[0], parts[1] if len(parts) > 1 else "raw", int(parts[2]) if len(parts) > 2 else 1)
+    if not boots:
+        sys.exit("need at least one --boot DEV=FILE")
+    seed = TEST_SEED if a.test_key else bytes.fromhex(open(outside_repo(a.key)).read().strip())
+    try:
+        m = release.build_release(a.out, a.channel, a.version, a.build, a.system, boots, seed, a.min_build, a.notes,
+                                  time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+    except (OtaError, OSError) as e:
+        sys.exit(f"error: {e}")
+    print(f"wrote {a.out}/{a.channel}/manifest.json  version {m['version']} build {m['build']}  boot: {', '.join(m['boot'])}")
+
+
+if __name__ == "__main__":
+    main()

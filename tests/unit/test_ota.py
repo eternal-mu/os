@@ -1,0 +1,434 @@
+import base64, json, os, sys, unittest
+sys.path.insert(0, os.path.dirname(__file__))
+from otahelp import DEV, SLOT, Env, blob, sha, tar_of  # noqa: E402
+from ota import manifest as mf  # noqa: E402
+from ota.bootctl import FakeBootControl  # noqa: E402
+from ota.errors import OtaError  # noqa: E402
+from ota.testkey import OTHER_SEED, TEST_PUBLIC  # noqa: E402
+from ota.transfer import HttpFetcher, Response  # noqa: E402
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.env = Env()
+        self.addCleanup(self.env.close)
+
+    def code(self, fn, *a):
+        with self.assertRaises(OtaError) as c:
+            fn(*a)
+        return c.exception.code
+
+    def v2(self, **kw):
+        self.sys2, self.boot2, self.m2 = self.env.publish("0.2.0", 20, **kw)
+        self.env.serve()
+        return self.env.boot()
+
+
+class ManifestTest(Base):
+    """Refuse an empty, unsigned, wrong-key, tampered, wrong-channel, wrong-device or malformed manifest."""
+
+    def raw(self, **over):
+        m = {"format": 1, "channel": "stable", "version": "1", "build": 5, "boot": {DEV: {"url": "b/x", "size": 5, "sha256": "a" * 64, "rev": 1}},
+             "system": {"url": "b/y", "size": 9, "sha256": "b" * 64}}
+        m.update(over)
+        return json.dumps(m).encode()
+
+    def sig(self, raw, seed=None):
+        from ota import ed25519
+        from ota.testkey import TEST_SEED
+        return base64.b64encode(ed25519.sign(seed or TEST_SEED, raw)).decode()
+
+    def parse(self, raw, sig=None, channel="stable", device=DEV):
+        return mf.parse(raw, self.sig(raw) if sig is None else sig, [TEST_PUBLIC], channel, device)
+
+    def test_good_manifest_parses(self):
+        self.assertEqual(self.parse(self.raw())["build"], 5)
+
+    def test_empty(self):
+        self.assertEqual(self.code(self.parse, b"", ""), "empty_manifest")
+
+    def test_unsigned_variants(self):
+        r = self.raw()
+        for s in ("", "not base64!!", base64.b64encode(b"short").decode()):
+            self.assertEqual(self.code(self.parse, r, s), "unsigned")
+
+    def test_wrong_key_and_tamper(self):
+        r = self.raw()
+        self.assertEqual(self.code(self.parse, r, self.sig(r, OTHER_SEED)), "bad_signature")
+        self.assertEqual(self.code(self.parse, r.replace(b'"build": 5', b'"build": 6'), self.sig(r)), "bad_signature")
+
+    def test_signed_garbage_is_not_parsed_as_a_manifest(self):
+        for r in (b"not json", b"[1]"):
+            self.assertEqual(self.code(self.parse, r), "bad_manifest")
+
+    def test_wrong_channel_and_device_and_format(self):
+        self.assertEqual(self.code(self.parse, self.raw(channel="beta")), "wrong_channel")
+        self.assertEqual(self.code(self.parse, self.raw(), None, "stable", "other-dev"), "no_boot_for_device")
+        self.assertEqual(self.code(self.parse, self.raw(format=2)), "unsupported_format")
+
+    def test_field_validation(self):
+        bad = [dict(build=-1), dict(build=True), dict(version=""), dict(boot=[1]),
+               dict(system={"url": "b/y", "size": 0, "sha256": "b" * 64}),
+               dict(system={"url": "b/y", "size": 9, "sha256": "B" * 64}),
+               dict(system={"url": "/etc/passwd", "size": 9, "sha256": "b" * 64}),
+               dict(system={"url": "../x", "size": 9, "sha256": "b" * 64}),
+               dict(system={"url": "http://evil/x", "size": 9, "sha256": "b" * 64}),
+               dict(system={"url": "b/y", "size": 9, "sha256": "b" * 64, "kind": "exe"}),
+               dict(boot={DEV: {"url": "b/x", "size": 5, "sha256": "a" * 64}})]  # boot without rev
+        for over in bad:
+            self.assertEqual(self.code(self.parse, self.raw(**over)), "bad_manifest", over)
+
+    def test_keyfile(self):
+        self.assertEqual(len(mf.load_pubkeys("# c\n" + TEST_PUBLIC.hex() + "  # x\n\n" + OTHER_SEED.hex() + "\n")), 2)
+        for t in ("", "zz", "abcd"):
+            self.assertEqual(self.code(mf.load_pubkeys, t), "bad_keyfile")
+
+    def test_rotation_second_key_verifies(self):
+        r = self.raw()
+        from ota import ed25519
+        k2 = ed25519.public_key(OTHER_SEED)
+        mf.parse(r, self.sig(r, OTHER_SEED), [TEST_PUBLIC, k2], "stable", DEV)
+
+
+class CheckTest(Base):
+    def test_available_reports_notes_and_sizes(self):
+        e = self.v2()
+        i = e.check()
+        self.assertTrue(i["available"]); self.assertEqual((i["version"], i["notes"]), ("0.2.0", "notes 0.2.0"))
+        self.assertEqual(i["download_bytes"], self.env.sys_size)  # boot piece unchanged: not counted
+        self.assertFalse(i["boot_changed"]); self.assertEqual(e.status()["state"], "available")
+
+    def test_boot_change_counts_in_download(self):
+        e = self.v2(boot=blob("newboot", 40_000), rev=2)
+        self.assertEqual(e.check()["download_bytes"], self.env.sys_size + 40_000)
+
+    def test_same_or_older_build_not_offered(self):
+        self.env.publish("0.1.0", 10); self.env.serve(); e = self.env.boot()
+        self.assertFalse(e.check()["available"])
+        self.env.publish("0.0.9", 5); self.assertFalse(e.check()["available"])
+        self.assertEqual(self.code(e.stage), "nothing_to_apply")
+
+    def test_min_build_blocks(self):
+        e = self.v2(min_build=15)
+        i = e.check()
+        self.assertFalse(i["available"]); self.assertEqual(i["blocked"], "too_old")
+
+    def test_network_error_and_missing_manifest(self):
+        e = self.v2()
+        self.env.srv.shutdown(); self.env.srv.server_close(); self.env.srv = None
+        self.assertEqual(self.code(e.check), "network")
+        self.assertEqual(e.status()["last_error"], "network")
+
+    def test_empty_manifest_on_server_refused(self):
+        self.v2()
+        open(os.path.join(self.env.host, "stable", "manifest.json"), "wb").close()
+        self.assertEqual(self.code(self.env.boot().check), "empty_manifest")
+
+    def test_unsigned_manifest_on_server_refused(self):
+        e = self.v2()
+        os.unlink(os.path.join(self.env.host, "stable", "manifest.json.sig"))
+        self.assertEqual(self.code(e.check), "network")  # 404
+        open(os.path.join(self.env.host, "stable", "manifest.json.sig"), "w").write("")
+        self.assertEqual(self.code(e.check), "unsigned")
+
+    def test_wrong_key_on_server_refused_and_no_update_cached(self):
+        e = self.v2(seed=OTHER_SEED)
+        self.assertEqual(self.code(e.check), "bad_signature")
+        self.assertEqual(self.code(e.stage), "nothing_to_apply")
+
+    def test_channel_switch_uses_that_channels_manifest(self):
+        self.env.publish("0.2.0", 20); self.env.publish("0.3.0b", 30, channel="beta"); self.env.serve(); e = self.env.boot()
+        self.assertEqual(e.check()["version"], "0.2.0")
+        e.set_channel("beta"); self.assertIsNone(e.st["update"])
+        self.assertEqual(e.check()["version"], "0.3.0b")
+        self.assertEqual(self.code(e.set_channel, "nightly"), "bad_value")
+
+    def test_beta_manifest_served_on_stable_url_refused(self):
+        self.env.publish("0.3.0b", 30, channel="beta"); self.env.serve()
+        import shutil
+        shutil.copytree(os.path.join(self.env.host, "beta"), os.path.join(self.env.host, "stable"))
+        self.assertEqual(self.code(self.env.boot().check), "wrong_channel")
+
+
+class StageTest(Base):
+    def test_writes_only_the_inactive_slot(self):
+        e = self.v2()
+        before = (self.env.slot_hash("system", "a"), self.env.slot_hash("boot", "a"), self.env.bc.active(), self.env.bc.is_successful("a"))
+        e.check(); r = e.stage()
+        self.assertEqual(r["slot"], "b")
+        self.assertEqual((self.env.slot_hash("system", "a"), self.env.slot_hash("boot", "a"), self.env.bc.active(), self.env.bc.is_successful("a")), before)
+        self.assertEqual(self.env.slot_bytes("system", "b", len(self.sys2)), self.sys2)
+        self.assertEqual(self.env.bc.active(), "a")  # staging never switches
+        self.assertEqual(e.status()["state"], "ready")
+
+    def test_slot_unbootable_while_written_and_after_failure(self):
+        e = self.v2()
+        e.check()
+        seen = []
+        orig = e._write_piece
+        e._write_piece = lambda *a, **k: (seen.append(self.env.bc.is_unbootable("b")), orig(*a, **k))
+        e.stage()
+        self.assertTrue(all(seen))
+
+    def test_hash_mismatch_never_switches(self):
+        e = self.v2()
+        e.check()
+        p = os.path.join(self.env.host, "stable", self.m2["system"]["url"])
+        data = bytearray(open(p, "rb").read()); data[1000] ^= 1
+        open(p, "wb").write(bytes(data))  # same size, one bit flipped, signed hash no longer matches
+        self.assertEqual(self.code(e.stage), "hash_mismatch")
+        self.assertEqual(self.code(e.switch), "nothing_staged")
+        self.assertEqual(self.env.bc.active(), "a"); self.assertTrue(self.env.bc.is_unbootable("b"))
+        self.assertFalse(e.st["slots"]["b"]["valid"])
+
+    def test_truncated_blob_refused(self):
+        e = self.v2()
+        e.check()
+        p = os.path.join(self.env.host, "stable", self.m2["system"]["url"])
+        open(p, "r+b").truncate(1000)
+        self.assertEqual(self.code(e.stage), "network")  # ends early
+        self.assertEqual(self.code(e.switch), "nothing_staged")
+
+    def test_image_bigger_than_slot_refused_before_writing(self):
+        self.env.sys_size = SLOT + 10
+        e = self.v2()
+        e.check()
+        self.assertEqual(self.code(e.stage), "too_big")
+        self.assertEqual(self.env.slot_bytes("system", "b", 16), b"\0" * 16)
+
+    def test_busy_when_switch_pending_or_unconfirmed(self):
+        e = self.v2(); e.check(); e.stage(); e.switch()
+        self.assertEqual(self.code(e.stage), "busy")
+        self.env.publish("0.3.0", 30); self.env.bc.reboot(); e2 = self.env.boot(); e2.check()
+        self.assertEqual(e2.status()["state"], "unconfirmed")
+        self.assertEqual(self.code(e2.stage), "busy")  # running slot not confirmed: the old slot is the rollback target
+
+    def test_never_targets_booted_or_active_slot(self):
+        e = self.v2(); e.check()
+        self.env.bc.set_active("b")  # bootloader will try b next: it is not "inactive"
+        self.assertEqual(self.code(e.stage), "busy")
+        self.assertEqual(self.env.slot_bytes("system", "b", 16), b"\0" * 16)
+
+    def test_boot_copied_forward_when_unchanged(self):
+        e = self.v2(); e.check(); e.stage()
+        self.assertEqual(self.env.slot_bytes("boot", "b", len(self.env.v1["boot"])), self.env.v1["boot"])
+        self.assertFalse(any("boot" in p and p.endswith(".boot") for p, _ in self.env.srv.requests))
+
+    def test_boot_downloaded_when_changed(self):
+        e = self.v2(boot=blob("newboot", 40_000), rev=2); e.check(); e.stage()
+        self.assertEqual(self.env.slot_bytes("boot", "b", 40_000), blob("newboot", 40_000))
+        self.assertEqual(self.env.slot_bytes("boot", "a", 10), self.env.v1["boot"][:10])  # active boot untouched
+
+    def test_tar_boot_piece_extracted_into_slot_dir(self):
+        t = tar_of({"Image": b"kernel", "dtb/rk.dtb": b"dt"})
+        self.env.publish("0.2.0", 20, boot=t, kind="tar", rev=2); self.env.serve()
+        d = self.env.bc.target("boot", "b") + "_dir"
+        self.env.bc.target = lambda kind, slot, _o=self.env.bc.target: d if kind == "boot" and slot == "b" else _o(kind, slot)
+        e = self.env.boot(); e.check(); e.stage()
+        self.assertEqual(open(os.path.join(d, "dtb", "rk.dtb"), "rb").read(), b"dt")
+
+    def test_unsafe_tar_refused(self):
+        t = tar_of({"../../evil": b"x"})
+        self.env.publish("0.2.0", 20, boot=t, kind="tar", rev=2); self.env.serve()
+        d = os.path.join(self.env.tmp, "bootdir_b")
+        self.env.bc.target = lambda kind, slot, _o=self.env.bc.target: d if kind == "boot" and slot == "b" else _o(kind, slot)
+        e = self.env.boot(); e.check()
+        self.assertEqual(self.code(e.stage), "bad_blob")
+        self.assertFalse(os.path.exists(os.path.join(self.env.tmp, "evil")))
+
+
+class ResumeTest(Base):
+    def test_resume_after_dropped_connection_uses_range(self):
+        self.env.publish("0.2.0", 20)
+        self.env.serve(drop_after=150_000)
+        e = self.env.boot(); e.check()
+        self.assertEqual(self.code(e.stage), "network")
+        off = e.st["staged"]["system_off"]
+        self.assertTrue(0 < off <= 150_000, off)
+        e = self.env.boot()  # new process: offsets come from the state file
+        self.assertEqual(e.st["staged"]["system_off"], off)
+        e.stage()
+        ranges = [r for p, r in self.env.srv.requests if "/blobs/" in p and r]
+        self.assertEqual(ranges, [f"bytes={off}-"])
+        sysb = open(os.path.join(self.env.imgs, "s20"), "rb").read()
+        self.assertEqual(self.env.slot_bytes("system", "b", len(sysb)), sysb)
+
+    def test_server_ignoring_range_restarts_from_zero(self):
+        self.env.publish("0.2.0", 20); self.env.serve(drop_after=100_000)
+
+        class NoRange(HttpFetcher):
+            def open(s, rel, offset):
+                return HttpFetcher.open(s, rel, 0)  # a host without Range support answers 200 from byte 0
+        e = self.env.boot(wrap=lambda f: NoRange(self.env.url)); e.check()
+        self.assertEqual(self.code(e.stage), "network")
+        e.stage()
+        sysb = open(os.path.join(self.env.imgs, "s20"), "rb").read()
+        self.assertEqual(self.env.slot_bytes("system", "b", len(sysb)), sysb)
+
+    def test_resume_at_wrong_offset_refused(self):
+        self.env.publish("0.2.0", 20); self.env.serve(drop_after=100_000)
+        e = self.env.boot(); e.check()
+        self.code(e.stage)
+
+        class Wrong(HttpFetcher):
+            def open(s, rel, offset):
+                r = HttpFetcher.open(s, rel, offset)
+                return Response(206, offset + 1, r.read, r.close) if offset else r
+        e = self.env.boot(wrap=lambda f: Wrong(self.env.url))
+        self.assertEqual(self.code(e.stage), "network")
+
+    def test_cancel(self):
+        e = self.v2(); e.check(); e.cancelled = False
+        orig = e._tick
+        def tick(*a):
+            cb = orig(*a)
+            def c(off):
+                e.cancelled = True; cb(off)
+            return c
+        e._tick = tick
+        e.cancelled = False
+        self.assertEqual(self.code(e.stage), "cancelled")
+        self.assertEqual(self.env.bc.active(), "a")
+
+
+class LifecycleTest(Base):
+    def test_update_confirm_and_user_rollback(self):
+        e = self.v2(); r = e.apply()
+        self.assertEqual((r["reboot_required"], r["slot"]), (True, "b"))
+        self.assertEqual(e.status()["state"], "reboot_required")
+        self.assertEqual(self.code(e.rollback), "busy")
+        self.assertEqual(self.env.bc.reboot(), "b")
+        e = self.env.boot()
+        s = e.status()
+        self.assertEqual((s["state"], s["version"], s["slot"]), ("unconfirmed", "0.2.0", "b"))
+        e.mark_good()
+        s = e.status()
+        self.assertEqual((s["state"], s["previous"]["version"], s["can_rollback"], s["last_result"]["kind"]), ("idle", "0.1.0", True, "updated"))
+        self.assertTrue(self.env.bc.is_successful("b"))
+        r = e.rollback(); self.assertEqual(r["slot"], "a")
+        self.assertEqual(self.env.bc.reboot(), "a")
+        e = self.env.boot()
+        s = e.status()
+        self.assertEqual((s["version"], s["state"], s["last_result"]["kind"]), ("0.1.0", "idle", "rolled_back_by_user"))
+        self.assertTrue(self.env.bc.is_successful("a"))
+        self.assertEqual(s["previous"]["version"], "0.2.0")  # undo works while the slot is intact
+        self.assertEqual(self.env.slot_bytes("system", "b", len(self.sys2)), self.sys2)
+
+    def test_rollback_without_previous_refused(self):
+        self.assertEqual(self.code(self.v2().rollback), "no_previous")
+
+    def test_forced_failed_boot_rolls_back_automatically(self):
+        """v1 -> v2 -> the new slot never confirms -> bootloader falls back after 3 tries -> v1, v2 not retried."""
+        e = self.v2(); e.apply()
+        a_before = self.env.slot_hash("system", "a")
+        booted = [self.env.bc.reboot() for _ in range(3)]  # three tries on the new slot, each "crashes"
+        self.assertEqual(booted, ["b", "b", "b"])
+        self.assertEqual(self.env.bc.reboot(), "a")  # fourth: out of tries, slot unbootable, fall back
+        e = self.env.boot()
+        s = e.status()
+        self.assertEqual((s["version"], s["slot"], s["state"]), ("0.1.0", "a", "idle"))
+        self.assertEqual((s["last_result"]["kind"], s["last_result"]["build"]), ("rolled_back", 20))
+        self.assertFalse(s["can_rollback"]); self.assertIsNone(s["previous"])  # the failed slot is not a rollback target
+        self.assertFalse(e.check()["available"])  # the failed build is not offered again
+        self.assertEqual(self.code(e.rollback), "no_previous")
+        self.assertEqual(self.env.slot_hash("system", "a"), a_before)  # v1 never written during any of it
+
+    def test_confirmed_before_tries_run_out_keeps_new_slot(self):
+        e = self.v2(); e.apply()
+        self.env.bc.reboot(); self.env.bc.reboot()
+        e = self.env.boot(); e.mark_good()
+        for _ in range(5):
+            self.assertEqual(self.env.bc.reboot(), "b")
+
+    def test_power_loss_between_state_and_set_active(self):
+        e = self.v2(); e.check(); e.stage()
+        orig = self.env.bc.set_active
+        self.env.bc.set_active = lambda s: (_ for _ in ()).throw(RuntimeError("power cut"))
+        with self.assertRaises(RuntimeError):
+            e.switch()
+        self.env.bc.set_active = orig
+        e = self.env.boot()
+        self.assertIsNone(e.st["pending"])  # never switched: old slot still active, not marked failed
+        self.assertEqual(e.st["failed_builds"], [])
+        self.assertTrue(e.st["staged"]["verified"])
+        e.switch()  # staged slot is still good: switch can be redone without downloading
+
+    def test_power_loss_mid_download_leaves_old_slot_booting(self):
+        self.env.publish("0.2.0", 20); self.env.serve(drop_after=100_000)
+        e = self.env.boot(); e.check()
+        self.code(e.stage)
+        self.assertEqual(self.env.bc.reboot(), "a")  # unfinished slot b is unbootable; a boots
+        self.assertEqual(self.env.boot().status()["version"], "0.1.0")
+
+    def test_data_partition_never_touched(self):
+        user_before = open(self.env.user_file, "rb").read()
+        e = self.v2(); e.apply(); self.env.bc.reboot(); e = self.env.boot(); e.mark_good(); e.rollback()
+        self.assertEqual(open(self.env.user_file, "rb").read(), user_before)
+        self.assertEqual(sorted(os.listdir(self.env.data)), ["private", "settings.json"])
+        self.assertEqual(os.listdir(os.path.join(self.env.data, "private")), ["user.bin"])
+
+    def test_store_restored_if_new_release_bumped_schema_then_rolled_back(self):
+        e = self.v2(); e.apply()
+        json.dump({"schema": 2, "values": {"audio.volume": 33}}, open(self.env.store, "w"))  # v2's sysbridge migrated it
+        self.env.bc.reboot(); e = self.env.boot(); e.mark_good(); e.rollback(); self.env.bc.reboot()
+        self.env.boot()  # v1 starts: its store schema is 1
+        self.assertEqual(json.load(open(self.env.store))["schema"], 1)
+
+    def test_state_file_lost_reads_release_json(self):
+        e = self.v2(); e.apply(); self.env.bc.reboot(); e = self.env.boot(); e.mark_good()
+        os.unlink(os.path.join(self.env.tmp, "state", "state.json"))
+        e = self.env.boot()
+        self.assertEqual(e.status()["slot"], "b")  # the booted slot is known; falls back to the image's own release.json
+        self.assertIsNone(e.status()["previous"])
+
+
+class AutoUpdateTest(Base):
+    def test_off_does_nothing_on_stages_never_switches(self):
+        e = self.v2()
+        self.assertEqual(e.maintenance()["state"], "idle")
+        self.assertEqual(self.env.slot_bytes("system", "b", 16), b"\0" * 16)
+        e.set_auto(True)
+        self.assertEqual(e.maintenance()["state"], "ready")
+        self.assertEqual(self.env.bc.active(), "a")
+        self.assertEqual(self.code(e.set_auto, "yes"), "bad_value")
+        e.switch(); self.assertEqual(self.env.bc.active(), "b")
+
+
+class BackendTest(unittest.TestCase):
+    def test_android_ab_commands(self):
+        from ota.bootctl import AndroidAB
+        log, answers = [], {"-c": "_a", "-a": "_b", "-x": "1", "-b": "1"}
+        run = lambda argv: (log.append(argv[1:]), answers.get(argv[1], ""))[1]  # noqa: E731
+        b = AndroidAB({"system_a": "/dev/sa", "boot_b": "/dev/bb"}, run)
+        self.assertEqual((b.booted(), b.active(), b.is_successful("a"), b.target("system", "a")), ("a", "b", True, "/dev/sa"))
+        b.set_active("b"); b.mark_successful("a"); b.mark_unbootable("b")
+        self.assertEqual([c for c in log if c != ["-c"]][-3:], [["-s", "b"], ["-m"], ["-u", "b"]])
+        with self.assertRaises(OtaError):
+            b.mark_successful("b")  # the HAL confirms only the running slot
+
+    def test_uboot_env_vars_and_order(self):
+        from ota.bootctl import UBootEnv
+        env, log = {"boot_slot": "a", "ok_a": "1"}, []
+        def run(argv):
+            if argv[0] == "fw_setenv":
+                env[argv[1]] = argv[2]; log.append(argv[1])
+                return ""
+            return env.get(argv[2], "") + "\n"
+        b = UBootEnv({"system_b": "/dev/sdb"}, run, cmdline=lambda: "console=ttyS2 ds_slot=a quiet")
+        self.assertEqual((b.booted(), b.active(), b.is_successful("a"), b.is_successful("b")), ("a", "a", True, False))
+        b.set_active("b")
+        self.assertEqual(log[-1], "boot_slot")  # the switch is the last write: a power cut leaves the old slot active
+        self.assertEqual((env["ok_b"], env["try_b"], env["boot_slot"]), ("0", "3", "b"))
+        b.mark_unbootable("b"); self.assertTrue(b.is_unbootable("b"))
+        with self.assertRaises(OtaError):
+            UBootEnv({}, run, cmdline=lambda: "quiet").booted()
+
+    def test_tool_failure_is_an_error_not_a_crash(self):
+        from ota.bootctl import AndroidAB
+        with self.assertRaises(OtaError) as c:
+            AndroidAB({}, tool="/nonexistent/qbootctl").active()
+        self.assertEqual(c.exception.code, "bootctl_failed")
+
+
+if __name__ == "__main__":
+    unittest.main()
