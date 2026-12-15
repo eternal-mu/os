@@ -1,0 +1,45 @@
+# ds-os features and decisions
+
+The one list of what ds-os is, what is planned and what is decided. Update it in the same commit as the work.
+
+## What it is
+- A dedicated OS for **dual-screen handhelds only** that boots straight into the 3DS HOME Menu (Azahar running the
+  user's own system files). Goal: it should feel like a real 3DS, not Android or Linux with an emulator on top.
+- **3DS mode first.** DSi and DS modes come later; code is written to be shared by them (each mode is a manifest
+  plus an adapter; one settings store).
+- Never ships Nintendo code, firmware, keys or assets. The user supplies their own files at install time.
+
+## Devices
+| Device | Role | Status |
+|---|---|---|
+| RG DS (RK3568, Mali-G52) | First real target; goal is full integration, not speed | Waiting on ROCKNIX microSD flash, then SSH bring-up |
+| QEMU VM | Day-to-day development and the integration suite | Boots to HOME in about 19 s |
+| RG Vita | Test device only | Not probed |
+| Retroid Pocket Duo | Later target (LineageOS kernel source as reference) | Research done |
+
+## Features
+| Feature | Status | Notes |
+|---|---|---|
+| Boot to HOME (Debian + cage + Azahar) | Done in VM | `c7129c8` |
+| sysbridge: one settings store, versioned emulator-neutral API, device profiles | In progress | `docs/sysbridge-api.md` |
+| Wi-Fi from 3DS System Settings (NetworkManager, ac:i HLE) | In progress | |
+| Battery, clock, brightness, volume, HOME/power/sleep, crash restart to HOME | In progress | |
+| Integration suite (same tests on the VM and a real device; failing tests are the benchmark) | Planned, after sysbridge | |
+| Settings app: native 3DS homebrew (CIA on HOME) talking to sysbridge | Planned, after the RG DS boots to HOME | |
+| Quick overlay: hotkey pauses and shows live settings; off by default, enabled in the settings app; looks native to the OS under it | Planned, after the RG DS boots to HOME | |
+| OTA updates (below) | Planned, with the settings app | |
+| Web installer (below) | Planned | |
+| DSi and DS modes | Later | Share sysbridge and the settings app |
+
+## OTA updates
+- One updater, in sysbridge. It replaces only the ds-os system; it never carries or touches 3DS firmware or keys.
+- Nintendo's **System Settings > System Update** triggers it through a NIM HLE in our Azahar fork: Nintendo's own
+  check, progress and reboot screens.
+- Our settings app shows what Nintendo's screen can't: ds-os version, update notes, channel (stable/beta),
+  automatic updates on or off, roll back to the previous version.
+- Optional: "update available" through the 3DS notifications applet.
+
+## Web installer
+- The installer is a website. At install time it asks for the user's own 3DS system files and installs them
+  together with the OS; the files stay on the user's machine and device.
+- Uses WebUSB (Chrome and Edge). A browser without WebUSB is asked to switch.
