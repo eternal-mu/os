@@ -13,7 +13,7 @@ index 814863e..7db992b 100644
      hle/service/ac/ac_u.cpp
      hle/service/ac/ac_u.h
 diff --git a/src/core/hle/service/ac/ac.cpp b/src/core/hle/service/ac/ac.cpp
-index 6a12090..aed35e9 100644
+index 6a12090..d9386c4 100644
 --- a/src/core/hle/service/ac/ac.cpp
 +++ b/src/core/hle/service/ac/ac.cpp
 @@ -2,6 +2,8 @@
@@ -106,7 +106,24 @@ index 6a12090..aed35e9 100644
  }
  
  void Module::Interface::GetInfraPriority(Kernel::HLERequestContext& ctx) {
-@@ -203,7 +224,8 @@ void Module::Interface::IsConnected(Kernel::HLERequestContext& ctx) {
+@@ -184,6 +205,16 @@ void Module::Interface::RegisterDisconnectEvent(Kernel::HLERequestContext& ctx)
+     LOG_WARNING(Service_AC, "(STUBBED) called");
+ }
+ 
++void Module::Interface::GetStatusChangeEvent(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    rp.Skip(2, false); // ProcessId descriptor
++    if (!ac->status_event)
++        ac->status_event = ac->system.Kernel().CreateEvent(Kernel::ResetType::OneShot, "AC:status_event");
++    IPC::RequestBuilder rb = rp.MakeBuilder(1, 2);
++    rb.Push(ResultSuccess);
++    rb.PushCopyObjects(ac->status_event);
++}
++
+ void Module::Interface::GetConnectingProxyEnable(Kernel::HLERequestContext& ctx) {
+     IPC::RequestParser rp(ctx);
+     constexpr bool proxy_enabled = false;
+@@ -203,7 +234,8 @@ void Module::Interface::IsConnected(Kernel::HLERequestContext& ctx) {
  
      IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
      rb.Push(ResultSuccess);
@@ -116,7 +133,7 @@ index 6a12090..aed35e9 100644
  
      LOG_DEBUG(Service_AC, "(STUBBED) called unk=0x{:08X} descriptor=0x{:08X} param=0x{:08X}", unk,
                unk_descriptor, unk_param);
-@@ -221,6 +243,146 @@ void Module::Interface::SetClientVersion(Kernel::HLERequestContext& ctx) {
+@@ -221,6 +253,146 @@ void Module::Interface::SetClientVersion(Kernel::HLERequestContext& ctx) {
      rb.Push(ResultSuccess);
  }
  
@@ -127,7 +144,7 @@ index 6a12090..aed35e9 100644
 +    const u32 size = rp.Pop<u32>();
 +    rp.Skip(2, false); // ProcessId descriptor
 +
-+    constexpr size_t kEntry = 0x34; // SSID length u32, SSID[0x20], BSSID[6], pad, 5 unknown bytes, security, level, pad
++    constexpr size_t kEntry = 0x34; // SSID length u32, SSID[0x20], BSSID[6], pad, u16 unk, u8 level @0x2e, ..., u8 security @0x30
 +    std::vector<u8> out(size, 0);
 +    u32 count = 0;
 +    if (ac->net && ac->net->Snapshot().available) {
@@ -142,7 +159,7 @@ index 6a12090..aed35e9 100644
 +            std::memcpy(e + 4, ap.ssid.data(), ap.ssid.size());
 +            std::memcpy(e + 0x24, ap.bssid.data(), 6);
 +            e[0x30] = static_cast<u8>(ap.security);
-+            e[0x31] = static_cast<u8>(ap.level);
++            e[0x2e] = static_cast<u8>(ap.level); // signal bars 1..3 (verified on screen)
 +            ++count;
 +        }
 +    }
@@ -263,7 +280,7 @@ index 6a12090..aed35e9 100644
  Module::Interface::Interface(std::shared_ptr<Module> ac, const char* name, u32 max_session)
      : ServiceFramework(name, max_session), ac(std::move(ac)) {}
  
-@@ -231,7 +393,46 @@ void InstallInterfaces(Core::System& system) {
+@@ -231,7 +403,54 @@ void InstallInterfaces(Core::System& system) {
      std::make_shared<AC_U>(ac)->InstallAsService(service_manager);
  }
  
@@ -287,6 +304,14 @@ index 6a12090..aed35e9 100644
 +        page.SetWifiState(!snap.enabled ? SharedPage::WifiState::Disabled
 +                          : snap.linked ? SharedPage::WifiState::Internet
 +                                        : SharedPage::WifiState::Enabled);
++    }
++    if (snap.available) {
++        const int state = !snap.enabled ? 0 : snap.linked ? 2 : 1;
++        if (state != last_link_state) {
++            last_link_state = state;
++            if (status_event)
++                status_event->Signal();
++        }
 +    }
 +    if (connecting) {
 +        if (auto done = net->PollConnect()) {
@@ -312,7 +337,7 @@ index 6a12090..aed35e9 100644
  template <class Archive>
  void Module::serialize(Archive& ar, const unsigned int) {
 diff --git a/src/core/hle/service/ac/ac.h b/src/core/hle/service/ac/ac.h
-index e305fd7..2ff3773 100644
+index e305fd7..999c4f4 100644
 --- a/src/core/hle/service/ac/ac.h
 +++ b/src/core/hle/service/ac/ac.h
 @@ -16,11 +16,17 @@ namespace Kernel {
@@ -334,7 +359,7 @@ index e305fd7..2ff3773 100644
  
      class Interface : public ServiceFramework<Interface> {
      public:
-@@ -177,6 +183,16 @@ public:
+@@ -177,6 +183,18 @@ public:
           */
          void SetClientVersion(Kernel::HLERequestContext& ctx);
  
@@ -342,6 +367,8 @@ index e305fd7..2ff3773 100644
 +        void ScanAPs(Kernel::HLERequestContext& ctx);
 +        void SetInfraPriority(Kernel::HLERequestContext& ctx);
 +        void NetSettingCmd(Kernel::HLERequestContext& ctx);
++        /// 0x31: pid in, copy handle of an event that is signalled whenever the link state changes
++        void GetStatusChangeEvent(Kernel::HLERequestContext& ctx);
 +        /// ExclusiveAsync/UnExclusiveAsync (0x15/0x17: pid, event; signalled at once) and their *Result (0x16/0x18)
 +        void ExclusiveAsync(Kernel::HLERequestContext& ctx);
 +        void ExclusiveResult(Kernel::HLERequestContext& ctx);
@@ -351,8 +378,12 @@ index e305fd7..2ff3773 100644
      protected:
          std::shared_ptr<Module> ac;
      };
-@@ -208,6 +224,14 @@ protected:
+@@ -206,8 +224,18 @@ protected:
+     std::shared_ptr<Kernel::Event> close_event;
+     std::shared_ptr<Kernel::Event> connect_event;
      std::shared_ptr<Kernel::Event> disconnect_event;
++    std::shared_ptr<Kernel::Event> status_event; // eternalos, not serialized
++    int last_link_state = -1;
      std::shared_ptr<Kernel::Event> nintendo_zone_beacon_not_found_event;
  
 +    // eternalos: link to the Linux system (sysbridge). Null-safe: without the daemon the stubs behave as before.
@@ -367,7 +398,7 @@ index e305fd7..2ff3773 100644
      [[maybe_unused]]
      Core::System& system;
 diff --git a/src/core/hle/service/ac/ac_i.cpp b/src/core/hle/service/ac/ac_i.cpp
-index dd252e4..3e4822f 100644
+index dd252e4..23f6092 100644
 --- a/src/core/hle/service/ac/ac_i.cpp
 +++ b/src/core/hle/service/ac/ac_i.cpp
 @@ -3,7 +3,9 @@
@@ -380,7 +411,7 @@ index dd252e4..3e4822f 100644
  
  namespace Service::AC {
  
-@@ -22,8 +24,23 @@ AC_I::AC_I(std::shared_ptr<Module> ac) : Module::Interface(std::move(ac), "ac:i"
+@@ -22,8 +24,24 @@ AC_I::AC_I(std::shared_ptr<Module> ac) : Module::Interface(std::move(ac), "ac:i"
          {0x000E, nullptr, "GetCurrentAPInfo"},
          {0x0010, nullptr, "GetCurrentNZoneInfo"},
          {0x0011, nullptr, "GetNZoneApNumService"},
@@ -400,13 +431,14 @@ index dd252e4..3e4822f 100644
 +        {0x0025, &AC_I::PassThroughConfig, "SetNetworkArea"},
 +        {0x0028, &AC_I::PassThroughConfig, "SetPowerSaveMode"},
 +        {0x002C, &AC_I::PassThroughConfig, "SetFromApplication"},
++        {0x0031, &AC_I::GetStatusChangeEvent, "GetStatusChangeEvent"},
 +        {0x0032, &AC_I::PassThroughConfig, "SetAuthServerType"},
 +        {0x0024, &AC_I::PassThroughConfig, "AddDenyApType"},
 +        {0x0026, &AC_I::SetInfraPriority, "SetInfraPriority"},
          {0x0027, &AC_I::GetInfraPriority, "GetInfraPriority"},
          {0x002D, &AC_I::SetRequestEulaVersion, "SetRequestEulaVersion"},
          {0x002F, &AC_I::GetNZoneBeaconNotFoundEvent, "GetNZoneBeaconNotFoundEvent"},
-@@ -35,6 +52,15 @@ AC_I::AC_I(std::shared_ptr<Module> ac) : Module::Interface(std::move(ac), "ac:i"
+@@ -35,6 +53,15 @@ AC_I::AC_I(std::shared_ptr<Module> ac) : Module::Interface(std::move(ac), "ac:i"
          // clang-format on
      };
      RegisterHandlers(functions);
@@ -1154,3 +1186,61 @@ index 0000000..06c933a
 +    {0x469, 1, 0x20},
 +    {0x46b, 0, 0x4},
 +    {0x46d, 0, 0x4},
+diff --git a/src/core/hle/service/frd/frd.cpp b/src/core/hle/service/frd/frd.cpp
+index debd6cc..cb6bc55 100644
+--- a/src/core/hle/service/frd/frd.cpp
++++ b/src/core/hle/service/frd/frd.cpp
+@@ -222,6 +222,23 @@ void Module::Interface::UnscrambleLocalFriendCode(Kernel::HLERequestContext& ctx
+     rb.PushStaticBuffer(std::move(unscrambled_friend_codes), 0);
+ }
+ 
++void Module::Interface::DetectNatProperties(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    auto event = rp.PopObject<Kernel::Event>();
++    if (event)
++        event->Signal();
++    IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
++    rb.Push(ResultSuccess);
++}
++
++void Module::Interface::GetNatProperties(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    IPC::RequestBuilder rb = rp.MakeBuilder(3, 0);
++    rb.Push(ResultSuccess);
++    rb.Push<u32>(1); // endpoint-independent mapping
++    rb.Push<u32>(1); // filtering: the host network is not probed; report the permissive value
++}
++
+ void Module::Interface::SetClientSdkVersion(Kernel::HLERequestContext& ctx) {
+     IPC::RequestParser rp(ctx);
+     u32 version = rp.Pop<u32>();
+diff --git a/src/core/hle/service/frd/frd.h b/src/core/hle/service/frd/frd.h
+index 88ff561..3499ae8 100644
+--- a/src/core/hle/service/frd/frd.h
++++ b/src/core/hle/service/frd/frd.h
+@@ -94,6 +94,10 @@ public:
+          */
+         void GetMyPresence(Kernel::HLERequestContext& ctx);
+ 
++        /// eternalos: 0x2C DetectNatProperties (completion event signalled at once), 0x2D GetNatProperties
++        void DetectNatProperties(Kernel::HLERequestContext& ctx);
++        void GetNatProperties(Kernel::HLERequestContext& ctx);
++
+         /**
+          * FRD::GetFriendKeyList service function
+          *  Inputs:
+diff --git a/src/core/hle/service/frd/frd_u.cpp b/src/core/hle/service/frd/frd_u.cpp
+index 8bec1c7..bfb0ab5 100644
+--- a/src/core/hle/service/frd/frd_u.cpp
++++ b/src/core/hle/service/frd/frd_u.cpp
+@@ -54,8 +54,8 @@ FRD_U::FRD_U(std::shared_ptr<Module> frd) : Module::Interface(std::move(frd), "f
+         {0x0029, nullptr, "GetGameAuthenticationData"},
+         {0x002A, nullptr, "RequestServiceLocator"},
+         {0x002B, nullptr, "GetServiceLocatorData"},
+-        {0x002C, nullptr, "DetectNatProperties"},
+-        {0x002D, nullptr, "GetNatProperties"},
++        {0x002C, &FRD_U::DetectNatProperties, "DetectNatProperties"},
++        {0x002D, &FRD_U::GetNatProperties, "GetNatProperties"},
+         {0x002E, nullptr, "GetServerTimeInterval"},
+         {0x002F, nullptr, "AllowHalfAwake"},
+         {0x0030, nullptr, "GetServerTypes"},
