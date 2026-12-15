@@ -28,7 +28,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 | Settings app: native 3DS homebrew (CIA on HOME) talking to sysbridge | Planned, after the RG DS boots to HOME | |
 | Quick overlay: hotkey pauses and shows live settings; off by default, enabled in the settings app; looks native to the OS under it | Planned, after the RG DS boots to HOME | |
 | OTA updates (below) | Planned, with the settings app | |
-| Web installer (below) | Planned, research done (`docs/installer.md`) | |
+| Web installer (below) | Prototype: site, loader and protocol proven without a device (`installer/`, `docs/installer.md`); device run pending | |
 | DSi and DS modes | Later | Share sysbridge and the settings app |
 
 ## OTA updates
@@ -46,3 +46,6 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 - Researched (`docs/installer.md`): WebUSB fastboot boots a small stage image that the site streams the OS and the
   user's checked files through. RG DS installs to microSD (Android kept, no unlock); Retroid Duo flashes over
   fastboot (needs bootloader unlock). Untested: locked U-Boot `fastboot boot`, WinUSB descriptors on Windows.
+- Prototype in `installer/` (2026-12-15): static site (fastboot.js `boot`, WebUSB, folder picker, local file checks),
+  a loader (configfs + FunctionFS, WinUSB descriptors, chunked CRC protocol, resume) and a no-device test in a QEMU VM
+  (`installer/test/run-vm.sh`). RG DS has no documented button combo into fastboot; entry is `adb reboot bootloader`.

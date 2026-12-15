@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install ds-os</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Install ds-os</h1>
+  <p class="lead">An operating system for dual-screen handhelds that starts straight in the 3DS HOME Menu.
+    This page installs it from your browser. There is nothing to download first, and your files never leave this computer.</p>
+
+  <section id="browser-warning" hidden class="card warn">
+    <h2>Please switch browsers</h2>
+    <p>This installer talks to your device over USB, which only Google Chrome and Microsoft Edge allow
+      (on Windows, macOS, Linux, ChromeOS or Android). Open this page in one of them and come back.</p>
+  </section>
+
+  <div id="steps">
+    <section class="card" id="step-device">
+      <h2><span class="n">1</span> Your device</h2>
+      <label>Which handheld do you have?
+        <select id="device"></select>
+      </label>
+      <p id="device-note" class="muted"></p>
+    </section>
+
+    <section class="card" id="step-files">
+      <h2><span class="n">2</span> Your 3DS files</h2>
+      <p>The installer needs your own 3DS system files. Pick the folder that holds them. They are checked here in
+        your browser and copied straight to your device.</p>
+      <p>
+        <button id="pick-folder">Choose folder…</button>
+        <label class="fallback">or <input type="file" id="pick-input" webkitdirectory multiple></label>
+      </p>
+      <div id="files-result" class="result" role="status"></div>
+      <details><summary>What should the folder look like?</summary>
+        <ul>
+          <li><code>sysdata/aes_keys.txt</code>, your key file</li>
+          <li><code>firmware/</code>, the firmware packages (<code>.cia</code> files)</li>
+          <li><code>nand/</code> and <code>sdmc/</code>, optional console data, copied as they are</li>
+        </ul>
+      </details>
+    </section>
+
+    <section class="card" id="step-connect" aria-disabled="true">
+      <h2><span class="n">3</span> Connect your device</h2>
+      <ol id="install-mode"></ol>
+      <p><button id="connect" disabled>Connect device</button></p>
+      <p id="connect-status" class="muted" role="status"></p>
+    </section>
+
+    <section class="card" id="step-install" aria-disabled="true">
+      <h2><span class="n">4</span> Install</h2>
+      <p>Keep the cable plugged in and this tab open. This takes a few minutes.</p>
+      <p><button id="install" disabled>Install ds-os</button></p>
+      <progress id="progress" max="100" value="0" hidden></progress>
+      <p id="install-status" class="muted" role="status"></p>
+    </section>
+  </div>
+
+  <footer class="muted">Nothing on this page is sent to a server except the download of ds-os itself.
+    The installer code is open and lives in the project repository under <code>installer/</code>.</footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
