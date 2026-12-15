@@ -1,0 +1,5 @@
+#!/bin/bash
+# Run a command as the kiosk user inside the live session (swaymsg, grim, ...). Used by the tests over the serial console.
+d=/run/user/1000
+sock=$(ls $d/sway-ipc.*.sock 2>/dev/null | head -1); wl=$(ls $d/wayland-? 2>/dev/null | head -1)
+exec runuser -u kiosk -- env XDG_RUNTIME_DIR=$d WAYLAND_DISPLAY=${wl##*/} ${sock:+SWAYSOCK=$sock} "$@"

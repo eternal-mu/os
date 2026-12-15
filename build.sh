@@ -1,5 +1,6 @@
 #!/bin/bash
 # Build /mnt/build/eternalos/out/eternalos.img: Debian trixie + cage + Azahar AppImage, GPT/UEFI/GRUB, boots straight to the HOME Menu.
+# DEVICE=qemu (default) | rgds picks devices/<DEVICE>.screens.toml.
 # Prereqs (see NOTES.md): private/ with firmware+keys, dl/azahar.AppImage extracted to appimage/squashfs-root, docker.
 set -euo pipefail
 R=${R:-/mnt/build/eternalos}; HERE=$(cd "$(dirname "$0")" && pwd)
@@ -38,6 +39,8 @@ sudo mount ${LOOP}p2 $MNT; sudo mkdir -p $MNT/boot/efi; sudo mount ${LOOP}p1 $MN
 sudo tar -xpf $R/work/rootfs.tar -C $MNT
 find $R/work/rootfs.tar -delete
 sudo cp -a $HERE/stage/overlay/. $MNT/
+# per-device screen map (output names, touch controllers) -> /etc/eternalos; DEVICE=rgds for the RG DS image
+sudo python3 $HERE/tools/screens_conf.py $HERE/devices/${DEVICE:-qemu}.screens.toml $MNT
 sudo mkdir -p $MNT/opt/azahar $MNT/home/kiosk/.local/share
 sudo cp -a $R/appimage/squashfs-root/usr $MNT/opt/azahar/
 sudo cp -a $R/work/home/.local/share/azahar-emu $MNT/home/kiosk/.local/share/
@@ -50,7 +53,7 @@ sudo tee $MNT/boot/grub/grub.cfg >/dev/null <<G
 set timeout=0
 search --no-floppy --label eternalos-root --set=root
 menuentry eternalos {
-  linux /vmlinuz root=LABEL=eternalos-root ro quiet loglevel=3 console=ttyS0 fsck.mode=skip
+  linux /vmlinuz root=LABEL=eternalos-root ro quiet loglevel=3 console=ttyS0 video=Virtual-2:640x480e fsck.mode=skip
   initrd /initrd.img
 }
 G

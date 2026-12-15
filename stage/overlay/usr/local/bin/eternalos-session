@@ -1,0 +1,6 @@
+#!/bin/bash
+# kiosk.service entry: two connected DRM outputs and a screens map in the image -> sway, Azahar's separate-windows layout,
+# one window per panel; otherwise cage with Azahar's single-window layout (single-screen VM runs, dev boxes).
+n=0; for s in /sys/class/drm/card*-*/status; do [ "$(cat "$s" 2>/dev/null)" = connected ] && n=$((n+1)); done
+if [ "$n" -ge 2 ] && [ -f /etc/eternalos/sway.conf ]; then exec /usr/bin/sway -c /etc/eternalos/sway.conf; fi
+exec /usr/bin/cage -s -- /usr/local/bin/eternalos-azahar

@@ -1,0 +1,15 @@
+# Screen map for the QEMU VM (run.sh --two-screens): virtio-gpu with two heads, a multitouch device on head 1 and a
+# tablet standing in for the top panel's touch controller.
+[top]
+output = "Virtual-1"
+mode = "640x480"
+transform = "normal"
+
+[bottom]
+output = "Virtual-2"
+mode = "640x480"
+transform = "normal"
+
+[touch]
+bottom = "QEMU Virtio MultiTouch"
+ignore = ["QEMU Virtio Tablet"]

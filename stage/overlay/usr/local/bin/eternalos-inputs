@@ -1,0 +1,21 @@
+#!/bin/bash
+# Run by sway at start: map the bottom panel's touch controller to the bottom output (= the 3DS touch screen), disable
+# every other touch/pointer device named in /etc/eternalos/screens.json (the top panel's controller). Matched by name.
+S=/etc/eternalos/screens.json
+bottom_out=$(jq -r .bottom.output $S); bottom_touch=$(jq -r .touch.bottom $S)
+if [ "$1" = --check ]; then   # prints "INPUTS ignored=<n disabled>/<n listed>" (the mapping itself is proven by tapping; sway does not report it)
+  swaymsg -t get_inputs -r | jq -r --arg b "$bottom_touch" --argjson ign "$(jq -c .touch.ignore $S)" '
+    "INPUTS ignored=\([.[] | select(.name as $n | $ign | index($n)) | select(.libinput.send_events=="disabled")] | length)/\($ign | length)"'
+  exit
+fi
+apply() {
+  swaymsg -t get_inputs -r | jq -r --arg b "$bottom_touch" --argjson ign "$(jq -c .touch.ignore $S)" \
+    '.[] | select(.type=="touch" or .type=="pointer" or .type=="tablet_tool") |
+     if .name==$b then "input \"\(.identifier)\" map_to_output '"$bottom_out"'"
+     elif (.name as $n | $ign | index($n)) then "input \"\(.identifier)\" events disabled" else empty end' |
+  while read -r cmd; do swaymsg "$cmd" >/dev/null; done
+}
+apply
+# devices that show up later (USB, slow probe): re-apply on input events from sway
+# (only "added": our own input commands emit libinput_config_changed events)
+swaymsg -t subscribe -m '["input"]' | jq --unbuffered -r 'select(.change=="added") | .change' | while read -r _; do apply; done
