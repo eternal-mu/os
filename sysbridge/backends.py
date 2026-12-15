@@ -28,9 +28,10 @@ class FakeWifi:
         self.enabled = True
         self.profiles = {}   # slot -> {ssid, security, passphrase}
         self.current = None  # ssid
+        self.current_slot = 0
         self.lock = threading.Lock()
 
-    def scan(self):
+    def scan(self, rescan=False):
         if not self.enabled:
             return []
         return [{"ssid": s, "bssid": "02:00:00:00:%02x:00" % i, "signal": n["signal"], "security": n["security"]}
@@ -41,7 +42,7 @@ class FakeWifi:
             cur = self.current if self.enabled else None
             sig = self.nets[cur]["signal"] if cur in self.nets else 0
             return {"enabled": self.enabled, "linked": cur is not None, "ssid": cur, "signal": sig,
-                    "level": link_level(self.enabled, cur is not None, sig),
+                    "slot": self.current_slot if cur else 0, "level": link_level(self.enabled, cur is not None, sig),
                     "ip": "10.0.0.2" if cur else None}
 
     def slot_set(self, slot, ssid, security, passphrase):
@@ -66,7 +67,7 @@ class FakeWifi:
         if net["security"] != "open" and net.get("psk") != p["passphrase"]:
             raise WifiError("bad_password")
         with self.lock:
-            self.current = p["ssid"]
+            self.current, self.current_slot = p["ssid"], slot
 
     def disconnect(self):
         with self.lock:
@@ -135,11 +136,11 @@ class NMWifi:
         rows = [l.split() for l in out.splitlines() if l.split()[:1] == ["wlan"]]
         return bool(rows) and all(r[1] == "blocked" or r[2] == "blocked" for r in rows)
 
-    def scan(self):
+    def scan(self, rescan=False):
         if self._blocked():
             return []
         rc, out, _ = self._nm("-t", "-f", "SSID,BSSID,SIGNAL,SECURITY", "device", "wifi", "list",
-                              "ifname", self._if(), "--rescan", "yes")
+                              "ifname", self._if(), "--rescan", "yes" if rescan else "no")
         best = {}
         for line in out.splitlines():
             f = _split_t(line)
@@ -153,7 +154,7 @@ class NMWifi:
     def status(self):
         enabled = not self._blocked()
         if not enabled:
-            return {"enabled": False, "linked": False, "ssid": None, "signal": 0, "level": 0, "ip": None}
+            return {"enabled": False, "linked": False, "ssid": None, "signal": 0, "slot": 0, "level": 0, "ip": None}
         ifn = self._if()
         _, out, _ = self._nm("-t", "-f", "GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS", "device", "show", ifn)
         kv = dict(l.split(":", 1) for l in out.splitlines() if ":" in l)
@@ -165,7 +166,8 @@ class NMWifi:
                 f = _split_t(line)
                 if f[0] == "yes":
                     ssid, sig = f[1], int(f[2] or 0)
-        return {"enabled": True, "linked": linked, "ssid": ssid, "signal": sig,
+        m = re.fullmatch(r"eternalos-slot(\d)", kv.get("GENERAL.CONNECTION", ""))
+        return {"enabled": True, "linked": linked, "ssid": ssid, "signal": sig, "slot": int(m.group(1)) if m and linked else 0,
                 "level": link_level(True, linked, sig), "ip": kv.get("IP4.ADDRESS[1]", "").split("/")[0] or None}
 
     def slot_set(self, slot, ssid, security, passphrase):

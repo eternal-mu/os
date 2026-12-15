@@ -1,0 +1,1100 @@
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 814863e..7db992b 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -198,6 +198,9 @@ add_library(citra_core STATIC EXCLUDE_FROM_ALL
+     hle/service/ac/ac.cpp
+     hle/service/ac/ac.h
+     hle/service/ac/ac_i.cpp
++    hle/service/ac/ac_net.cpp
++    hle/service/ac/ac_net.h
++    hle/service/ac/ac_net_fields.inc
+     hle/service/ac/ac_i.h
+     hle/service/ac/ac_u.cpp
+     hle/service/ac/ac_u.h
+diff --git a/src/core/hle/service/ac/ac.cpp b/src/core/hle/service/ac/ac.cpp
+index 6a12090..970d4f9 100644
+--- a/src/core/hle/service/ac/ac.cpp
++++ b/src/core/hle/service/ac/ac.cpp
+@@ -2,6 +2,8 @@
+ // Licensed under GPLv2 or any later version
+ // Refer to the misc/licenses/gplv2.txt file included.
+ 
++#include <algorithm>
++#include <cstring>
+ #include <vector>
+ #include "common/archives.h"
+ #include "common/common_types.h"
+@@ -16,7 +18,10 @@
+ #include "core/hle/kernel/shared_page.h"
+ #include "core/hle/result.h"
+ #include "core/hle/service/ac/ac.h"
++#include "core/core_timing.h"
++#include "core/hle/kernel/kernel.h"
+ #include "core/hle/service/ac/ac_i.h"
++#include "core/hle/service/ac/ac_net.h"
+ #include "core/hle/service/ac/ac_u.h"
+ #include "core/hle/service/soc/soc_u.h"
+ #include "core/memory.h"
+@@ -43,18 +48,24 @@ void Module::Interface::ConnectAsync(Kernel::HLERequestContext& ctx) {
+ 
+     rp.Skip(2, false); // ProcessId descriptor
+     ac->connect_event = rp.PopObject<Kernel::Event>();
+-    rp.Skip(2, false); // Buffer descriptor
++    const std::vector<u8>& config = rp.PopStaticBuffer();
+ 
+-    if (ac->connect_event) {
++    if (ac->connect_event)
+         ac->connect_event->SetName("AC:connect_event");
++
++    // eternalos: join a real network through sysbridge. The config's priority byte (set by SetInfraPriority)
++    // names the slot; 0 = first configured slot. Completion is signalled from Poll() on the emulation thread.
++    if (ac->net && ac->net->Snapshot().available) {
++        const int slot = config.size() >= 0x200 ? config[0x1FF] : 0;
++        ac->connecting = true;
++        ac->net->StartConnect(slot);
++    } else if (ac->connect_event) {
+         ac->connect_event->Signal();
+         ac->ac_connected = true;
+     }
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
+     rb.Push(ResultSuccess);
+-
+-    LOG_WARNING(Service_AC, "(STUBBED) called");
+ }
+ 
+ void Module::Interface::GetConnectResult(Kernel::HLERequestContext& ctx) {
+@@ -62,9 +73,7 @@ void Module::Interface::GetConnectResult(Kernel::HLERequestContext& ctx) {
+     rp.Skip(2, false); // ProcessId descriptor
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
+-    rb.Push(ResultSuccess);
+-
+-    LOG_WARNING(Service_AC, "(STUBBED) called");
++    rb.Push(Result(ac->connect_result_raw)); // 0 unless a sysbridge connect failed
+ }
+ 
+ void Module::Interface::CancelConnectAsync(Kernel::HLERequestContext& ctx) {
+@@ -116,15 +125,27 @@ void Module::Interface::GetStatus(Kernel::HLERequestContext& ctx) {
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
+     rb.Push(ResultSuccess);
+-    rb.Push<u32>(static_cast<u32>(Status::STATUS_INTERNET));
++    const WifiSnapshot snap = ac->net ? ac->net->Snapshot() : WifiSnapshot{};
++    rb.Push<u32>(static_cast<u32>(!snap.available ? Status::STATUS_INTERNET
++                                  : snap.linked   ? Status::STATUS_INTERNET
++                                                  : Status::STATUS_DISCONNECTED));
+ }
+ 
+ void Module::Interface::GetWifiStatus(Kernel::HLERequestContext& ctx) {
+     IPC::RequestParser rp(ctx);
+ 
++    const WifiSnapshot snap = ac->net ? ac->net->Snapshot() : WifiSnapshot{};
+     IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
++    if (snap.available && !snap.enabled) {
++        rb.Push(Result(0xE0A09D2E)); // wireless switch off
++        rb.Push<u32>(0);
++        return;
++    }
+     rb.Push(ResultSuccess);
+-    rb.Push<u32>(static_cast<u32>(WifiStatus::STATUS_CONNECTED_SLOT1));
++    u32 status = static_cast<u32>(WifiStatus::STATUS_CONNECTED_SLOT1);
++    if (snap.available)
++        status = snap.linked && snap.slot >= 1 && snap.slot <= 3 ? (1u << (snap.slot - 1)) : 0;
++    rb.Push<u32>(status);
+ }
+ 
+ void Module::Interface::GetInfraPriority(Kernel::HLERequestContext& ctx) {
+@@ -203,7 +224,8 @@ void Module::Interface::IsConnected(Kernel::HLERequestContext& ctx) {
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
+     rb.Push(ResultSuccess);
+-    rb.Push(ac->ac_connected);
++    const WifiSnapshot snap = ac->net ? ac->net->Snapshot() : WifiSnapshot{};
++    rb.Push(ac->ac_connected && (!snap.available || snap.linked));
+ 
+     LOG_DEBUG(Service_AC, "(STUBBED) called unk=0x{:08X} descriptor=0x{:08X} param=0x{:08X}", unk,
+               unk_descriptor, unk_param);
+@@ -221,6 +243,113 @@ void Module::Interface::SetClientVersion(Kernel::HLERequestContext& ctx) {
+     rb.Push(ResultSuccess);
+ }
+ 
++// ---- eternalos: ac:i extras ----------------------------------------------------------------------
++
++void Module::Interface::ScanAPs(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    const u32 size = rp.Pop<u32>();
++    rp.Skip(2, false); // ProcessId descriptor
++
++    constexpr size_t kEntry = 0x34; // SSID length u32, SSID[0x20], BSSID[6], pad, 5 unknown bytes, security, level, pad
++    std::vector<u8> out(size, 0);
++    u32 count = 0;
++    if (ac->net && ac->net->Snapshot().available) {
++        auto aps = ac->net->Scan();
++        std::stable_sort(aps.begin(), aps.end(), [](const auto& a, const auto& b) { return a.level > b.level; });
++        for (const auto& ap : aps) {
++            if ((count + 1) * kEntry > size)
++                break;
++            u8* e = out.data() + count * kEntry;
++            const u32 len = static_cast<u32>(ap.ssid.size());
++            std::memcpy(e, &len, 4);
++            std::memcpy(e + 4, ap.ssid.data(), ap.ssid.size());
++            std::memcpy(e + 0x24, ap.bssid.data(), 6);
++            e[0x30] = static_cast<u8>(ap.security);
++            e[0x31] = static_cast<u8>(ap.level);
++            ++count;
++        }
++    }
++    LOG_INFO(Service_AC, "ScanAPs size={} -> {} access points", size, count);
++
++    IPC::RequestBuilder rb = rp.MakeBuilder(2, 2);
++    rb.Push(ResultSuccess);
++    rb.Push<u32>(count);
++    rb.PushStaticBuffer(std::move(out), 0);
++}
++
++void Module::Interface::SetInfraPriority(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    const u32 priority = rp.Pop<u32>() & 0xFF;
++    std::vector<u8> config = rp.PopStaticBuffer();
++    config.resize(0x200);
++    config[0x1FF] = static_cast<u8>(priority); // read back by ConnectAsync: which slot to join (0 = first configured)
++    LOG_INFO(Service_AC, "SetInfraPriority {}", priority);
++
++    IPC::RequestBuilder rb = rp.MakeBuilder(1, 2);
++    rb.Push(ResultSuccess);
++    rb.PushStaticBuffer(std::move(config), 0);
++}
++
++void Module::Interface::NetSettingCmd(Kernel::HLERequestContext& ctx) {
++    const u16 id = static_cast<u16>(ctx.CommandHeader().command_id.Value());
++    IPC::RequestParser rp(ctx);
++    NetSettings& ns = *ac->netsettings;
++    NetBridge* bridge = ac->net && ac->net->Snapshot().available ? ac->net.get() : nullptr;
++
++    switch (id) {
++    case 0x401: // LoadNetworkSetting(slot)
++    case 0x402: // UpdateNetworkSetting(slot)
++    case 0x403: // RemoveNetworkSetting(slot)
++    case 0x406: { // InitializeNetworkSetting(slot)
++        const u32 slot = rp.Pop<u32>();
++        LOG_INFO(Service_AC, "network setting cmd {:#x} slot {}", id, slot);
++        if (id == 0x401)
++            ns.Load(static_cast<int>(slot), bridge);
++        else if (id == 0x402)
++            ns.Update(static_cast<int>(slot));
++        else if (id == 0x403)
++            ns.Remove(static_cast<int>(slot));
++        else
++            ns.Initialize(static_cast<int>(slot));
++        break;
++    }
++    case 0x404: // FlushNetworkSetting
++        LOG_INFO(Service_AC, "FlushNetworkSetting");
++        ns.Flush(bridge);
++        break;
++    default: {
++        const auto* f = NetSettings::FindField(id);
++        if (!f) {
++            IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
++            rb.Push(Result(ErrorDescription::NotImplemented, ErrorModule::AC, ErrorSummary::NotSupported,
++                           ErrorLevel::Usage));
++            return;
++        }
++        const bool is_get = id == f->get_id;
++        if (is_get && f->kind == 0) {
++            IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
++            rb.Push(ResultSuccess);
++            rb.Push<u32>(ns.GetU32(f->get_id));
++            return;
++        }
++        if (is_get) {
++            IPC::RequestBuilder rb = rp.MakeBuilder(1, 2);
++            rb.Push(ResultSuccess);
++            rb.PushStaticBuffer(ns.GetBuf(f->get_id, f->size), 0);
++            return;
++        }
++        if (f->kind == 0) {
++            ns.SetU32(f->get_id, rp.Pop<u32>());
++        } else {
++            ns.SetBuf(f->get_id, rp.PopStaticBuffer(), f->size);
++        }
++        break;
++    }
++    }
++    IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
++    rb.Push(ResultSuccess);
++}
++
+ Module::Interface::Interface(std::shared_ptr<Module> ac, const char* name, u32 max_session)
+     : ServiceFramework(name, max_session), ac(std::move(ac)) {}
+ 
+@@ -231,7 +360,46 @@ void InstallInterfaces(Core::System& system) {
+     std::make_shared<AC_U>(ac)->InstallAsService(service_manager);
+ }
+ 
+-Module::Module(Core::System& system_) : system(system_) {}
++Module::Module(Core::System& system_) : system(system_) {
++    // eternalos: sysbridge link + 250 ms emulation-thread poll that mirrors the real link into the shared page
++    net = std::make_unique<NetBridge>();
++    netsettings = std::make_unique<NetSettings>();
++    poll_event = system.CoreTiming().RegisterEvent(
++        "AC::Poll", [this](std::uintptr_t, s64 cycles_late) { Poll(cycles_late); });
++    system.CoreTiming().ScheduleEvent(msToCycles(250), poll_event);
++}
++
++Module::~Module() = default;
++
++void Module::Poll(s64 cycles_late) {
++    const WifiSnapshot snap = net->Snapshot();
++    if (snap.available) {
++        auto& page = system.Kernel().GetSharedPageHandler();
++        page.SetWifiLinkLevel(static_cast<SharedPage::WifiLinkLevel>(snap.enabled ? snap.level : 0));
++        page.SetWifiState(!snap.enabled ? SharedPage::WifiState::Disabled
++                          : snap.linked ? SharedPage::WifiState::Internet
++                                        : SharedPage::WifiState::Enabled);
++    }
++    if (connecting) {
++        if (auto done = net->PollConnect()) {
++            connecting = false;
++            connect_result_raw = done->empty() ? 0
++                                 : *done == "rfkill"
++                                     ? 0xE0A09D2E
++                                     : Result(static_cast<ErrorDescription>(*done == "dhcp" ? 1104 : 1102),
++                                              ErrorModule::AC, ErrorSummary::InvalidState,
++                                              ErrorLevel::Status).raw;
++            ac_connected = done->empty();
++            if (connect_event)
++                connect_event->Signal();
++        }
++    } else if (ac_connected && snap.available && !snap.linked) {
++        ac_connected = false; // the real link dropped
++        if (disconnect_event)
++            disconnect_event->Signal();
++    }
++    system.CoreTiming().ScheduleEvent(msToCycles(250) - cycles_late, poll_event);
++}
+ 
+ template <class Archive>
+ void Module::serialize(Archive& ar, const unsigned int) {
+diff --git a/src/core/hle/service/ac/ac.h b/src/core/hle/service/ac/ac.h
+index e305fd7..8112916 100644
+--- a/src/core/hle/service/ac/ac.h
++++ b/src/core/hle/service/ac/ac.h
+@@ -16,11 +16,17 @@ namespace Kernel {
+ class Event;
+ }
+ 
++namespace Core {
++struct TimingEventType;
++}
++
+ namespace Service::AC {
++class NetBridge;
++class NetSettings;
+ class Module final {
+ public:
+     explicit Module(Core::System& system_);
+-    ~Module() = default;
++    ~Module();
+ 
+     class Interface : public ServiceFramework<Interface> {
+     public:
+@@ -177,6 +183,11 @@ public:
+          */
+         void SetClientVersion(Kernel::HLERequestContext& ctx);
+ 
++        /// eternalos: ac:i ScanAPs (0x1D), SetInfraPriority (0x26), network-setting fields (0x401..0x46e)
++        void ScanAPs(Kernel::HLERequestContext& ctx);
++        void SetInfraPriority(Kernel::HLERequestContext& ctx);
++        void NetSettingCmd(Kernel::HLERequestContext& ctx);
++
+     protected:
+         std::shared_ptr<Module> ac;
+     };
+@@ -208,6 +219,14 @@ protected:
+     std::shared_ptr<Kernel::Event> disconnect_event;
+     std::shared_ptr<Kernel::Event> nintendo_zone_beacon_not_found_event;
+ 
++    // eternalos: link to the Linux system (sysbridge). Null-safe: without the daemon the stubs behave as before.
++    std::unique_ptr<NetBridge> net;
++    std::unique_ptr<NetSettings> netsettings;
++    bool connecting = false;
++    u32 connect_result_raw = 0;
++    void Poll(s64 cycles_late);
++    Core::TimingEventType* poll_event = nullptr;
++
+ private:
+     [[maybe_unused]]
+     Core::System& system;
+diff --git a/src/core/hle/service/ac/ac_i.cpp b/src/core/hle/service/ac/ac_i.cpp
+index dd252e4..155aa24 100644
+--- a/src/core/hle/service/ac/ac_i.cpp
++++ b/src/core/hle/service/ac/ac_i.cpp
+@@ -3,7 +3,9 @@
+ // Refer to the misc/licenses/gplv2.txt file included.
+ 
+ #include "common/archives.h"
++#include <vector>
+ #include "core/hle/service/ac/ac_i.h"
++#include "core/hle/service/ac/ac_net.h"
+ 
+ namespace Service::AC {
+ 
+@@ -22,8 +24,9 @@ AC_I::AC_I(std::shared_ptr<Module> ac) : Module::Interface(std::move(ac), "ac:i"
+         {0x000E, nullptr, "GetCurrentAPInfo"},
+         {0x0010, nullptr, "GetCurrentNZoneInfo"},
+         {0x0011, nullptr, "GetNZoneApNumService"},
+-        {0x001D, nullptr, "ScanAPs"},
++        {0x001D, &AC_I::ScanAPs, "ScanAPs"},
+         {0x0024, nullptr, "AddDenyApType"},
++        {0x0026, &AC_I::SetInfraPriority, "SetInfraPriority"},
+         {0x0027, &AC_I::GetInfraPriority, "GetInfraPriority"},
+         {0x002D, &AC_I::SetRequestEulaVersion, "SetRequestEulaVersion"},
+         {0x002F, &AC_I::GetNZoneBeaconNotFoundEvent, "GetNZoneBeaconNotFoundEvent"},
+@@ -35,6 +38,15 @@ AC_I::AC_I(std::shared_ptr<Module> ac) : Module::Interface(std::move(ac), "ac:i"
+         // clang-format on
+     };
+     RegisterHandlers(functions);
++
++    // eternalos: network-setting commands 0x401..0x406 and the generated Get/Set field pairs
++    std::vector<FunctionInfo> net;
++    for (u32 id : {0x401u, 0x402u, 0x403u, 0x404u, 0x406u})
++        net.emplace_back(id, &AC_I::NetSettingCmd, "NetworkSetting");
++    for (u32 id = 0x407; id <= 0x46e; ++id)
++        if (NetSettings::FindField(static_cast<u16>(id)))
++            net.emplace_back(id, &AC_I::NetSettingCmd, "NetworkSettingField");
++    RegisterHandlers(net.data(), net.size());
+ }
+ 
+ } // namespace Service::AC
+diff --git a/src/core/hle/service/ac/ac_net.cpp b/src/core/hle/service/ac/ac_net.cpp
+new file mode 100644
+index 0000000..b049983
+--- /dev/null
++++ b/src/core/hle/service/ac/ac_net.cpp
+@@ -0,0 +1,553 @@
++// eternalos: bridge between the 3DS AC (Internet) HLE services and the Linux system (sysbridge daemon).
++// Licensed under GPLv2 or any later version
++
++#include <algorithm>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <string_view>
++#ifdef __linux__
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++#endif
++#include "core/hle/service/ac/ac_net.h"
++
++namespace Service::AC {
++
++namespace {
++
++// ---- tiny JSON (enough for sysbridge's replies) ----
++struct J {
++    enum Type { Null, Bool, Num, Str, Arr, Obj } type = Null;
++    bool b = false;
++    double n = 0;
++    std::string s;
++    std::vector<J> a;
++    std::vector<std::pair<std::string, J>> o;
++
++    const J* Get(std::string_view k) const {
++        for (const auto& kv : o)
++            if (kv.first == k)
++                return &kv.second;
++        return nullptr;
++    }
++    std::string Text(std::string_view k, std::string def = {}) const {
++        const J* v = Get(k);
++        return v && v->type == Str ? v->s : def;
++    }
++    double Number(std::string_view k, double def = 0) const {
++        const J* v = Get(k);
++        return v && v->type == Num ? v->n : def;
++    }
++    bool Flag(std::string_view k, bool def = false) const {
++        const J* v = Get(k);
++        return v && v->type == Bool ? v->b : def;
++    }
++};
++
++class Parser {
++public:
++    explicit Parser(std::string_view t) : text(t) {}
++    bool Parse(J& out) {
++        return Value(out, 0) && (Ws(), pos == text.size());
++    }
++
++private:
++    std::string_view text;
++    size_t pos = 0;
++    void Ws() {
++        while (pos < text.size() && std::strchr(" \t\r\n", text[pos]))
++            ++pos;
++    }
++    bool Lit(std::string_view w) {
++        if (text.substr(pos, w.size()) != w)
++            return false;
++        pos += w.size();
++        return true;
++    }
++    bool String(std::string& out) {
++        if (pos >= text.size() || text[pos] != '"')
++            return false;
++        ++pos;
++        while (pos < text.size() && text[pos] != '"') {
++            char c = text[pos++];
++            if (c != '\\') {
++                out += c;
++                continue;
++            }
++            if (pos >= text.size())
++                return false;
++            char e = text[pos++];
++            switch (e) {
++            case 'n': out += '\n'; break;
++            case 't': out += '\t'; break;
++            case 'r': out += '\r'; break;
++            case 'b': out += '\b'; break;
++            case 'f': out += '\f'; break;
++            case 'u': {
++                if (pos + 4 > text.size())
++                    return false;
++                unsigned cp = static_cast<unsigned>(std::strtoul(std::string(text.substr(pos, 4)).c_str(), nullptr, 16));
++                pos += 4;
++                if (cp < 0x80) {
++                    out += static_cast<char>(cp);
++                } else if (cp < 0x800) {
++                    out += static_cast<char>(0xC0 | (cp >> 6));
++                    out += static_cast<char>(0x80 | (cp & 0x3F));
++                } else {
++                    out += static_cast<char>(0xE0 | (cp >> 12));
++                    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
++                    out += static_cast<char>(0x80 | (cp & 0x3F));
++                }
++                break;
++            }
++            default: out += e; // " \ /
++            }
++        }
++        if (pos >= text.size())
++            return false;
++        ++pos;
++        return true;
++    }
++    bool Value(J& v, int depth) {
++        if (depth > 16)
++            return false;
++        Ws();
++        if (pos >= text.size())
++            return false;
++        char c = text[pos];
++        if (c == '{') {
++            ++pos;
++            v.type = J::Obj;
++            Ws();
++            if (pos < text.size() && text[pos] == '}')
++                return ++pos, true;
++            while (true) {
++                Ws();
++                std::string k;
++                if (!String(k))
++                    return false;
++                Ws();
++                if (pos >= text.size() || text[pos++] != ':')
++                    return false;
++                J child;
++                if (!Value(child, depth + 1))
++                    return false;
++                v.o.emplace_back(std::move(k), std::move(child));
++                Ws();
++                if (pos < text.size() && text[pos] == ',') {
++                    ++pos;
++                    continue;
++                }
++                if (pos < text.size() && text[pos] == '}')
++                    return ++pos, true;
++                return false;
++            }
++        }
++        if (c == '[') {
++            ++pos;
++            v.type = J::Arr;
++            Ws();
++            if (pos < text.size() && text[pos] == ']')
++                return ++pos, true;
++            while (true) {
++                J child;
++                if (!Value(child, depth + 1))
++                    return false;
++                v.a.push_back(std::move(child));
++                Ws();
++                if (pos < text.size() && text[pos] == ',') {
++                    ++pos;
++                    continue;
++                }
++                if (pos < text.size() && text[pos] == ']')
++                    return ++pos, true;
++                return false;
++            }
++        }
++        if (c == '"') {
++            v.type = J::Str;
++            return String(v.s);
++        }
++        if (Lit("true")) {
++            v.type = J::Bool;
++            v.b = true;
++            return true;
++        }
++        if (Lit("false")) {
++            v.type = J::Bool;
++            return true;
++        }
++        if (Lit("null"))
++            return true;
++        char* end = nullptr;
++        std::string num(text.substr(pos, 32));
++        v.n = std::strtod(num.c_str(), &end);
++        if (end == num.c_str())
++            return false;
++        v.type = J::Num;
++        pos += static_cast<size_t>(end - num.c_str());
++        return true;
++    }
++};
++
++std::string Quote(std::string_view s) {
++    std::string out = "\"";
++    for (unsigned char c : s) {
++        if (c == '"' || c == '\\') {
++            out += '\\';
++            out += static_cast<char>(c);
++        } else if (c < 0x20) {
++            char buf[8];
++            std::snprintf(buf, sizeof(buf), "\\u%04x", c);
++            out += buf;
++        } else {
++            out += static_cast<char>(c);
++        }
++    }
++    return out + "\"";
++}
++
++/// One request/response over a fresh connection. nullopt if sysbridge is absent or misbehaves.
++/// On `ok:false` returns the object too (check Flag("ok")).
++std::optional<J> Request(const std::string& line, int timeout_ms) {
++#ifdef __linux__
++    const char* path = std::getenv("ETERNALOS_SYSBRIDGE");
++    sockaddr_un addr{};
++    addr.sun_family = AF_UNIX;
++    std::snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path ? path : "/run/sysbridge.sock");
++    int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++    if (fd < 0)
++        return std::nullopt;
++    timeval tv{timeout_ms / 1000, (timeout_ms % 1000) * 1000};
++    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
++    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
++    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
++        ::close(fd);
++        return std::nullopt;
++    }
++    std::string out = line + "\n";
++    size_t sent = 0;
++    while (sent < out.size()) {
++        ssize_t n = ::send(fd, out.data() + sent, out.size() - sent, MSG_NOSIGNAL);
++        if (n <= 0) {
++            ::close(fd);
++            return std::nullopt;
++        }
++        sent += static_cast<size_t>(n);
++    }
++    std::string in;
++    char buf[4096];
++    while (in.find('\n') == std::string::npos && in.size() < (1u << 20)) {
++        ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
++        if (n <= 0)
++            break;
++        in.append(buf, static_cast<size_t>(n));
++    }
++    ::close(fd);
++    J j;
++    if (in.find('\n') == std::string::npos || !Parser(in).Parse(j))
++        return std::nullopt;
++    return j;
++#else
++    return std::nullopt;
++#endif
++}
++
++std::optional<const J*> Ok(const std::optional<J>& r) {
++    if (!r || !r->Flag("ok"))
++        return std::nullopt;
++    const J* res = r->Get("result");
++    return res;
++}
++
++std::array<u8, 6> ParseMac(const std::string& s) {
++    std::array<u8, 6> m{};
++    unsigned v[6];
++    if (std::sscanf(s.c_str(), "%x:%x:%x:%x:%x:%x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6)
++        for (int i = 0; i < 6; ++i)
++            m[i] = static_cast<u8>(v[i]);
++    return m;
++}
++
++} // namespace
++
++// ---------------------------------------------------------------- NetBridge
++
++NetBridge::NetBridge() : worker([this] { Run(); }) {}
++
++NetBridge::~NetBridge() {
++    {
++        std::lock_guard lock(mutex);
++        stop = true;
++    }
++    cv.notify_all();
++    worker.join();
++}
++
++void NetBridge::Run() {
++    std::unique_lock lock(mutex);
++    while (!stop) {
++        int job = pending_slot;
++        pending_slot = -1;
++        lock.unlock();
++        if (job >= 0) {
++            std::string err = ConnectBlocking(job);
++            lock.lock();
++            running = false;
++            finished = err;
++            continue;
++        }
++        auto r = Request("{\"cmd\":\"wifi.status\"}", 1500);
++        WifiSnapshot s;
++        if (auto res = Ok(r); res && *res) {
++            s.available = true;
++            s.enabled = (*res)->Flag("enabled", true);
++            s.linked = (*res)->Flag("linked");
++            s.level = static_cast<int>((*res)->Number("level"));
++            s.slot = static_cast<int>((*res)->Number("slot"));
++        }
++        lock.lock();
++        snap = s;
++        cv.wait_for(lock, std::chrono::milliseconds(1000), [this] { return stop || pending_slot >= 0; });
++    }
++}
++
++WifiSnapshot NetBridge::Snapshot() const {
++    std::lock_guard lock(mutex);
++    return snap;
++}
++
++std::vector<ScanEntry> NetBridge::Scan() {
++    std::vector<ScanEntry> out;
++    auto res = Ok(Request("{\"cmd\":\"wifi.scan\"}", 3000));
++    if (!res || !*res)
++        return out;
++    const J* nets = (*res)->Get("networks");
++    if (!nets)
++        return out;
++    for (const J& n : nets->a) {
++        ScanEntry e;
++        e.ssid = n.Text("ssid");
++        e.bssid = ParseMac(n.Text("bssid"));
++        const double sig = n.Number("signal");
++        e.level = sig >= 67 ? 3 : sig >= 34 ? 2 : 1;
++        const std::string sec = n.Text("security");
++        if (sec == "wpa3")
++            continue; // the 3DS settings app has no way to express WPA3-only: not listed
++        e.security = sec == "open" ? 0 : sec == "wep" ? 1 : sec == "wpa" ? 4 : 5;
++        if (!e.ssid.empty() && e.ssid.size() <= 32)
++            out.push_back(std::move(e));
++    }
++    return out;
++}
++
++std::optional<SlotConfig> NetBridge::SlotGet(int slot) {
++    auto res = Ok(Request("{\"cmd\":\"wifi.slot_get\",\"slot\":" + std::to_string(slot) + "}", 4000));
++    if (!res || !*res)
++        return std::nullopt;
++    SlotConfig c;
++    c.configured = (*res)->Flag("configured");
++    c.ssid = (*res)->Text("ssid");
++    c.security = (*res)->Text("security", "open");
++    c.passphrase = (*res)->Text("passphrase");
++    return c;
++}
++
++bool NetBridge::SlotSet(int slot, const SlotConfig& c) {
++    auto r = Request("{\"cmd\":\"wifi.slot_set\",\"slot\":" + std::to_string(slot) + ",\"ssid\":" + Quote(c.ssid) +
++                         ",\"security\":" + Quote(c.security) + ",\"passphrase\":" + Quote(c.passphrase) + "}",
++                     8000);
++    return Ok(r).has_value();
++}
++
++void NetBridge::SlotDelete(int slot) {
++    Request("{\"cmd\":\"wifi.slot_delete\",\"slot\":" + std::to_string(slot) + "}", 4000);
++}
++
++std::string NetBridge::ConnectBlocking(int slot) {
++    std::string err = "not_found";
++    for (int s = slot > 0 ? slot : 1; s <= (slot > 0 ? slot : 3); ++s) {
++        auto g = SlotGet(s);
++        if (!g || !g->configured)
++            continue;
++        auto r = Request("{\"cmd\":\"wifi.connect\",\"slot\":" + std::to_string(s) + "}", 45000);
++        if (!r)
++            return "failed";
++        if (r->Flag("ok"))
++            return "";
++        err = r->Text("error", "failed");
++    }
++    return err;
++}
++
++void NetBridge::StartConnect(int slot) {
++    {
++        std::lock_guard lock(mutex);
++        pending_slot = slot;
++        running = true;
++        finished.reset();
++    }
++    cv.notify_all();
++}
++
++std::optional<std::string> NetBridge::PollConnect() {
++    std::lock_guard lock(mutex);
++    auto r = finished;
++    finished.reset();
++    return r;
++}
++
++// ---------------------------------------------------------------- NetSettings
++
++namespace {
++// get id, kind (0 u32 / 1 buffer), size. Generated from System Settings' ac:i client library
++// (every Get is id N, its Set is N+1).
++constexpr NetSettings::Field kFields[] = {
++#include "core/hle/service/ac/ac_net_fields.inc"
++};
++constexpr u16 kEnable = 0x40b, kSsid = 0x40f, kSsidLen = 0x411, kSecMode = 0x413, kPass = 0x415;
++constexpr u16 kDhcp = 0x447, kAutoDns = 0x449;
++} // namespace
++
++const NetSettings::Field* NetSettings::FindField(u16 id) {
++    for (const auto& f : kFields)
++        if (f.get_id == id || f.get_id + 1 == id)
++            return &f;
++    return nullptr;
++}
++
++NetSettings::Values NetSettings::Defaults() {
++    Values v;
++    for (const auto& f : kFields)
++        v[f.get_id] = std::vector<u8>(f.kind ? f.size : 4, 0);
++    const u32 one = 1;
++    std::memcpy(v[kDhcp].data(), &one, 4);
++    std::memcpy(v[kAutoDns].data(), &one, 4);
++    return v;
++}
++
++NetSettings::NetSettings() : work(Defaults()) {
++    for (auto& s : slots)
++        s = Defaults();
++}
++
++u32 NetSettings::GetU32(u16 id) const {
++    u32 v = 0;
++    if (auto it = work.find(id); it != work.end())
++        std::memcpy(&v, it->second.data(), 4);
++    return v;
++}
++
++std::vector<u8> NetSettings::GetBuf(u16 id, u16 size) const {
++    std::vector<u8> v(size, 0);
++    if (auto it = work.find(id); it != work.end())
++        std::memcpy(v.data(), it->second.data(), std::min<size_t>(size, it->second.size()));
++    return v;
++}
++
++void NetSettings::SetU32(u16 id, u32 v) {
++    std::memcpy(work[id].data(), &v, 4);
++}
++
++void NetSettings::SetBuf(u16 id, const std::vector<u8>& v, u16 size) {
++    auto& dst = work[id];
++    dst.assign(size, 0);
++    std::memcpy(dst.data(), v.data(), std::min<size_t>(size, v.size()));
++}
++
++int SecurityModeFromName(const std::string& name) {
++    return name == "open" ? 0 : name == "wep" ? 3 : name == "wpa" ? 6 : 7;
++}
++
++std::string SecurityNameFromMode(u32 mode) {
++    return mode == 0 ? "open" : mode <= 3 ? "wep" : (mode == 4 || mode == 6) ? "wpa" : "wpa2";
++}
++
++namespace {
++std::string CStr(const std::vector<u8>& v, size_t max) {
++    size_t n = 0;
++    while (n < v.size() && n < max && v[n])
++        ++n;
++    return std::string(reinterpret_cast<const char*>(v.data()), n);
++}
++void PutU32(std::vector<u8>& v, u32 x) {
++    std::memcpy(v.data(), &x, 4);
++}
++} // namespace
++
++void NetSettings::Load(int slot, NetBridge* bridge) {
++    if (slot < 0 || slot > 2)
++        return;
++    if (bridge) {
++        if (auto c = bridge->SlotGet(slot + 1)) {
++            Values v = Defaults();
++            if (c->configured) {
++                PutU32(v[kEnable], 1);
++                PutU32(v[kSsidLen], static_cast<u32>(std::min<size_t>(c->ssid.size(), 32)));
++                std::memcpy(v[kSsid].data(), c->ssid.data(), std::min<size_t>(c->ssid.size(), 32));
++                PutU32(v[kSecMode], static_cast<u32>(SecurityModeFromName(c->security)));
++                std::memcpy(v[kPass].data(), c->passphrase.data(), std::min<size_t>(c->passphrase.size(), 0x3f));
++            }
++            slots[slot] = std::move(v);
++        }
++    }
++    work = slots[slot];
++}
++
++void NetSettings::Update(int slot) {
++    if (slot < 0 || slot > 2)
++        return;
++    slots[slot] = work;
++    dirty[slot] = true;
++    removed[slot] = false;
++}
++
++void NetSettings::Remove(int slot) {
++    if (slot < 0 || slot > 2)
++        return;
++    slots[slot] = Defaults();
++    dirty[slot] = false;
++    removed[slot] = true;
++}
++
++void NetSettings::Initialize(int slot) {
++    if (slot < 0 || slot > 2)
++        return;
++    work = Defaults();
++    slots[slot] = work;
++}
++
++void NetSettings::Flush(NetBridge* bridge) {
++    for (int i = 0; i < 3; ++i) {
++        if (removed[i]) {
++            if (bridge)
++                bridge->SlotDelete(i + 1);
++            removed[i] = false;
++        }
++        if (dirty[i]) {
++            const Values& v = slots[i];
++            u32 len = 0, enable = 0, mode = 0;
++            std::memcpy(&enable, v.at(kEnable).data(), 4);
++            std::memcpy(&len, v.at(kSsidLen).data(), 4);
++            std::memcpy(&mode, v.at(kSecMode).data(), 4);
++            if (bridge) {
++                if (enable && len > 0 && len <= 32) {
++                    SlotConfig c;
++                    c.configured = true;
++                    c.ssid = CStr(v.at(kSsid), len);
++                    c.security = SecurityNameFromMode(mode);
++                    c.passphrase = CStr(v.at(kPass), 0x40);
++                    bridge->SlotSet(i + 1, c);
++                } else {
++                    bridge->SlotDelete(i + 1);
++                }
++            }
++            dirty[i] = false;
++        }
++    }
++}
++
++} // namespace Service::AC
+diff --git a/src/core/hle/service/ac/ac_net.h b/src/core/hle/service/ac/ac_net.h
+new file mode 100644
+index 0000000..4851f5d
+--- /dev/null
++++ b/src/core/hle/service/ac/ac_net.h
+@@ -0,0 +1,105 @@
++// eternalos: bridge between the 3DS AC (Internet) HLE services and the Linux system (sysbridge daemon).
++// Licensed under GPLv2 or any later version
++
++#pragma once
++
++#include <array>
++#include <condition_variable>
++#include <map>
++#include <mutex>
++#include <optional>
++#include <string>
++#include <thread>
++#include <vector>
++#include "common/common_types.h"
++
++namespace Service::AC {
++
++struct WifiSnapshot {
++    bool available = false; ///< sysbridge answered recently; when false the HLE keeps its stub behaviour
++    bool enabled = true;    ///< wireless switch (rfkill)
++    bool linked = false;
++    int level = 0;          ///< 0..3 as the shared page's wifi_link_level
++    int slot = 0;           ///< 1..3 when the link is one of our saved connections
++};
++
++struct ScanEntry {
++    std::string ssid;
++    std::array<u8, 6> bssid{};
++    int level = 0;    ///< 0..3
++    int security = 0; ///< scan encoding: 0 open, 1 WEP, 2 WPA-TKIP, 3 WPA2-TKIP, 4 WPA-AES, 5 WPA2-AES
++};
++
++struct SlotConfig {
++    bool configured = false;
++    std::string ssid;
++    std::string security; ///< open | wep | wpa | wpa2
++    std::string passphrase;
++};
++
++/// Talks to sysbridge over its Unix socket (line-JSON). All calls are safe from any thread.
++class NetBridge {
++public:
++    NetBridge();
++    ~NetBridge();
++
++    WifiSnapshot Snapshot() const;
++    std::vector<ScanEntry> Scan();
++    std::optional<SlotConfig> SlotGet(int slot);
++    bool SlotSet(int slot, const SlotConfig& cfg);
++    void SlotDelete(int slot);
++
++    /// Start joining `slot` (1..3), or the first configured slot when 0. Runs on the worker thread.
++    void StartConnect(int slot);
++    /// Empty optional while running/idle; once finished the error code ("" = success) exactly once.
++    std::optional<std::string> PollConnect();
++
++private:
++    void Run();
++    std::string ConnectBlocking(int slot);
++
++    mutable std::mutex mutex;
++    std::condition_variable cv;
++    bool stop = false;
++    int pending_slot = -1;
++    bool running = false;
++    std::optional<std::string> finished;
++    WifiSnapshot snap;
++    std::thread worker;
++};
++
++/// The 3 network-setting slots System Settings edits through ac:i (generic Get/Set field store).
++class NetSettings {
++public:
++    NetSettings();
++    /// Handles commands 0x401..0x46e. Returns false if `id` is not a field command.
++    struct Field {
++        u16 get_id;
++        u8 kind; ///< 0 = u32, 1 = buffer
++        u16 size;
++    };
++    static const Field* FindField(u16 id); ///< by get id or set id (get id + 1)
++
++    void Load(int slot, NetBridge* bridge);
++    void Update(int slot);
++    void Remove(int slot);
++    void Initialize(int slot);
++    void Flush(NetBridge* bridge);
++
++    u32 GetU32(u16 get_id) const;
++    std::vector<u8> GetBuf(u16 get_id, u16 size) const;
++    void SetU32(u16 get_id, u32 v);
++    void SetBuf(u16 get_id, const std::vector<u8>& v, u16 size);
++
++private:
++    using Values = std::map<u16, std::vector<u8>>;
++    static Values Defaults();
++    Values work;
++    std::array<Values, 3> slots;
++    std::array<bool, 3> dirty{}, removed{};
++};
++
++int SecurityModeFromName(const std::string& name);
++std::string SecurityNameFromMode(u32 mode);
++
++} // namespace Service::AC
+diff --git a/src/core/hle/service/ac/ac_net_fields.inc b/src/core/hle/service/ac/ac_net_fields.inc
+new file mode 100644
+index 0000000..06c933a
+--- /dev/null
++++ b/src/core/hle/service/ac/ac_net_fields.inc
+@@ -0,0 +1,53 @@
++// eternalos: generated list of ac:i network-setting fields: {get command id, kind (0 u32, 1 buffer), size}
++    {0x407, 0, 0x4},
++    {0x409, 0, 0x4},
++    {0x40b, 0, 0x4},
++    {0x40d, 0, 0x4},
++    {0x40f, 1, 0x20},
++    {0x411, 0, 0x4},
++    {0x413, 0, 0x4},
++    {0x415, 1, 0x40},
++    {0x417, 1, 0x40},
++    {0x419, 0, 0x4},
++    {0x41b, 0, 0x4},
++    {0x41d, 0, 0x4},
++    {0x41f, 1, 0x20},
++    {0x421, 0, 0x4},
++    {0x423, 0, 0x4},
++    {0x425, 1, 0x40},
++    {0x427, 1, 0x40},
++    {0x429, 1, 0x20},
++    {0x42b, 0, 0x4},
++    {0x42d, 0, 0x4},
++    {0x42f, 1, 0x40},
++    {0x431, 1, 0x40},
++    {0x433, 1, 0x20},
++    {0x435, 0, 0x4},
++    {0x437, 0, 0x4},
++    {0x439, 1, 0x40},
++    {0x43b, 1, 0x40},
++    {0x43d, 1, 0x20},
++    {0x43f, 0, 0x4},
++    {0x441, 0, 0x4},
++    {0x443, 1, 0x40},
++    {0x445, 1, 0x40},
++    {0x447, 0, 0x4},
++    {0x449, 0, 0x4},
++    {0x44b, 1, 0x4},
++    {0x44d, 1, 0x4},
++    {0x44f, 1, 0x4},
++    {0x451, 1, 0x4},
++    {0x453, 1, 0x4},
++    {0x455, 0, 0x4},
++    {0x457, 1, 0x4},
++    {0x459, 1, 0x6},
++    {0x45b, 0, 0x4},
++    {0x45d, 0, 0x4},
++    {0x45f, 0, 0x4},
++    {0x461, 0, 0x4},
++    {0x463, 0, 0x4},
++    {0x465, 1, 0x64},
++    {0x467, 1, 0x20},
++    {0x469, 1, 0x20},
++    {0x46b, 0, 0x4},
++    {0x46d, 0, 0x4},

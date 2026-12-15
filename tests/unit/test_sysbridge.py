@@ -37,6 +37,18 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(json.loads(self.c.f.readline())["error"], "bad_request")
         self.assertTrue(self.c.call(id=3, cmd="ping")["ok"])
 
+    def test_scan_uses_cache_unless_fresh(self):
+        self.assertEqual(len(self.c.call(id=1, cmd="wifi.scan")["result"]["networks"]), 3)  # no cache yet: live
+        self.wifi.nets.pop("Sae3")
+        self.assertEqual(len(self.c.call(id=2, cmd="wifi.scan", fresh=True)["result"]["networks"]), 2)
+        self.wifi.nets["New"] = {"security": "open", "signal": 50}
+        self.assertEqual(len(self.c.call(id=3, cmd="wifi.scan")["result"]["networks"]), 2)  # cached, New not seen yet
+        self.assertEqual(len(self.c.call(id=4, cmd="wifi.scan", fresh=True)["result"]["networks"]), 3)
+
+    def test_status_reports_connected_slot(self):
+        self.slot(2, "CoffeeOpen", "open"); self.c.call(id=1, cmd="wifi.connect", slot=2)
+        self.assertEqual(self.c.call(id=2, cmd="wifi.status")["result"]["slot"], 2)
+
     def test_scan_lists_networks(self):
         r = self.c.call(id=1, cmd="wifi.scan")["result"]["networks"]
         self.assertEqual({n["ssid"] for n in r}, set(NETS))
