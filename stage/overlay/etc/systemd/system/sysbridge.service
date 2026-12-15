@@ -1,0 +1,12 @@
+[Unit]
+Description=eternalos sysbridge (3DS HLE services <-> Linux system)
+After=dbus.service NetworkManager.service
+Before=kiosk.service
+
+[Service]
+ExecStart=/opt/eternalos/sysbridge/sysbridge.py --socket /run/sysbridge.sock
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

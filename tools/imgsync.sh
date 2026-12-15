@@ -1,0 +1,29 @@
+#!/bin/bash
+# Layer the hookups onto the already-primed image IN PLACE (a fresh build.sh would lose the hand-primed HOME state).
+#   imgsync.sh [--pkgs] [--azahar BIN]    --pkgs: apt-install runtime packages once (needs host network); BIN: replace /opt/azahar/usr/bin/azahar
+# Always: copies stage/overlay, sysbridge/, tests/guest/ into the image. Backup of the pre-hookups image: out/eternalos.base.img.
+set -euo pipefail
+R=${R:-/mnt/build/eternalos}; HERE=$(cd "$(dirname "$0")/.." && pwd); IMG=$R/out/eternalos.img; MNT=$R/mnt
+PKGS=0; AZ=
+while [ $# -gt 0 ]; do case $1 in --pkgs) PKGS=1;; --azahar) AZ=$2; shift;; esac; shift; done
+mkdir -p $MNT
+LOOP=$(sudo losetup -fP --show $IMG)
+cleanup() { for d in dev proc sys; do mountpoint -q $MNT/$d && sudo umount $MNT/$d || true; done  # never -l, never recursive on host paths
+  mountpoint -q $MNT && sudo umount $MNT; sudo losetup -d $LOOP; }
+trap cleanup EXIT
+sudo mount ${LOOP}p2 $MNT
+if [ $PKGS = 1 ]; then
+  for d in dev proc sys; do sudo mount --bind /$d $MNT/$d; sudo mount --make-rslave $MNT/$d; done
+  sudo rm -f $MNT/etc/resolv.conf; sudo cp -L /etc/resolv.conf $MNT/etc/resolv.conf
+  sudo chroot $MNT bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y --no-install-recommends python3 network-manager wpasupplicant iw rfkill hostapd dnsmasq-base >/dev/null && apt-get clean && find /var/lib/apt/lists -mindepth 1 -delete'
+  sudo chroot $MNT bash -c 'systemctl enable NetworkManager.service; systemctl mask ModemManager.service NetworkManager-wait-online.service hostapd.service'
+  sudo bash -c ": > $MNT/etc/resolv.conf"
+fi
+sudo cp -a $HERE/stage/overlay/. $MNT/
+sudo mkdir -p $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/tests
+sudo find $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/tests -mindepth 1 -delete
+sudo cp -a $HERE/sysbridge/. $MNT/opt/eternalos/sysbridge/ && sudo cp -a $HERE/tests/guest/. $MNT/opt/eternalos/tests/
+sudo chmod +x $MNT/opt/eternalos/sysbridge/sysbridge.py; sudo chmod +x $MNT/opt/eternalos/tests/*.sh 2>/dev/null || true
+sudo chroot $MNT systemctl enable sysbridge.service >/dev/null 2>&1 || true
+[ -z "$AZ" ] || { sudo install -m755 "$AZ" $MNT/opt/azahar/usr/bin/azahar; }
+sync; echo imgsync done; df -h $MNT | tail -1
