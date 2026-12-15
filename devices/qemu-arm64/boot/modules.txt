@@ -1,0 +1,10 @@
+# kernel modules the initramfs loads to reach the disks (everything else loads from the devpack after switch_root)
+virtio_pci
+virtio_blk
+loop
+squashfs
+vfat
+nls_cp437
+nls_ascii
+ext4
+overlay

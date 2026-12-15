@@ -1,0 +1,3 @@
+# shared image: root is mounted read-only by the initramfs (squashfs, slot a or b); /var and /home are bind mounts of /data/{var,home}
+# (initramfs); /etc is an overlay (device layer over the image, tmpfs upper). Only the volatile mounts are listed here.
+tmpfs /tmp tmpfs defaults,nosuid,nodev,size=256m 0 0
