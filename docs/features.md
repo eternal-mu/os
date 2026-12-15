@@ -12,7 +12,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 ## Devices
 | Device | Role | Status |
 |---|---|---|
-| RG DS (RK3568, Mali-G52) | First real target; goal is full integration, not speed | Waiting on ROCKNIX microSD flash, then SSH bring-up. GPU: use Azahar's Vulkan renderer (PanVK, GLES 3.1 Panfrost can't); on-device `vulkaninfo` check pending, `docs/gpu.md` |
+| RG DS (RK3568, Mali-G52) | First real target; goal is full integration, not speed | **HOME Menu runs on both screens on ROCKNIX (microSD), 2026-12-15**: top DSI-2, bottom DSI-1, HOME in ~18.5 s from Azahar start, the test game boots (~60 fps on dialogs, ~45 in an intro scene). Vulkan only via the libmali blob (PanVK is 1.0, Azahar needs 1.1; GL fails). Virtual pad and touch reach HOME; real buttons and finger untested. `devices/rgds.md`, `docs/gpu.md` |
 | QEMU VM | Day-to-day development and the integration suite | Boots to HOME in about 19 s |
 | RG Vita | Test device only | Not probed |
 | Retroid Pocket Duo | Later target (LineageOS kernel source as reference) | Research done |

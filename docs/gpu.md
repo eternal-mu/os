@@ -5,7 +5,7 @@ Mesa: main `57b1d9a` (27.0.0-devel) and latest tag `mesa-26.3.2`. ROCKNIX `distr
 
 ## Verdict
 
-**Use the Vulkan renderer. Expected to work on PanVK today; one on-device `vulkaninfo` run (recipe in `tools/gpu/README.md`) turns that from "on paper" into proof. The OpenGL ES renderer is a dead end on Panfrost.**
+**Use the Vulkan renderer on the libmali blob. Measured on the RG DS (section 6): libmali Vulkan 1.3 runs Azahar's HOME Menu and a game; PanVK on this GPU is Vulkan 1.0 and Azahar refuses it; Panfrost GL cannot create Azahar's context. The text below this box is the pre-device research; where it expected PanVK to work, section 6 overrides it.**
 
 1. Azahar's Vulkan path hard-requires only Vulkan 1.1 and a graphics queue (plus swapchain). PanVK on Bifrost v7 reports Vulkan 1.3, so every hard requirement is met. Every other extension and feature Azahar asks for is optional and degrades quietly (table 1).
 2. Azahar's GL path hard-requires GLES 3.2 (or GL 4.3) and compiles geometry shaders. Panfrost stops at GLES 3.1 and has no geometry or tessellation shaders (table 3). Faking the version (`MESA_GLES_VERSION_OVERRIDE`) would only move the failure to shader compile. Not worth patching.
@@ -67,6 +67,18 @@ If PanVK fails on the device, the fallback is the `libmali` blob (Android's Azah
 | Public reports of Azahar speed/compat on RG DS / RK3566: none found (web search 2026-12-15, two queries). A third-party page claims Azahar needs Vulkan 1.3; the code says 1.1 | web search; `vk_platform.h:22` |
 
 So the answer to "does a handheld distro run it" is yes by packaging, but which renderer on which GPU driver actually works on the RG DS is not documented anywhere I could reach; I only read build config, not runtime reports.
+
+## 6. Measured on the RG DS (2026-12-15, ROCKNIX 20261201, kernel 7.3.5)
+
+| Driver | Result |
+|---|---|
+| libmali (blob g29p1, ROCKNIX default) | `vulkaninfo`: Vulkan 1.3.303, `Mali-G52`, conformance 1.4.1.0, `VK_KHR_swapchain`, `VK_KHR_wayland_surface`. Azahar renders HOME on both screens and a game. |
+| PanVK (Mesa 26.2.4, `PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1`) | `apiVersion 1.0.354`, `panvk`, non-conformant. Azahar: `std::runtime_error: Vulkan 1.1 is required, but only 1.0 is supported by device!`. **Dead end on Bifrost v7 until Mesa exposes 1.1 there** (table 1 claimed 1.3: wrong for this Mesa). |
+| Panfrost GL (`graphics_api=1`) | `QEGLPlatformContext: Failed to create context: 3009`, segfault. Dead end, as predicted. |
+
+libmali against table 1 (optional items): present `image_format_list`, `create_renderpass2`, `depth_stencil_resolve`, `external_memory_host`, `timeline_semaphore`, `extended_dynamic_state` (1, 2, 3), `custom_border_color`, `index_type_uint8`, `pipeline_creation_cache_control`, `robustness2` (`nullDescriptor` true); core `geometryShader`, `logicOp`, `sampleRateShading`, `samplerAnisotropy` true. **Absent:** `shader_stencil_export`, `fragment_shader_interlock`, `fragment_shader_barycentric`, `shaderClipDistance`, `shaderStorageImageMultisample` (Azahar degrades quietly; no visible fault in HOME or the game).
+Speed (presented frames per second, Wayland commits, 1x resolution, libmali): HOME and dialog screens 59-61; the test game's intro cut scene 44.8 average, 24 minimum. HOME in about 18.5 s from Azahar start.
+Shipping consequence: libmali is the only working userspace here, and it is proprietary (EULA `LES-PRE-20769`): ds-os on the RG DS must keep ROCKNIX's blob (or the user installs it) until PanVK reaches 1.1.
 
 ## 5. Open items (need the device)
 

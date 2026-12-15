@@ -43,3 +43,32 @@ Cause is in "Q1" below. After the wedge: `fastboot getvar`/`reboot`, a host USB 
 
 ## Tools (this branch)
 `tools/probe/fdtdump.py` (DTB to text, no dtc needed), `tools/probe/aarch64_xref.py` (string xrefs in `llvm-objdump -d` of the U-Boot blob), `tools/probe/unwedge.py` (feeds zeros to a stuck fastboot gadget; did not help here). U-Boot env/relevant lines: `devices/rgds-uboot-env.txt`.
+
+## ROCKNIX on microSD, bring-up to 3DS HOME (2026-12-15, `eternalos-rgds-bringup`)
+Device runs ROCKNIX 20261201 (kernel 7.3.5, mainline-based) from the microSD; Android on eMMC untouched. Access `ssh rgds-rocknix` (USB net gadget). All scripts are in `devices/rgds/` (run on the device unless noted).
+
+| Step | Result |
+|---|---|
+| GPU, libmali (ROCKNIX default) | works: Vulkan 1.3.303 "Mali-G52" (Arm blob g29p1), see `docs/gpu.md` section 6 |
+| GPU, PanVK (Mesa 26.2.4) | **no**: reports Vulkan 1.0.354; Azahar aborts "Vulkan 1.1 is required, but only 1.0 is supported by device!" |
+| GPU, Panfrost GL (graphics_api=1) | **no**: Azahar `QEGLPlatformContext: Failed to create context: 3009`, then segfault |
+| System files + HOME Menu | works: the primed Azahar state from the VM image (nand with the decrypted firmware titles, sdmc, sysdata, first-run setup already done) copied by `provision.sh`; no network, no wizard |
+| HOME on both screens | works: top screen on DSI-2, bottom on DSI-1, 640x480 each, via sway rules in `azahar-home.sh`. Shots (private, off-repo): `/mnt/build/eternalos/shots/rgds-home-*.png` |
+| Launch to HOME | 18.3 / 18.6 / 18.9 s (Azahar start to first bottom-screen frame, `measure-home.sh`, warm cache); device reboot to ssh answering about 35 s |
+| Buttons reach HOME | works with a virtual pad that carries the InputPlumber DualSense's GUID (`padtap.py`; Azahar profile 1, A = joystick button 1, D-pad = hat): cursor moves, A presses. The physical buttons and InputPlumber were not pressed (nobody at the device) |
+| Touch reaches HOME | works with a virtual GT911-named touchscreen (`touchtap.py`): a tap on the wrench icon of the bottom screen selects it. A finger on the real panel was not tested |
+| The test game (60 s) | boots from a file path to its first-run screens and intro; presented frames per second (Wayland `commit` count, `WAYLAND_DEBUG`): 59-61 on the dialog screens, **44.8 average, 24 minimum** during the intro cut scene (1x resolution, libmali Vulkan). PanVK and GL: cannot start Azahar, so no numbers |
+
+### Screens and touch (on hardware)
+- **Top = DSI-2, bottom = DSI-1** (640x480, `normal` transform on both; ROCKNIX sets none). From the device tree: DRM DSI-1 = `dsi@fe060000` = DT `panel0` (`anbernic,rg-ds-display-bottom`, `backlight0`), DSI-2 = `dsi@fe070000` = `panel1` (`...-top`, `backlight1`). It fits ROCKNIX: EmulationStation draws on DSI-2, windows titled "Secondary" go to DSI-1, DSI-1 is powered off outside dual-screen apps. `devices/rgds.screens.toml` was the other way round and is fixed.
+- **Touch:** both GT911s are named `Goodix Capacitive TouchScreen`, ids `1046:911`, one sway identifier. They differ by path: `platform-fe5e0000.i2c` (i2c5, `/dev/input/event3`) is the bottom panel's, `platform-fe5c0000.i2c` (i2c3, `event2`, inverted x/y in the DT, handled by the kernel) is the top's. The old guess `gt9xx-0/-1` does not exist here. ROCKNIX's `touchcontrol` quirk puts each into one half of the layout via `LIBINPUT_CALIBRATION_MATRIX` (i2c3: `0.5 0 0 0 1 0`, i2c5: `0.5 0 0.5 0 1 0`), which is correct only with DSI-2 at x=0 and DSI-1 at x=640 (our layout). A name-based `map_to_output` cannot tell them apart. ROCKNIX's `sway-touch.service` fails on this device (two identifiers in one `swaymsg` call); harmless.
+- The assignment is from the DT and ROCKNIX's own rules, not from a person watching the panels or tapping them; the first on-device look should confirm it (a tap on the lower panel must move the HOME cursor).
+
+### Fixes and gotchas (all in `devices/rgds/azahar-home.sh`)
+1. Fresh SD has no `/storage/.local/share`; `start_azahar.sh`'s `ln` then fails, Azahar makes a private empty user dir and finds no nand. `mkdir -p` first (and delete that stray dir if it exists: nand directory is `/storage/.local/share/azahar`, a link to `/storage/.config/azahar`).
+2. EmulationStation (`essway`) is a second fullscreen window on the top output and reads every pad: it popped over Azahar when pad events arrived. The script stops `essway` for the run and starts it again.
+3. Placement: sway `for_window` rules (top window `Azahar <ver> [| game]` to workspace 1 = DSI-2; `Azahar` / `... | Secondary Window` to workspace 2 = DSI-1; fullscreen), plus `output DSI-1 power on`.
+4. libmali's Wayland WSI hands Azahar an empty surface-format list at about 1 launch in 4 (`vk::SurfaceFormatKHR` vector assert, abort within 2 s of start); a relaunch works, the script retries up to 4 times. Polling `grim` in a tight loop during startup made it more likely.
+5. Two Azahars at once (3.0 GB RAM, about 0.9 GB each) trigger the OOM killer; kill by PID before relaunching.
+6. Switching GPU userspace: `gpudriver panfrost|libmali` then reboot (it swaps kernel modules and masks the other Vulkan ICD). Left on `libmali`, the ROCKNIX default. PanVK needs `PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1`.
+7. Audio: master volume set to 0 at the start (`amixer sset Master 0`); the screens were blanked at the end.
