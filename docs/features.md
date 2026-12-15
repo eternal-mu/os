@@ -15,7 +15,8 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 | RG DS (RK3568, Mali-G52) | First real target; goal is full integration, not speed | Waiting on ROCKNIX microSD flash, then SSH bring-up. GPU: use Azahar's Vulkan renderer (PanVK, GLES 3.1 Panfrost can't); on-device `vulkaninfo` check pending, `docs/gpu.md` |
 | QEMU VM | Day-to-day development and the integration suite | Boots to HOME in about 19 s |
 | RG Vita | Test device only | Not probed |
-| Retroid Pocket Duo | Later target (LineageOS kernel source as reference) | Research done |
+| Retroid Pocket Duo | Primary target | OS base researched (`docs/os-base.md`): Debian userland on the donor kernel and OpenABL boot used by Armada/ROCKNIX; stripped LineageOS is the runner-up. Needs device checks |
+| AYN Thor (SM8550), Anbernic RG DDS (Snapdragon G2 Gen 2, SM7675) | Later targets | Same Qualcomm image path as the Duo; DDS support still a ROCKNIX PR (`docs/os-base.md`) |
 
 ## Features
 | Feature | Status | Notes |
@@ -30,6 +31,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 | Quick overlay: hotkey pauses and shows live settings; off by default, enabled in the settings app; looks native to the OS under it | Planned, after the RG DS boots to HOME | |
 | OTA updates (below) | Planned, with the settings app | |
 | Web installer (below) | Prototype: site, loader and protocol proven without a device (`installer/`, `docs/installer.md`); device run pending | |
+| OS base: Debian + donor kernel via OpenABL (Qualcomm), per-SoC image split (Rockchip RG DS separate) | Researched, device checks pending | `docs/os-base.md` |
 | DSi and DS modes | Later | Share sysbridge and the settings app |
 
 ## OTA updates
