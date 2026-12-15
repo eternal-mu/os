@@ -19,7 +19,8 @@ by the browser (`SUBSYSTEM=="usb", ATTR{idVendor}=="18d1|1209", MODE="0666"`).
 - Host test build (x86_64, static): `gcc -O2 -static -o build/eternalos-loader-x86_64 installer/loader/eternalos-loader.c -lpthread`
 - RG DS boot image: `bash installer/loader/image/build.sh` (needs clang+lld, the Android NDK, curl, xz,
   bison, flex, bc; downloads the mainline 7.0 kernel into `$WORK`, default `/mnt/build/eternalos-installer-test`). Output
-  `installer/build/rgds-loader.img` (+ `.config`). Kernel options: `loader/image/kernel.fragment`. It fails over 8 MiB, the
+  `installer/build/rgds-loader.img` (+ `.config`): built 2026-12-15, **2,570,240 bytes** (kernel 2.50 MB gz, dtb 70 KB, loader 263 KB static arm64; under the 4 MB proven size).
+  Built, not booted: nothing here has run on an RG DS. Kernel options: `loader/image/kernel.fragment`. It fails over 8 MiB, the
   budget under the RG DS download stall (`devices/rgds.md`).
 
 ## Tests

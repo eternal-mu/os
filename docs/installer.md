@@ -33,6 +33,10 @@ Code in `installer/` (README there). Proven without a device by `installer/test/
 device controller (`dummy_hcd`) in a QEMU guest, driven by the page's own modules over the `usb` package's WebUSB API.
 **[dev-less]** means proven only against the virtual controller, not on hardware.
 - Loader: configfs gadget + FunctionFS, one vendor interface (`FF/44/53`), bulk in/out. **[dev-less]**
+- RG DS loader image: mainline 7.0 tinyconfig kernel + DWC3 gadget + FunctionFS + dw_mmc + RK817 + the loader as built-in
+  initramfs, Android boot header v2: **2,570,240 bytes**, built once, **never booted**. Open: whether the locked U-Boot takes
+  the dtb from the header-v2 `dtb` field or wants an RSCE resource in `second` (Rockchip BSP style); the SD is assumed to be
+  `mmcblk1` via the DT alias.
 - Chunk protocol (`installer/PROTOCOL.md`): CRC32 per message, 256 KiB chunks, bad chunk retried, per-entry readback
   CRC, resume from the loader's committed counts. **[dev-less]**
 - Windows: MS OS **1.0** descriptors (string `0xEE` = `MSFT100`, vendor code `0xCD`, compat ID `WINUSB`) are served and
