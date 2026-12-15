@@ -2,6 +2,8 @@ import json, os, socket, sys, tempfile, threading, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge"))
 from backends import FakeWifi, NMWifi, WifiError, link_level, parse_security, _split_t  # noqa: E402
 from sysbridge import Bridge, make_server  # noqa: E402
+from hw import Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery, battery_level, load_profile  # noqa: E402
+from store import Store  # noqa: E402
 
 NETS = {"HomeWPA2": {"security": "wpa2", "signal": 80, "psk": "correct horse"},
         "CoffeeOpen": {"security": "open", "signal": 40},
@@ -29,7 +31,7 @@ class ServerTest(unittest.TestCase):
         self.srv.shutdown(); self.srv.server_close()
 
     def test_ping_and_unknown(self):
-        self.assertEqual(self.c.call(id=1, cmd="ping"), {"id": 1, "ok": True, "result": {"pong": True}})
+        self.assertEqual(self.c.call(id=1, cmd="ping"), {"v": 1, "id": 1, "ok": True, "result": {"pong": True}})
         self.assertEqual(self.c.call(id=2, cmd="nope")["error"], "unknown_cmd")
 
     def test_bad_json_keeps_connection(self):
@@ -103,8 +105,8 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual((link_level(False, True, 90), link_level(True, False, 90)), (0, 0))
 
     def test_security_parse(self):
-        self.assertEqual([parse_security(x) for x in ("", "--", "WPA2", "WPA1 WPA2", "SAE", "WPA2 SAE", "WEP")],
-                         ["open", "open", "wpa2", "wpa2", "wpa3", "wpa2+wpa3", "wep"])
+        self.assertEqual([parse_security(x) for x in ("", "--", "WPA2", "WPA1 WPA2", "SAE", "WPA2 SAE", "WEP", "WPA3", "WPA2 WPA3", "WPA1")],
+                         ["open", "open", "wpa2", "wpa2", "wpa3", "wpa2+wpa3", "wep", "wpa3", "wpa2+wpa3", "wpa"])
 
     def test_split_escaped_colons(self):
         self.assertEqual(_split_t(r"My\:Net:AA\:BB\:CC:55:WPA2"), ["My:Net", "AA:BB:CC", "55", "WPA2"])
@@ -183,6 +185,145 @@ class NMTest(unittest.TestCase):
     def test_enable_toggles_rfkill(self):
         f = FakeNmcli(); w = NMWifi(f); w.set_enabled(False); w.set_enabled(True)
         self.assertEqual([c for c in f.cmds if c[0] == "rfkill" and c[1] != "-n"], [["rfkill", "block", "wifi"], ["rfkill", "unblock", "wifi"]])
+
+
+class Rec:
+    """Records subprocess.run calls."""
+    def __init__(self, out=""):
+        self.calls, self.out = [], out
+
+    def __call__(self, argv, **kw):
+        self.calls.append(argv)
+        return type("R", (), {"stdout": self.out, "returncode": 0})()
+
+
+def sysfs(d, **files):
+    os.makedirs(d, exist_ok=True)
+    for k, v in files.items():
+        open(os.path.join(d, k), "w").write(str(v))
+    return d
+
+
+class HwTest(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def test_battery_levels(self):
+        self.assertEqual([battery_level(p) for p in (0, 5, 10, 30, 60, 100)], [0, 1, 2, 3, 4, 5])
+
+    def test_sysfs_battery(self):
+        b = SysfsBattery(sysfs(self.d + "/b", capacity=42, status="Charging"))
+        self.assertEqual(b.status(), {"present": True, "percent": 42, "charging": True, "level": 4})
+        sysfs(self.d + "/b", status="Discharging")
+        self.assertFalse(b.status()["charging"])
+
+    def test_missing_battery_is_full_not_an_error(self):
+        for path in (None, self.d + "/nope"):
+            self.assertEqual(SysfsBattery(path).status()["present"], False)
+
+    def test_backlight_percent_mapping_and_floor(self):
+        d = sysfs(self.d + "/bl", max_brightness=255, brightness=0)
+        bl = SysfsBacklight(d)
+        bl.set(50); self.assertEqual(open(d + "/brightness").read(), "128")
+        bl.set(0); self.assertEqual(open(d + "/brightness").read(), "3")  # clamped to 1%: never dark
+        bl.set(500); self.assertEqual(bl.get(), 100)
+
+    def test_backlight_without_device_remembers(self):
+        bl = SysfsBacklight(None); bl.set(30); self.assertEqual(bl.get(), 30)
+
+    def test_mixer_wpctl_and_none(self):
+        r = Rec("Volume: 0.35"); m = Mixer("wpctl", r)
+        m.set(120); self.assertEqual(r.calls[-1], ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "100%"])
+        self.assertEqual(m.get(), 35)
+        r2 = Rec(); n = Mixer("none", r2); n.set(20)
+        self.assertEqual((r2.calls, n.get()), ([], 20))
+
+    def test_clock(self):
+        r = Rec(); c = Clock(r, now=lambda: 1700000000.9)
+        self.assertEqual(c.get(), 1700000000)
+        c.set(1800000000); c.set_zone("America/Chicago")
+        self.assertIn(["timedatectl", "set-time", "@1800000000"], r.calls)
+        self.assertIn(["timedatectl", "set-timezone", "America/Chicago"], r.calls)
+
+    def test_profile_fallback(self):
+        self.assertEqual(load_profile(self.d + "/none.json")["profile"], 1)
+        p = self.d + "/p.json"; open(p, "w").write('{"profile":1,"name":"x"}')
+        self.assertEqual(load_profile(p)["name"], "x")
+
+
+class StoreTest(unittest.TestCase):
+    def setUp(self):
+        self.p = os.path.join(tempfile.mkdtemp(), "sub", "s.json")
+
+    def test_defaults_roundtrip_and_validation(self):
+        s = Store(self.p); self.assertEqual(s.get("display.brightness"), 100)
+        s.set("display.brightness", 40); s.set("audio.mute", True)
+        self.assertEqual(Store(self.p).get("display.brightness"), 40)
+        for k, v in (("display.brightness", 0), ("display.brightness", True), ("audio.volume", 101), ("audio.mute", 1), ("time.zone", ""), ("nope", 1)):
+            with self.assertRaises((ValueError, KeyError)):
+                s.set(k, v)
+
+    def test_corrupt_file_falls_back_to_defaults(self):
+        os.makedirs(os.path.dirname(self.p)); open(self.p, "w").write("{broken")
+        self.assertEqual(Store(self.p).get("audio.volume"), 50)
+
+    def test_bad_stored_value_is_ignored(self):
+        os.makedirs(os.path.dirname(self.p)); open(self.p, "w").write('{"schema":1,"values":{"audio.volume":900,"display.brightness":10}}')
+        s = Store(self.p); self.assertEqual((s.get("audio.volume"), s.get("display.brightness")), (50, 10))
+
+    def test_migrates_schema0(self):
+        os.makedirs(os.path.dirname(self.p)); open(self.p, "w").write('{"audio.volume":7}')
+        self.assertEqual(Store(self.p).get("audio.volume"), 7)
+
+    def test_newer_schema_is_never_overwritten(self):
+        os.makedirs(os.path.dirname(self.p)); doc = '{"schema":99,"values":{"future":1}}'; open(self.p, "w").write(doc)
+        s = Store(self.p); s.set("audio.volume", 5)
+        self.assertEqual(open(self.p).read(), doc)
+
+
+class ApiTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.mkdtemp(); self.path = d + "/s.sock"
+        self.bat, self.bl, self.mix, self.rec = FakeBattery(80, True), SysfsBacklight(None), Mixer("none"), Rec()
+        self.store = Store(d + "/st.json")
+        self.srv = make_server(self.path, Bridge(FakeWifi({}), battery=self.bat, backlight=self.bl, mixer=self.mix,
+                                                 clock=Clock(self.rec, now=lambda: 5), store=self.store, profile={"name": "t"}))
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.c = Client(self.path)
+
+    def tearDown(self):
+        self.srv.shutdown(); self.srv.server_close()
+
+    def test_hello(self):
+        r = self.c.call(id=1, cmd="hello")["result"]
+        self.assertEqual((r["api"], r["device"]), (1, "t")); self.assertIn("display.brightness", r["settings"])
+
+    def test_brightness_set_applies_and_persists(self):
+        self.assertTrue(self.c.call(id=1, cmd="settings.set", key="display.brightness", value=25)["ok"])
+        self.assertEqual((self.bl.get(), self.store.get("display.brightness")), (25, 25))
+        self.assertEqual(self.c.call(id=2, cmd="settings.get", key="display.brightness")["result"]["value"], 25)
+
+    def test_volume_and_mute(self):
+        self.c.call(id=1, cmd="settings.set", key="audio.volume", value=60); self.assertEqual(self.mix.get(), 60)
+        self.c.call(id=2, cmd="settings.set", key="audio.mute", value=True); self.assertEqual(self.mix.get(), 0)
+        self.c.call(id=3, cmd="settings.set", key="audio.mute", value=False); self.assertEqual(self.mix.get(), 60)
+
+    def test_bad_values_and_keys(self):
+        self.assertEqual(self.c.call(id=1, cmd="settings.set", key="audio.volume", value=999)["error"], "bad_value")
+        self.assertEqual(self.c.call(id=2, cmd="settings.get", key="nope")["error"], "bad_request")
+        self.assertEqual(self.bl.get(), 100)
+
+    def test_stored_settings_applied_at_startup(self):
+        self.store.set("display.brightness", 33)
+        bl = SysfsBacklight(None); Bridge(FakeWifi({}), backlight=bl, store=self.store); self.assertEqual(bl.get(), 33)
+
+    def test_power_and_time(self):
+        self.assertEqual(self.c.call(id=1, cmd="power.status")["result"]["percent"], 80)
+        self.assertEqual(self.c.call(id=2, cmd="time.get")["result"], {"epoch": 5, "zone": "UTC"})
+        self.c.call(id=3, cmd="time.set", epoch=1800000000)
+        self.assertIn(["timedatectl", "set-time", "@1800000000"], self.rec.calls)
+        self.c.call(id=4, cmd="settings.set", key="time.zone", value="Asia/Tokyo")
+        self.assertIn(["timedatectl", "set-timezone", "Asia/Tokyo"], self.rec.calls)
 
 
 if __name__ == "__main__":

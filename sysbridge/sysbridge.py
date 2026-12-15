@@ -2,7 +2,8 @@
 """sysbridge: owns the Linux system for the 3DS HLE services. One JSON object per line over a Unix socket.
   -> {"id":1,"cmd":"wifi.scan"}      <- {"id":1,"ok":true,"result":{...}}   (or {"ok":false,"error":"code"})
 Commands: ping, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
-wifi.slot_delete{slot}, wifi.connect{slot}, wifi.disconnect, wifi.enable{enabled}."""
+wifi.slot_delete{slot}, wifi.connect{slot}, wifi.disconnect, wifi.enable{enabled}; hello, settings.all/get/set,
+power.status, time.get/set. Full reference: docs/sysbridge-api.md."""
 import argparse
 import json
 import os
@@ -13,16 +14,36 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backends import FakeWifi, NMWifi, WifiError  # noqa: E402
+from hw import Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
+from store import KEYS, Store  # noqa: E402
+
+API = 1  # socket protocol version; bump only on breaking changes. Additive commands/fields do not bump it.
 
 
 class Bridge:
     """Dispatches commands. wifi.scan answers from a cache refreshed in the background (a live nmcli rescan takes seconds
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
-    def __init__(self, wifi, scan_every=None):
+    def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None):
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
+        self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
+        self.clock, self.store, self.profile = clock or Clock(), store or Store(), profile or {"profile": 1, "name": "none"}
+        self._apply_all()
         if scan_every:
             threading.Thread(target=self._scan_loop, args=(scan_every,), daemon=True).start()
+
+    def _apply_all(self):
+        """Push stored settings to the hardware at start-up (the store is the source of truth)."""
+        self.backlight.set(self.store.get("display.brightness"))
+        self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
+
+    def _apply(self, key, v):
+        if key == "display.brightness":
+            self.backlight.set(v)
+        elif key in ("audio.volume", "audio.mute"):
+            self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
+        elif key == "time.zone":
+            self.clock.set_zone(v)
 
     def _scan_loop(self, every):
         while True:
@@ -43,6 +64,24 @@ class Bridge:
         try:
             if cmd == "ping":
                 return {"pong": True}
+            if cmd == "hello":  # capability probe: clients check "api" before using anything else
+                return {"api": API, "name": "sysbridge", "schema": 1, "device": self.profile.get("name"),
+                        "settings": sorted(KEYS)}
+            if cmd == "settings.all":
+                return {"values": dict(self.store.values)}
+            if cmd == "settings.get":
+                return {"value": self.store.get(req["key"])}
+            if cmd == "settings.set":
+                self.store.set(req["key"], req["value"])
+                self._apply(req["key"], req["value"])
+                return {}
+            if cmd == "power.status":
+                return self.battery.status()
+            if cmd == "time.get":
+                return {"epoch": self.clock.get(), "zone": self.store.get("time.zone")}
+            if cmd == "time.set":
+                self.clock.set(int(req["epoch"]))
+                return {}
             if cmd == "wifi.scan":
                 if req.get("fresh"):
                     return {"networks": self.rescan()}
@@ -68,7 +107,7 @@ class Bridge:
             if cmd == "wifi.enable":
                 w.set_enabled(bool(req["enabled"]))
                 return w.status()
-        except (KeyError, TypeError):
+        except (KeyError, TypeError):  # missing/invalid field or unknown settings key
             raise ValueError("bad_request")
         raise ValueError("unknown_cmd")
 
@@ -81,13 +120,13 @@ def make_server(path, bridge):
                 try:
                     req = json.loads(line)
                     rid = req.get("id")
-                    out = {"id": rid, "ok": True, "result": bridge.handle(req)}
+                    out = {"v": API, "id": rid, "ok": True, "result": bridge.handle(req)}
                 except WifiError as e:
-                    out = {"id": rid, "ok": False, "error": e.code}
+                    out = {"v": API, "id": rid, "ok": False, "error": e.code}
                 except ValueError as e:
-                    out = {"id": rid, "ok": False, "error": str(e) if str(e) in ("bad_request", "unknown_cmd") else "bad_request"}
+                    out = {"v": API, "id": rid, "ok": False, "error": str(e) if str(e) in ("bad_request", "unknown_cmd", "bad_value") else "bad_request"}
                 except Exception as e:  # never die on a backend fault
-                    out = {"id": rid, "ok": False, "error": "internal", "detail": str(e)}
+                    out = {"v": API, "id": rid, "ok": False, "error": "internal", "detail": str(e)}
                 self.wfile.write((json.dumps(out) + "\n").encode())
 
     class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -102,10 +141,16 @@ def make_server(path, bridge):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--socket", default="/run/sysbridge.sock")
+    ap.add_argument("--profile", help="device profile JSON (default /etc/eternalos/device.json)")
+    ap.add_argument("--state", default="/var/lib/eternalos/settings.json", help="settings store file")
     ap.add_argument("--fake", help="JSON file of fake networks {ssid:{security,signal,psk}} (no NetworkManager)")
     a = ap.parse_args()
     wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi()
-    make_server(a.socket, Bridge(wifi, scan_every=6)).serve_forever()
+    prof = load_profile(a.profile)
+    bat, bl = prof.get("battery") or {}, prof.get("backlight") or {}
+    make_server(a.socket, Bridge(wifi, scan_every=6, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
+                                 mixer=Mixer((prof.get("audio") or {}).get("backend", "none")), store=Store(a.state),
+                                 profile=prof)).serve_forever()
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ index 814863e..7db992b 100644
      hle/service/ac/ac_u.cpp
      hle/service/ac/ac_u.h
 diff --git a/src/core/hle/service/ac/ac.cpp b/src/core/hle/service/ac/ac.cpp
-index 6a12090..970d4f9 100644
+index 6a12090..aed35e9 100644
 --- a/src/core/hle/service/ac/ac.cpp
 +++ b/src/core/hle/service/ac/ac.cpp
 @@ -2,6 +2,8 @@
@@ -116,7 +116,7 @@ index 6a12090..970d4f9 100644
  
      LOG_DEBUG(Service_AC, "(STUBBED) called unk=0x{:08X} descriptor=0x{:08X} param=0x{:08X}", unk,
                unk_descriptor, unk_param);
-@@ -221,6 +243,113 @@ void Module::Interface::SetClientVersion(Kernel::HLERequestContext& ctx) {
+@@ -221,6 +243,146 @@ void Module::Interface::SetClientVersion(Kernel::HLERequestContext& ctx) {
      rb.Push(ResultSuccess);
  }
  
@@ -165,6 +165,39 @@ index 6a12090..970d4f9 100644
 +    IPC::RequestBuilder rb = rp.MakeBuilder(1, 2);
 +    rb.Push(ResultSuccess);
 +    rb.PushStaticBuffer(std::move(config), 0);
++}
++
++void Module::Interface::ExclusiveAsync(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    rp.Skip(2, false); // ProcessId descriptor
++    auto event = rp.PopObject<Kernel::Event>();
++    if (event) {
++        event->SetName("AC:exclusive_event");
++        event->Signal();
++    }
++    IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
++    rb.Push(ResultSuccess);
++}
++
++void Module::Interface::ExclusiveResult(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    rp.Skip(2, false); // ProcessId descriptor
++    IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
++    rb.Push(ResultSuccess);
++}
++
++void Module::Interface::PassThroughConfig(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    const auto header = ctx.CommandHeader();
++    rp.Skip(header.normal_params_size.Value(), false);
++    std::vector<u8> config;
++    if (header.translate_params_size.Value() >= 2)
++        config = rp.PopStaticBuffer();
++    LOG_INFO(Service_AC, "pass-through cmd {:#x}", static_cast<u32>(header.command_id.Value()));
++    IPC::RequestBuilder rb = rp.MakeBuilder(1, config.empty() ? 0 : 2);
++    rb.Push(ResultSuccess);
++    if (!config.empty())
++        rb.PushStaticBuffer(std::move(config), 0);
 +}
 +
 +void Module::Interface::NetSettingCmd(Kernel::HLERequestContext& ctx) {
@@ -230,7 +263,7 @@ index 6a12090..970d4f9 100644
  Module::Interface::Interface(std::shared_ptr<Module> ac, const char* name, u32 max_session)
      : ServiceFramework(name, max_session), ac(std::move(ac)) {}
  
-@@ -231,7 +360,46 @@ void InstallInterfaces(Core::System& system) {
+@@ -231,7 +393,46 @@ void InstallInterfaces(Core::System& system) {
      std::make_shared<AC_U>(ac)->InstallAsService(service_manager);
  }
  
@@ -279,7 +312,7 @@ index 6a12090..970d4f9 100644
  template <class Archive>
  void Module::serialize(Archive& ar, const unsigned int) {
 diff --git a/src/core/hle/service/ac/ac.h b/src/core/hle/service/ac/ac.h
-index e305fd7..8112916 100644
+index e305fd7..2ff3773 100644
 --- a/src/core/hle/service/ac/ac.h
 +++ b/src/core/hle/service/ac/ac.h
 @@ -16,11 +16,17 @@ namespace Kernel {
@@ -301,7 +334,7 @@ index e305fd7..8112916 100644
  
      class Interface : public ServiceFramework<Interface> {
      public:
-@@ -177,6 +183,11 @@ public:
+@@ -177,6 +183,16 @@ public:
           */
          void SetClientVersion(Kernel::HLERequestContext& ctx);
  
@@ -309,11 +342,16 @@ index e305fd7..8112916 100644
 +        void ScanAPs(Kernel::HLERequestContext& ctx);
 +        void SetInfraPriority(Kernel::HLERequestContext& ctx);
 +        void NetSettingCmd(Kernel::HLERequestContext& ctx);
++        /// ExclusiveAsync/UnExclusiveAsync (0x15/0x17: pid, event; signalled at once) and their *Result (0x16/0x18)
++        void ExclusiveAsync(Kernel::HLERequestContext& ctx);
++        void ExclusiveResult(Kernel::HLERequestContext& ctx);
++        /// Set*(config in, config out) commands whose effect we don't model: echo the config back
++        void PassThroughConfig(Kernel::HLERequestContext& ctx);
 +
      protected:
          std::shared_ptr<Module> ac;
      };
-@@ -208,6 +219,14 @@ protected:
+@@ -208,6 +224,14 @@ protected:
      std::shared_ptr<Kernel::Event> disconnect_event;
      std::shared_ptr<Kernel::Event> nintendo_zone_beacon_not_found_event;
  
@@ -329,7 +367,7 @@ index e305fd7..8112916 100644
      [[maybe_unused]]
      Core::System& system;
 diff --git a/src/core/hle/service/ac/ac_i.cpp b/src/core/hle/service/ac/ac_i.cpp
-index dd252e4..155aa24 100644
+index dd252e4..3e4822f 100644
 --- a/src/core/hle/service/ac/ac_i.cpp
 +++ b/src/core/hle/service/ac/ac_i.cpp
 @@ -3,7 +3,9 @@
@@ -342,18 +380,33 @@ index dd252e4..155aa24 100644
  
  namespace Service::AC {
  
-@@ -22,8 +24,9 @@ AC_I::AC_I(std::shared_ptr<Module> ac) : Module::Interface(std::move(ac), "ac:i"
+@@ -22,8 +24,23 @@ AC_I::AC_I(std::shared_ptr<Module> ac) : Module::Interface(std::move(ac), "ac:i"
          {0x000E, nullptr, "GetCurrentAPInfo"},
          {0x0010, nullptr, "GetCurrentNZoneInfo"},
          {0x0011, nullptr, "GetNZoneApNumService"},
 -        {0x001D, nullptr, "ScanAPs"},
+-        {0x0024, nullptr, "AddDenyApType"},
++        {0x0015, &AC_I::ExclusiveAsync, "ExclusiveAsync"},
++        {0x0016, &AC_I::ExclusiveResult, "GetExclusiveResult"},
++        {0x0017, &AC_I::ExclusiveAsync, "UnExclusiveAsync"},
++        {0x0018, &AC_I::ExclusiveResult, "GetUnExclusiveResult"},
++        {0x0019, &AC_I::ExclusiveAsync, "CloseAllAsync"},
++        {0x001A, &AC_I::ExclusiveResult, "GetCloseAllResult"},
++        {0x001B, &AC_I::ExclusiveAsync, "LogoutHotspotAsync"},
++        {0x001C, &AC_I::ExclusiveResult, "GetLogoutHotspotResult"},
 +        {0x001D, &AC_I::ScanAPs, "ScanAPs"},
-         {0x0024, nullptr, "AddDenyApType"},
++        {0x0022, &AC_I::PassThroughConfig, "SetAllowApType"},
++        {0x0023, &AC_I::PassThroughConfig, "AddAllowApType"},
++        {0x0025, &AC_I::PassThroughConfig, "SetNetworkArea"},
++        {0x0028, &AC_I::PassThroughConfig, "SetPowerSaveMode"},
++        {0x002C, &AC_I::PassThroughConfig, "SetFromApplication"},
++        {0x0032, &AC_I::PassThroughConfig, "SetAuthServerType"},
++        {0x0024, &AC_I::PassThroughConfig, "AddDenyApType"},
 +        {0x0026, &AC_I::SetInfraPriority, "SetInfraPriority"},
          {0x0027, &AC_I::GetInfraPriority, "GetInfraPriority"},
          {0x002D, &AC_I::SetRequestEulaVersion, "SetRequestEulaVersion"},
          {0x002F, &AC_I::GetNZoneBeaconNotFoundEvent, "GetNZoneBeaconNotFoundEvent"},
-@@ -35,6 +38,15 @@ AC_I::AC_I(std::shared_ptr<Module> ac) : Module::Interface(std::move(ac), "ac:i"
+@@ -35,6 +52,15 @@ AC_I::AC_I(std::shared_ptr<Module> ac) : Module::Interface(std::move(ac), "ac:i"
          // clang-format on
      };
      RegisterHandlers(functions);
@@ -371,10 +424,10 @@ index dd252e4..155aa24 100644
  } // namespace Service::AC
 diff --git a/src/core/hle/service/ac/ac_net.cpp b/src/core/hle/service/ac/ac_net.cpp
 new file mode 100644
-index 0000000..b049983
+index 0000000..1d699ea
 --- /dev/null
 +++ b/src/core/hle/service/ac/ac_net.cpp
-@@ -0,0 +1,553 @@
+@@ -0,0 +1,556 @@
 +// eternalos: bridge between the 3DS AC (Internet) HLE services and the Linux system (sysbridge daemon).
 +// Licensed under GPLv2 or any later version
 +
@@ -402,12 +455,13 @@ index 0000000..b049983
 +    double n = 0;
 +    std::string s;
 +    std::vector<J> a;
-+    std::vector<std::pair<std::string, J>> o;
++    std::vector<std::string> keys; // object members: keys[i] -> vals[i]
++    std::vector<J> vals;
 +
 +    const J* Get(std::string_view k) const {
-+        for (const auto& kv : o)
-+            if (kv.first == k)
-+                return &kv.second;
++        for (size_t i = 0; i < keys.size(); ++i)
++            if (keys[i] == k)
++                return &vals[i];
 +        return nullptr;
 +    }
 +    std::string Text(std::string_view k, std::string def = {}) const {
@@ -512,7 +566,8 @@ index 0000000..b049983
 +                J child;
 +                if (!Value(child, depth + 1))
 +                    return false;
-+                v.o.emplace_back(std::move(k), std::move(child));
++                v.keys.push_back(std::move(k));
++                v.vals.push_back(std::move(child));
 +                Ws();
 +                if (pos < text.size() && text[pos] == ',') {
 +                    ++pos;
@@ -633,11 +688,12 @@ index 0000000..b049983
 +#endif
 +}
 +
-+std::optional<const J*> Ok(const std::optional<J>& r) {
++/// The "result" object of a successful reply (copied: the reply itself is a temporary).
++std::optional<J> Ok(const std::optional<J>& r) {
 +    if (!r || !r->Flag("ok"))
 +        return std::nullopt;
 +    const J* res = r->Get("result");
-+    return res;
++    return res ? *res : J{};
 +}
 +
 +std::array<u8, 6> ParseMac(const std::string& s) {
@@ -679,12 +735,12 @@ index 0000000..b049983
 +        }
 +        auto r = Request("{\"cmd\":\"wifi.status\"}", 1500);
 +        WifiSnapshot s;
-+        if (auto res = Ok(r); res && *res) {
++        if (auto res = Ok(r)) {
 +            s.available = true;
-+            s.enabled = (*res)->Flag("enabled", true);
-+            s.linked = (*res)->Flag("linked");
-+            s.level = static_cast<int>((*res)->Number("level"));
-+            s.slot = static_cast<int>((*res)->Number("slot"));
++            s.enabled = res->Flag("enabled", true);
++            s.linked = res->Flag("linked");
++            s.level = static_cast<int>(res->Number("level"));
++            s.slot = static_cast<int>(res->Number("slot"));
 +        }
 +        lock.lock();
 +        snap = s;
@@ -700,9 +756,9 @@ index 0000000..b049983
 +std::vector<ScanEntry> NetBridge::Scan() {
 +    std::vector<ScanEntry> out;
 +    auto res = Ok(Request("{\"cmd\":\"wifi.scan\"}", 3000));
-+    if (!res || !*res)
++    if (!res)
 +        return out;
-+    const J* nets = (*res)->Get("networks");
++    const J* nets = res->Get("networks");
 +    if (!nets)
 +        return out;
 +    for (const J& n : nets->a) {
@@ -723,13 +779,13 @@ index 0000000..b049983
 +
 +std::optional<SlotConfig> NetBridge::SlotGet(int slot) {
 +    auto res = Ok(Request("{\"cmd\":\"wifi.slot_get\",\"slot\":" + std::to_string(slot) + "}", 4000));
-+    if (!res || !*res)
++    if (!res)
 +        return std::nullopt;
 +    SlotConfig c;
-+    c.configured = (*res)->Flag("configured");
-+    c.ssid = (*res)->Text("ssid");
-+    c.security = (*res)->Text("security", "open");
-+    c.passphrase = (*res)->Text("passphrase");
++    c.configured = res->Flag("configured");
++    c.ssid = res->Text("ssid");
++    c.security = res->Text("security", "open");
++    c.passphrase = res->Text("passphrase");
 +    return c;
 +}
 +

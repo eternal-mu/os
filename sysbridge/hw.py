@@ -1,0 +1,101 @@
+"""Hardware backends driven by the device profile (profiles/*.json). Real* touch the system, Fake* are for tests/host."""
+import os
+import subprocess
+
+PROFILE_PATHS = ("/etc/eternalos/device.json",)
+
+
+def load_profile(path=None):
+    import json
+    for p in ([path] if path else []) + list(PROFILE_PATHS):
+        if p and os.path.exists(p):
+            return json.load(open(p))
+    return {"profile": 1, "name": "none"}
+
+
+def battery_level(percent):
+    """3DS battery_level for the shared page / status bar: 0..5."""
+    return 0 if percent <= 0 else 1 if percent <= 5 else 2 if percent <= 10 else 3 if percent <= 30 else 4 if percent <= 60 else 5
+
+
+class SysfsBattery:
+    def __init__(self, path):
+        self.path = path
+
+    def _r(self, name, default=None):
+        try:
+            return open(os.path.join(self.path, name)).read().strip()
+        except OSError:
+            return default
+
+    def status(self):
+        if not self.path or self._r("capacity") is None:
+            return {"present": False, "percent": 100, "charging": False, "level": 5}
+        pct = max(0, min(100, int(self._r("capacity"))))
+        st = (self._r("status", "") or "").lower()
+        return {"present": True, "percent": pct, "charging": st in ("charging", "full"), "level": battery_level(pct)}
+
+
+class FakeBattery:
+    def __init__(self, percent=100, charging=False):
+        self.percent, self.charging = percent, charging
+
+    def status(self):
+        return {"present": True, "percent": self.percent, "charging": self.charging, "level": battery_level(self.percent)}
+
+
+class SysfsBacklight:
+    """percent <-> raw brightness of /sys/class/backlight/<x>. path None: remember only."""
+
+    def __init__(self, path):
+        self.path, self.mem = path, 100
+
+    def get(self):
+        if not self.path:
+            return self.mem
+        mx = int(open(os.path.join(self.path, "max_brightness")).read())
+        return round(100 * int(open(os.path.join(self.path, "brightness")).read()) / mx)
+
+    def set(self, percent):
+        percent = max(1, min(100, int(percent)))  # never fully dark: the screen would look dead
+        if not self.path:
+            self.mem = percent
+            return
+        mx = int(open(os.path.join(self.path, "max_brightness")).read())
+        open(os.path.join(self.path, "brightness"), "w").write(str(max(1, round(mx * percent / 100))))
+
+
+class Mixer:
+    """Volume 0..100 through wpctl (PipeWire) on the default sink; backend 'none' remembers only."""
+
+    def __init__(self, backend="none", runner=None):
+        self.backend, self.run, self.mem = backend, runner or subprocess.run, 50
+
+    def get(self):
+        if self.backend != "wpctl":
+            return self.mem
+        out = self.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True).stdout
+        return round(float(out.split()[1]) * 100)
+
+    def set(self, percent):
+        self.mem = max(0, min(100, int(percent)))
+        if self.backend == "wpctl":
+            self.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "%d%%" % self.mem])
+
+
+class Clock:
+    """Wall clock and time zone. runner is injectable; set() needs root (sysbridge runs as root in the image)."""
+
+    def __init__(self, runner=None, now=None):
+        import time
+        self.run, self.now = runner or subprocess.run, now or time.time
+
+    def get(self):
+        return int(self.now())
+
+    def set(self, epoch):
+        self.run(["timedatectl", "set-ntp", "false"], capture_output=True)
+        self.run(["timedatectl", "set-time", "@%d" % int(epoch)], capture_output=True)
+
+    def set_zone(self, zone):
+        self.run(["timedatectl", "set-timezone", zone], capture_output=True)

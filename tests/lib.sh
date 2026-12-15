@@ -1,0 +1,16 @@
+# Shared helpers for the headless VM checks. source this. Everything drives the VM over QMP (taps) and serial (guest shell).
+R=${R:-/mnt/build/eternalos}; HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); T=$HERE/tools; S=$R/shots
+gx() { python3 $T/gx.py "$@"; }                           # guest shell command
+vm_up() { "$HERE/run.sh" --headless --keep | tail -1; }
+vm_down() { [ -f $R/qemu.pid ] && kill "$(cat $R/qemu.pid)" 2>/dev/null; sleep 2; }
+shot() { n=$1; shift; TAPWAIT=${TAPWAIT:-3} $T/ui.sh "$@" ; }
+tapseq() { TAPWAIT=${TAPWAIT:-3} $T/ui.sh "$@"; }          # tapseq <name> tap X Y ... -> screenshot $S/<name>.png
+bridge() { gx "printf '%s\\n' '$1' | python3 -c \"import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect('/run/sysbridge.sock'); s.send(sys.stdin.read().encode()); print(s.makefile().readline().strip())\""; }
+fixture_up() { gx '/opt/eternalos/tests/wifi-fixture.sh up && sleep 8 && echo fixture-ready'; }
+# 3DS UI coordinates (1280x800 screen, bottom screen below y=400)
+settings_open() { TAPWAIT=8 tapseq nav-settings tap 500 664 tap 768 779 >/dev/null; }
+inet_settings() { TAPWAIT=3 tapseq nav-inet tap 515 552 >/dev/null; }
+check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; FAILED=1; fi; }
+# fresh image state (no connection saved): Settings > Internet Settings > Connection Settings > New Connection > Manual Setup > Search for Access Point
+nav_search_ap() { settings_open; TAPWAIT=3 tapseq nav-ap tap 515 552 tap 640 773 tap 640 773 tap 640 773 tap 640 493 tap 640 485 tap 527 663 tap 640 485 >/dev/null; }
+aclog() { gx "grep -a 'Service.AC\|Service <Error>.*ac:' /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt | tail -${1:-8} | cut -c1-260"; }

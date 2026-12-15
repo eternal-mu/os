@@ -97,19 +97,17 @@ def _split_t(line):
 
 
 def parse_security(flags):
-    f = flags.upper()
-    if f in ("", "--"):
+    t = flags.upper().split()
+    if not t or t == ["--"]:
         return "open"
-    sae, psk = "SAE" in f, "WPA2" in f or "RSN" in f
-    if sae and psk:
-        return "wpa2+wpa3"
+    sae, wpa2 = "WPA3" in t or "SAE" in t, "WPA2" in t or "RSN" in t
     if sae:
-        return "wpa3"
-    if psk:
+        return "wpa2+wpa3" if wpa2 else "wpa3"
+    if wpa2:
         return "wpa2"
-    if "WPA1" in f or "WPA" in f:
+    if "WPA1" in t or "WPA" in t:
         return "wpa"
-    return "wep" if "WEP" in f else "wpa2"
+    return "wep" if "WEP" in t else "wpa2"
 
 
 class NMWifi:

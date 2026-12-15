@@ -12,10 +12,6 @@ for p in $HERE/patches/*.patch; do [ -f "$p" ] || continue
 done
 # 2. build
 mkdir -p $B $R/ccache
-docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -e CCACHE_DIR=/ccache -v $SRC:/src -v $B:/build -v $R/ccache:/ccache -w /build $IMGNAME bash -ec "
-  [ -f build.ninja ] || cmake /src -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-      -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DENABLE_TESTS=OFF -DENABLE_ROOM_STANDALONE=OFF \
-      -DUSE_DISCORD_PRESENCE=OFF -DENABLE_QT_UPDATE_CHECKER=OFF
-  ninja -j$J azahar
-  strip -s -o azahar.stripped bin/Release/azahar"
+docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -e CCACHE_DIR=/ccache -v $SRC:/src -v $B:/build -v $R/ccache:/ccache \
+  -v $HERE/container-build.sh:/container-build.sh:ro -w /build $IMGNAME /container-build.sh $J
 ls -la $B/azahar.stripped

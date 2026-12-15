@@ -12,3 +12,5 @@ sysdata/
 nand/
 sdmc/
 out/
+__pycache__/
+*.pyc
