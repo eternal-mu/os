@@ -1,0 +1,196 @@
+"""sysbridge backends. Fake* run anywhere (tests, host dev); Real* drive the Linux guest."""
+import re
+import subprocess
+import threading
+import time
+
+SEC = ("open", "wep", "wpa", "wpa2", "wpa3", "wpa2+wpa3")
+
+
+def link_level(enabled, linked, signal):
+    """3DS wifi_link_level for the shared page: 0 off, 1 poor, 2 good, 3 best."""
+    if not enabled or not linked:
+        return 0
+    return 3 if signal >= 67 else 2 if signal >= 34 else 1
+
+
+class WifiError(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code  # bad_password | not_found | unsupported | rfkill | timeout | dhcp | failed
+
+
+class FakeWifi:
+    """In-memory wifi. nets: {ssid: {security, signal, psk}}; connect checks psk like a real AP."""
+
+    def __init__(self, nets=None):
+        self.nets = nets if nets is not None else {}
+        self.enabled = True
+        self.profiles = {}   # slot -> {ssid, security, passphrase}
+        self.current = None  # ssid
+        self.lock = threading.Lock()
+
+    def scan(self):
+        if not self.enabled:
+            return []
+        return [{"ssid": s, "bssid": "02:00:00:00:%02x:00" % i, "signal": n["signal"], "security": n["security"]}
+                for i, (s, n) in enumerate(sorted(self.nets.items()))]
+
+    def status(self):
+        with self.lock:
+            cur = self.current if self.enabled else None
+            sig = self.nets[cur]["signal"] if cur in self.nets else 0
+            return {"enabled": self.enabled, "linked": cur is not None, "ssid": cur, "signal": sig,
+                    "level": link_level(self.enabled, cur is not None, sig),
+                    "ip": "10.0.0.2" if cur else None}
+
+    def connect(self, slot, ssid, security, passphrase):
+        if not self.enabled:
+            raise WifiError("rfkill")
+        net = self.nets.get(ssid)
+        if net is None:
+            raise WifiError("not_found")
+        if net["security"] not in ("open", "wep", "wpa", "wpa2") and security != net["security"]:
+            raise WifiError("unsupported")
+        if net["security"] != "open" and net.get("psk") != passphrase:
+            raise WifiError("bad_password")
+        with self.lock:
+            self.profiles[slot] = {"ssid": ssid, "security": security, "passphrase": passphrase}
+            self.current = ssid
+
+    def disconnect(self):
+        with self.lock:
+            self.current = None
+
+    def forget(self, slot):
+        with self.lock:
+            p = self.profiles.pop(slot, None)
+            if p and p["ssid"] == self.current:
+                self.current = None
+
+    def set_enabled(self, on):
+        with self.lock:
+            self.enabled = bool(on)
+            if not on:
+                self.current = None
+
+
+def run(cmd, timeout=60):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    return p.returncode, p.stdout, p.stderr
+
+
+def _split_t(line):
+    """Split an `nmcli -t` line on unescaped colons."""
+    return [f.replace("\\:", ":").replace("\\\\", "\\") for f in re.split(r"(?<!\\):", line)]
+
+
+def parse_security(flags):
+    f = flags.upper()
+    if f in ("", "--"):
+        return "open"
+    sae, psk = "SAE" in f, "WPA2" in f or "RSN" in f
+    if sae and psk:
+        return "wpa2+wpa3"
+    if sae:
+        return "wpa3"
+    if psk:
+        return "wpa2"
+    if "WPA1" in f or "WPA" in f:
+        return "wpa"
+    return "wep" if "WEP" in f else "wpa2"
+
+
+class NMWifi:
+    """NetworkManager via nmcli (a D-Bus client). `runner` is injectable for tests."""
+
+    def __init__(self, runner=run, ifname=None):
+        self.run, self.ifname = runner, ifname
+
+    def _nm(self, *args, timeout=60):
+        return self.run(["nmcli", *args], timeout)
+
+    def _if(self):
+        if self.ifname:
+            return self.ifname
+        _, out, _ = self._nm("-t", "-f", "DEVICE,TYPE", "device")
+        for line in out.splitlines():
+            d = _split_t(line)
+            if len(d) == 2 and d[1] == "wifi":
+                return d[0]
+        raise WifiError("failed")
+
+    def _blocked(self):
+        _, out, _ = self.run(["rfkill", "-n", "-o", "TYPE,SOFT,HARD"], 10)
+        rows = [l.split() for l in out.splitlines() if l.split()[:1] == ["wlan"]]
+        return bool(rows) and all(r[1] == "blocked" or r[2] == "blocked" for r in rows)
+
+    def scan(self):
+        if self._blocked():
+            return []
+        rc, out, _ = self._nm("-t", "-f", "SSID,BSSID,SIGNAL,SECURITY", "device", "wifi", "list",
+                              "ifname", self._if(), "--rescan", "yes")
+        best = {}
+        for line in out.splitlines():
+            f = _split_t(line)
+            if len(f) < 4 or not f[0]:
+                continue
+            n = {"ssid": f[0], "bssid": f[1], "signal": int(f[2] or 0), "security": parse_security(f[3])}
+            if n["ssid"] not in best or n["signal"] > best[n["ssid"]]["signal"]:
+                best[n["ssid"]] = n
+        return sorted(best.values(), key=lambda n: -n["signal"])
+
+    def status(self):
+        enabled = not self._blocked()
+        if not enabled:
+            return {"enabled": False, "linked": False, "ssid": None, "signal": 0, "level": 0, "ip": None}
+        ifn = self._if()
+        _, out, _ = self._nm("-t", "-f", "GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS", "device", "show", ifn)
+        kv = dict(l.split(":", 1) for l in out.splitlines() if ":" in l)
+        linked = kv.get("GENERAL.STATE", "").startswith("100") and bool(kv.get("IP4.ADDRESS[1]"))
+        ssid, sig = None, 0
+        if linked:
+            _, out, _ = self._nm("-t", "-f", "ACTIVE,SSID,SIGNAL", "device", "wifi", "list", "ifname", ifn)
+            for line in out.splitlines():
+                f = _split_t(line)
+                if f[0] == "yes":
+                    ssid, sig = f[1], int(f[2] or 0)
+        return {"enabled": True, "linked": linked, "ssid": ssid, "signal": sig,
+                "level": link_level(True, linked, sig), "ip": kv.get("IP4.ADDRESS[1]", "").split("/")[0] or None}
+
+    def connect(self, slot, ssid, security, passphrase):
+        if self._blocked():
+            raise WifiError("rfkill")
+        if security in ("wpa3",):
+            raise WifiError("unsupported")  # 3DS settings only knows open/WEP/WPA/WPA2
+        con = "eternalos-slot%d" % slot
+        self._nm("connection", "delete", con)
+        add = ["connection", "add", "type", "wifi", "ifname", self._if(), "con-name", con, "ssid", ssid,
+               "connection.autoconnect", "yes", "ipv6.method", "disabled"]
+        if security != "open":
+            add += ["wifi-sec.key-mgmt", "none" if security == "wep" else "wpa-psk",
+                    "wifi-sec.psk" if security != "wep" else "wifi-sec.wep-key0", passphrase]
+        rc, _, err = self._nm(*add)
+        if rc:
+            raise WifiError("failed")
+        rc, out, err = self._nm("-w", "25", "connection", "up", con, timeout=40)
+        if rc == 0:
+            return
+        txt = (out + err).lower()
+        code = ("bad_password" if "secrets were required" in txt or "supplicant" in txt
+                else "not_found" if "no network with ssid" in txt or "not available" in txt
+                else "dhcp" if "ip configuration" in txt
+                else "timeout" if "timeout" in txt or "timed out" in txt else "failed")
+        self._nm("connection", "down", con)
+        raise WifiError(code)
+
+    def disconnect(self):
+        self._nm("device", "disconnect", self._if())
+
+    def forget(self, slot):
+        self._nm("connection", "delete", "eternalos-slot%d" % slot)
+
+    def set_enabled(self, on):
+        self.run(["rfkill", "unblock" if on else "block", "wifi"], 10)
+        if on:
+            self._nm("radio", "wifi", "on")
