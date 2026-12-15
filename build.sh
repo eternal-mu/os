@@ -1,24 +1,15 @@
 #!/bin/bash
 # Build /mnt/build/eternalos/out/eternalos.img: Debian trixie + cage + Azahar AppImage, GPT/UEFI/GRUB, boots straight to the HOME Menu.
 # DEVICE=qemu (default) | rgds picks devices/<DEVICE>.screens.toml.
-# Prereqs (see NOTES.md): private/ with firmware+keys, dl/azahar.AppImage extracted to appimage/squashfs-root, docker.
+# Prereqs (see NOTES.md): $ETERNALOS_PRIVATE (default $R/private) with firmware+keys, dl/azahar.AppImage extracted to appimage/squashfs-root, docker.
 set -euo pipefail
 R=${R:-/mnt/build/eternalos}; HERE=$(cd "$(dirname "$0")" && pwd)
 IMG=$R/out/eternalos.img; MNT=$R/mnt; SIZE=${SIZE:-3500M}
 mkdir -p $R/out $MNT
 
-# 1. userspace: decrypted+installed firmware (once)
-if [ ! -d $R/work/home/.local/share/azahar-emu/nand/00000000000000000000000000000000/title/00040030 ]; then
-  P=$R/private; U=$R/work/home/.local/share/azahar-emu; mkdir -p $U $R/work/dec
-  cp -r $P/fixes/nand $P/fixes/sdmc $P/fixes/sysdata $U/
-  for f in $P/america/*.cia; do python3 $HERE/tools/decrypt_cia.py $P/fixes/sysdata/aes_keys.txt $f $R/work/dec/$(basename $f) >/dev/null; done
-  python3 $HERE/tools/install_cias.py $U/nand $R/work/dec/*.cia
-  find $R/work/dec -mindepth 1 -delete
-fi
-
-if [ ! -d "$R/work/home/.local/share/azahar-emu/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title" ]; then
-  python3 $HERE/tools/make_title.py $R/private/game/game.3ds $R/work/home/.local/share/azahar-emu   # game as an SD title so HOME lists it
-fi
+# 1. userspace: decrypted+installed firmware (once). ETERNALOS_PRIVATE = the user's own system files + game (default $R/private)
+P=${ETERNALOS_PRIVATE:-$R/private}
+$HERE/tools/userdata.sh $P $R/work/home/.local/share/azahar-emu $R/work/dec
 
 # 2. base rootfs (container export)
 docker build -q -t eternalos-base $HERE/stage >/dev/null

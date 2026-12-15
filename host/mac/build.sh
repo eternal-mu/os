@@ -1,0 +1,48 @@
+#!/bin/bash
+# One command: arm64 ds-os image on macOS (Apple silicon).  host/mac/build.sh [--azahar-only] [--jobs N]
+# Everything Linux-y (apt, the Azahar compile, image assembly) runs in colima containers; no root, no loop devices, no mounts on the Mac.
+#   1. Azahar 2127.1.1 + azahar/patches/*.patch  -> $ETERNALOS_WORK/azahar-out/azahar       (ccache volume: rebuilds are fast)
+#   2. firmware + game from $ETERNALOS_PRIVATE        -> $ETERNALOS_WORK/userdata/azahar-emu      (tools/userdata.sh, same step as Linux build.sh)
+#   3. arm64 Debian rootfs (stage/Dockerfile with arm64 kernel/grub + sysbridge + Wi-Fi bits) -> $ETERNALOS_WORK/out/eternalos.img
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd); source "$HERE/env.sh"
+JOBS=$(sysctl -n hw.performancecpu 2>/dev/null || sysctl -n hw.ncpu); ONLY=0
+while [ $# -gt 0 ]; do case $1 in --azahar-only) ONLY=1;; --jobs) JOBS=$2; shift;; esac; shift; done
+W=$ETERNALOS_WORK; mkdir -p $W/out $W/azahar-out $W/userdata $W/primed $W/shots
+
+# the repo files the containers need, snapshotted under $W (the only writable colima mount, so any checkout path works)
+S=$W/repo; mkdir -p $S; find $S -mindepth 1 -delete
+cp -R $REPO/tools $S/tools; cp -R $REPO/azahar/patches $S/patches; cp -R $HERE $S/host
+
+# 0. container runtime
+if ! colima status >/dev/null 2>&1; then
+  colima start --vm-type vz --arch aarch64 --cpu "${COLIMA_CPU:-8}" --memory "${COLIMA_MEM:-12}" --disk "${COLIMA_DISK:-60}" \
+    --mount "$W:w" --mount "$ETERNALOS_PRIVATE:ro"
+fi
+docker context use colima >/dev/null
+docker build -q -t eternalos-tools -f $HERE/Dockerfile.tools $HERE >/dev/null
+docker build -q -t eternalos-azahar-builder -f $HERE/Dockerfile.azahar $HERE >/dev/null
+
+# 1. Azahar for arm64
+[ -d $W/azahar-src/.git ] || git clone --depth 1 --branch 2127.1.1 --recurse-submodules --shallow-submodules -j8 https://github.com/azahar-emu/azahar $W/azahar-src
+docker volume create eternalos-azahar-build >/dev/null; docker volume create eternalos-ccache >/dev/null
+docker run --rm -e CCACHE_DIR=/ccache -v $W/azahar-src:/src -v eternalos-azahar-build:/build -v eternalos-ccache:/ccache \
+  -v $W/azahar-out:/out -v $S/patches:/patches:ro -v $S/host:/host:ro -w /build eternalos-azahar-builder /host/azahar-build.sh $JOBS
+[ $ONLY = 1 ] && exit 0
+
+# 2. the user's own files -> Azahar user dir (inside a container: needs python3-cryptography, keeps the Mac clean)
+docker run --rm -v "$ETERNALOS_PRIVATE:/private:ro" -v $W/userdata:/userdata -v $S:/repo:ro eternalos-tools \
+  /repo/tools/userdata.sh /private /userdata/azahar-emu /userdata/.dec
+
+# 3. rootfs image (stage/Dockerfile, arm64) + disk image
+X=$W/rootfs-ctx; mkdir -p $X; find $X -mindepth 1 -delete
+sed 's/linux-image-amd64/linux-image-arm64/; s/grub-efi-amd64-bin/grub-efi-arm64-bin/' $REPO/stage/Dockerfile > $X/Dockerfile
+cat $HERE/Dockerfile.rootfs.tail >> $X/Dockerfile
+cp $W/azahar-out/runtime-packages.txt $X/; cp -R $REPO/stage/overlay $X/overlay; cp $REPO/stage/customize.sh $X/
+cp -R $REPO/sysbridge $X/sysbridge; cp -R $REPO/tests/guest $X/tests-guest
+docker build -q -t eternalos-rootfs-arm64 $X >/dev/null
+cid=$(docker create eternalos-rootfs-arm64 /bin/true)
+docker export $cid | docker run -i --rm -e SIZE_MB="${SIZE_MB:-4500}" -v $W/out:/work -v $W/userdata:/userdata:ro -v $W/primed:/primed:ro -v $W/azahar-out:/out:ro \
+  -v $S/host/mkimage.sh:/mkimage.sh:ro eternalos-tools /mkimage.sh
+docker rm $cid >/dev/null
+echo "image: $W/out/eternalos.img   boot it: host/mac/run.sh --headless --shot home.png"

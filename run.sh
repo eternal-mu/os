@@ -5,6 +5,7 @@
 #   run.sh --two-screens ...                          two virtio-gpu heads (Virtual-1 top, Virtual-2 bottom), a multitouch device on
 #                                                     head 1 (id touchbot) and a tablet on head 0 (id touchtop) as the top panel's touch
 set -euo pipefail
+[ "$(uname)" = Darwin ] && exec "$(cd "$(dirname "$0")" && pwd)/host/mac/run.sh" "$@"   # macOS: arm64 guest under HVF
 R=${R:-/mnt/build/eternalos}; HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 SHOT=; WAIT=6; KEEP=0; SNAP=on; TWO=0
 while [ $# -gt 0 ]; do case $1 in --headless) ;; --shot) SHOT=$2; shift;; --wait) WAIT=$2; shift;; --keep) KEEP=1;; --persist) SNAP=off;; --two-screens) TWO=1;; esac; shift; done

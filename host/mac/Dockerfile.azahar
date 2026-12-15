@@ -1,0 +1,13 @@
+# Azahar build environment for the arm64 guest: Debian trixie (same release as the guest rootfs, so the Qt/FFmpeg/SDL
+# libs it links are the ones apt installs in the guest). Source is bind-mounted; see host/mac/azahar-build.sh.
+FROM debian:trixie-slim
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential clang lld cmake ninja-build ccache git pkg-config ca-certificates python3 patch file \
+    qt6-base-dev qt6-base-private-dev qt6-multimedia-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-svg-dev \
+    qt6-wayland qt6-wayland-dev qt6-wayland-dev-tools libqt6opengl6-dev libqt6dbus6 \
+    libsdl2-dev libssl-dev libcurl4-openssl-dev libusb-1.0-0-dev libudev-dev \
+    libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev \
+    libvulkan-dev glslang-tools libgl-dev libegl-dev libgles-dev libx11-dev libxext-dev libxkbcommon-dev libwayland-dev \
+    libpulse-dev libasound2-dev libopenal-dev libenet-dev libfmt-dev libglu1-mesa-dev \
+  && apt-get clean && find /var/lib/apt/lists -mindepth 1 -delete
