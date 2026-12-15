@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Tiny QMP client. usage: qmp.py <sock> shot out.png | key <qcode>[,<qcode>..] [hold_ms] | cmd '<json>'"""
+import json, socket, sys, time, subprocess, os, tempfile
+
+class Q:
+    def __init__(self, path, tries=100):
+        self.s = socket.socket(socket.AF_UNIX)
+        for _ in range(tries):
+            try: self.s.connect(path); break
+            except OSError: time.sleep(0.2)
+        else: raise SystemExit('no qmp socket')
+        self.f = self.s.makefile('rw'); self.f.readline()
+        self.cmd('qmp_capabilities')
+    def cmd(self, name, **args):
+        self.f.write(json.dumps({'execute': name, 'arguments': args}) + '\n'); self.f.flush()
+        while True:
+            r = json.loads(self.f.readline())
+            if 'return' in r or 'error' in r: return r
+    def shot(self, png):
+        ppm = tempfile.mktemp(suffix='.ppm', dir='/tmp')
+        r = self.cmd('screendump', filename=ppm, format='ppm')
+        if 'error' in r: raise SystemExit(r)
+        for _ in range(50):
+            if os.path.exists(ppm) and os.path.getsize(ppm) > 100: break
+            time.sleep(0.1)
+        subprocess.run(['convert', ppm, png], check=True); os.unlink(ppm)
+    def key(self, keys, hold_ms=120):
+        ev = lambda down: [{'type': 'key', 'data': {'down': down, 'key': {'type': 'qcode', 'data': k}}} for k in keys]
+        self.cmd('input-send-event', events=ev(True)); time.sleep(hold_ms / 1000)
+        self.cmd('input-send-event', events=ev(False))
+
+def tap(self, x, y, w=1280, h=800, hold_ms=150):
+        ax = lambda v, m: int(v * 32767 / m)
+        pos = [{'type': 'abs', 'data': {'axis': 'x', 'value': ax(x, w)}}, {'type': 'abs', 'data': {'axis': 'y', 'value': ax(y, h)}}]
+        self.cmd('input-send-event', events=pos); time.sleep(0.1)
+        self.cmd('input-send-event', events=[{'type': 'btn', 'data': {'down': True, 'button': 'left'}}]); time.sleep(hold_ms / 1000)
+        self.cmd('input-send-event', events=[{'type': 'btn', 'data': {'down': False, 'button': 'left'}}])
+Q.tap = tap
+
+if __name__ == '__main__':
+    q = Q(sys.argv[1]); a = sys.argv[2:]
+    if a[0] == 'shot': q.shot(a[1])
+    elif a[0] == 'key': q.key(a[1].split(','), int(a[2]) if len(a) > 2 else 120)
+    elif a[0] == 'tap': q.tap(int(a[1]), int(a[2]))
+    elif a[0] == 'cmd': print(q.cmd(**json.loads(a[1])))

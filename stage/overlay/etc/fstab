@@ -1,0 +1,2 @@
+LABEL=eternalos-root / ext4 defaults,noatime 0 1
+LABEL=ETERNALOSESP /boot/efi vfat umask=0077 0 2

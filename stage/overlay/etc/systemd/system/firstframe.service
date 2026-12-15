@@ -1,0 +1,8 @@
+[Unit]
+Description=boot-time probe (first HOME frame)
+After=kiosk.service
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/firstframe
+[Install]
+WantedBy=graphical.target

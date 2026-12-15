@@ -1,0 +1,14 @@
+private/
+*.cia
+*.3ds
+*.cci
+*.cxi
+*.app
+*.7z
+*.img
+*.qcow2
+*.iso
+sysdata/
+nand/
+sdmc/
+out/

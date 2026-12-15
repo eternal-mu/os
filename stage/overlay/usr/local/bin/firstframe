@@ -1,0 +1,11 @@
+#!/bin/bash
+# boot-time probe: every 0.2 s grab a 5% screenshot of cage's output and report "FF <uptime> <nonblack bytes>" on the serial console
+export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0
+for i in $(seq 1 600); do
+  if [ -S $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ]; then
+    n=$(grim -s 0.05 -t ppm - 2>/dev/null | tail -c +12 | tr -d '\0' | wc -c)
+    echo "FF $(cut -d' ' -f1 /proc/uptime) $n" > /dev/ttyS0
+    [ "${n:-0}" -gt 1500 ] && [ "${n:-0}" -lt 6500 ] && break   # letterboxed HOME frame: not all-black, not an all-grey Qt window
+  fi
+  sleep 0.2
+done

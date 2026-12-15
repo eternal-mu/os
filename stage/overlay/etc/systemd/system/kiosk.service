@@ -1,0 +1,24 @@
+[Unit]
+Description=Azahar HOME Menu kiosk (cage)
+After=systemd-user-sessions.service systemd-logind.service dbus.service
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+
+[Service]
+User=kiosk
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+Environment=QT_QPA_PLATFORM=wayland
+Environment=WLR_NO_HARDWARE_CURSORS=1
+Environment=XDG_SESSION_TYPE=wayland
+ExecStart=/usr/bin/cage -s -- /opt/azahar/usr/bin/azahar -f /home/kiosk/.local/share/azahar-emu/nand/00000000000000000000000000000000/title/00040030/00008f02/content/0000008a.app
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=graphical.target
