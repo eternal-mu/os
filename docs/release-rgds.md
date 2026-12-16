@@ -31,6 +31,7 @@ Status: `todo` / `doing (<agent or branch>)` / `done (<sha>)`.
 | 11 | Recovery doc: pull the card to return to the stock system; nothing internal is written | done (docs/user/recovery.md; not yet on the Connect site) |
 | 12 | Known issues + FAQ page | done (docs/user/faq.md, known-issues.md; not yet on the Connect site) |
 | 13 | Save backup before every update; save export through Connect | todo |
+| 14 | Repo history audit before `eternal-mu/os` goes public: no private files, keys, Nintendo material or game names in any commit; rewrite or squash if needed (Kyle 12-16: before release, not now) | todo |
 
 ## Later
 
