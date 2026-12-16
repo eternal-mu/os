@@ -25,5 +25,5 @@ struct.pack_into("<I", h, 0x80, 0x800)                                          
 struct.pack_into("<I", h, 0x84, 0x200)                                            # header size
 struct.pack_into("<H", h, 0x15E, crc16(h[:0x15E]))
 rom = bytes(h) + arm9 + bytes(0x400 - 0x204) + arm7 + bytes(0x800 - 0x404)
-if len(sys.argv) > 2 and sys.argv[2] == "counter": rom += bytes(0x10000 - len(rom))   # melonDS refuses a cart under 8 KiB
+rom += bytes(0x10000 - len(rom))   # melonDS refuses a cart under 4 KiB (NDSCart::ParseROM); padding keeps the header untouched
 open(sys.argv[1], "wb").write(rom)
