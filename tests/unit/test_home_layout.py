@@ -1,7 +1,7 @@
 """tools/home_layout.py: put our own title first in HOME's icon grid. HOME's two layout files each hold 360 title-id slots and, per slot, a grid
 position (0xFFFF = none): SaveData.dat (SD extdata, the titles on the card) and Launcher.dat (NAND sysdata, the system apps). The files here are
 synthetic (all-0xFF slot tables, our own byte layout), never a captured HOME file."""
-import os, shutil, struct, sys, tempfile, unittest
+import json, os, shutil, struct, sys, tempfile, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 import home_layout as hl  # noqa: E402
 
@@ -105,6 +105,174 @@ class OnDisk(unittest.TestCase):
         self.write(); s, l = hl.find(self.u); open(l, "ab").write(b"\0")
         before = open(s, "rb").read(); self.assertEqual(hl.apply(self.u, OURS), "unknown format")
         self.assertEqual(open(s, "rb").read(), before)
+
+
+# ---- folders (tools/home_layout.py "Folders"): the table lives in Launcher.dat, a title's folder id in both files ----
+def lay(size, pos_off, fid_off, slots, positions, folders=(), fids=None):
+    """A layout file with folder arrays as HOME writes them: folder ids -1 (0xFF), folder positions -1 (0xFFFF)."""
+    d = bytearray(make(slots, positions, size, pos_off))
+    for i in range(hl.SLOTS):
+        d[fid_off + i] = 0xFF
+    for i, f in enumerate(fids or []):
+        d[fid_off + i] = f & 0xFF
+    if size == hl.LAUNCHER_SIZE:
+        for i in range(hl.FOLDERS):
+            struct.pack_into("<h", d, hl.L_FOLDER_POS + 2 * i, -1)
+        for fid, (name, pos) in enumerate(folders):
+            if name is not None:
+                struct.pack_into("<h", d, hl.L_FOLDER_POS + 2 * fid, pos)
+                d[hl.L_FOLDER_NAME + 0x22 * fid:hl.L_FOLDER_NAME + 0x22 * (fid + 1)] = name.encode("utf-16-le").ljust(0x22, b"\0")
+                struct.pack_into("<I", d, hl.L_FOLDER_NUMBER + 4 * fid, fid + 1)
+                d[hl.L_FOLDER_ROWS + fid] = 2
+        struct.pack_into("<H", d, hl.L_FOLDER_NEXT, len([f for f in folders if f[0] is not None]) + 1)
+    return bytes(d)
+
+
+def fsave(slots, positions, **kw): return lay(hl.SAVE_SIZE, hl.SAVE_POS, hl.SAVE_FOLDER_ID, slots, positions, **kw)
+def flauncher(slots, positions, **kw): return lay(hl.LAUNCHER_SIZE, hl.LAUNCHER_POS, hl.L_FOLDER_ID, slots, positions, **kw)
+
+
+F1, F2, F3, F4 = (0x0004000000D5C000 + i for i in range(4))
+OTHER = 0x0004000000D5C0F0
+
+
+def info(save_b, launcher_b):
+    """{title id: (folder id, position)} for the SD titles, and {folder id: (name, position, number)}."""
+    t = {}
+    for i, tid in enumerate(hl._slots(save_b)):
+        if tid != hl.EMPTY:
+            t[tid] = (struct.unpack_from("<b", save_b, hl.SAVE_FOLDER_ID + i)[0], struct.unpack_from("<H", save_b, hl.SAVE_POS + 2 * i)[0])
+    return t, hl.folders(launcher_b)
+
+
+class Folders(unittest.TestCase):
+    def setUp(self):
+        self.l = flauncher(SYS, [0, 2, 3, 4, 5])
+        self.s = fsave([GAME, F1, F2, F3], [6, 7, 8, 9])
+
+    def run_fill(self, tiles, placed=(), s=None, l=None):
+        return hl.fill_folders(s or self.s, l or self.l, tiles, set(placed))
+
+    def test_creates_the_folder_and_moves_the_tiles_into_it(self):
+        s, l, placed, rep = self.run_fill({F1: "DS", F2: "DS"})
+        t, f = info(s, l)
+        self.assertEqual(len(f), 1)
+        fid, (name, pos, num) = next(iter(f.items()))
+        self.assertEqual((name, num), ("DS", 1))
+        self.assertEqual(pos, 10)                                           # after the highest top-level position (the user's title is 6, F3 is 9)
+        self.assertEqual((t[F1][0], t[F2][0]), (fid, fid)); self.assertEqual(sorted((t[F1][1], t[F2][1])), [0, 1])   # positions inside the folder
+        self.assertEqual((t[F3][0], t[GAME][0]), (-1, -1))                 # other titles stay out
+        self.assertEqual(placed, {F1, F2}); self.assertEqual((rep["created"], rep["moved"]), (["DS"], sorted([F1, F2])))
+
+    def test_the_folders_own_tile_does_not_collide_with_a_top_level_position(self):
+        s, l, _, _ = self.run_fill({F1: "DS"})
+        t, f = info(s, l)
+        top = [p for tid, (fid, p) in t.items() if fid == -1] + [v[1] for v in f.values()]
+        self.assertEqual(len(top), len(set(top)))
+
+    def test_two_folders_and_a_reused_one(self):
+        s, l, placed, _ = self.run_fill({F1: "DS", F2: "Homebrew"})
+        self.assertEqual(sorted(v[0] for v in info(s, l)[1].values()), ["DS", "Homebrew"])
+        s2, l2, placed2, rep2 = hl.fill_folders(s, l, {F1: "DS", F2: "Homebrew", F3: "DS"}, placed)
+        self.assertEqual(len(info(s2, l2)[1]), 2); self.assertEqual(rep2["created"], [])
+        t = info(s2, l2)[0]
+        self.assertEqual(t[F3][0], t[F1][0]); self.assertNotEqual(t[F2][0], t[F1][0])
+        self.assertEqual(sorted(p for tid, (fid, p) in t.items() if fid == t[F1][0]), [0, 1])
+
+    def test_only_folder_arrays_and_positions_change(self):
+        s, l, _, _ = self.run_fill({F1: "DS"})
+        for old, new, ok in ((self.s, s, [(hl.SAVE_POS, hl.SAVE_POS + 720), (hl.SAVE_FOLDER_ID, hl.SAVE_FOLDER_ID + 360)]),
+                             (self.l, l, [(hl.L_FOLDER_ID - 0, hl.L_FOLDER_ID + 360), (hl.L_FOLDER_NEXT, hl.L_FOLDER_NEXT + 4), (hl.L_FOLDER_POS, hl.L_FOLDER_POS + 120), (hl.L_FOLDER_ROWS, hl.L_FOLDER_ROWS + 60),
+                                         (hl.L_FOLDER_NAME, hl.L_FOLDER_NAME + 60 * 0x22), (hl.L_FOLDER_NUMBER, hl.L_FOLDER_NUMBER + 240)])):
+            d = [i for i in range(len(old)) if old[i] != new[i]]
+            self.assertEqual(len(old), len(new))
+            self.assertTrue(all(any(a <= i < b for a, b in ok) for i in d), [hex(i) for i in d if not any(a <= i < b for a, b in ok)])
+
+    def test_a_tile_the_user_put_in_a_folder_is_left_there(self):
+        l = flauncher(SYS, [0, 2, 3, 4, 5], folders=[("Mine", 20)])
+        s = fsave([GAME, F1], [6, 7], fids=[-1, 0])
+        s2, l2, placed, rep = hl.fill_folders(s, l, {F1: "DS"}, set())
+        self.assertEqual(info(s2, l2)[0][F1][0], 0); self.assertEqual(rep["moved"], []); self.assertIn(F1, placed)
+        self.assertEqual(len(info(s2, l2)[1]), 1)                           # no folder made for a tile that is already filed
+
+    def test_a_tile_moved_out_later_is_never_moved_back(self):
+        s, l, placed, _ = self.run_fill({F1: "DS"})
+        i = hl._slots(s).index(F1); b = bytearray(s); b[hl.SAVE_FOLDER_ID + i] = 0xFF; struct.pack_into("<H", b, hl.SAVE_POS + 2 * i, 3)   # the user drags it out
+        s2, l2, placed2, rep = hl.fill_folders(bytes(b), l, {F1: "DS"}, placed)
+        self.assertEqual((s2, l2), (bytes(b), l)); self.assertEqual(rep["moved"], [])
+
+    def test_a_tile_home_has_not_listed_yet_waits(self):
+        s, l, placed, rep = self.run_fill({OTHER: "DS", F1: "DS"})
+        self.assertEqual(rep["waiting"], [OTHER]); self.assertEqual(placed, {F1})
+
+    def test_idempotent(self):
+        s, l, placed, _ = self.run_fill({F1: "DS", F2: "DS"})
+        self.assertEqual(hl.fill_folders(s, l, {F1: "DS", F2: "DS"}, placed)[:2], (s, l))
+
+    def test_sixty_folders_is_the_limit_and_nothing_is_moved_past_it(self):
+        l = flauncher(SYS, [0, 2, 3, 4, 5], folders=[("f%d" % i, 100 + i) for i in range(60)])
+        s2, l2, placed, rep = hl.fill_folders(self.s, l, {F1: "DS"}, set())
+        self.assertEqual((s2, l2), (self.s, l)); self.assertEqual(rep["folder_limit"], [F1]); self.assertEqual(placed, set())
+
+    def test_a_full_folder_takes_no_more(self):
+        slots = [0x0004000000D50000 + i for i in range(60)] + [F1]
+        l = flauncher(SYS, [0, 2, 3, 4, 5], folders=[("DS", 500)])
+        s = fsave(slots, list(range(60)) + [61], fids=[0] * 60)
+        s2, l2, placed, rep = hl.fill_folders(s, l, {F1: "DS"}, set())
+        self.assertEqual(rep["full"], [F1]); self.assertEqual(info(s2, l2)[0][F1][0], -1); self.assertEqual(placed, set())
+
+    def test_unknown_shapes_are_refused_untouched(self):
+        with self.assertRaises(hl.Unknown): hl.fill_folders(self.s[:-1], self.l, {F1: "DS"}, set())
+        bad = bytearray(self.s); bad[hl.SAVE_FOLDER_ID] = 99
+        with self.assertRaises(hl.Unknown): hl.fill_folders(bytes(bad), self.l, {F1: "DS"}, set())
+        bad = bytearray(self.l); bad[hl.L_FOLDER_ID + 3] = 200                # 0xC8 = -56
+        with self.assertRaises(hl.Unknown): hl.fill_folders(self.s, bytes(bad), {F1: "DS"}, set())
+
+    def test_empty_wanted_changes_nothing(self):
+        self.assertEqual(self.run_fill({})[:2], (self.s, self.l))
+        self.assertEqual(self.run_fill({})[3]["created"], [])
+
+    def test_names_are_clipped_to_what_home_stores(self):
+        s, l, _, _ = self.run_fill({F1: "A very long folder name indeed"})
+        self.assertEqual(len(next(iter(info(s, l)[1].values()))[0]), 17)
+
+
+class FoldersOnDisk(OnDisk):
+    def write(self):
+        open(os.path.join(self.sp, "SaveData.dat"), "wb").write(fsave([GAME, F1, F2], [6, 7, 8]))
+        open(os.path.join(self.lp, "Launcher.dat"), "wb").write(flauncher(SYS, [0, 2, 3, 4, 5]))
+
+    def read(self):
+        s, l = hl.find(self.u)
+        return open(s, "rb").read(), open(l, "rb").read()
+
+    def test_applies_once_and_stamps(self):
+        self.write()
+        self.assertEqual(hl.apply_folders(self.u, {F1: "DS", F2: "DS"}), "placed")
+        t, f = info(*self.read())
+        self.assertEqual(len(f), 1); self.assertEqual(t[F1][0], t[F2][0]); self.assertNotEqual(t[F1][0], -1)
+        st = json.load(open(os.path.join(self.u, hl.FOLDER_STAMP)))
+        self.assertEqual(sorted(st["placed"]), sorted(["%016X" % F1, "%016X" % F2]))
+        before = self.read()
+        self.assertEqual(hl.apply_folders(self.u, {F1: "DS", F2: "DS"}), "nothing")
+        self.assertEqual(self.read(), before)
+
+    def test_waiting_unknown_and_missing_files(self):
+        self.assertEqual(hl.apply_folders(self.u, {F1: "DS"}), "waiting")
+        self.write()
+        self.assertEqual(hl.apply_folders(self.u, {OTHER: "DS"}), "waiting")        # HOME has not listed it: nothing written, nothing stamped
+        self.assertFalse(os.path.exists(os.path.join(self.u, hl.FOLDER_STAMP)))
+        s, l = hl.find(self.u); open(l, "ab").write(b"\0"); before = open(s, "rb").read()
+        self.assertEqual(hl.apply_folders(self.u, {F1: "DS"}), "unknown format"); self.assertEqual(open(s, "rb").read(), before)
+
+    def test_stamp_forgets_tiles_that_are_no_longer_wanted(self):
+        self.write(); hl.apply_folders(self.u, {F1: "DS", F2: "DS"})
+        hl.apply_folders(self.u, {F2: "DS"})
+        self.assertEqual(list(json.load(open(os.path.join(self.u, hl.FOLDER_STAMP)))["placed"]), ["%016X" % F2])
+
+    def test_a_corrupt_stamp_is_treated_as_empty(self):
+        self.write(); open(os.path.join(self.u, hl.FOLDER_STAMP), "w").write("{nope")
+        self.assertEqual(hl.apply_folders(self.u, {F1: "DS"}), "placed")
 
 
 class Wiring(unittest.TestCase):
