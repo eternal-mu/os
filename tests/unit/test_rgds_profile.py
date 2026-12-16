@@ -93,6 +93,12 @@ class DevpackWiring(unittest.TestCase):
         self.assertRegex(self.build, r"--devices /etc/eternalos/devices")
         self.assertRegex(self.build, r"multi-user\.target\.wants/buttons\.service")
 
+    def test_logind_leaves_the_power_key_to_buttons_daemon(self):
+        # logind's default HandlePowerKey=poweroff turned a short press into a shutdown (device check 2): our daemon does sleep / the menu
+        self.assertRegex(self.build, r"logind\.conf\.d/")
+        self.assertRegex(self.build, r"HandlePowerKey=ignore")
+        self.assertRegex(self.build, r"HandlePowerKeyLongPress=ignore")
+
 
 class BacklightPair(unittest.TestCase):
     def mk(self, d, mx=1666, cur=833):

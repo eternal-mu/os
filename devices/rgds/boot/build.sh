@@ -107,6 +107,8 @@ for d in qemu rgds; do mkdir -p "$L/etc/eternalos/devices/$d"; cp "$HERE/devices
 mkdir -p "$L/etc/systemd/system/buttons.service.d"
 printf '[Service]\nExecStart=\nExecStart=/opt/eternalos/sysbridge/buttons.py --devices /etc/eternalos/devices\n' > "$L/etc/systemd/system/buttons.service.d/rgds.conf"
 ln -sf /etc/systemd/system/buttons.service "$L/etc/systemd/system/multi-user.target.wants/buttons.service"
+mkdir -p "$L/etc/systemd/logind.conf.d"
+printf '[Login]\nHandlePowerKey=ignore\nHandlePowerKeyLongPress=ignore\n' > "$L/etc/systemd/logind.conf.d/rgds.conf"  # buttons.py owns the power key
 # bench tries: /flash/eternalos/bench-mute (a flag file tryboot.sh creates, never built into the card) mutes every playback control before the session and for 2 minutes after
 cp "$D/eternalos-bench-mute.sh" "$L/etc/eternalos/bench-mute.sh"; chmod 755 "$L/etc/eternalos/bench-mute.sh"
 printf '[Unit]\nDescription=EternalOS: bench tries mute every playback control (flag /flash/eternalos/bench-mute)\nAfter=local-fs.target\nBefore=sysbridge.service kiosk.service\nConditionPathExists=/run/eternalos/boot/eternalos/bench-mute\n[Service]\nType=simple\nExecStart=/etc/eternalos/bench-mute.sh\nKillMode=process\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-bench-mute.service"
