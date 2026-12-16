@@ -27,6 +27,8 @@ detect_layout() { local i; NATIVE=; rm -f $S/lay.png
   for i in 1 2 3 4 5 6; do tp lay 2>/dev/null; [ -s $S/lay.png ] && break; sleep 5; done
   [ "$(python3 -W ignore -c "from PIL import Image; print(Image.open('$S/lay.png').size[0])" 2>/dev/null)" = 640 ] && NATIVE=1
   [ -n "$NATIVE" ] || { echo "FAIL: this test needs the native 640x480 layout (no screenshot, or another size)"; exit 1; }; }
+# the serial shell answers again: after Settings quits to HOME the guest is busy (HOME loads on llvmpipe) and a gx can sit unanswered for over a minute
+guest_ready() { local i; for i in $(seq 30); do timeout 60 python3 $T/gx.py -t 40 true >/dev/null 2>&1 && return 0; sleep 3; done; return 1; }
 wait_for() { local n=$1 i; shift; for i in $(seq $n); do eval "$*" >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
 
 # ---- guest services: release server, fake bootloader (before sysbridge), boot-health step (after the frontend) -------------------------------
@@ -113,11 +115,11 @@ echo "== 1. up to date"
 open_system_update su-01-prompt
 accept_prompts; must_start 'up to date'; wait_for 20 '[ "$(phase)" = up_to_date ]'; sleep 3; tp su-02-uptodate
 check "1. up to date: sysbridge phase up_to_date, owner nim" '[ "$(phase)" = up_to_date ]'
-NOSHOT=1 W=4 tp ok1 tap 640 740
+NOSHOT=1 W=4 tp ok1 tap 640 740; guest_ready
 
 # 2. error: no network (server stopped) ------------------------------------------------------------------------------------------------------
 echo "== 2. no network"
-gx 'systemctl stop ota-vm-server' >/dev/null
+gx 'systemctl stop ota-vm-server' >/dev/null; wait_for 5 'gx "systemctl is-active ota-vm-server" | grep -q inactive'
 undone; open_system_update su-03-start; accept_prompts; must_start 'no network'; wait_for 30 '[ "$(phase)" = error ]'; sleep 3; tp su-04-error-network
 check "2. no network: error 052-0901 (network)" 'upd | grep -q "052-0901"'
 check "2. no network: phase error (the applet error dialog is in su-04)" '[ "$(phase)" = error ]'
@@ -156,7 +158,7 @@ check "5. boot_ok: the new slot is marked successful by the health step" 'fx slo
 check "5. ota.status: confirmed, can roll back to 0.1.0" 'bridge "{\"id\":6,\"cmd\":\"ota.status\"}" | grep -q "\"can_rollback\": true"'
 undone; open_system_update su-10-prompt; accept_prompts; must_start 'new version'; wait_for 20 '[ "$(phase)" = up_to_date ]'; sleep 3; tp su-11-uptodate-new
 check "5. up to date again on 0.2.0" '[ "$(phase)" = up_to_date ]'
-NOSHOT=1 W=4 tp ok5 tap 640 740
+NOSHOT=1 W=4 tp ok5 tap 640 740; guest_ready
 
 # 6. rollback: a release whose slot never gets healthy ------------------------------------------------------------------------------------------
 echo "== 6. rollback"
