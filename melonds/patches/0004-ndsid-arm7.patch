@@ -1,0 +1,17 @@
+diff --git a/src/NDS.cpp b/src/NDS.cpp
+index cd88ec2..ee0bf64 100644
+--- a/src/NDS.cpp
++++ b/src/NDS.cpp
+@@ -2411,6 +2411,12 @@ u8 NDS::ARM7Read8(u32 addr)
+         return GBACartSlot.SRAMRead(addr);
+     }
+ 
++    // NO$GBA "emulation ID" as the ARM7 sees it (TWiLight Menu++'s SD driver polls it to know a command can finish without BUSY)
++    if (addr >= 0x04FFFA00 && addr < 0x04FFFA10)
++    {
++        static char const emuID[16] = "no$gba v2.6a   ";
++        return (u8)emuID[addr - 0x04FFFA00];
++    }
+     Log(LogLevel::Debug, "unknown arm7 read8 %08X %08X %08X/%08X\n", addr, ARM7.R[15], ARM7.R[0], ARM7.R[1]);
+     return 0;
+ }
