@@ -42,7 +42,7 @@ device controller (`dummy_hcd`) in a QEMU guest, driven by the page's own module
 - Windows: MS OS **1.0** descriptors (string `0xEE` = `MSFT100`, vendor code `0xCD`, compat ID `WINUSB`) are served and
   read back correctly in the VM. **[dev-less]** An MS OS **2.0** BOS descriptor is *not* served: the kernel's
   configfs/FunctionFS exposes OS 1.0 and a WebUSB landing-page capability only, and no hook for the OS 2.0 platform
-  capability **[mem, not verified in source]**. Windows 8.1+ still honours OS 1.0 for devices it has not seen, but this
+  capability (verified in kernel source 2026-12-15, `docs/usb-bridge.md`). Windows 8.1+ still honours OS 1.0 for devices it has not seen, but this
   must be confirmed on a Windows machine (it caches per VID/PID: use a fresh PID for tests).
 - Site: WebUSB check with a "please switch browsers" panel; `android-fastboot` 1.1.3 (kdrag0n/fastboot.js, MIT, last
   release 2023-01, repo pushed 2024-11, used by the LineageOS web installer) vendored unmodified in `site/vendor/` for
@@ -115,8 +115,7 @@ install guide for the RG DS is "card in, power on" and none enters a bootloader 
 
 Windows driver friction per channel: WebUSB needs the interface on WinUSB. Android's fastboot interface is the
 reason Google's flash tool and LineageOS's tool tell Windows users to install USB drivers **[src]**; our own stage
-avoids it with MS OS 2.0 descriptors (BOS platform capability + `0xEE`-less 2.0 set, `bcdUSB >= 0x0201`) **[src
-conflicting on the exact bcdUSB cutoff; verify]**. Web Serial on Windows uses the inbox CDC driver.
+avoids it with MS OS 1.0 descriptors (the Linux gadget stack cannot serve OS 2.0; BOS needs `bcdUSB >= 0x0201`, settled with sources in `docs/usb-bridge.md`). Web Serial on Windows uses the inbox CDC driver.
 
 ## Proven browser flashers to copy
 

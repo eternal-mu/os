@@ -4,8 +4,10 @@
 # Nothing is loaded on this host: the guest kernel and its modules come from Debian (prep-kernel.sh), and the guest
 # sees this host's filesystem read-only over 9p, so Node, the `usb` npm package and the checkout are the same ones.
 # Usage: bash run-vm.sh            (WORK=dir for the kernel cache, default /mnt/build/eternalos-installer-test)
+#        GUEST_TEST=bridge-guest.mjs bash run-vm.sh   the running-OS bridge instead (usbbridge/usbd.py, NCM + vendor function)
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); WORK=${WORK:-/mnt/build/eternalos-installer-test}
+GUEST_TEST=${GUEST_TEST:-guest-test.mjs}
 mkdir -p "$WORK" "$HERE/../build"
 [ -f "$WORK/vmlinuz" ] || (cd "$WORK" && bash "$HERE/prep-kernel.sh")
 gcc -O2 -Wall -static -o "$HERE/../build/eternalos-loader-x86_64" "$HERE/../loader/eternalos-loader.c" -lpthread
@@ -22,7 +24,7 @@ mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs dev /dev
 for m in \$(cat /mods/order); do insmod /mods/\$m || echo "insmod \$m failed"; done
 mount -t 9p -o trans=virtio,version=9p2000.L,ro,msize=1048576 hostroot /host || { echo "GUEST_EXIT=98"; poweroff -f; }
 mount -o bind /proc /host/proc; mount -o bind /sys /host/sys; mount -o bind /dev /host/dev; mount -t tmpfs tmpfs /host/tmp
-chroot /host /bin/sh -c 'mount -t configfs configfs /sys/kernel/config; cd "$HERE" && TEST_WORK=/tmp/eternalos-test PATH="\$(dirname $NODE)":"\$PATH" node guest-test.mjs'
+chroot /host /bin/sh -c 'mount -t configfs configfs /sys/kernel/config; cd "$HERE" && PYTHONDONTWRITEBYTECODE=1 TEST_WORK=/tmp/eternalos-test PATH="\$(dirname $NODE)":"\$PATH" node $GUEST_TEST'
 echo "GUEST_EXIT=\$?"
 poweroff -f
 INIT

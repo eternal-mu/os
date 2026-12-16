@@ -224,6 +224,9 @@ class FileService:
             raise _err("BAD_PATH", "name too long")
         if not (isinstance(size, int) and size >= 0):
             raise _err("BAD_REQUEST", "bad size")
+        for old, u in list(self.uploads.items()):  # a client that died without a disconnect: its handle is stale
+            if u.root == root and u.comps == comps:
+                self._drop(old)
         if len(self.uploads) >= MAX_OPEN_UPLOADS:
             raise _err("BAD_STATE", "too many uploads in flight")
         dfd = self._open_dir(r, comps[:-1], create=True)

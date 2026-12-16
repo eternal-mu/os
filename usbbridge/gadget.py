@@ -7,8 +7,12 @@ Descriptor facts (sources in docs/usb-bridge.md):
 - Windows: MS OS 1.0 (string 0xEE "MSFT100" + extended compat ID "WINUSB"), which the kernel serves from configfs
   `os_desc/` plus FunctionFS's FUNCTIONFS_HAS_MS_OS_DESC. composite.c's BOS builder has no MS OS 2.0 platform
   capability and FunctionFS has no hook for one, so OS 2.0 cannot be served without a kernel patch.
-- bcdUSB: 0x0210. A BOS descriptor exists "for USB versions 2.1 and greater" (MS OS 2.0 spec, "Use Standard BOS
-  Descriptor"), so 0x0201 is the cutoff; 0x0210 is what WebUSB gadgets conventionally report and is above it."""
+- bcdUSB: the cutoff is 0x0201. A BOS descriptor exists "for USB versions 2.1 and greater" (MS OS 2.0 spec, "Use Standard BOS
+  Descriptor"), and the kernel's composite core answers GET_DESCRIPTOR(DEVICE) with bcdUSB 0x0201 on a non-SuperSpeed UDC
+  when webusb is enabled (0x0210 below SS speed on an SS-capable UDC such as the RG DS's DWC3, 0x0320 at SS), whatever
+  configfs `bcdUSB` holds (composite.c, USB_REQ_GET_DESCRIPTOR/USB_DT_DEVICE). The VM test reads 0x0201 off the wire.
+  We still write 0x0210 to configfs so the intent is on record.
+"""
 import os
 import struct
 import subprocess

@@ -1,0 +1,48 @@
+# EternalOS USB bridge (running OS)
+
+One WebUSB protocol for install and day-to-day: the installer loader and the running OS speak `installer/PROTOCOL.md`
+(version 2). Plugged into a computer, a running device shows up in Chrome/Edge as a WebUSB device; the page at the
+landing URL can list, copy on and off, and delete the user's own files in five named roots. macOS has no MTP, so this is
+the easy path there. No game, BIOS, firmware or key ships or is hosted by any of this: the page only moves what the user picks.
+
+## Parts
+- `usbbridge/files.py` file service (roots, path refusal, `.part` uploads, delete). Tests: `tests/unit/test_usbbridge_files.py` (written before the code).
+- `usbbridge/wire.py`, `service.py` framing and command dispatch (bytes in, bytes out; no USB inside). `rig.py` is the same service on a pipe for tests.
+- `usbbridge/gadget.py` configfs composite gadget + FunctionFS descriptors; `usbd.py` the daemon (`stage/overlay/etc/systemd/system/eternalos-usbd.service`, only where `/sys/class/udc` exists).
+- `installer/site/lib/protocol.mjs` `BridgeClient` (host side), `transport-webusb.mjs` (`RUNNING_IDS`, `DEVICE_FILTERS`).
+- Profile: `usb_bridge` in `device.json` (`stage/overlay/etc/eternalos/device.json`; RG DS block in `devices/rgds/usb-bridge.json`): `model`, `roots` (`games`, `saves`, `states`, `screenshots`, `reports` -> directory, optional `readonly`), `gadget` (`ncm`, `adopt`, `max_speed`, `serial`, `landing_url`).
+  Version and channel in `INFO` come from the OTA release file and state (`/etc/eternalos/ota.json`).
+
+## Descriptors, with sources
+- **Composite, NCM first.** `gadget.py` creates `ncm.usb0` (the SSH link) before `ffs.eternalos` in the one configuration, so NCM keeps interfaces 0/1 and
+  the vendor interface is 2. On the RG DS, ROCKNIX already builds the network gadget: set `gadget.adopt` to its name and the daemon unbinds the UDC,
+  adds the function to its first configuration, and rebinds (teardown restores). Proven in the VM with a created gadget and, in a unit test, with an adopted one against a fake configfs.
+- **WebUSB landing page** `https://eternal.mu/os/connect/` (`gadget.LANDING_URL`, profile `gadget.landing_url`). configfs `webusb/{use,bVendorCode,landingPage}`; the kernel adds
+  the WebUSB platform capability (UUID 3408b638-09a9-47a0-8bfd-a0768815b665) to the BOS and answers the URL request
+  (`drivers/usb/gadget/composite.c`: `bos_desc()` and the `WEBUSB_GET_URL` branch; configfs.c `webusb_group`). The VM test reads both back.
+- **Windows, no driver install: MS OS 1.0, not 2.0.** `composite.c` `bos_desc()` builds only the USB 2.0 extension, SuperSpeed, SuperSpeedPlus and WebUSB capabilities;
+  `include/uapi/linux/usb/functionfs.h` has flags for FS/HS/SS/MS_OS descriptors only (OS 1.0 compat ID and extended properties) and no BOS hook. So an
+  MS OS 2.0 descriptor set (platform capability + vendor request, wIndex 7) cannot be served from configfs/FunctionFS without a kernel patch. What is served:
+  string `0xEE` = `MSFT100` with vendor code `0xCD`, and the extended compat ID `WINUSB` for the vendor interface only (the NCM section is empty). Microsoft's docs
+  say Windows queries `0xEE` before any driver loads and uses a `WINUSB` compat ID to bind the inbox WinUSB
+  (learn.microsoft.com, "WinUSB device" / "Microsoft-defined USB descriptors"). **Not run on a Windows machine:** the VM proves the bytes on the wire, not Windows' binding.
+  Windows keys its "device answered 0xEE" cache by VID/PID/bcdDevice (`HKLM\SYSTEM\CurrentControlSet\Control\UsbFlags`): a fresh PID (`0x0002`) keeps the loader's entry out of the way,
+  and any descriptor change during development needs a new `bcdDevice` or that key deleted.
+- **bcdUSB cutoff: 0x0201.** The MS OS 2.0 spec: "The BOS descriptor is a standard descriptor defined by the standard USB specification for USB versions 2.1 and
+  greater" (MS_OS_2_0_desc.docx, "Use Standard BOS Descriptor"), so a device must report >= 0x0201 for hosts (Windows, Chrome) to read a BOS at all, which
+  WebUSB needs. The kernel decides the value served, not configfs: for a non-SuperSpeed UDC, `composite.c` answers GET_DESCRIPTOR(DEVICE) with 0x0201 when WebUSB is on (0x0200
+  otherwise), 0x0210 at lower speed on an SS-capable UDC, 0x0320 at SuperSpeed; the configfs `bcdUSB` value is not what is sent. The VM test reads 0x0201 off the wire (dummy_hcd).
+  The "0x0210" in older notes is the SS-UDC-at-high-speed value; both are >= the cutoff.
+- VID:PID `1209:0002` (running OS) and `1209:0001` (loader) are pid.codes test values; both must be replaced before release. Product and manufacturer strings: `EternalOS`.
+
+## What the VM test proves (`GUEST_TEST=bridge-guest.mjs bash installer/test/run-vm.sh`)
+A QEMU/KVM guest with a Debian kernel and a virtual USB device controller (`dummy_hcd`); the real `usbd.py` brings up the NCM + FunctionFS gadget, the host side of
+dummy_hcd enumerates it, and the site's `BridgeClient` over `WebUsbTransport` (the `usb` npm package's WebUSB API, same transport code the page uses) drives it. 22 checks:
+descriptors (bcdUSB, product, interface order, WebUSB URL, MSFT100 + compat ID on the vendor interface only, no OS 2.0 capability, `usb0` exists), `INFO`, a 3 MB put
+(byte-exact, no `.part` left, second put refused `EXISTS`), a save copied off, delete refused for `..`, absolute, nested-`..` and symlink-escape paths with the outside file intact,
+delete inside the root, a client killed mid-put and a second one resuming from the `.part`, gadget removed on stop. Not run in a real browser (no Chrome with a USB
+controller in the VM); the same transport code runs from Node's `usb` package, which is the WebUSB API surface Chrome exposes.
+
+## Not covered (needs the device or a Windows PC)
+The DWC3 gadget on the RG DS, adopting ROCKNIX's real gadget name, Windows' actual WinUSB binding, Chrome showing the landing-page notification, sleep/wake with the cable in,
+the RG DS paths for `states` and `reports` (assumed, see `devices/rgds/usb-bridge.json`).

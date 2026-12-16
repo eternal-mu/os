@@ -24,7 +24,8 @@ by the browser (`SUBSYSTEM=="usb", ATTR{idVendor}=="18d1|1209", MODE="0666"`).
   budget under the RG DS download stall (`devices/rgds.md`).
 
 ## Tests
-- `cd installer/test && npm ci && node --test unit.test.mjs`: protocol framing, CRC, file checks (7 tests, no USB).
+- `cd installer/test && npm ci && node --test unit.test.mjs bridge.test.mjs`: protocol framing, CRC, file checks (7 tests, no USB) and the v2 file-service client against the real device-side service over a pipe (`usbbridge/rig.py`: chunking, resume, overwrite refusal, path refusal, delete; 10 tests). Device side: `python3 -m unittest tests.unit.test_usbbridge_wire tests.unit.test_usbbridge_files tests.unit.test_usbbridge_gadget` from the repo root (50 tests).
+- `GUEST_TEST=bridge-guest.mjs bash installer/test/run-vm.sh`: the same VM, but running the running-OS daemon (`usbbridge/usbd.py`, NCM + vendor function) and driving it with `BridgeClient`: `docs/usb-bridge.md`. Needs `usb_f_ncm` in the kernel cache (`prep-kernel.sh` fetches it; use a fresh `WORK` if yours predates it).
 - `bash installer/test/run-vm.sh`: the no-device test. Boots a throwaway QEMU/KVM guest with a Debian kernel that has a
   virtual USB device controller (`dummy_hcd`), runs the real loader on it and drives it with the page's own modules
   through the `usb` npm package's WebUSB API (`test/guest-test.mjs`, `test/client.mjs`). First run fetches the Debian

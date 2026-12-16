@@ -10,6 +10,9 @@ from usbbridge.files import FileService  # noqa: E402
 from usbbridge.wire import ERR, ProtocolError, crc32  # noqa: E402
 
 
+MAX_OPEN_UPLOADS_PLUS = 6
+
+
 def rd(p):
     with open(p, "rb") as f:
         return f.read()
@@ -171,6 +174,16 @@ class PutPaths(Base):
         self.assertEqual(c, 1500)
         self.svc.put_chunk(h2, c, data[c:]); self.svc.put_end(h2)
         self.assertEqual(rd(os.path.join(self.games, "g.bin")), data)
+
+    def test_put_begin_again_for_the_same_file_replaces_the_stale_handle(self):
+        h1, _ = self.svc.put_begin("games", "g.bin", 4, 0, False)
+        self.svc.put_chunk(h1, 0, b"ab")
+        h2, c = self.svc.put_begin("games", "g.bin", 4, crc32(b"abcd"), False, resume=True)  # the first client died without a disconnect
+        self.assertEqual((c, len(self.svc.uploads)), (2, 1))
+        self.assertEqual(code(self.svc.put_chunk, h1, 2, b"cd"), ERR["BAD_STATE"])
+        for _ in range(MAX_OPEN_UPLOADS_PLUS):  # repeated restarts never fill the table
+            self.svc.put_begin("games", "g.bin", 4, 0, False, resume=True)
+        self.assertEqual(len(self.svc.uploads), 1)
 
     def test_put_without_resume_restarts_from_zero(self):
         h, _ = self.svc.put_begin("games", "g.bin", 4, crc32(b"abcd"), False)
