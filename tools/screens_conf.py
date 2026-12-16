@@ -13,6 +13,9 @@ def load(path):
     for k in ('top', 'bottom'):
         s = d[k]; w, h = s['mode'].split('x'); int(w), int(h)
         if s.get('transform', 'normal') not in TRANSFORMS: raise SystemExit(f'{path}: bad transform in [{k}]')
+        mm = s.get('size_mm')  # physical size as installed, [width, height] in mm: Matched screen mode needs it (sysbridge/screenfit.py); optional
+        if mm is not None and not (isinstance(mm, list) and len(mm) == 2 and all(isinstance(x, (int, float)) and x > 0 for x in mm)):
+            raise SystemExit(f'{path}: bad size_mm in [{k}]')
     if d['top']['output'] == d['bottom']['output']: raise SystemExit(f'{path}: top and bottom are the same output')
     t = d['touch']; t.setdefault('ignore', [])
     if t['bottom'] in t['ignore']: raise SystemExit(f'{path}: bottom touch is also ignored')

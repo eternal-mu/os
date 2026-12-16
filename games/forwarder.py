@@ -19,12 +19,12 @@ import struct
 import zlib
 
 from . import index as X
-from . import install as I
+from . import consoles, install as I
 
 HI = "00040000"
 LOW_FIRST, LOW_LAST = 0x00D5C000, 0x00D5FFFF
 MAGIC = b"DSFWD001"
-MODES = ("ds", "dsi", "3ds")
+MODES = ("ds", "dsi", "3ds", "retro")
 MARK_LEN = len(MAGIC) + 16 + 8
 HOME_SLOTS, SYSTEM_SLOTS = 360, 20            # HOME's icon limit and what its own apps use (a reserve, not a measurement)
 SCHEMA = 1
@@ -33,6 +33,7 @@ GID_RE = re.compile(r"^[0-9a-f]{16}$")
 TID_RE = re.compile(r"^00040000[0-9A-F]{8}$")
 FOLDER_DS, FOLDER_HOMEBREW = "DS", "Homebrew"
 PUBLISHER = "EternalOS"
+BANNER_W, BANNER_H = 256, 128                 # the 3DS banner texture; the art slot's banner.png
 DEFAULT_TEMPLATE = "/usr/share/eternalos/forwarder/forwarder.tpl"
 
 
@@ -221,6 +222,8 @@ def wanted(games):
             out[gid] = {"mode": e["system"], "folder": FOLDER_DS}
         elif e.get("system") == "3ds" and I.ext_of(e["path"]) == "3dsx":
             out[gid] = {"mode": "3ds", "folder": FOLDER_HOMEBREW}
+        elif e.get("system") in consoles.SYSTEMS:
+            out[gid] = {"mode": "retro", "folder": consoles.folder(e["system"])}
         else:
             continue
         out[gid].update(title=e.get("title") or gid, icon=e.get("icon"))
@@ -293,7 +296,33 @@ class Forwarders:
             h.update(hashlib.sha256(part if isinstance(part, bytes) else part.encode()).digest())
         return h.hexdigest()
 
-    def _icon(self, spec):
+    def _art(self, spec, gid, name):
+        """Bytes of <storage>/art/<game id>/<name> (the scraping agent's slot, docs/classic-consoles.md) for an older-console tile; None for DS and 3DS tiles
+        (they keep their own embedded art) and for anything that is not a plain file under that folder."""
+        if spec.get("mode") != "retro" or not isinstance(gid, str) or not GID_RE.match(gid):
+            return None
+        p = os.path.join(self.storage, "art", gid, name)
+        try:
+            if os.path.islink(p) or not os.path.isfile(p) or os.path.getsize(p) > 1 << 20:
+                return None
+            with open(p, "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def _banner(self, spec, gid):
+        """(w, h, rgba) of the art slot's banner.png when it is a usable 256x128 PNG, else None. Read and checked now; the 3DS banner itself (a CGFX
+        texture in the ExeFS `banner`) is not patched yet, so the template's banner shows (docs/classic-consoles.md, Art slot)."""
+        data = self._art(spec, gid, "banner.png")
+        p = png_rgba(data) if data else None
+        return p if p and p[0] == BANNER_W and p[1] == BANNER_H else None
+
+    def _icon(self, spec, gid=None):
+        art = self._art(spec, gid, "icon.png")
+        if art:
+            p = png_rgba(art)
+            if p and p[0] <= 48 and p[1] <= 48:
+                return art
         try:
             with open(os.path.join(self.storage, "state", spec["icon"]), "rb") as f:
                 return f.read()
@@ -340,7 +369,7 @@ class Forwarders:
                         rep["over_limit"].append(gid)
                         continue
                     room -= 1
-                icon = self._icon(spec)
+                icon = self._icon(spec, gid)
                 sig = self._sig(spec, icon, tmpl)
                 if rec is not None and rec.get("sig") == sig and I.verify(self.az, rec["install"]):
                     continue

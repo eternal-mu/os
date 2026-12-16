@@ -25,7 +25,7 @@ function files(dir, rel = '') { // sorted [relpath, Buffer]
   }
   return o;
 }
-const treeFiles = (tree) => files(tree).filter(([p]) => !p.startsWith('sdmc/zero.bin') || true).map(([p, b]) => ['private/' + p, b]);
+const treeFiles = (tree) => files(tree).filter(([p]) => !p.startsWith('sdmc/zero.bin') || true).map(([p, b]) => ['system/3ds/' + p, b]);
 
 async function withLoader(name, fn, { maxChunk = 262144 } = {}) {
   const target = path.join(W, `${name}.target`), root = path.join(W, `${name}.files`);

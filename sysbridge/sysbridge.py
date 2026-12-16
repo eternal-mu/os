@@ -17,6 +17,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backends import FakeWifi, NMWifi, WifiError  # noqa: E402
 from supervisor import Supervisor  # noqa: E402
+import screenfit  # noqa: E402
 from audio import Audio  # noqa: E402
 from dev import Dev  # noqa: E402
 from adb import Adb  # noqa: E402
@@ -28,13 +29,14 @@ import ota_hook  # noqa: E402
 from ra import Ra as RaAccount  # noqa: E402
 import extras  # noqa: E402
 import localplay as localplay_mod  # noqa: E402
+import lpemu  # noqa: E402
 import crashes  # noqa: E402
 import crashwatch  # noqa: E402
 import report  # noqa: E402
 import overlay  # noqa: E402
 import motion as motion_mod  # noqa: E402
 import firstboot as firstboot_mod  # noqa: E402
-from schema import MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
+from schema import MODES, GAME_MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
 import hbmenu as hbmenu_mod  # noqa: E402
 import update_bridge  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -70,7 +72,8 @@ class Bridge:
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, connect=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
                  mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, themes=None, games=None,
-                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None, localplay=None):
+                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None, localplay=None, screens=None):
+        self.panels = screenfit.panels_from_screens(screens)  # /etc/eternalos/screens.json: both panels' pixel and physical sizes, {} when unknown
         self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
         self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
@@ -102,7 +105,7 @@ class Bridge:
         self.connect = connect or Connect(self.store, self.profile)  # no state_dir: in-memory, no systemd (docs/connect-wifi.md)
         self.adb = adb or Adb(self.store, self.profile)  # no state_dir: in-memory, no configfs or systemd (docs/dev.md, adb)
         if self.localplay is None:
-            self.localplay = localplay_mod.LocalPlay.for_bridge(self.store, self.wifi)   # no emulator hookup yet: host/join answer not_wired
+            self.localplay = localplay_mod.LocalPlay.for_bridge(self.store, self.wifi)   # main() passes the wired one (lpemu); without it host/join answer not_wired
         self.sleeper = sleeper  # sleep.Sleeper or None: without it power.sleep is a plain suspend (docs/sleep.md)
         self.saves = saves  # saves.SavesApi or None (docs/saves.md)
         self.themes = themes  # themes.api.ThemesApi or None (docs/themes.md)
@@ -421,12 +424,16 @@ class Bridge:
                 return {"values": dict(self.store.values)}
             if cmd == "settings.get":
                 return {"value": self.store.get(req["key"])}
+            if cmd == "display.panels":  # for Matched: {top: {w_px, h_px, w_mm, h_mm}, bottom: {...}}; empty when the device's sizes are unknown
+                return {"panels": self.panels}
             if cmd == "profile.reserved_keys":
                 return {"keys": ["default"] + self.reserved_keys()}
             if cmd == "settings.schema":
                 return self.schema()
             if cmd == "overlay.rows":  # the quick overlay's rows, built from the schema (sysbridge/overlay.py)
-                return {"rows": overlay.rows(self.schema()), "reserved_keys": self.reserved_keys()}
+                hc = req.get("system") == "retro" and self.store.get("ra.classic.hardcore") is True and self.store.get("ra.enabled") is not False \
+                    and self.ra.status().get("state") == "signed_in"   # classic games only: hardcore needs the shared RA sign-in
+                return {"rows": overlay.rows(self.schema(), hardcore=hc), "reserved_keys": self.reserved_keys()}
             if cmd.startswith("crashes.") or cmd == "logs.bundle":
                 return self.crashes_cmd(cmd, req)
             if cmd.startswith("report.") and cmd not in ("report.collect", "report.last"):
@@ -456,22 +463,31 @@ class Bridge:
                 return self._games().list(req.get("systems"), req.get("offset", 0), req.get("limit", 8), bool(req.get("icons")))
             if cmd == "games.icon":  # {game: id}: one game's icon scaled to the DS banner size ("" when it has none)
                 return {"icon": self._games().icon(req.get("game"))}
+            if cmd == "classic.status":  # older consoles: {found, bios, consoles[]} for the Classic consoles page
+                return self._games().classic_summary()
+            if cmd == "classic.bios":  # {consoles: [{system, games, files, present, ...}], missing[]}: which consoles with games on the card still need their BIOS file (Connect asks for them)
+                return self._games().classic_bios()
             if cmd == "mode.switch":  # {mode, origin?, game?}: the session stops the running emulator, writes the next config and starts the new one
-                if req.get("mode") not in MODES:
+                if req.get("mode") not in MODES and req.get("mode") not in GAME_MODES:
                     raise ValueError("bad_value")
+                if req.get("mode") in GAME_MODES and req.get("game") in (None, ""):
+                    raise ValueError("bad_value")        # older consoles only run a game: there is no retro home
                 extra = {}
                 if req.get("origin") not in (None, ""):  # the home the game was launched from (3ds, dsimenu, dscart, dsicart): `mode.return` goes back to it
                     if not isinstance(req["origin"], str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", req["origin"]):
                         raise ValueError("bad_value")
                     extra["origin"] = req["origin"]
-                if self.fb is not None and not any(h["enabled"] for h in self.fb.homes()["homes"] if h["id"] == req["mode"]):
+                if self.fb is not None and req["mode"] in MODES and not any(h["enabled"] for h in self.fb.homes()["homes"] if h["id"] == req["mode"]):
                     raise WifiError("home_off")  # a home without its files is never started (and never becomes the stored last system)
                 played = None
                 if req.get("game") not in (None, ""):  # a game id from the index: boot that file (checked against what this mode can run), no raw paths
                     extra["game"] = self._games().launch_path(req["game"], req["mode"])
                     played = req["game"]
+                    if req["mode"] in GAME_MODES and not self._games().bios_ok(req["game"]):   # the tile stays; the launch says what is missing
+                        raise WifiError("bios_missing", "This console needs its BIOS file. Add it with EternalOS Connect.")
                 if played is not None: self._games().mark_played(played)
-                self.store.set("session.mode", req["mode"])
+                if req["mode"] in MODES:          # a game-only mode is never the system that starts at power-on
+                    self.store.set("session.mode", req["mode"])
                 self.mode_runner(req["mode"], **extra)
                 return {}
             if cmd == "mode.return":  # HOME / the applet's Close: back to the home the running game was launched from (eternalos-mode return)
@@ -622,6 +638,10 @@ def main():
     a = ap.parse_args()
     wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi()
     prof = load_profile(a.profile)
+    try:
+        screens = json.load(open("/etc/eternalos/screens.json"))
+    except (OSError, ValueError):
+        screens = None
     bat, bl = prof.get("battery") or {}, prof.get("backlight") or {}
     release = extras.read_version(a.ota)
     home = "/home/kiosk/.local/share/azahar-emu"
@@ -678,10 +698,11 @@ def main():
                             hbmenu_mod.EngineSource(ota.e) if ota is not None else _NoSource(), running=lambda: bridge._running_mode() == "hb")
     bridge = Bridge(wifi, scan_every=6, firstboot=fbk, hbmenu=hbm, sleeper=sleeper, battery=battery, backlight=backlight,
                     mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, connect=connect, reports=reports, crash=crash,
-                    profile=prof, report=report_src,
+                    profile=prof, screens=screens, report=report_src,
                     screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),
                     release=release, supervisor=sup, ota=ota,
-                    saves=saves_from_profile(prof, lambda: release_version(a.ota)), themes=themes_from_profile(prof))  # games storage: Bridge._games reads profile games.storage
+                    saves=saves_from_profile(prof, lambda: release_version(a.ota)), themes=themes_from_profile(prof),
+                    localplay=lpemu.localplay_for(store, wifi, sleeper.emu))  # games storage: Bridge._games reads profile games.storage; local play: melonDS control line / Azahar room ops (docs/local-play.md)
     if bridge.fb is not None:  # native onboarding: the 3DS/DS home's first-run answers sync while it runs (docs/native-onboarding.md)
         threading.Thread(target=firstboot_mod.run_onboard_poll, args=(bridge.fb,), daemon=True).start()
     if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back

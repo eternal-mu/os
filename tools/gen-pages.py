@@ -23,11 +23,14 @@ def render(pages=PAGES, ds=False):
             ch = None
             f = dict(kind="SB_ROW_" + {"setting": "SETTING", "info": "INFO", "choice": "CHOICE", "toggle": "TOGGLE", "action": "ACTION"}[r["kind"]],
                      label=None, key=None, vtype="SB_V_BOOL", mn=0, mx=0, step=1, choices=None, nch=0, dyn=0, cmd=r.get("cmd"), arg=r.get("arg"),
-                     field=r.get("field") or r.get("show"), rc=None, rf=None, lazy=int(bool(r.get("lazy"))), confirm=int(bool(r.get("confirm"))), val=r.get("val"))
+                     field=r.get("field") or r.get("show"), rc=None, rf=None, lazy=int(bool(r.get("lazy"))), confirm=int(bool(r.get("confirm"))), val=r.get("val"), gate=(None,) * 4)
             if r["kind"] == "setting":
                 k = r["key"]
                 t, lo, hi, _ = KEYS[k]
                 m = META[k]
+                g = m.get("gate")
+                if g:
+                    f["gate"] = (g["keys"][0], g["keys"][1], g["value"], g["text"])
                 f["label"], f["key"] = r.get("label") or m["label"], k
                 f["vtype"] = {bool: "SB_V_BOOL", int: "SB_V_INT", str: "SB_V_STR"}[t]
                 if t is int:
@@ -46,11 +49,11 @@ def render(pages=PAGES, ds=False):
                 out.append("static const char *const cl_%d_%d[] = {%s};" % (pi, ri, ", ".join(q(CHOICE_LABELS.get(c, c.capitalize())) for c in ch)))
                 f["choices"], f["nch"] = ("ch_%d_%d" % (pi, ri), "cl_%d_%d" % (pi, ri)), len(ch)
             pr = r.get("prompt") or []
-            rows.append("    {%s, %s, %s, %s, %d, %d, %d, %s, %s, %d, %d, %s, %s, %s, %s, %s, %d, %d, {%s}, %d, %s}" % (
+            rows.append("    {%s, %s, %s, %s, %d, %d, %d, %s, %s, %d, %d, %s, %s, %s, %s, %s, %d, %d, {%s}, %d, %s, %s, %s, %s, %s}" % (
                 f["kind"], q(f["label"]), q(f["key"]), f["vtype"], f["mn"], f["mx"], f["step"],
                 f["choices"][0] if f["choices"] else "NULL", f["choices"][1] if f["choices"] else "NULL", f["nch"], f["dyn"],
                 q(f["cmd"]), q(f["arg"]), q(f["field"]), q(f["rc"]), q(f["rf"]), f["lazy"], f["confirm"],
-                ", ".join(q(x) for x in pr) if pr else "NULL", len(pr), q(f["val"])))
+                ", ".join(q(x) for x in pr) if pr else "NULL", len(pr), q(f["val"]), *map(q, f["gate"])))
         out.append("static const sb_row rows_%d[] = {\n%s\n};" % (pi, ",\n".join(rows)))
         out.append("")
     out.append("const sb_page sb_pages[] = {")

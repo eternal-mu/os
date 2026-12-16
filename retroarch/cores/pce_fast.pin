@@ -1,0 +1,9 @@
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). Bump: change repo/commit only, rebuild, rerun tests/classic-vm.sh.
+repo=https://github.com/libretro/beetle-pce-fast-libretro
+commit=2e08e70fdb558ad865b738d48ffab5b03c4716e7
+licence=GPL-2.0-only
+submodules=0
+build=make
+dir=.
+args="platform=unix"
+out=mednafen_pce_fast_libretro.so

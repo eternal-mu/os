@@ -1,6 +1,6 @@
 // EternalOS first-boot client: a fullscreen Qt app that runs before Azahar (session script: stage/overlay/usr/local/bin/eternalos-azahar).
 // Two windows (top 400x240, bottom 320x240 design pixels) when the compositor has two outputs, one stacked window otherwise.
-// All logic lives in model.h; sysbridge does everything on the system (docs/firstboot.md).  usage: eternalos-firstboot wizard|install|missing
+// All logic lives in model.h; sysbridge does everything on the system (docs/firstboot.md).  usage: eternalos-firstboot install|missing
 #include <QApplication>
 #include <QDateTime>
 #include <QFile>
@@ -40,34 +40,8 @@ public:
     static QJsonObject res(const QJsonObject& r) { return r["result"].toObject(); }
     static QString err(const QJsonObject& r) { return r["ok"].toBool() ? QString() : r["error"].toString("unavailable"); }
 
-    std::vector<Lang> languages() override {
-        std::vector<Lang> o; for (auto v : res(call("firstboot.options"))["languages"].toArray()) { auto l = v.toObject(); o.push_back({l["id"].toInt(), l["name"].toString().toStdString(), l["english"].toString().toStdString()}); }
-        if (o.empty()) o.push_back({1, "English", "English"});
-        return o;
-    }
-    std::vector<Zone> zones() override {
-        std::vector<Zone> o; for (auto v : res(call("firstboot.options"))["zones"].toArray()) { auto z = v.toObject(); o.push_back({z["zone"].toString().toStdString(), z["city"].toString().toStdString(), z["label"].toString().toStdString()}); }
-        if (o.empty()) o.push_back({"UTC", "UTC", "UTC+0 · Universal"});
-        return o;
-    }
-    bool wifiEnabled() override { return res(call("wifi.status"))["enabled"].toBool(true); }
-    void wifiEnable() override { call("wifi.enable", {{"enabled", true}}, 8000); }
-    std::vector<Net> scan() override {
-        std::vector<Net> o; for (auto v : res(call("wifi.scan", {{"fresh", true}}, 15000))["networks"].toArray()) { auto n = v.toObject(); if (!n["ssid"].toString().isEmpty()) o.push_back({n["ssid"].toString().toStdString(), n["security"].toString().toStdString(), n["signal"].toInt()}); }
-        std::sort(o.begin(), o.end(), [](const Net& a, const Net& b) { return a.signal > b.signal; });
-        return o;
-    }
-    std::string connect(const Net& n, const std::string& pw) override {
-        QJsonObject slot{{"slot", 1}, {"ssid", QString::fromStdString(n.ssid)}, {"security", QString::fromStdString(n.security)}, {"passphrase", QString::fromStdString(pw)}};
-        if (auto e = err(call("wifi.slot_set", slot)); !e.isEmpty()) return e.toStdString();
-        return err(call("wifi.connect", {{"slot", 1}}, 45000)).toStdString();
-    }
-    std::string detectZone() override { return res(call("firstboot.detect_zone", {}, 15000))["zone"].toString().toStdString(); }
     Files files() override {
         Files f; auto r = res(call("firstboot.files")); f.ready = r["ready"].toBool(); f.storage = r["storage"].toBool(true);
-        for (auto v : r["items"].toArray()) { auto i = v.toObject(); f.items.push_back({i["id"].toString().toStdString(), i["mode"].toString().toStdString(), i["label"].toString().toStdString(), i["required"].toBool(), i["found"].toBool()}); }
-        f.three = r["modes"].toObject()["3ds"].toObject()["ok"].toBool(true);
-        for (auto v : r["homes"].toArray()) { auto h = v.toObject(); if (!h["enabled"].toBool(true)) f.off.push_back(h["label"].toString().toStdString()); }
         return f;
     }
     bool installed() override { return res(call("firstboot.status"))["installed"].toBool(); }
@@ -79,8 +53,6 @@ public:
         if (r["installed"].toBool() && !s.running && s.state.empty()) { s.state = "done"; s.pct = 100; }   // finished before we looked (a restart in between)
         return s;
     }
-    std::string complete(const std::string& l, const std::string& z) override { return err(call("firstboot.complete", {{"language", QString::fromStdString(l)}, {"zone", QString::fromStdString(z)}})).toStdString(); }
-    std::string setCrashReports(const std::string& c) override { return err(call("settings.set", {{"key", "reports.auto"}, {"value", QString::fromStdString(c)}})).toStdString(); }
     void powerOff() override { call("power.off"); }
 };
 
@@ -167,13 +139,6 @@ private:
         icon(p, v.icon, {200 - (tw + 27) / 2, 28, 20, 20}, icn); text(p, QString::fromStdString(v.title), {200 - (tw + 27) / 2 + 27, 24, tw + 6, 28}, 20, ink, Qt::AlignLeft | Qt::AlignVCenter, true, 600);
         p.setPen(QPen(C(pal.line), 1)); p.drawLine(17, 58, 383, 58);
         const QRectF panel(17, 64, 366, 161); pill(p, panel, 12, C(pal.surface));
-        if (v.top == View::Files) { double y = 72; for (const auto& r : v.rows) {
-            if (r.header) { y += y > 80 ? 5 : 0; text(p, QString::fromStdString(r.text), {31, y, 60, 16}, 13, ink, Qt::AlignLeft | Qt::AlignVCenter, true, 600); text(p, QString::fromStdString(r.status), {64, y + 1, 120, 16}, 11, soft, Qt::AlignLeft | Qt::AlignVCenter); y += 17; }
-            else { const QColor c = r.state == 0 ? icn : r.state == 1 ? ink : C(pal.inkDim); icon(p, r.state == 0 ? "ok" : r.state == 1 ? "no" : "dash", {39, y + 2.5, 14, 14}, c);
-                text(p, QString::fromStdString(r.text), {59, y, 220, 19}, 12, ink, Qt::AlignLeft | Qt::AlignVCenter); text(p, QString::fromStdString(r.status), {270, y, 100, 19}, 11, r.state == 0 ? acc : r.state == 1 ? ink : soft, Qt::AlignRight | Qt::AlignVCenter, false, r.state == 2 ? 400 : 600); y += 19; } }
-            return; }
-        if (v.top == View::How) { double y = 76; for (size_t k = 0; k < v.how.size(); ++k) { const bool head = k == 0, note = k + 1 == v.how.size();
-            const QString t = QString::fromStdString(v.how[k]); const QRectF r(31, y, 338, note ? 34 : 24); text(p, t, r, head ? 15 : note ? 11 : 13, head ? ink : note ? soft : ink, Qt::AlignLeft | Qt::AlignTop, head, head ? 600 : 400, true); y += head ? 24 : note ? 34 : (t.size() > 44 ? 34 : 22); } return; }
         // plain panel: body, body2 (bold), aside
         double y = 64 + 80.5 - (v.body2.empty() ? 0 : 30) - (v.aside.empty() ? 0 : 12);
         QRectF b(30, y - 30, 340, 60); text(p, QString::fromStdString(v.body), b, 15, ink, Qt::AlignCenter, false, 400, true);
@@ -231,7 +196,7 @@ void Screen::refresh() { for (auto* s : all) s->update(); }
 int main(int argc, char** argv) {
     qputenv("QT_QPA_PLATFORM", qgetenv("QT_QPA_PLATFORM").isEmpty() ? QByteArray("wayland") : qgetenv("QT_QPA_PLATFORM"));
     QApplication app(argc, argv); QGuiApplication::setDesktopFileName("eternalos-firstboot");
-    const QString m = app.arguments().value(1, "wizard"); const Mode mode = m == "install" ? Mode::Install : m == "missing" ? Mode::Missing : Mode::Wizard;
+    const QString m = app.arguments().value(1, "missing"); const Mode mode = m == "install" ? Mode::Install : Mode::Missing;
     SysbridgeBackend be;
     const bool dark = SysbridgeBackend::res(SysbridgeBackend::call("settings.get", {{"key", "ui.appearance"}}))["value"].toString("dark") != "light";
     Wizard wiz(be, mode);

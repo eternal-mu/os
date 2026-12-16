@@ -40,7 +40,7 @@ keys, ranges, defaults, labels and page layout is `sysbridge/schema.py`; `tools/
 |---|---|---|---|---|
 | Updates | version, state, changelog, channel, auto-update, check, install, roll back | `ota.status`, `ota.check`, `ota.apply`, `ota.rollback`, `ota.channel`, `ota.auto` | channel stable\|beta; auto on | the OTA engine (`ota/`) |
 | Overlay | enable, hotkey | `overlay.enabled`, `overlay.hotkey` | bool, **on**; a reserved key from the device profile or `default` (= the profile's first one) | the quick overlay (sibling agent; it only reads) |
-| Screen | top, bottom | `screen.top.mode`, `screen.bottom.mode` | original\|fill\|integer, **original** | Azahar, live (`azahar/overlay/.../eternalos/display.cpp`) |
+| Screen | top, bottom, Integer scale | `screen.top.mode`, `screen.bottom.mode`, `screen.integer` | fit\|fill\|matched, **fit**; Integer scale bool, **off** | Azahar, live (`azahar/overlay/.../eternalos/display.cpp`); melonDS via `modelib` |
 | Screen | Appearance | `ui.appearance` | dark or light, default **dark** | Settings and quick overlay |
 | Internal resolution | resolution | `gfx.resolution` | auto\|1x\|2x\|3x\|4x, **auto** | Azahar, live |
 | Report a problem | send report (note, category, screenshots toggle) | `report.send` (docs/bug-reports.md; `report.collect` remains) | | the reply's `message` is shown (sent code, or queued) |
@@ -49,9 +49,26 @@ keys, ranges, defaults, labels and page layout is `sysbridge/schema.py`; `tools/
 
 Boot mode (DSi/DS) is hidden until those modes exist. `screen.swap` (panel swap) exists as a store key for the overlay and has no row here.
 
-- **Screen modes.** Original keeps the 3DS aspect, letterboxed (Azahar's own layout, untouched). Fill stretches the screen to its slot.
-  Integer uses the largest whole-number multiple of 400x240 / 320x240 that fits, centred. A "slot" is the whole window per window
-  in the separate-windows layout, and the upper/lower half of the window in the stacked (Default) layout. Other layouts are left alone.
+- **Screen modes** (Kyle 2026-12-16). **Fit** (was "Original"): the largest size that keeps the system's shape, centred, bars elsewhere (Azahar's own
+  layout on 3DS). **Fill** stretches to the panel. **Matched**: both screens use ONE physical scale (mm per emulated pixel), the largest that fits
+  both panels, so the pictures keep the console's relative size (DS: both 256x192 identical; 3DS: 400x240 and 320x240 share one pixel size). It needs
+  each panel's physical size (`size_mm` in `devices/*.screens.toml` -> `/etc/eternalos/screens.json` -> sysbridge `display.panels`); without it Matched is Fit.
+  Choosing Matched on either row sets both (the store does it, `schema.screen_coupling`); moving one row off Matched sets the other to Fit.
+  On one panel (stacked / one window) Matched = one scale for both, sized so the pair fits.
+- **Integer scale** (`screen.integer`, one switch for both screens, off by default): rounds the chosen scale DOWN to a whole number of pixels. With Fit:
+  the largest whole multiple that fits. With Matched: the limiting screen gets a whole number, the other matches its physical size. Fill ignores it;
+  while both screens are Fill the row shows "Not with Fill" and cannot change (`gate` in `schema.META`, drawn by `settings-app/shared/model.c`); with
+  Fill on one screen it applies to the other screen only. A "slot" is the whole window per window in the separate-windows layout, and the upper/lower
+  half of the window in the stacked (Default) layout. Other Azahar layouts are left alone.
+- **Saved settings migrate** (store schema 2): `original` -> `fit`; `integer` -> `fit` + Integer scale on.
+- **The maths** lives twice, kept in step by tests: `azahar/overlay/src/core/eternalos/layout_fit.h` (3DS; `tests/azahar/eternalos_test.cpp`) and
+  `sysbridge/screenfit.py` (melonDS; `tests/unit/test_screen_modes.py`). melonDS has no custom size, so `melonds/patches/0006-eternalos-matched-scale.patch`
+  adds `Window<N>.MatchedW/H` (the picture as a fraction of the window); `modelib.window_screen_cfg` fills it. Classic consoles (RetroArch) use Fit/Fill +
+  the same `screen.integer` key; Matched does not apply to one screen.
+- **Panel sizes** (inputs to Matched): RG DS two 4.0" 4:3 640x480, 81.28 x 60.96 mm (`devices/rgds.screens.toml`, from spec, unmeasured). Retroid Pocket Duo
+  (no screen map yet, from spec, unmeasured): top 5.5" 16:9 1920x1080 OLED (~121.7 x 68.6 mm), bottom 4.5" 4:3 1280x960 OLED (91.44 x 68.58 mm). Duo Lite: same top,
+  bottom 4.2" 1280x960 (85.34 x 64.01 mm). Put them in `devices/<name>.screens.toml` as `size_mm` when that map exists; `tests/unit/test_screen_modes.py` already
+  holds the Duo numbers (DS Fit top 1440x1080 / bottom 1280x960; Integer 1280x960; 3DS Fit top 1800x1080, Integer 1600x960; Matched within a pixel or two of Fit).
 - **Internal resolution Auto.** Every 250 ms the emulation thread reads the host time spent on the last emulated frame and feeds
   `EternalOS::AutoRes` (`azahar/overlay/src/core/eternalos/autores.h`, pure, host-tested): 1 s windows; down after 2 windows above 90 %
   of the frame budget (at once above 125 %); up only after 10 windows where the predicted next-level load (`load * ((n+1)/n)^2`) stays

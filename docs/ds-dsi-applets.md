@@ -100,7 +100,7 @@ use the same route later.
 
 | Page | Rows | sysbridge (existing unless **new**) |
 |---|---|---|
-| Display | Upper Screen, Lower Screen (Original/Fill/Integer of 256x192), 3D Resolution (Auto/1x-4x), Filter (Nearest/Smooth), Appearance (Dark/Light) | `screen.top.mode`, `screen.bottom.mode`, `gfx.resolution`, **`gfx.filter`**, `ui.appearance` |
+| Display | Upper Screen, Lower Screen (Fit/Fill/Matched), Integer scale, 3D Resolution (Auto/1x-4x), Filter (Nearest/Smooth), Appearance (Dark/Light) | `screen.top.mode`, `screen.bottom.mode`, `screen.integer`, `gfx.resolution`, **`gfx.filter`**, `ui.appearance` |
 | Audio | Sound Quality (None/Linear/Cosine/Cubic), Microphone (Device mic/Blow/Off) | **`audio.interp`**, `audio.mic` widened from bool to **`device|blow|off`** (or a new **`audio.mic.input`** to keep `audio.mic` bool) |
 | Controls | Overlay on/off, Overlay Hotkey, Fast Forward Key, Fast Forward Speed | `overlay.enabled`, `overlay.hotkey`, **`ff.key`**, **`ff.speed`** (also needed by the 3DS mockup's game options), `profile.reserved_keys` |
 | RetroAchievements (rows at the end of Controls) | Account (status line), Sign in, Sign out, Achievements on/off (no hardcore row: softcore only) | melonDS mailbox `ra.status/login/logout` (answered by melonDS itself, never forwarded: the password must not reach sysbridge), **`ra.enabled`**, **`ra.hardcore`** (`docs/retroachievements.md`). Sign in needs the applet's text prompt, which the DS applet does not have yet. The 3DS applet has the same rows at the end of its Overlay page, answered by sysbridge (`docs/retroachievements.md`) |
@@ -177,7 +177,7 @@ rasterised once into `source/assets_gen.h` (`tools/gen-nds-assets.py`: Inter, Lu
 - `source/gfx.c` software renderer (RGB555), `source/ui.c` screens/navigation/stylus per `mockups/ds-shared/dsx.js` (numbers copied), `source/main.c` libnds,
   `source/transport_melonds.c` the mailbox (guest half `melonds/eternalos/mailbox_guest.h`), `source/selftest.c`.
 - New keys: `gfx.filter`, `audio.interp`, `audio.mic.input` (`audio.mic` stays the bool master), `ff.key`, `ff.speed`; commands `applet.open`, `report.last`;
-  `about.get` gains `system`, `files`. `modelib` maps them to melonDS (`Screen.Filter`, `Audio.Interpolation`, `Mic.InputType`, per-window aspect/integer scaling).
+  `about.get` gains `system`, `files`. `modelib` maps them to melonDS (`Screen.Filter`, `Audio.Interpolation`, `Mic.InputType`, per-window aspect/integer scaling, Matched picture size via patch 0006).
 - Launch: `eternalos-mode applet` (also sysbridge `applet.open`, and the melonDS overlay's new "Settings" row) = `eternalos-mode <mode> --game <applet>`, `Emu.DirectBoot=true`.
   Close/B on the home page = `mode.switch` to the same mode with no game: the system's own menu comes back. There is no separate DS/DSi "launcher" screen in the
   repo yet; the overlay row and `eternalos-mode applet` are the entries.

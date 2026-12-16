@@ -40,6 +40,18 @@ SETTING_ORDER = ["display.brightness.top", "display.brightness.bottom", "display
 ACTION_ORDER = ["wifi.enable", "power.sleep"]
 
 
+# RetroArch's hardcore rules (libretro/RetroArch, the commit in retroarch/PIN): command.c refuses loading a state (entry, auto and manual), runloop.c refuses rewind,
+# slow motion and frame advance, cheat_manager.c drops hardcore when a cheat is applied. Fast forward (a ratio of 1x or more) and saving a state stay allowed.
+# Rows we do not offer today (rewind, slow motion, frame advance) are listed so a future row is blocked by default.
+HARDCORE_BLOCKED = {"state.load", "cheats", "rewind", "slow.motion", "frame.advance"}
+HARDCORE_TEXT = "Off in hardcore"
+
+
+def blocked(row_id, hardcore):
+    """HARDCORE_TEXT when `row_id` is forbidden while hardcore is on, else None."""
+    return HARDCORE_TEXT if hardcore and row_id in HARDCORE_BLOCKED else None
+
+
 def _label(choice_labels, v):
     return choice_labels.get(v) or ("Default" if v == "default" else v.upper() if v.endswith("x") else v[:1].upper() + v[1:])
 
@@ -60,8 +72,17 @@ def _setting_row(key, ent, labels, keys=None):
     return row
 
 
-def rows(schema):
-    """`schema` is Bridge.schema(): {keys, actions, choice_labels, ...}. Returns the ordered row list."""
+def rows(schema, hardcore=False):
+    """`schema` is Bridge.schema(): {keys, actions, choice_labels, ...}. Returns the ordered row list. `hardcore`: a classic-console game under RetroArch's hardcore
+    rules; the rows it forbids come back with `disabled: "Off in hardcore"` (the frontend greys them and says why)."""
+    out = _rows(schema)
+    for r in out:
+        why = blocked(r["id"], hardcore)
+        if why: r["disabled"] = why
+    return out
+
+
+def _rows(schema):
     by_key = {e["key"]: e for e in schema["keys"]}
     labels = schema.get("choice_labels") or {}
     actions = {a["id"]: a for a in schema.get("actions", [])}

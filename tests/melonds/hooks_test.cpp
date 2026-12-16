@@ -149,6 +149,24 @@ static void test_ctl() {
     CHECK(ParseCtl("guestbright 3").t == CtlCmd::T::GuestBright && ParseCtl("guestbright 3").n == 3 && ParseCtl("guestbright 5").t == CtlCmd::T::Bad);
     CHECK(ParseCtl("ra hardcore on").t == CtlCmd::T::RaHardcore && ParseCtl("ra hardcore on").arg == "on" && ParseCtl("ra hardcore off").arg == "off");
     CHECK(ParseCtl("ra hardcore maybe").t == CtlCmd::T::Bad && ParseCtl("ra hardcore").t == CtlCmd::T::Bad && ParseCtl("ra fake").t == CtlCmd::T::RaFake && ParseCtl("ra login x y").t == CtlCmd::T::Bad);
+    // local play (docs/local-play.md): LAN mode without the Qt dialogs
+    {
+        auto h = ParseCtl("lan host Ann 4");
+        CHECK(h.t == CtlCmd::T::LanHost && h.arg == "Ann" && h.n == 4);
+        auto j = ParseCtl("lan join 10.0.0.7 Ann_Lee");
+        CHECK(j.t == CtlCmd::T::LanJoin && j.arg == "10.0.0.7" && j.arg2 == "Ann_Lee");
+        CHECK(ParseCtl("lan leave").t == CtlCmd::T::LanLeave && ParseCtl("lan status").t == CtlCmd::T::LanStatus);
+        CHECK(ParseCtl("lan host Ann 2").t == CtlCmd::T::LanHost && ParseCtl("lan host Ann 16").n == 16);
+        for (const char* bad : {"lan", "lan host", "lan host Ann", "lan host Ann 1", "lan host Ann 17", "lan host Ann 4x", "lan host Ann 04x", "lan host Ann 4 extra",
+                                "lan host A!n 4", "lan host Ann\x01 4", "lan host aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 4", "lan join", "lan join 10.0.0.7",
+                                "lan join evil.example.com Ann", "lan join 10.0.0 Ann", "lan join 300.1.1.1 Ann", "lan join 010.0.0.1 Ann", "lan join 1.2.3.4.5 Ann", "lan join 1..2.3 Ann", "lan join 10.0.0.7 Ann extra", "lan join ::1 Ann",
+                                "lan join 10.0.0.7 A;n", "lan leave now", "lan status now", "lan wipe", "lan host x/y 4"})
+            CHECK(ParseCtl(bad).t == CtlCmd::T::Bad);
+        CHECK(LanStatusJson("host", 2, 4) == R"({"mode":"host","players":2,"max":4})");
+        CHECK(LanStatusJson("off", 0, 0) == R"({"mode":"off","players":0,"max":0})");
+        CHECK(LanStatusJson("client", 2, 4) == R"({"mode":"client","players":2,"max":4})");
+        CHECK(LanStatusJson("bogus", 1, 1) == R"({"mode":"off","players":1,"max":1})"); // only the three known modes ever leave
+    }
     CHECK(ParseCtl("").t == CtlCmd::T::Bad && ParseCtl("format disk").t == CtlCmd::T::Bad && ParseCtl("pause now").t == CtlCmd::T::Bad);
 }
 

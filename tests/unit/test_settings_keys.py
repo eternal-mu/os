@@ -36,7 +36,7 @@ class SettingsKeys(unittest.TestCase):
 
     def test_defaults(self):
         v = self.call("settings.all")["result"]["values"]
-        self.assertEqual((v["overlay.enabled"], v["overlay.hotkey"], v["screen.top.mode"], v["screen.bottom.mode"], v["gfx.resolution"]), (True, "default", "original", "original", "auto"))
+        self.assertEqual((v["overlay.enabled"], v["overlay.hotkey"], v["screen.top.mode"], v["screen.bottom.mode"], v["gfx.resolution"]), (True, "default", "fit", "fit", "auto"))
 
     def test_appearance(self):
         self.assertEqual(self.call("settings.all")["result"]["values"]["ui.appearance"], "dark")
@@ -64,7 +64,7 @@ class SettingsKeys(unittest.TestCase):
         self.assertEqual(k["display.brightness"]["max"], 100)
         self.assertTrue(k["display.brightness"]["quick"] and k["audio.volume"]["quick"] and k["screen.swap"]["quick"])
         self.assertFalse(k["overlay.enabled"]["quick"])
-        self.assertEqual([p["id"] for p in r["pages"]], ["updates", "overlay", "screen", "resolution", "report", "developer", "about", "crashes", "switch", "connect"])
+        self.assertEqual([p["id"] for p in r["pages"]], ["updates", "overlay", "screen", "resolution", "report", "developer", "about", "crashes", "switch", "connect", "classic"])
         inp = [r.get("key") for p in r["pages"] if p["id"] == "overlay" for r in p["rows"] if r.get("key") in ("audio.mic.input", "input.motion")]
         self.assertEqual(inp, ["audio.mic.input", "input.motion"])
         self.assertEqual(k["input.motion"]["type"], "bool")

@@ -103,6 +103,21 @@ class GlueTest(Base):
                 self.assertTrue(was_marked, "reboot_required reported before the slot was marked")
         self.assertEqual(bc.active(), "b")
 
+    def test_status_reports_a_rollback_after_the_new_slot_never_got_healthy(self):
+        """Scenario 6 (VM): a slot that never sets boot_ok falls back after its tries; update.status says so (build, version, reason), so a menu
+        can tell the user the release was refused. It must not show up as an error or as an update waiting."""
+        self.env.publish("0.2.0", 20); self.env.serve(); u = self.glue()
+        u.start("nim"); self.wait_phase("reboot_required")
+        for _ in range(3):
+            self.assertEqual(self.env.bc.reboot(), "b")        # the new slot crashes before boot_ok, each try
+        self.assertEqual(self.env.bc.reboot(), "a")            # out of tries: the bootloader marks it bad and falls back
+        u = self.glue()                                         # sysbridge after that boot
+        s = u.status()
+        self.assertEqual((s["version"], s["build"], s["phase"]), ("0.1.0", 10, "idle"))
+        self.assertEqual({k: s["last_result"][k] for k in ("kind", "build", "version", "reason")},
+                         {"kind": "rolled_back", "build": 20, "version": "0.2.0", "reason": "boot_failed"})
+        self.assertIsNone(s["error"])
+
     def test_reboot_refused_when_nothing_is_waiting(self):
         self.env.publish("0.1.0", 10); self.env.serve(); u = self.glue()
         with self.assertRaises(OtaError):

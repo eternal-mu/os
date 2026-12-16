@@ -15,7 +15,7 @@ import time
 
 PORT = 7065                      # EternalOS beacons; melonDS LAN uses 7063/7064 and an Azahar room 24872, so this avoids all three
 MAGIC, VERSION = "ETERNALOSLP1", 1
-BEACON_EVERY, WHO_EVERY, TTL = 2.0, 10.0, 6.0
+BEACON_EVERY, WHO_EVERY, TTL, PROBE_EVERY = 2.0, 10.0, 6.0, 1.0
 MAX_DATAGRAM, MAX_NEARBY, MAX_NAME = 512, 32, 10
 ID_RE = re.compile(r"[A-Za-z0-9]{1,32}")
 SYSTEMS = {"ds": "melonds", "dsi": "melonds", "3ds": "azahar"}          # system -> emulator
@@ -87,18 +87,19 @@ class Nearby:
 class LocalPlay:
     """States: off (setting off, computed) | idle | hosting | joining | active. Every refusal is {"ok": False, "error": code} and starts nothing."""
 
-    def __init__(self, enabled, linked, system, start=None, stop=None, ident=None, name=lambda: "EternalOS", clock=time.monotonic):
+    def __init__(self, enabled, linked, system, start=None, stop=None, ident=None, name=lambda: "EternalOS", clock=time.monotonic, probe=None):
         self.enabled, self.linked, self.system, self.name, self.clock = enabled, linked, system, name, clock
-        self._start, self._stop = start, stop
+        self._start, self._stop, self.probe, self._last_probe = start, stop, probe, None
         self.ident = ident or secrets.token_hex(4)
         self.near, self.lock = Nearby(), threading.RLock()
         self._state, self._role, self._sys, self._free = "idle", None, None, 0
         self._ended, self._last_beacon, self._last_who = None, None, None
 
     @classmethod
-    def for_bridge(cls, store, wifi, start=None, stop=None, ident=None):
+    def for_bridge(cls, store, wifi, start=None, stop=None, ident=None, probe=None):
         return cls(enabled=lambda: store.get("localplay.enabled") is True, linked=lambda: bool(wifi.status().get("linked")),
-                   system=lambda: store.get("session.mode"), start=start, stop=stop, ident=ident, name=lambda: store.get("user.nickname"))
+                   system=lambda: store.get("session.mode"), start=start, stop=stop, ident=ident, name=lambda: store.get("user.nickname"),
+                   probe=probe)
 
     # --- preflight -------------------------------------------------------------------------------------------------------------------------------
     def _mine(self): return SESSION_MODES.get(self.system())
@@ -116,7 +117,7 @@ class LocalPlay:
         except Exception: ok = False
         if not ok: return {"ok": False, "error": "start_failed"}
         self._state, self._role, self._sys, self._free, self._ended = state, role, system, free, None
-        self._last_beacon = None
+        self._last_beacon, self._last_probe = None, None
         return {"ok": True, "state": state}
 
     # --- commands --------------------------------------------------------------------------------------------------------------------------------
@@ -167,6 +168,27 @@ class LocalPlay:
             if self._state == "idle": return
             if not self.enabled(): self._end(stop=True, why="disabled")
             elif not self.linked(): self._end(stop=True, why="wifi_lost")
+            else: self._follow_emulator()
+
+    def _follow_emulator(self):
+        """Once a second ask the emulator what it really has (`probe() -> {"alive", "players"}`, players counting this device) and follow it: a second
+        player makes the session active, the host's beacon counts the free slots, a joiner whose host went (or an emulator that stopped) ends it."""
+        if self.probe is None: return
+        now = self.clock()
+        if self._last_probe is not None and now - self._last_probe < PROBE_EVERY: return
+        self._last_probe = now
+        try: r = self.probe()
+        except Exception: return
+        if not isinstance(r, dict): return
+        if not r.get("alive"): return self._end(stop=False, why="session_ended")
+        n = r.get("players")
+        if not _int(n) or n < 0: return
+        if n >= 2:
+            self._state = "active"
+        elif self._state == "active":
+            if self._role == "host": self._state = "hosting"
+            else: return self._end(stop=True, why="session_ended")
+        if self._role == "host": self._free = max(0, DEFAULT_SLOTS - max(n, 1))
 
     # --- datagrams -------------------------------------------------------------------------------------------------------------------------------
     def _hosting_open(self):

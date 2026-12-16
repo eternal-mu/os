@@ -109,6 +109,20 @@ static void row_raw(sb_model *m, const sb_row *r, char *out, size_t cap)
     if (reply[0]) sb_field(reply, field, out, cap);
 }
 
+/* 1 when the row is locked by its gate (both gate keys hold gate_val, e.g. Integer scale while both screens are Fill). */
+static int row_locked(sb_model *m, const sb_row *r)
+{
+    char a[32], b[32], *all;
+    sbm_cache_entry *e;
+    if (!r->gate_a || r->kind != SB_ROW_SETTING) return 0;
+    e = cache_find(m, "settings.all");
+    all = e ? e->reply : "";
+    if (!all[0]) return 0;
+    sb_field(all, r->gate_a, a, sizeof a);
+    sb_field(all, r->gate_b, b, sizeof b);
+    return strcmp(a, r->gate_val) == 0 && strcmp(b, r->gate_val) == 0;
+}
+
 static void first_line(char *s)
 {
     char *nl = strchr(s, '\n');
@@ -125,7 +139,8 @@ static void compute_values(sb_model *m)
         v[0] = 0;
         if (r->kind == SB_ROW_ACTION) continue;
         row_raw(m, r, raw, sizeof raw);
-        if (r->kind == SB_ROW_TOGGLE || (r->kind == SB_ROW_SETTING && r->vtype == SB_V_BOOL))
+        if (row_locked(m, r)) snprintf(v, sizeof m->values[0], "%s", r->gate_text);
+        else if (r->kind == SB_ROW_TOGGLE || (r->kind == SB_ROW_SETTING && r->vtype == SB_V_BOOL))
             snprintf(v, sizeof m->values[0], "%s", raw[0] ? (strcmp(raw, "true") == 0 ? "On" : "Off") : "-");
         else if (nch(m, r) > 0) {
             snprintf(v, sizeof m->values[0], "%s", raw[0] ? raw : "-");
@@ -284,6 +299,7 @@ void sbm_adjust(sb_model *m, int row, int dir)
     int k;
     if (row < 0 || row >= p->nrows) return;
     r = &p->rows[row];
+    if (row_locked(m, r)) return;
     row_raw(m, r, raw, sizeof raw);
     m->status[0] = 0;
     if (r->kind == SB_ROW_SETTING && r->vtype == SB_V_INT) {
@@ -310,6 +326,7 @@ int sbm_choice_count(const sb_model *m, int row)
     const sb_row *r;
     if (row < 0 || row >= sb_pages[m->page].nrows) return 0;
     r = &sb_pages[m->page].rows[row];
+    if (row_locked((sb_model *)m, r)) return 0;
     if (is_bool_row(r)) return 2;
     return (r->kind == SB_ROW_SETTING || r->kind == SB_ROW_CHOICE) ? nch(m, r) : 0;
 }

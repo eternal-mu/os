@@ -40,7 +40,9 @@ MSG = {
 }
 NCSD_EXT, NCCH_EXT = {"3ds", "cci"}, {"cxi", "app"}
 DS_EXT = {"nds", "dsi", "srl"}
-ALL_EXT = NCSD_EXT | NCCH_EXT | DS_EXT | {"cia", "3dsx", "elf", "axf"}
+# Older consoles (games/consoles.py, docs/classic-consoles.md): accepted by name; the device's index decides what is playable (header fields, one game per zip).
+CLASSIC_EXT = {"nes", "sfc", "smc", "gb", "gbc", "gba", "md", "gen", "bin", "pce", "z64", "v64", "n64", "cue", "iso", "img", "cso", "gdi", "cdi", "zip"}
+ALL_EXT = NCSD_EXT | NCCH_EXT | DS_EXT | CLASSIC_EXT | {"cia", "3dsx", "elf", "axf"}
 
 
 class Refusal(ProtocolError):
@@ -180,6 +182,10 @@ def check_header(ext, read, size):
         return _nds(read, size, False)
     if ext == "3dsx":
         return _magic(b"3DSX")(read, size, False)
+    if ext == "nes":
+        return _magic(b"NES\x1a")(read, size, False)
+    if ext in CLASSIC_EXT:
+        return None
     if ext in ("elf", "axf"):
         return _magic(b"\x7fELF")(read, size, False)
     raise Refusal("unknown_format")

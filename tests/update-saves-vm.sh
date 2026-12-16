@@ -6,9 +6,9 @@
 #   3 no room for the backup (a 64 KiB backups mount): the update is refused with 052-0942, nothing staged, the slots unchanged
 #   4 restore: change a save, saves.restore, the old content is back and a before-restore copy of the changed one exists
 # Own VM dir (R) and a private copy of the image, so it never touches the shared test VM or its image.
-cd "$(dirname "$0")/.." && export R=${R:-/tmp/eternalos-saves-vm} && mkdir -p "$R/out"
-SRC=${SRC_IMG:-/mnt/build/eternalos/out/eternalos.img}
-[ -s "$R/out/eternalos.img" ] || { cp --sparse=always "$SRC" "$R/out/eternalos.img" && cp /usr/share/OVMF/OVMF_VARS_4M.fd "$R/out/vars.fd"; }
+cd "$(dirname "$0")/.." && export R=${R:-${ETERNALOS_WORK:+$ETERNALOS_WORK/saves-vm}} && R=${R:-/tmp/eternalos-saves-vm} && mkdir -p "$R/out"
+SRC=${SRC_IMG:-${ETERNALOS_WORK:-/mnt/build/eternalos}/out/eternalos.img}; [ "$(uname)" = Darwin ] && NOSYNC=${NOSYNC:-1}   # Mac: the monolithic image is built from the tree already (imgsync.sh is the Linux loop-mount path)
+[ -s "$R/out/eternalos.img" ] || { cp --sparse=always "$SRC" "$R/out/eternalos.img" && { [ "$(uname)" = Darwin ] || cp /usr/share/OVMF/OVMF_VARS_4M.fd "$R/out/vars.fd"; }; }
 [ -n "${NOSYNC:-}" ] || R=$R tools/imgsync.sh >/dev/null 2>&1 || { echo "FAIL: imgsync"; exit 1; }
 export IMG=$R/out/eternalos.img
 source tests/lib.sh; FAILED=0

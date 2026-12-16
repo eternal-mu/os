@@ -60,6 +60,7 @@ libgcc-s1
 libgdk-pixbuf-2.0-0
 libgfortran5
 libgl1
+libgles2
 libglib2.0-0t64
 libglvnd0
 libglx0

@@ -105,15 +105,33 @@ the second menu simply shows the same progress. An update started directly throu
 
 ## Status
 
-- Verified: unit tests (including `reboot_required` only after the slot is marked). In the Mac VM (real Azahar, all seven patches, binary rebuilt), reaching
-  System Update by booting System Settings directly (below) and tapping, one full run passed: 1 up to date, 2 no network (error dialog, real reboot),
-  3 download progress (0 < pct < 100 mid-download), 4 a second menu joining the running update, and the first half of 5 (the "update is complete" dialog,
-  sysbridge `reboot_required`, staged slot marked active=b). In every one of those the update was started by Nintendo's menu (owner `nim`), never by sysbridge.
-- NOT verified: the reboot into the new slot with `boot_ok`, up to date on 0.2.0, the rollback walkthrough (6), and low battery through the UI (7). **No run has
-  passed the whole script, so the three-green-runs bar is not met.** The reboot after the install dropped the guest into systemd emergency mode on an image
-  synced with `debugfs` (`EXT4-fs error ... freeing already freed block`, although `e2fsck -fn` called the image clean; a pristine image survived the same
-  writes and reboot). `tools/imgsync-mac.sh` now writes with a loop mount in the colima VM instead; the one run after that change hung the guest in scenario 2
-  (serial silent, QEMU idle) and was not repeated. Open: run it again on the loop-mount image and find out which of the two it was.
+- Verified: unit tests (including `reboot_required` only after the slot is marked, and `update.status.last_result` after a rollback). In the Mac VM (real Azahar,
+  all seven patches), reaching System Update by booting System Settings directly (below) and tapping, `tests/system-update.sh` passes all seven scenarios:
+  1 up to date, 2 no network (error dialog, real reboot), 3 download progress, 4 a second menu joining, 5 complete dialog, real reboot into slot b, `boot_ok`
+  from the boot-health step, "up to date" on 0.2.0 through the same menu, 6 a release whose slot never gets healthy (the fake bootloader runs out of tries,
+  falls back to the old slot, marks the new one bad; `ota.status` and `update.status` report `rolled_back`), 7 low battery (below). In every scenario the update
+  was started by Nintendo's menu (owner `nim`), never by sysbridge. The run count is in the task report, not here.
+- **Low battery (7) has two layers, and Nintendo's is the stricter.** On battery the applet needs level 3 before it calls the NIM service (Azahar maps
+  the percentage linearly, level = pct*4+1, so 50 % and up; probed in the VM: 55 % goes on, 40 % and 30 % stop). Below that it shows its own "Battery power is
+  running low ... the update will begin automatically" dialog and starts nothing, so sysbridge sees nothing (7a). sysbridge's pre-check (below 30 % and not
+  charging, error 052-0930) therefore cannot be reached through Nintendo's menu on battery; it is the backstop for the ds-os app, which has no such gate (7b, over the
+  bridge). The applet's own refusal is not a generic error screen: it is that waiting dialog. Raising sysbridge's limit to meet the applet's would only duplicate it.
+- **VM disk:** the test image is built without a journal (flash wear, `build.sh`). In the VM that corrupted the root after a reboot within about 30 s of boot (the
+  broken-slot loop reboots at ~24 s, and an error screen's restart can come that early): stale block bitmaps (`e2fsck`: blocks claimed by two files, unattached
+  inode), fsck at the next boot failed and the guest sat in systemd emergency mode with no root password. A pristine image did the same (2 reboots were enough, with or
+  without a `sync` first); with a 32 MiB journal 6 of 6 were clean. `tools/imgsync-mac.sh` now adds the journal to the test image. Why the journal-less root loses
+  writes at a VM reboot is not found (the guest runs `systemctl reboot` normally); whether the RG DS root, also journal-less, can lose writes the same way at a reboot
+  right after boot is **not checked** and is worth a test on the device. The earlier "freeing already freed block" and the one scenario-2 hang were this or the
+  QEMU/HVF idle state below, not `debugfs`.
+- **The scenario 2 hang** (serial silent, QEMU 0 % CPU, black screen) happened once in the first run of this branch and once before it, on journal-less images, right
+  after the OK tap on "up to date" (Settings quitting to HOME). QMP said `running`, vCPU 0 alternated between idle and timer-interrupt code, a keypress and a tap did
+  nothing, and the memory dump had no oops, lockup or hung-task line. Not root-caused and not seen since the journal was added (about ten runs), so the journal may be
+  the cause (a hung root fs would look like this: userspace blocked, kernel idle) or it may still be there. `host/mac/run.sh` now writes everything the guest says on the
+  serial console to `$R/serial.log`, and `TRACE=1 tests/system-update.sh` makes the guest add kernel messages at loglevel 7, the journal of the units that matter and a 3 s
+  heartbeat (load, memory, D-state tasks, Azahar's state) to it, so a recurrence leaves its last words.
+- **Harness timing:** right after Settings quits to HOME the guest is busy for a minute or more (HOME loads on llvmpipe) and the serial shell does not answer; the old
+  screenshot-after-tap retries hid that. Taps that quit or reboot now skip the screenshot (`NOSHOT=1`, it raced the reboot and sat at a login prompt) and the script
+  waits for the shell (`guest_ready`) instead.
 - **UI route:** System Settings is booted directly, not through HOME: `eternalos-azahar` boots the file named in `/run/eternalos-test/boot-file` instead of HOME
   (tmpfs, so never present on a device and gone after a reboot). The script writes the Settings `.app` there and restarts Azahar; Other Settings > page 5 >
   System Update are then taps on that one screen. There is no fallback that starts the update through sysbridge: if the update does not start, the run stops.
@@ -131,6 +149,6 @@ the second menu simply shows the same progress. An update started directly throu
 - `python3 -m unittest tests.unit.test_update_bridge` (host, no VM). Note: with `-I` the repo root is not on `sys.path` and `tests.*` does not import; run it without `-I`.
 - `tests/system-update.sh` (Mac arm64 VM, `docs/mac.md`; needs `tools/imgsync-mac.sh IMG AZAHAR` first). Against a local server (`tests/guest/ota-vm-fixture.py serve`,
   127.0.0.1:8099) that serves releases signed with `ota/testkey.py` (never a real key); the VM has no A/B bootloader, so the fixture plays one with `FakeBootControl`:
-  up to date → no network (error + real reboot) → low battery (error + real reboot) → publish 0.2.0 → download progress → second menu joins → reboot → new slot boots → `boot_ok`
-  → up to date on 0.2.0 → publish a broken 0.3.0 → reboots until the tries run out → fallback to the previous slot. Screenshots of each step go to `$R/shots/su-*.png`; they show Nintendo's UI and are not committed.
+  up to date → no network (error + real reboot) → publish 0.2.0 → download progress → second menu joins → reboot → new slot boots → `boot_ok`
+  → up to date on 0.2.0 → publish a broken 0.3.0 → reboots until the tries run out → fallback to the previous slot → low battery (7a applet, 7b sysbridge). Screenshots of each step go to `$R/shots/su-*.png`; they show Nintendo's UI and are not committed.
 - Goldens: none changed by this work.

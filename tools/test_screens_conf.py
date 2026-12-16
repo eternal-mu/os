@@ -23,6 +23,12 @@ def write(text):
 
 
 class ScreensConf(unittest.TestCase):
+    def test_size_mm_is_optional_but_checked(self):
+        self.assertEqual(sc.load(write(OK.replace('mode = "640x480"', 'mode = "640x480"\nsize_mm = [81.28, 60.96]', 1)))['top']['size_mm'], [81.28, 60.96])
+        for bad in ('[1, 2, 3]', '[0, 5]', '"81x60"'):
+            with self.assertRaises(SystemExit): sc.load(write(OK.replace('mode = "640x480"', 'mode = "640x480"\nsize_mm = ' + bad, 1)))
+
+
     def test_conf_pins_each_output_and_places_bottom_right_of_top(self):
         c = sc.sway_conf(sc.load(write(OK)))
         self.assertIn('output A-1 mode 640x480 transform normal pos 0 0', c)

@@ -1,0 +1,9 @@
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). Bump: change repo/commit only, rebuild, rerun tests/classic-vm.sh.
+repo=https://github.com/libretro/mgba
+commit=0756cfb071bf1031b60777cfa02efa360a015c32
+licence=MPL-2.0
+submodules=0
+build=cmake
+dir=.
+args="-DBUILD_LIBRETRO=ON -DBUILD_QT=OFF -DBUILD_SDL=OFF -DBUILD_SHARED=OFF -DBUILD_STATIC=OFF -DUSE_EPOXY=OFF -DUSE_FFMPEG=OFF -DUSE_LIBZIP=OFF -DUSE_MINIZIP=OFF -DUSE_SQLITE3=OFF -DUSE_LZMA=OFF -DUSE_ELF=OFF -DUSE_DEBUGGERS=OFF -DUSE_GDB_STUB=OFF -DBUILD_GL=OFF -DBUILD_GLES2=OFF -DBUILD_GLES3=OFF -DUSE_PNG=OFF -DUSE_DISCORD_RPC=OFF -DENABLE_SCRIPTING=OFF -DM_CORE_GBA=ON"
+out=mgba_libretro.so

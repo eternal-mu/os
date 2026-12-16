@@ -6,16 +6,24 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from schema import KEYS, META  # noqa: E402  (the key table lives in schema.py)
+from schema import KEYS, META, screen_coupling  # noqa: E402  (the key table lives in schema.py)
 
-SCHEMA = 1
+SCHEMA = 2
 
 
 def migrate(doc):
     """Bring an older on-disk document to SCHEMA. Unknown/newer documents are kept as-is by the caller refusing to write."""
     v = doc.get("schema", 0)
     if v == 0:  # pre-schema files were a bare {key: value} object
-        doc = {"schema": 1, "values": {k: val for k, val in doc.items() if k != "schema"}}
+        doc, v = {"schema": 1, "values": {k: val for k, val in doc.items() if k != "schema"}}, 1
+    if v == 1:  # screen modes became Fit / Fill / Matched plus the Integer scale switch: original -> fit, integer -> fit + Integer scale on
+        vals = dict(doc.get("values") or {})
+        for k in ("screen.top.mode", "screen.bottom.mode"):
+            if vals.get(k) == "original":
+                vals[k] = "fit"
+            elif vals.get(k) == "integer":
+                vals[k], vals["screen.integer"] = "fit", True
+        doc = {"schema": 2, "values": vals}
     return doc
 
 
@@ -54,7 +62,9 @@ class Store:
         if key not in KEYS or not self._ok(key, v):
             raise ValueError("bad_value")
         with self.lock:
+            extra = screen_coupling(self.values, key, v)
             self.values[key] = v
+            self.values.update(extra)
             self._save()
 
     def _save(self):

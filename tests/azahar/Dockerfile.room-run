@@ -1,0 +1,3 @@
+# Run image for tests/azahar/headless-room.sh: Azahar's own build environment (its Qt and runtime libs) plus a virtual X server. Built locally, never pushed.
+FROM eternalos/azahar-build:1
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb libxcb-cursor0 libgl1-mesa-dri mesa-vulkan-drivers gdb >/dev/null 2>&1; which Xvfb gdb

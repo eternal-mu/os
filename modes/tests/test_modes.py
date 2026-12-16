@@ -14,7 +14,7 @@ def cfg(mode, settings=SET, **kw):
 
 class ModesFile(unittest.TestCase):
     def test_five_homes_and_defaults(self):
-        self.assertEqual(sorted(MODES["modes"]), ["3ds", "ds", "dsi", "hb", "twilight"])
+        self.assertEqual(sorted(k for k, m in MODES["modes"].items() if not m.get("game_only")), ["3ds", "ds", "dsi", "hb", "twilight"])   # + retro, a game-only mode
         self.assertEqual(MODES["default"], "3ds")
 
     def test_every_melonds_mode_has_files_and_a_home_action(self):
@@ -384,10 +384,35 @@ class AppletSettings(unittest.TestCase):
         self.assertEqual(cfg("ds", {"audio.mic": False, "audio.mic.input": "blow"})[0]["Mic"]["InputType"], 0)   # the master switch wins
 
     def test_screen_modes_per_window(self):
-        c, _ = cfg("ds", {"screen.top.mode": "fill", "screen.bottom.mode": "integer"})
+        c, _ = cfg("ds", {"screen.top.mode": "fill", "screen.bottom.mode": "fit", "screen.integer": True})
         i = c["Instance0"]
-        self.assertEqual((i["Window0"]["ScreenAspectTop"], i["Window0"]["IntegerScaling"]), (3, False))   # melonDS aspect id 3 = window size
+        self.assertEqual((i["Window0"]["ScreenAspectTop"], i["Window0"]["IntegerScaling"]), (3, False))   # melonDS aspect id 3 = window size; Fill ignores Integer scale
         self.assertEqual((i["Window1"]["ScreenAspectBot"], i["Window1"]["IntegerScaling"]), (0, True))
+        c, _ = cfg("ds", {})
+        self.assertEqual((c["Instance0"]["Window0"]["IntegerScaling"], c["Instance0"]["Window0"]["ScreenAspectTop"]), (False, 0))
+
+    RGDS = {"top": {"w_px": 640, "h_px": 480, "w_mm": 81.28, "h_mm": 60.96}, "bottom": {"w_px": 640, "h_px": 480, "w_mm": 81.28, "h_mm": 60.96}}
+    THOR = {"top": {"w_px": 1920, "h_px": 1080, "w_mm": 132.8, "h_mm": 74.7}, "bottom": {"w_px": 1240, "h_px": 1080, "w_mm": 74.7, "h_mm": 65.06}}
+    M = {"screen.top.mode": "matched", "screen.bottom.mode": "matched"}
+
+    def test_matched_sets_the_pictures_size_per_window(self):
+        i = cfg("ds", self.M, panels=self.RGDS)[0]["Instance0"]
+        for w in ("Window0", "Window1"):
+            self.assertEqual((i[w]["MatchedW"], i[w]["MatchedH"]), (1.0, 1.0)); self.assertFalse(i[w]["IntegerScaling"])
+        i = cfg("dsi", dict(self.M, **{"screen.integer": True}), panels=self.RGDS)[0]["Instance0"]
+        self.assertEqual((i["Window0"]["MatchedW"], i["Window1"]["MatchedH"]), (0.8, 0.8))
+        i = cfg("ds", self.M, panels=self.THOR)[0]["Instance0"]
+        self.assertAlmostEqual(i["Window1"]["MatchedW"], 1.0, places=3)             # the bottom panel limits
+        self.assertAlmostEqual(i["Window0"]["MatchedW"], 1085 / 1920, delta=0.005)  # the top picture is smaller than its panel
+
+    def test_matched_without_panels_or_in_one_window_behaves_as_fit(self):
+        for kw in ({}, {"panels": self.RGDS, "dual": False}):
+            i = cfg("ds", dict(self.M, **{"screen.integer": True}), **kw)[0]["Instance0"]
+            self.assertEqual((i["Window1"]["ScreenAspectBot"], i["Window1"]["IntegerScaling"], i["Window1"].get("MatchedW", 0)), (0, True, 0))
+
+    def test_fit_and_fill_clear_the_matched_scale(self):
+        i = cfg("ds", {"screen.top.mode": "fit", "screen.bottom.mode": "fill"}, panels=self.RGDS)[0]["Instance0"]
+        self.assertEqual((i["Window0"]["MatchedW"], i["Window1"]["MatchedW"]), (0.0, 0.0))
 
     def test_applet_is_a_direct_boot(self):
         for m in ("ds", "dsi"):

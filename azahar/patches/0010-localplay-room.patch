@@ -1,0 +1,46 @@
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 3a9411e..0e8f924 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -212,6 +212,8 @@ add_library(citra_core STATIC EXCLUDE_FROM_ALL
+     hle/service/ac/ac_i.cpp
+     hle/service/ac/ac_net.cpp
+     hle/service/ac/ac_net.h
++    hle/service/ac/localplay_room.cpp
++    hle/service/ac/localplay_room.h
+     hle/service/ac/ac_net_fields.inc
+     hle/service/ac/ac_i.h
+     hle/service/ac/ac_u.cpp
+diff --git a/src/core/hle/service/ac/ac_net.cpp b/src/core/hle/service/ac/ac_net.cpp
+index 6de75aa..453e0b3 100644
+--- a/src/core/hle/service/ac/ac_net.cpp
++++ b/src/core/hle/service/ac/ac_net.cpp
+@@ -28,6 +28,7 @@
+ #include "core/perf_stats.h"
+ #include "core/savestate.h"
+ #include "core/hle/service/ac/ac_net.h"
++#include "core/hle/service/ac/localplay_room.h"
+ 
+ namespace Service::AC {
+ 
+@@ -685,7 +686,7 @@ void SleepLinkLoop(Core::System* psys) {
+         const u64 pid = RunningTitle(sys);
+         const std::string title = Hex16(pid);
+         auto r = Request("{\"cmd\":\"app.poll\",\"session\":\"" + session + "\",\"title_id\":\"" + title +
+-                             "\",\"boot_file\":\"" + boot_file + "\"}",
++                             "\",\"boot_file\":\"" + boot_file + "\",\"room\":" + LocalPlayRoomJson() + "}",
+                          1500);
+         if (!r || !r->Flag("ok"))
+             continue;
+@@ -737,6 +738,11 @@ void SleepLinkLoop(Core::System* psys) {
+                         err = o == 0 ? "load_timeout" : o == -1 ? "load_failed" : "load_dead";
+                 }
+                 }
++        } else if (op == "room_host" || op == "room_join" || op == "room_leave") {
++            // local play (docs/local-play.md): a room hosted/joined without the Qt dialogs; the poll's `room` object reports how it went on
++            err = LocalPlayRoomOp(sys, op, want->Text("addr"), static_cast<int>(want->Number("port")), want->Text("nick"),
++                                  static_cast<int>(want->Number("max")), want->Text("password"));
++            ok = err.empty();
+         } else {
+             err = "unknown_op";
+         }

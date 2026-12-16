@@ -9,7 +9,7 @@ static int fails, runs;
 #define CHECK(c) do { runs++; if (!(c)) { fails++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 static char appearance[16]="dark";
-static char top[16] = "original", res[8] = "auto", hot[16] = "default", channel[8] = "stable";
+static char top[16] = "fit", bot[16] = "fit", integer_scale[8] = "false", res[8] = "auto", hot[16] = "default", channel[8] = "stable";
 static int overlay = 0, auto_upd = 1;
 static int calls;
 static int answer_confirm = 1;
@@ -35,12 +35,14 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     if (!strcmp(cmd, "hello")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"api\": 1, \"device\": \"qemu-vm\"}}");
     else if (!strcmp(cmd, "settings.all"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"values\": {\"overlay.enabled\": %s, \"overlay.hotkey\": \"%s\", \"screen.top.mode\": \"%s\", "
-                 "\"screen.bottom.mode\": \"original\", \"ui.appearance\": \"%s\", \"gfx.resolution\": \"%s\", "
-                 "\"dev.ssh.usb\": %s, \"dev.ssh.wifi\": %s, \"dev.adb.usb\": %s, \"localplay.enabled\": false}}}", overlay ? "true" : "false", hot, top, appearance, res,
+                 "\"screen.bottom.mode\": \"%s\", \"screen.integer\": %s, \"ui.appearance\": \"%s\", \"gfx.resolution\": \"%s\", "
+                 "\"dev.ssh.usb\": %s, \"dev.ssh.wifi\": %s, \"dev.adb.usb\": %s, \"localplay.enabled\": false}}}", overlay ? "true" : "false", hot, top, bot, integer_scale, appearance, res,
                  ssh_usb ? "true" : "false", ssh_wifi ? "true" : "false", adb_usb ? "true" : "false");
     else if (!strcmp(cmd, "settings.set")) {
         sb_field(req, "key", k, sizeof k); sb_field(req, "value", v, sizeof v);
-        if (!strcmp(k, "screen.top.mode")) { if (strcmp(v, "original") && strcmp(v, "fill") && strcmp(v, "integer")) goto bad; strcpy(top, v); }
+        if (!strcmp(k, "screen.top.mode")) { if (strcmp(v, "fit") && strcmp(v, "fill") && strcmp(v, "matched")) goto bad; strcpy(top, v); }
+        else if (!strcmp(k, "screen.bottom.mode")) strcpy(bot, v);
+        else if (!strcmp(k, "screen.integer")) strcpy(integer_scale, v);
         else if (!strcmp(k,"ui.appearance")) strcpy(appearance,v);
         else if (!strcmp(k, "gfx.resolution")) strcpy(res, v);
         else if (!strcmp(k, "overlay.enabled")) overlay = !strcmp(v, "true");
@@ -82,6 +84,8 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     }
     else if (!strcmp(cmd, "saves.export")) { saves_cmds++; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"message\": \"Saved 6 files to transfer/saves-export.zip on the card.\"}}"); }
     else if (!strcmp(cmd, "saves.import")) { saves_cmds++; snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"not_found\"}"); }
+    else if (!strcmp(cmd, "classic.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"found\": \"NES 2\", \"bios\": \"None\", \"consoles\": []}}");
     else if (!strcmp(cmd, "ra.status"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"%s\", \"text\": \"%s\"}}", *ra_user ? "signed_in" : "signed_out", *ra_user ? ra_user : "Not signed in");
     else if (!strcmp(cmd, "ra.login") && ra_fail) { ra_logins++; snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"bad_credentials\", \"message\": \"Wrong user name or password.\"}"); }
@@ -192,8 +196,8 @@ static void walk(void)
     press(DOWN,MOVE); press(RIGHT,MOVE);
     CHECK(app.home==SCREEN);
     press(ACCEPT,OPEN);
-    choices(0); choices(1); choices(2);
-    tap(2,OPEN); press(DOWN,MOVE); press(ACCEPT,OK);
+    choices(0); choices(1); choices(2); choices(3);
+    tap(3,OPEN); press(DOWN,MOVE); press(ACCEPT,OK);
     CHECK(app.light && !strcmp(appearance,"light"));
     press(CANCEL,BACK);
     tap(UPDATES,OPEN);
@@ -211,16 +215,21 @@ static void walk(void)
     tap(0,OPEN); press(UP,MOVE); press(ACCEPT,ON);
     choices(1);
     /* RetroAchievements rows end the Overlay page (the 3DS counterpart of the DS applets' Controls page): reachable by d-pad and by touch */
-    CHECK(app.page==OVERLAY && app_count(&app)==6);
-    app.row=0; for (int k=0;k<5;k++) press(DOWN,MOVE);
-    CHECK(app.row==5);
+    CHECK(app.page==OVERLAY && app_count(&app)==8);
+    app.row=0; for (int k=0;k<7;k++) press(DOWN,MOVE);
+    CHECK(app.row==7);
     press(DOWN,ERROR_CUE);
     tap(2,OK); press(ACCEPT,OK);                          /* Account: the status line */
     tap(5,OPEN); CHECK(app.choice); press(CANCEL,BACK);   /* Achievements on/off: a choice list */
     CHECK(!ra_logins && !ra_logouts);                     /* no keyboard in the walk: Sign in cancels */
     tap(3,BACK); CHECK(!ra_logins);
     tap(4,OPEN); press(ACCEPT,OK); CHECK(ra_logouts==1);  /* Sign out asks first */
-    press(ACCEPT,OK); press(CANCEL,BACK);
+    press(ACCEPT,OK);
+    tap(7,OPEN); CHECK(app.page==CLASSIC && app_count(&app)==7);   /* Overlay > Classic Consoles: a sub-page, no home tile */
+    CHECK(!app_disabled(&app,1));                                    /* Integer Scale is open with Fit (or nothing read yet) */
+    { char keep[sizeof app.model.values[0]]; strcpy(keep,app.model.values[0]); strcpy(app.model.values[0],"Fill"); CHECK(app_disabled(&app,1) && !app_disabled(&app,0) && !app_disabled(&app,2)); strcpy(app.model.values[0],keep); }   /* ... and unavailable with Fill */
+    press(CANCEL,BACK); CHECK(app.page==OVERLAY);                    /* B returns to Overlay, not Home */
+    press(CANCEL,BACK);
     CHECK(app.page==HOME);
     choices(RESOLUTION);
     tap(REPORT,OPEN); tap(0,BACK);   /* no keyboard in the walk: the note prompt cancels */
@@ -262,7 +271,7 @@ static void walk(void)
     press(DOWN,MOVE); CHECK(app.row==8); press(ACCEPT,OPEN); CHECK(app.page==CRASHES);   /* About > Crash Reports: a sub-page, no home tile */
     press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* B returns to About, not Home */
     tap(8,OPEN); CHECK(app.page==CRASHES); press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* and by touch */
-    CHECK(app_count(&app)==10 && sb_npages==10);
+    CHECK(app_count(&app)==10 && sb_npages==11);
     press(CANCEL,BACK);
     /* Switch System: the last About row opens a page of the other homes (the current one is left out); a home without its files is greyed and
        says so; a switch asks first, then sends mode.switch and closes Settings */
@@ -308,7 +317,7 @@ int main(void)
     sbm_init(&m, tr, ui);
     CHECK(sbm_connect(&m) == 0 && !strcmp(m.device, "qemu-vm"));
 
-    CHECK(sb_npages == 10);   /* no Saves, Crash Reports or Switch System home tile: About links to the Crash Reports and Switch System pages */
+    CHECK(sb_npages == 11);   /* no Saves, Crash Reports or Switch System home tile: About links to the Crash Reports and Switch System pages */
     /* Saves: the list (info), back up, restore asks for a number, export, import (a missing file is an error shown as such) */
     CHECK(page_index("saves") < 0); p = page_index("about"); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 3), "No backups yet."));
@@ -330,11 +339,22 @@ int main(void)
     answer_confirm = 1; sbm_activate(&m, 6); CHECK(!strcmp(sbm_detail(&m), "n3wp4ssw0rd2")); strcpy(ssh_pw, "k7m3q9xt4pwd");
     p = page_index("screen"); CHECK(p >= 0);
     sbm_open_page(&m, p);
-    CHECK(!strcmp(sbm_row_value(&m, 0), "Original"));
+    CHECK(!strcmp(sbm_row_value(&m, 0), "Fit") && !strcmp(sbm_row_value(&m, 2), "Off"));
     sbm_activate(&m, 0); CHECK(!strcmp(top, "fill") && !strcmp(sbm_row_value(&m, 0), "Fill"));
-    sbm_activate(&m, 0); CHECK(!strcmp(top, "integer"));
-    sbm_activate(&m, 0); CHECK(!strcmp(top, "original"));
-    sbm_adjust(&m, 0, -1); CHECK(!strcmp(top, "integer"));
+    sbm_activate(&m, 0); CHECK(!strcmp(top, "matched"));
+    sbm_activate(&m, 0); CHECK(!strcmp(top, "fit"));
+    sbm_adjust(&m, 0, -1); CHECK(!strcmp(top, "matched"));
+    sbm_activate(&m, 0);
+    /* Integer scale: a plain toggle, but locked when both screens are Fill (the row says why, nothing is written) */
+    CHECK(sbm_choice_count(&m, 2) == 2);
+    sbm_activate(&m, 2); CHECK(!strcmp(integer_scale, "true") && !strcmp(sbm_row_value(&m, 2), "On"));
+    strcpy(top, "fill"); strcpy(bot, "fill"); sbm_open_page(&m, p);
+    CHECK(!strcmp(sbm_row_value(&m, 2), "Not with Fill") && sbm_choice_count(&m, 2) == 0);
+    sbm_activate(&m, 2); sbm_adjust(&m, 2, 1); CHECK(sbm_choose(&m, 2, 1) == 0 && !strcmp(integer_scale, "true"));
+    strcpy(bot, "fit"); sbm_open_page(&m, p);                     /* one screen still Fit: the toggle applies to it */
+    CHECK(!strcmp(sbm_row_value(&m, 2), "On") && sbm_choice_count(&m, 2) == 2);
+    sbm_activate(&m, 2); CHECK(!strcmp(integer_scale, "false"));
+    strcpy(top, "fit"); strcpy(bot, "fit");
 
     p = page_index("resolution"); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 0), "Auto"));
@@ -378,10 +398,10 @@ int main(void)
     { sb_ui none = { NULL, confirm, NULL }; sbm_init(&m, tr, none); sbm_connect(&m); sbm_open_page(&m, p);
       sbm_activate(&m, row_index(p, "Send report")); CHECK(!strcmp(sbm_status(&m), "Cancelled")); } /* cancelling the keyboard sends nothing */
 
-    /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, after the overlay rows on the Overlay page (then Microphone and Motion controls); no hardcore row anywhere */
+    /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, after the overlay rows on the Overlay page (then Microphone and Motion controls); the classic Hardcore row is a separate key from ra.hardcore */
     sbm_init(&m, tr, ui); sbm_connect(&m);
     p = page_index("overlay"); sbm_open_page(&m, p);
-    CHECK(sb_pages[p].nrows == 8);
+    CHECK(sb_pages[p].nrows == 10);
     { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements" }; int k;
       for (k = 0; k < 4; k++) CHECK(row_index(p, want[k]) == 2 + k); }
     for (r = 0; r < sb_npages; r++) { int q; for (q = 0; q < sb_pages[r].nrows; q++) CHECK(!sb_pages[r].rows[q].key || strcmp(sb_pages[r].rows[q].key, "ra.hardcore")); }

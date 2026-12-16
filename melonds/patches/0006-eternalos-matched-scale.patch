@@ -1,0 +1,87 @@
+diff --git a/src/frontend/ScreenLayout.cpp b/src/frontend/ScreenLayout.cpp
+index d902ffe..3bc447f 100644
+--- a/src/frontend/ScreenLayout.cpp
++++ b/src/frontend/ScreenLayout.cpp
+@@ -467,6 +467,14 @@ int ScreenLayout::GetScreenTransforms(float* out, int* kind)
+     return num;
+ }
+ 
++void ScreenLayout::Inset(float dx, float dy)
++{
++    float* screens[] = {TopScreenMtx, BotScreenMtx, HybScreenMtx};
++    for (float* m : screens) { m[2] += dx; m[5] += dy; }
++    float* touch[] = {TouchMtx, HybTouchMtx};   // host -> screen: undo the shift first
++    for (float* m : touch) { m[2] -= m[0]*dx + m[1]*dy; m[5] -= m[3]*dx + m[4]*dy; }
++}
++
+ bool ScreenLayout::GetTouchCoords(int& x, int& y, bool clamp)
+ {
+     if (HybEnable && HybScreen == 1)
+diff --git a/src/frontend/ScreenLayout.h b/src/frontend/ScreenLayout.h
+index 62c54db..d5ac70e 100644
+--- a/src/frontend/ScreenLayout.h
++++ b/src/frontend/ScreenLayout.h
+@@ -88,6 +88,10 @@ public:
+     // on the bottom screen
+     bool GetTouchCoords(int& x, int& y, bool clamp);
+ 
++    // EternalOS (Matched screen mode): shift the whole layout by (dx,dy) host pixels, touch included, after Setup() was
++    // given a smaller area than the display so the picture sits centred at a chosen physical size
++    void Inset(float dx, float dy);
++
+ private:
+     float TopScreenMtx[6];
+     float BotScreenMtx[6];
+diff --git a/src/frontend/qt_sdl/Screen.cpp b/src/frontend/qt_sdl/Screen.cpp
+index 3413496..408439a 100755
+--- a/src/frontend/qt_sdl/Screen.cpp
++++ b/src/frontend/qt_sdl/Screen.cpp
+@@ -129,6 +129,8 @@ void ScreenPanel::loadConfig()
+     integerScaling = cfg.GetBool("IntegerScaling");
+     screenAspectTop = cfg.GetInt("ScreenAspectTop");
+     screenAspectBot = cfg.GetInt("ScreenAspectBot");
++    matchedScaleW = cfg.GetDouble("MatchedW");
++    matchedScaleH = cfg.GetDouble("MatchedH");
+ }
+ 
+ void ScreenPanel::setFilter(bool filter)
+@@ -168,7 +170,17 @@ void ScreenPanel::setupScreenLayout()
+     if (aspectBot == 0)
+         aspectBot = ((float) w / h) / (4.f / 3.f);
+ 
+-    layout.Setup(w, h,
++    // EternalOS Matched: lay the picture out in a smaller, centred area (one physical scale for both panels)
++    int lw = w, lh = h;
++    if (matchedScaleW > 0 && matchedScaleW <= 1 && matchedScaleH > 0 && matchedScaleH <= 1)
++    {
++        lw = std::max(1, (int)(w * matchedScaleW + 0.5));
++        lh = std::max(1, (int)(h * matchedScaleH + 0.5));
++        if (screenAspectTop == 0) aspectTop = 1.f;
++        if (screenAspectBot == 0) aspectBot = 1.f;
++    }
++
++    layout.Setup(lw, lh,
+                 static_cast<ScreenLayoutType>(screenLayout),
+                 static_cast<ScreenRotation>(screenRotation),
+                 static_cast<ScreenSizing>(sizing),
+@@ -178,6 +190,8 @@ void ScreenPanel::setupScreenLayout()
+                 aspectTop,
+                 aspectBot);
+ 
++    if (lw != w || lh != h) layout.Inset((w - lw) / 2.f, (h - lh) / 2.f);
++
+     numScreens = layout.GetScreenTransforms(screenMatrix[0], screenKind);
+ 
+     calcSplashLayout();
+diff --git a/src/frontend/qt_sdl/Screen.h b/src/frontend/qt_sdl/Screen.h
+index e2cae1c..5d117f0 100755
+--- a/src/frontend/qt_sdl/Screen.h
++++ b/src/frontend/qt_sdl/Screen.h
+@@ -89,6 +89,7 @@ protected:
+     int screenSizing;
+     bool integerScaling;
+     int screenAspectTop, screenAspectBot;
++    double matchedScaleW, matchedScaleH; // EternalOS Matched: the picture's size as a fraction of the window (0 = off)
+ 
+     int autoScreenSizing;
+ 

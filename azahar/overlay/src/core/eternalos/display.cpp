@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include "common/logging/log.h"
@@ -11,6 +12,7 @@
 #include "core/core.h"
 #include "core/eternalos/autores.h"
 #include "core/eternalos/mini_json.h"
+#include "core/eternalos/panels_json.h"
 #include "core/eternalos/sb_client.h"
 #include "core/frontend/framebuffer_layout.h"
 #include "core/perf_stats.h"
@@ -24,8 +26,18 @@ DisplayState& Display() {
     return s;
 }
 
+namespace {
+std::mutex g_mutex;
+std::optional<Panels> g_panels; ///< both panels' sizes (display.panels), empty until sysbridge says them: Matched is Fit then
+std::optional<Panels> GetPanels() {
+    std::scoped_lock lock{g_mutex};
+    return g_panels;
+}
+/// A screen not in Matched (or Matched without sizes) is laid out like Fit.
+ScreenMode FitOr(ScreenMode m) { return m == ScreenMode::Matched ? ScreenMode::Fit : m; }
+} // namespace
+
 void AdjustLayout(Layout::FramebufferLayout& l, bool is_secondary) {
-    (void)is_secondary;
     const auto& st = Display();
     if (!st.active || l.width == 0 || l.height == 0 || !l.is_rotated)
         return; // not ours yet, or upright (rotated layouts are left alone)
@@ -35,41 +47,74 @@ void AdjustLayout(Layout::FramebufferLayout& l, bool is_secondary) {
     auto to = [](const Common::Rectangle<u32>& r) { return Rect{r.left, r.top, r.right, r.bottom}; };
     auto from = [](const Rect& r) { return Common::Rectangle<u32>{r.left, r.top, r.right, r.bottom}; };
     const Rect whole{0, 0, l.width, l.height};
+    const bool integer = st.integer.load();
+    const auto panels = GetPanels();
+    const bool matched = mode_top == ScreenMode::Matched && mode_bottom == ScreenMode::Matched;
+    const u32 tw = Core::kScreenTopWidth, th = Core::kScreenTopHeight, bw = Core::kScreenBottomWidth, bh = Core::kScreenBottomHeight;
     if (layout_option == Settings::LayoutOption::SeparateWindows) {
         // one screen per window: the slot is the whole window
+        if (matched && panels) {
+            // both panels at one physical scale: the primary window is the top panel, the secondary the bottom one (sway rules, tools/screens_conf.py)
+            const bool swap = Settings::values.swap_screen.GetValue();
+            const u32 pw = swap ? bw : tw, ph = swap ? bh : th, sw = swap ? tw : bw, sh = swap ? th : bh;
+            const double s = MatchedScaleMm(panels->top, pw, ph, panels->bottom, sw, sh, integer);
+            Panel here = is_secondary ? panels->bottom : panels->top;
+            here.w_px = l.width; // the window may differ from the panel's native mode; the physical size is the panel's
+            here.h_px = l.height;
+            if (l.top_screen_enabled)
+                l.top_screen = from(PlaceMatched(whole, here, tw, th, s));
+            if (l.bottom_screen_enabled)
+                l.bottom_screen = from(PlaceMatched(whole, here, bw, bh, s));
+            return;
+        }
         if (l.top_screen_enabled)
-            l.top_screen = from(Fit(whole, Core::kScreenTopWidth, Core::kScreenTopHeight, mode_top, to(l.top_screen)));
+            l.top_screen = from(Fit(whole, tw, th, FitOr(mode_top), integer, to(l.top_screen)));
         if (l.bottom_screen_enabled)
-            l.bottom_screen = from(Fit(whole, Core::kScreenBottomWidth, Core::kScreenBottomHeight, mode_bottom, to(l.bottom_screen)));
+            l.bottom_screen = from(Fit(whole, bw, bh, FitOr(mode_bottom), integer, to(l.bottom_screen)));
     } else if (layout_option == Settings::LayoutOption::Default && l.top_screen_enabled && l.bottom_screen_enabled) {
         const Rect t = to(l.top_screen), b = to(l.bottom_screen);
-        l.top_screen = from(Fit(StackedSlot(l.width, l.height, t), Core::kScreenTopWidth, Core::kScreenTopHeight, mode_top, t));
-        l.bottom_screen = from(Fit(StackedSlot(l.width, l.height, b), Core::kScreenBottomWidth, Core::kScreenBottomHeight, mode_bottom, b));
+        if (matched) { // one panel: the same scale for both screens, sized so the pair fits
+            const Pair p = MatchedStacked(whole, tw, th, bw, bh, integer);
+            l.top_screen = from(p.top);
+            l.bottom_screen = from(p.bottom);
+            return;
+        }
+        l.top_screen = from(Fit(StackedSlot(l.width, l.height, t), tw, th, FitOr(mode_top), integer, t));
+        l.bottom_screen = from(Fit(StackedSlot(l.width, l.height, b), bw, bh, FitOr(mode_bottom), integer, b));
     }
 }
 
 namespace {
 struct Snapshot {
     bool valid = false;
-    std::string top = "original", bottom = "original", res = "auto";
-    bool swap = false;
+    std::string top = "fit", bottom = "fit", res = "auto";
+    bool swap = false, integer = false;
 };
-std::mutex g_mutex;
 Snapshot g_snap;
 std::atomic<bool> g_started{false};
 
 void PollLoop() {
+    bool have_panels = false;
     for (;;) {
         const std::string r = SbRoundTrip("{\"id\":1,\"cmd\":\"settings.all\"}", 400);
         if (Field(r, "ok") == "true") {
             Snapshot s;
             s.valid = true;
-            s.top = Field(r, "screen.top.mode").value_or("original");
-            s.bottom = Field(r, "screen.bottom.mode").value_or("original");
+            s.top = Field(r, "screen.top.mode").value_or("fit");
+            s.bottom = Field(r, "screen.bottom.mode").value_or("fit");
             s.res = Field(r, "gfx.resolution").value_or("auto");
             s.swap = Field(r, "screen.swap") == "true";
+            s.integer = Field(r, "screen.integer") == "true";
             std::scoped_lock lock{g_mutex};
             g_snap = s;
+        }
+        if (!have_panels) { // asked until answered (sysbridge may start after us); an empty answer is final: this device's sizes are unknown
+            const std::string pr = SbRoundTrip("{\"id\":2,\"cmd\":\"display.panels\"}", 400);
+            if (Field(pr, "ok") == "true") {
+                have_panels = true;
+                std::scoped_lock lock{g_mutex};
+                g_panels = ParsePanels(pr);
+            }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
     }
@@ -94,9 +139,15 @@ void Tick(Core::System& system) {
     bool relayout = !st.active;
     st.active = true;
     const int top = static_cast<int>(ParseMode(s.top)), bottom = static_cast<int>(ParseMode(s.bottom));
-    if (st.top != top || st.bottom != bottom) {
+    if (st.top != top || st.bottom != bottom || st.integer != s.integer) {
         st.top = top;
         st.bottom = bottom;
+        st.integer = s.integer;
+        relayout = true;
+    }
+    static bool had_panels = false;
+    if (GetPanels().has_value() != had_panels) { // sysbridge answered display.panels: Matched can take effect now
+        had_panels = !had_panels;
         relayout = true;
     }
     if (Settings::values.swap_screen.GetValue() != s.swap) {

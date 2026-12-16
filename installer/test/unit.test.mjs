@@ -37,12 +37,12 @@ test('plan encoding layout', () => {
 });
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'eternalos-unit-'));
-test('a complete fake tree passes and plans every file under private/', async () => {
+test('a complete fake tree passes and plans every file under system/3ds/', async () => {
   const d = tmp(); makeTree(d);
   const r = await checkFiles(await readTree(d));
   assert.deepEqual(r.problems, []); assert.equal(r.ok, true);
-  assert.ok(r.plan.every((e) => e.path.startsWith('private/') && e.kind === KIND.FILE));
-  assert.ok(r.plan.some((e) => e.path === 'private/sysdata/aes_keys.txt'));
+  assert.ok(r.plan.every((e) => e.path.startsWith('system/3ds/') && e.kind === KIND.FILE));
+  assert.ok(r.plan.some((e) => e.path === 'system/3ds/sysdata/aes_keys.txt'));
 });
 
 test('the folder name picked by the user is stripped (webkitRelativePath style)', async () => {
@@ -65,4 +65,13 @@ test('refusals', async () => {
     const r = await checkFiles(await readTree(d));
     assert.equal(r.ok, false, name); assert.ok(r.problems.length > 0, name); assert.equal(r.plan.length, 0, name);
   }
+});
+
+import { rootAndPath, installPlanFor } from '../site/lib/cardpath.mjs';
+test('plan paths are paths on the ETERNALOS volume; the Connect system root is its system/ folder', () => {
+  assert.equal(installPlanFor('3ds/sysdata/aes_keys.txt'), 'system/3ds/sysdata/aes_keys.txt');
+  assert.deepEqual(rootAndPath('system/ds/bios9.bin'), { root: 'system', path: 'ds/bios9.bin' });
+  assert.deepEqual(rootAndPath('system/setup.json'), { root: 'system', path: 'setup.json' });
+  assert.equal(rootAndPath('private/ds/bios9.bin'), null);
+  assert.equal(rootAndPath('system/'), null);
 });

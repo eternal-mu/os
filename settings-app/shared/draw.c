@@ -93,9 +93,9 @@ static void solid(Box b, uint32_t c)
     blit((Sprite){card.x+14,card.y+14,1,1},b,c);
 }
 
-static const char *title[] = {"Updates","Overlay","Screen","Internal Resolution","Report a Problem","Developer","About","Crash Reports","Switch System","Connect over Wi-Fi"};
+static const char *title[] = {"Updates","Overlay","Screen","Internal Resolution","Report a Problem","Developer","About","Crash Reports","Switch System","Connect over Wi-Fi","Classic Consoles"};
 /* The atlas has one icon per page for the first seven; Crash Reports borrows the Report one and Switch System the About one (a new icon needs the Chromium atlas run). */
-static int page_icon(int page) { return page==CRASHES ? REPORT : page==SWITCH ? ABOUT : page==CONNECT ? DEVELOPER : page; }
+static int page_icon(int page) { return page==CRASHES ? REPORT : page==SWITCH ? ABOUT : page==CONNECT ? DEVELOPER : page==CLASSIC ? OVERLAY : page; }
 static const char *description(const Applet *a, Item it)
 {
     if (a->choice && a->page==RESOLUTION)
@@ -105,7 +105,7 @@ static const char *description(const Applet *a, Item it)
     if (a->choice && a->page==SCREEN && a->row<2)
         return (const char *[]){"The original shape, as large as fits. Bars at the sides.",
             "Stretch to fill the whole panel. The shape changes slightly.",
-            "Whole-number scaling for the sharpest pixels. May leave a border."}[a->pending];
+            "Both screens at the same size as on the original console. Sets both screens."}[a->pending];
     if (a->choice && a->page==OVERLAY && a->row==1) return "Choose the buttons that open the overlay.";
     if (a->choice && a->page==UPDATES && a->row==2) return "Download updates in the background while charging.";
     if (a->choice && a->page==UPDATES && a->row==1) return "Choose which releases this system receives.";

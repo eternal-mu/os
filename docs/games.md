@@ -63,3 +63,6 @@ The sync also keeps one forwarder title per DS/DSi file and per `.3dsx` (`games/
 (DS mode boots the cart); `FAKE_BRIDGE=tests/gamescart/fake_bridge.py BRIDGE_ARG=full settings-app/nds/run-melonds.sh ds gamescart/out/eternalos-games-ds.nds <dir>` runs the real `.nds` in headless melonDS.
 `tests/unit/test_games_install.py` (written first; destructive paths), `tests/unit/test_games_library.py` (index, formats, homebrew, sync, the Connect path end to end), `tests/games-vm.sh`
 (VM, needs the image harness). Synthetic content only: `tests/guest/mkcart.py`, `tests/unit/ciahelp.py`.
+
+
+Older-console games (NES, SNES, Game Boy, GBA, Genesis, PC Engine, N64, PlayStation, PSP, Saturn, Dreamcast) are detected from any `games/` sub-folder other than `3ds`, `ds` and `dsi`: `docs/classic-consoles.md`.

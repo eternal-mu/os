@@ -3,10 +3,11 @@
 #   R=/mnt/build/eternalos-mine tests/firstboot.sh [walk|install|missing|nostorage|all]      (R/out/eternalos.img must already carry tools/imgsync.sh --pkgs --firstboot BIN)
 # The user's own system files come from $PRIV (Linux /mnt/build/eternalos/private, Mac ~/eternalos/private-src): fixes/{sysdata,nand,sdmc} and america/*.cia.
 # They are copied into the guest image's /storage/eternalos/system/3ds only; nothing of theirs enters the repo, a screenshot name or the output.
-#   walk      primed image (HOME installed) + files: wizard by injected keys -> HOME, no dialog, boot-health marker
-#   install   HOME not installed, files incl. the user's nand/sdmc: wizard -> install on the device -> HOME, no dialog
+# The device has no EternalOS setup and never asks for system files (they come with the EternalOS Connect install, docs/native-onboarding.md): its only screens are the install progress and files-missing.
+#   walk      primed image (HOME installed) + files: boots straight to HOME (no EternalOS screen), boot-health marker
+#   install   HOME not installed, files incl. the user's nand/sdmc: install progress on the device -> HOME, no dialog
 #   bare      like install but only sysdata + CIAs (no nand/sdmc): the dialogs HOME shows when nothing pre-answers them
-#   missing   done wizard, HOME gone, no files: the missing-files screen, then files appear and it installs by itself
+#   missing   HOME gone, no files: the files-missing screen (set the card up again with Connect); it does not leave by itself; Retry with no files stays
 #   nostorage same but the ETERNALOS volume is not mounted: the storage-not-ready screen
 # The VM has no splash overlay or card volume: a stub unit stands in for the overlay's splash-done and need_mount is off except in `nostorage`.
 set -u
@@ -70,51 +71,32 @@ U
 
 boot() { T0=$(date +%s.%N); BOOT_TIMEOUT=${BOOT_TIMEOUT:-20} "$HERE/run.sh" --headless --keep >/dev/null 2>&1; true; }
 up_s() { python3 -c "print('%.1f' % ($(date +%s.%N) - $T0))"; }
-# the wizard's keys (bottom-screen order; Enter = A, X = next)
-walk_wizard() {
-  key ret 2; snap welcome; key ret 1.5; snap language
-  for _ in $(seq "${LANG_DOWN:-0}"); do key down 0.5; done; [ "${LANG_DOWN:-0}" -gt 0 ] && { key ret 1; snap language-picked; }   # LANG_DOWN=n: pick the n-th language (1 = Français) instead of English
-  key x 1.5; snap wifi; key x 1.5; snap tz   # Get Started, language (English kept), next, Wi-Fi skip
-  key down 1; key ret 1; key x 2; snap files                                                    # pick a zone, next -> files step
-  key down 0.5; key down 0.5; key down 0.5; key ret 3; snap after-continue                      # Continue
-}
-
 run_walk() { SC=walk
   prep walk || return; boot
-  check "fresh boot shows the wizard (phase)" "[ \"\$(phase)\" = wizard ]"
-  check "setup screen drew its first frame (boot-health marker)" "wait_for 'test -e /run/eternalos/firstboot-frame' 30"
-  echo "boot to the wizard's first frame: $(up_s)s"
-  walk_wizard
-  key ret 4   # Start on the done screen
-  check "wizard finished: phase is now home" "wait_for '[ \"\$(python3 /opt/eternalos/sysbridge/firstboot.py phase)\" = home ]' 10"
-  check "state saved with the chosen zone" "gx 'grep -q done /var/lib/eternalos/firstboot.json' >/dev/null && gx 'grep -q \"Europe/Paris\\|America\" /var/lib/eternalos/settings.json' >/dev/null"
-  check "language is waiting for Azahar (one-shot)" "gx 'grep -q language_pending /var/lib/eternalos/firstboot.json'"
-  check "HOME started after the wizard (azahar runs)" "wait_for 'pgrep -x azahar >/dev/null' 40"
+  check "fresh boot goes straight to HOME (phase, no EternalOS screen)" "[ \"\$(phase)\" = home ]"
+  check "HOME started (azahar runs)" "wait_for 'pgrep -x azahar >/dev/null' 40"
+  check "no EternalOS client frame was drawn" "! gx 'test -e /run/eternalos/firstboot-frame'"
   check "HOME drew its first frame (marker)" "wait_for 'test -e /run/eternalos/home-frame' 90"
   echo "boot to HOME's first frame: $(up_s)s"; sleep 8; snap home
-  if [ "${LANG_DOWN:-0}" -gt 0 ]; then   # evidence the language reached HOME: pending flag consumed, Azahar's own log of the take, the config block's language byte
-    gx 'grep -c language_pending /var/lib/eternalos/firstboot.json; grep -i "language" /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt | tail -5' | tail -8
-  fi
   vm_down
 }
 run_install() { local sc=$1; SC=$1
   prep $sc || return; boot
-  check "[$sc] fresh boot shows the wizard" "[ \"\$(phase)\" = wizard ]"
+  check "[$sc] fresh boot shows the install progress (phase)" "[ \"\$(phase)\" = install ]"
   check "[$sc] files check sees the user's files in /storage/eternalos/system/3ds" "[ \"\$(bridge '{\"v\":1,\"cmd\":\"firstboot.files\"}' | jq_ 'd[\"result\"][\"ready\"]')\" = True ]"
-  walk_wizard
   check "[$sc] install screen is up" "wait_for 'test -e /run/eternalos/firstboot-frame' 10"
   snap setup
   check "[$sc] install finished (HOME Menu data present)" "wait_for 'python3 /opt/eternalos/sysbridge/firstboot.py home-app | grep -q .app' 300"
-  snap setup2; key ret 3; snap done
-  check "[$sc] phase home after the done screen" "wait_for '[ \"\$(python3 /opt/eternalos/sysbridge/firstboot.py phase)\" = home ]' 20"
+  snap setup2   # the client exits by itself when the install is done
+  check "[$sc] phase home after the install" "wait_for '[ \"\$(python3 /opt/eternalos/sysbridge/firstboot.py phase)\" = home ]' 20"
   own=$(gx "find $AZ/nand $AZ/sysdata $AZ/sdmc -not -user kiosk | head -3")
   check "[$sc] everything installed belongs to the kiosk user ${own:+(not: $own)}" "[ -z \"\$own\" ]"
   check "[$sc] HOME drew its first frame" "wait_for 'test -e /run/eternalos/home-frame' 120"
   sleep 10; snap home; sleep 5; snap home2; vm_down
 }
 run_dialogs() { local sc=bare; SC=dialogs   # lists HOME's first-run dialogs: only the user's sysdata + packages, then A on each (screenshots fb-dialogs-d*.png)
-  prep bare || return; boot; walk_wizard
-  wait_for 'python3 /opt/eternalos/sysbridge/firstboot.py home-app | grep -q .app' 300; key ret 3
+  prep bare || return; boot
+  wait_for 'python3 /opt/eternalos/sysbridge/firstboot.py home-app | grep -q .app' 300
   wait_for 'test -e /run/eternalos/home-frame' 120 || echo "no HOME frame"
   local i; for i in 1 2 3 4 5 6 7 8; do sleep 4; snap d$i; key a 2; done; vm_down
 }
@@ -122,7 +104,11 @@ run_missing() { local sc=$1; SC=$1
   prep $sc || return; boot
   check "[$sc] phase is missing" "[ \"\$(phase)\" = missing ]"
   check "[$sc] the client drew its first frame" "wait_for 'test -e /run/eternalos/firstboot-frame' 30"
-  sleep 3; snap screen
+  sleep 3; snap screen   # copy to check by eye: "System files missing" / "set the card up again with EternalOS Connect", Retry + Power Off, no add-files flow
+  if [ $sc = missing ]; then
+    key ret 2; snap retry   # Retry with no files: a notice, the screen stays (nothing polls, nothing exits by itself)
+    check "[$sc] still on the missing screen after Retry" "gx 'pgrep -f eternalos-firstboot >/dev/null' && [ \"\$(phase)\" = missing ]"
+  fi
   if [ $sc = nostorage ]; then
     check "[$sc] storage reported not ready" "[ \"\$(bridge '{\"v\":1,\"cmd\":\"firstboot.files\"}' | jq_ 'd[\"result\"][\"storage\"]')\" = False ]"
     check "[$sc] nothing was created on the system partition" "! gx 'test -e /storage/eternalos/system'"

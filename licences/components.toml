@@ -25,7 +25,7 @@ version = "Debian 13 (trixie)"
 licence = "MIT, LGPL, GPL-3.0 (grim), Bitstream Vera and others, per package"
 source = "https://packages.debian.org/trixie/ (sources: https://sources.debian.org/)"
 debian = true
-packages = ["libgl1", "libegl1", "libgbm1", "libgles2", "libglx*", "libgl1-mesa-dri", "libegl-mesa0", "libglx-mesa0", "mesa-vulkan-drivers", "libvulkan1", "libglvnd0", "libopengl0", "libdrm2", "libxkbcommon*", "libwayland-*", "libx11*", "libxau6", "libxdmcp6", "libxcb*", "libxext6", "libxfixes3", "libxi6", "libxrandr2", "libxrender1", "libxcursor1", "libxss1", "libxv1", "libice6", "libsm6", "libdecor*", "xauth", "xvfb", "xwayland", "cage", "sway", "grim", "seatd", "libseat1", "fonts-dejavu-core", "libfontconfig1", "libfreetype6", "libharfbuzz0b", "libfribidi0", "libgraphite2-3", "libpixman-1-0", "libcairo*", "libpango*", "libthai0", "libdatrie1", "libgdk-pixbuf-2.0-0", "librsvg2-2", "libsdl2-2.0-0", "libusb-1.0-0"]
+packages = ["libgl1", "libegl1", "libgbm1", "libgles2", "libglx*", "libgl1-mesa-dri", "libegl-mesa0", "libglx-mesa0", "mesa-vulkan-drivers", "libvulkan1", "libglvnd0", "libopengl0", "libdrm2", "libxkbcommon*", "libwayland-*", "libx11*", "libxau6", "libxdmcp6", "libxcb*", "libxext6", "libxfixes3", "libxi6", "libxrandr2", "libxrender1", "libxcursor1", "libxss1", "libxv1", "libice6", "libsm6", "libdecor*", "xauth", "xvfb", "xwayland", "cage", "sway", "swaybg", "grim", "seatd", "libseat1", "fonts-dejavu-core", "libfontconfig1", "libfreetype6", "libharfbuzz0b", "libfribidi0", "libgraphite2-3", "libpixman-1-0", "libcairo*", "libpango*", "libthai0", "libdatrie1", "libgdk-pixbuf-2.0-0", "librsvg2-2", "libsdl2-2.0-0", "libusb-1.0-0"]
 
 [[component]]
 id = "debian-qt"
@@ -300,3 +300,25 @@ version = "build-time toolchain (devkitpro/devkitarm)"
 licence = "zlib"
 source = "https://github.com/devkitPro/libctru"
 texts = ["zlib.txt"]
+
+[[component]]
+id = "retroarch"
+label = "RetroArch"
+tag = "GPL-3.0"
+name = "RetroArch (older-console games)"
+version = "pinned"
+licence = "GPL-3.0-only"
+source = "https://github.com/libretro/RetroArch (pinned in retroarch/PIN)"
+texts = ["gpl-3.0.txt"]
+note = "Run in their own process by the older-console games; source is offered with each release"
+
+[[component]]
+id = "retro-cores"
+label = "Older-console cores"
+tag = "GPL / AGPL / MPL, per core"
+name = "Older-console cores: FCEUmm, bsnes-mercury, Gambatte, mGBA, ClownMDEmu, Beetle PCE Fast"
+version = "pinned"
+licence = "GPL-2.0-only, GPL-3.0-only, AGPL-3.0-only, MPL-2.0, per core"
+source = "https://github.com/libretro (FCEUmm, Gambatte, mGBA, bsnes-mercury, Beetle PCE Fast), https://github.com/Clownacy/clownmdemu-libretro; pins in retroarch/cores"
+texts = ["gpl-2.0.txt", "gpl-3.0.txt", "agpl-3.0.txt", "mpl-2.0.txt"]
+note = "Each core runs in RetroArch's process on its own; source of every core is offered with each release"

@@ -134,6 +134,16 @@ def music_from_profile(profile):
                  m.get("dsi_sd") or os.path.join(storage, "dsi-sd"), melonds_running, lambda s: print("eternalos-music: " + s, flush=True))
 
 
+def storage_from_profile(profile):
+    """-> storage.StorageReport. The volume is the card's data volume (profile games.storage, else the parent of the games root, else /storage/eternalos);
+    its roots are the bridge roots plus the theme library (profile themes.library_dir)."""
+    from usbbridge.storage import StorageReport  # noqa: E402
+    roots = {n: r["path"] for n, r in profile.get("usb_bridge", {}).get("roots", {}).items() if n in ("games", "saves", "states", "system", "music", "screenshots", "reports")}
+    games = roots.get("games")
+    volume = profile.get("games", {}).get("storage") or (os.path.dirname(os.path.realpath(games)) if games else "/storage/eternalos")
+    return StorageReport(volume, roots, themes_dir=profile.get("themes", {}).get("library_dir"))
+
+
 def make_bridge(profile, ota_path="/etc/eternalos/ota.json", transport="usb", manage_fn=None):
     roots = profile.get("usb_bridge", {}).get("roots", {})
     hook = None
@@ -146,7 +156,7 @@ def make_bridge(profile, ota_path="/etc/eternalos/ota.json", transport="usb", ma
     hook = chain(hook, MusicSync(music, lambda m: print("eternalos-usbd: " + m, flush=True)) if music else None)
     saves = saves_from_profile(profile, lambda: device_info(profile, ota_path)["os_version"])
     return Bridge(FileService(roots, checks=dict(GAME_CHECKS, **MUSIC_CHECKS), on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK, saves=saves,
-                  homes_fn=homes_from_profile(roots), crash_fn=sysbridge_call, music=music, transport=transport, manage_fn=manage_fn, themes=themes_from_profile(profile))
+                  homes_fn=homes_from_profile(roots), crash_fn=sysbridge_call, classic_fn=lambda: sysbridge_call("classic.bios"), music=music, transport=transport, manage_fn=manage_fn, themes=themes_from_profile(profile), storage=storage_from_profile(profile))
 
 
 def sysbridge_call(cmd, args=None, path="/run/sysbridge.sock", timeout=15):

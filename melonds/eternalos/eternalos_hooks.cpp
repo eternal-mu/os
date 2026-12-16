@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
+#include <future>
 #include <fstream>
 #include <functional>
 #include <mutex>
@@ -35,6 +36,9 @@
 #include "DSi_I2C.h"
 #include "EmuInstance.h"
 #include "EmuThread.h"
+#include "Config.h"
+#include "LAN.h"
+#include "MPInterface.h"
 #include "NDS.h"
 #include "SPI.h"
 #include "Window.h"
@@ -156,6 +160,11 @@ struct Hooks::Impl {
     std::thread poller, ctl;
     std::unique_ptr<RaHooks> ra;          // RetroAchievements (docs/retroachievements.md)
     DsiLaunch dsi_launch;                 // DSi Menu tiles of EternalOS titles direct-boot their .nds (dsi_launch.h)
+    // ---- local play (docs/local-play.md): melonDS LAN without the Qt dialogs. The interface is swapped only on the emulation thread
+    // (MPInterface::Get().Process() runs there every pass); lan_mode / lan_players are what the other threads may read.
+    std::atomic<int> lan_mode{0}; ///< 0 off, 1 host, 2 client, 3 joining (StartClient blocks up to 5 s: it runs on the control thread)
+    std::atomic<int> lan_players{0}, lan_max{0};
+    double next_lan = 0;
     std::atomic<bool> resume_load{false}; ///< the next state load is the sleep keeper's resume, not the player's: hardcore ends instead of refusing
 
     explicit Impl(EmuInstance* e) : ei(e), et(e->getEmuThread()), ra(std::make_unique<RaHooks>(e, e->getEmuThread())), dsi_launch(e) {
@@ -203,6 +212,7 @@ struct Hooks::Impl {
             }
         }
         for (auto& f : todo) f();
+        if (lan_mode.load() == 1 || lan_mode.load() == 2) RefreshLan(now);
 
         melonDS::NDS* nds = ei->getNDS();
         running = et->emuIsRunning();
@@ -219,6 +229,83 @@ struct Hooks::Impl {
         }
         PumpMailbox(nds);
         ra->Tick(nds, et->emuIsRunning());
+    }
+
+    // ================================================================================== local play (melonDS LAN)
+    static melonDS::LAN& Lan() { return static_cast<melonDS::LAN&>(melonDS::MPInterface::Get()); }
+
+    /// Same two steps as main.cpp's setMPInterface, minus its window updates (those are Qt: OnGui below).
+    void UseInterface(melonDS::MPInterfaceType type) {
+        melonDS::MPInterface::Set(type);
+        melonDS::MPInterface::Get().SetRecvTimeout(Config::GetGlobalTable().GetInt("MP.RecvTimeout"));
+        OnGui([type, e = ei] {
+            if (MainWindow* w = e->getMainWindow()) w->updateMPInterface(type);
+        });
+    }
+
+    /// Emulation thread, every 250 ms while a session is on: who is in (Host or Client entries only: connecting and gone players do not count).
+    void RefreshLan(double now) {
+        if (now < next_lan) return;
+        next_lan = now + 0.25;
+        int n = 0;
+        for (const auto& p : Lan().GetPlayerList())
+            if (p.Status == melonDS::LAN::Player_Host || p.Status == melonDS::LAN::Player_Client) ++n;
+        lan_players = n;
+    }
+
+    /// Runs `f` on the emulation thread and waits for its answer (a reply line); the emulation loop must tick for this to answer.
+    std::string OnEmuWait(std::function<std::string()> f, int ms = 4000) {
+        auto p = std::make_shared<std::promise<std::string>>();
+        auto fut = p->get_future();
+        RunOnEmu([p, f = std::move(f)] { p->set_value(f()); });
+        if (fut.wait_for(std::chrono::milliseconds(ms)) != std::future_status::ready) return Reply(false, R"(,"error":"timeout")");
+        return fut.get();
+    }
+
+    std::string LanEnd() { // emulation thread: idempotent
+        if (lan_mode.load() == 0) return Reply(true);
+        Lan().EndSession();
+        UseInterface(melonDS::MPInterface_Local);
+        lan_mode = 0, lan_players = 0, lan_max = 0;
+        return Reply(true);
+    }
+
+    std::string LanHost(const std::string& name, int n) {
+        return OnEmuWait([this, name, n] {
+            if (lan_mode.load() != 0) return Reply(false, R"(,"error":"busy")");
+            UseInterface(melonDS::MPInterface_LAN);
+            if (!Lan().StartHost(name.c_str(), n)) {
+                UseInterface(melonDS::MPInterface_Local);
+                return Reply(false, R"(,"error":"start_failed")");
+            }
+            lan_mode = 1, lan_max = n, lan_players = 1;
+            return Reply(true);
+        });
+    }
+
+    std::string LanJoin(const std::string& addr, const std::string& name) {
+        const std::string r = OnEmuWait([this] {
+            if (lan_mode.load() != 0) return Reply(false, R"(,"error":"busy")");
+            UseInterface(melonDS::MPInterface_LAN); // Process() ignores an interface that is not Active yet, so the connect can run off this thread
+            lan_mode = 3;
+            return Reply(true);
+        });
+        if (r.find(R"("ok":true)") == std::string::npos) return r;
+        const bool ok = Lan().StartClient(name.c_str(), addr.c_str()); // blocks up to 5 s: not on the emulation thread
+        return OnEmuWait([this, ok] {
+            if (!ok) {
+                UseInterface(melonDS::MPInterface_Local);
+                lan_mode = 0;
+                return Reply(false, R"(,"error":"start_failed")");
+            }
+            lan_mode = 2, lan_max = Lan().GetMaxPlayers(), lan_players = 2;
+            return Reply(true);
+        });
+    }
+
+    std::string LanJson() const {
+        const int m = lan_mode.load();
+        return LanStatusJson(m == 1 ? "host" : m == 2 || m == 3 ? "client" : "off", lan_players.load(), lan_max.load());
     }
 
     bool Allow(Gate g) {
@@ -507,7 +594,7 @@ struct Hooks::Impl {
           << R"(,"requests":)" << mbx_requests << R"(,"served":)" << mbx_served << R"(,"rejected":)" << mbx_rejected << R"(},"overlay":{"open":)"
           << (overlay_open ? "true" : "false") << R"(,"opens":)" << opens << R"(},"states":{"saved":)" << saved << R"(,"loaded":)" << loaded
           << R"(,"last":")" << Esc(last) << R"("},"screenshots":{"count":)" << shots << R"(,"last":")" << Esc(shot) << R"("},"ff":)"
-          << (ei->fastForwardToggled ? "true" : "false") << R"(,"ra":)" << ra->StatusJson() << "}";
+          << (ei->fastForwardToggled ? "true" : "false") << R"(,"lan":)" << LanJson() << R"(,"ra":)" << ra->StatusJson() << "}";
         return o.str();
     }
 
@@ -566,6 +653,10 @@ struct Hooks::Impl {
             if (!test_hooks) return Reply(false, R"(,"error":"test_hooks_off")");
             RunOnEmu([this] { ra->TestUnlock(); });
             return Reply(true);
+        case CtlCmd::T::LanHost: return LanHost(c.arg, c.n);
+        case CtlCmd::T::LanJoin: return LanJoin(c.arg, c.arg2);
+        case CtlCmd::T::LanLeave: return lan_mode.load() == 3 ? Reply(false, R"(,"error":"busy")") : OnEmuWait([this] { return LanEnd(); });
+        case CtlCmd::T::LanStatus: return Reply(true, R"(,"lan":)" + LanJson());
         case CtlCmd::T::Screenshot: OnGui([this] { Screenshot(); }); return Reply(true);
         case CtlCmd::T::Status: return StatusJson();
         case CtlCmd::T::Hang:

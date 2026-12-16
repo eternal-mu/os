@@ -11,5 +11,5 @@ export const RULES = {
   optionalDirs: ['nand', 'sdmc'],
   cia: { headerSize: 0x2020, minHeaderBytes: 0x20 }, // CIA header field 0: header size, always 0x2020
   maxFiles: 200000,
-  destPrefix: 'private/', // where files land on the OS data partition; first boot installs them
+  destPrefix: 'system/3ds/', // a path on the ETERNALOS volume (docs/firstboot.md "The card"): first boot scans <volume>/system/3ds
 };

@@ -10,7 +10,7 @@ check "zram0 is swap at priority 100" "gx 'swapon --show=NAME,PRIO --noheadings'
 check "compressor is zstd" "gx 'cat /sys/block/zram0/comp_algorithm' | grep -q '\[zstd\]'"
 check "size is 45..55% of MemTotal" "[ \"\$(gx \"awk '/MemTotal/{t=\\\$2} /SwapTotal/{s=\\\$2} END{print int(s*100/t)}' /proc/meminfo\" | tr -d '\r\n ')\" -ge 45 ] && [ \"\$(gx \"awk '/MemTotal/{t=\\\$2} /SwapTotal/{s=\\\$2} END{print int(s*100/t)}' /proc/meminfo\" | tr -d '\r\n ')\" -le 55 ]"
 # pressure: a 600 MB blob in a 300 MB cgroup (swap allowed) must be pushed out to zram while it is still alive
-O=$(gx 'set +m; systemd-run --scope -q -p MemoryMax=300M python3 -c "b=bytearray(b\"ab\"*300*1024*1024); import time; time.sleep(6)" & sleep 4; cut -d" " -f1 /sys/block/zram0/mm_stat; wait' | tr -d '\r' | grep -E '^[0-9]+$' | tail -1)
+O=$(gx 'systemd-run --scope -q -p MemoryMax=300M python3 -c "b=bytearray(b\"ab\"*300*1024*1024); import time; time.sleep(6)" & sleep 4; v=$(cut -d" " -f1 /sys/block/zram0/mm_stat); wait; echo MM=$v' | tr -d '\r' | grep -o 'MM=[0-9]*' | tail -1 | cut -d= -f2)   # the shell prints a "Done" line for the job: read the value by tag
 check "pages were pushed into zram under pressure (mm_stat orig_data_size = $O bytes)" "[ '$O' -gt 100000000 ] 2>/dev/null"
 [ $FAILED = 0 ] && echo "zram-vm: ALL PASS" || echo "zram-vm: FAILURES"
 vm_down; exit $FAILED

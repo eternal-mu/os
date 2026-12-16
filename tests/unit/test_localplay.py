@@ -91,6 +91,71 @@ class Fake:
         self.calls.append(("stop",))
 
 
+class Probe(unittest.TestCase):
+    """The emulator reports back (`probe() -> {"alive", "players"}` or None): the session follows what the emulator really has."""
+    def setUp(self):
+        self.f = Fake(); self.t = [0.0]; self.p = {"alive": True, "players": 1}; self.asked = 0
+        self.m = lp.LocalPlay(enabled=lambda: True, linked=lambda: True, system=lambda: "ds", start=self.f.start, stop=self.f.stop,
+                              probe=self.probe, ident="me000001", name=lambda: "Me", clock=lambda: self.t[0])
+
+    def probe(self):
+        self.asked += 1
+        return self.p
+
+    def at(self, t):
+        self.t[0] = t; self.m.tick()
+
+    def test_a_second_player_makes_the_host_active_and_shrinks_the_beacon(self):
+        self.m.host()
+        self.p = {"alive": True, "players": 2}; self.at(2)
+        self.assertEqual(self.m.status()["state"], "active")
+        self.assertEqual(json.loads(self.m.beacon_due())["free"], 2)          # 4 slots, 2 in
+        self.p = {"alive": True, "players": 4}; self.at(4)
+        self.assertFalse(self.m._hosting_open())                              # full: no beacon
+
+    def test_the_host_goes_back_to_hosting_when_the_guest_leaves(self):
+        self.m.host()
+        self.p = {"alive": True, "players": 2}; self.at(2)
+        self.p = {"alive": True, "players": 1}; self.at(4)
+        self.assertEqual(self.m.status()["state"], "hosting")
+        self.assertEqual(self.m._free, 3)
+
+    def test_a_joiner_is_active_once_in_and_ends_when_the_host_goes(self):
+        self.m.on_datagram(beacon(), ("10.0.0.7", 7065))
+        self.assertTrue(self.m.join("aaaa1111")["ok"])
+        self.p = {"alive": True, "players": 2}; self.at(2)
+        self.assertEqual(self.m.status()["state"], "active")
+        self.p = {"alive": True, "players": 1}; self.at(4)
+        self.assertEqual(self.m.status()["state"], "idle")
+        self.assertEqual(self.m.status().get("ended"), "session_ended")
+
+    def test_the_emulator_dying_ends_the_session_without_a_stop_call(self):
+        self.m.host()
+        self.p = {"alive": False, "players": 0}; self.at(2)
+        self.assertEqual(self.m.status()["state"], "idle")
+        self.assertNotIn(("stop",), self.f.calls)
+
+    def test_no_answer_changes_nothing(self):
+        self.m.host(); self.p = None; self.at(2); self.at(5)
+        self.assertEqual(self.m.status()["state"], "hosting")
+
+    def test_probes_are_rate_limited_and_only_run_in_a_session(self):
+        self.at(1); self.at(2)
+        self.assertEqual(self.asked, 0)                                         # idle: never asked
+        self.m.host()
+        self.at(2); n = self.asked; self.at(2.2); self.at(2.4)
+        self.assertEqual(self.asked, n)                                         # inside the interval
+        self.at(3.5)
+        self.assertEqual(self.asked, n + 1)
+
+    def test_a_probe_that_raises_is_ignored(self):
+        self.m.host()
+        def boom(): raise OSError("x")
+        self.m.probe = boom
+        self.at(2)
+        self.assertEqual(self.m.status()["state"], "hosting")
+
+
 class Machine(unittest.TestCase):
     def setUp(self):
         self.f = Fake(); self.t = [0.0]

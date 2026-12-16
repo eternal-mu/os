@@ -46,19 +46,27 @@ def to_toml(flat):
     return "\n".join(out).lstrip("\n")
 
 
-def game_id_of(root, game):
-    """The games-index id (docs/games.md) of `game`, a file under <root>/games/, read from <root>/state/games.json; "" when unknown (no game,
-    outside games/, not indexed, a bad index or an id that is not a safe folder name). The overlay then keeps the emulator's own state folder."""
+def game_entry_of(root, game):
+    """(id, system) of `game`, a file under <root>/games/, from <root>/state/games.json (docs/games.md); ("", "") when unknown (no game, outside games/,
+    not indexed, a bad index or an id that is not a safe folder name). The overlay then keeps the emulator's own state folder."""
     try:
-        if not game: return ""
+        if not game: return "", ""
         rel = os.path.relpath(os.path.realpath(game), os.path.realpath(f"{root}/games"))
-        if rel.startswith(".."): return ""
+        if rel.startswith(".."): return "", ""
         with open(f"{root}/state/games.json") as f: games = json.load(f)["games"]
         for k, e in games.items():
             if isinstance(e, dict) and re.fullmatch(r"[0-9A-Za-z_-]{1,64}", k) and (e.get("path") == rel or rel in (e.get("dupes") or [])):
-                return k
+                return k, str(e.get("system") or "")
     except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
-    return ""
+    return "", ""
+
+
+def game_id_of(root, game): return game_entry_of(root, game)[0]
+
+
+def boot_mode(mode, modes, default):
+    """A session start never begins in a game-only mode (retro needs a game): the first choice is `default` then."""
+    return default if (modes["modes"].get(mode) or {}).get("game_only") else mode
 
 
 def files_dir(storage): return f"{storage}/eternalos/system"
@@ -138,6 +146,40 @@ def _user_overrides(settings):
 # ---- fast forward (ff.key, ff.speed): melonDS Keyboard.HK_FastForward + FastForwardFPS, Azahar "Turbo Mode (Hold)" + turbo_limit ----
 FF_MULT = {"2x": 2, "3x": 3}   # "unlimited" = no cap
 MELON_BASE_FPS, MELON_UNLIMITED_FPS = 60.0, 1000.0
+
+
+def _screenfit():
+    """sysbridge/screenfit.py (the Matched scale math, shared with sysbridge): found beside the modes dir in the repo and in /opt/eternalos on the device."""
+    for d in ("/opt/eternalos/sysbridge", os.path.join(HERE, "..", "..", "sysbridge")):
+        if os.path.isdir(d) and d not in sys.path: sys.path.append(d)
+    import screenfit
+    return screenfit
+
+
+def load_panels(path="/etc/eternalos/screens.json"):
+    """Both panels' pixel and physical sizes from the device's screen map; {} when unknown (Matched then behaves as Fit)."""
+    try:
+        with open(path) as f: return _screenfit().panels_from_screens(json.load(f))
+    except (OSError, ValueError): return {}
+
+
+DS_SCREEN = (256, 192)
+
+
+def window_screen_cfg(settings, window, panels=None, dual=True):
+    """The melonDS per-window screen keys for one window ("Window0" = top). Fit = native 4:3; Fill = the window; Integer scale only on a window
+    that is not Fill; Matched (both windows, two panels known) = the picture at the shared physical scale, as fractions of the window."""
+    top = window == "Window0"
+    mode = settings.get("screen.top.mode" if top else "screen.bottom.mode", "fit")
+    integer = settings.get("screen.integer", False) is True
+    out = {"ScreenAspect" + ("Top" if top else "Bot"): 3 if mode == "fill" else 0, "IntegerScaling": integer and mode != "fill",
+           "MatchedW": 0.0, "MatchedH": 0.0}
+    if mode == "matched" and dual and panels and "top" in panels and "bottom" in panels:
+        sf = _screenfit()
+        p = panels["top" if top else "bottom"]
+        w, h = sf.picture_px(p, DS_SCREEN, sf.matched_scale(panels["top"], DS_SCREEN, panels["bottom"], DS_SCREEN, integer))
+        out.update(IntegerScaling=False, MatchedW=round(min(1.0, w / p["w_px"]), 4), MatchedH=round(min(1.0, h / p["h_px"]), 4))
+    return out
 
 
 def load_profile(path="/etc/eternalos/device.json"):
@@ -225,7 +267,7 @@ def merge_ini(base, frag):
     return "".join((f"[{k}]\n" if k else "") + "".join(l + "\n" for l in v) + ("\n" if k else "") for k, v in b.items())
 
 
-def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True, onboarding=False, firmware=None):
+def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True, onboarding=False, firmware=None, panels=None):
     """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values.
     home_native=False: HOME leaves for another home (return_plan), so the DSi power-button hotkey stays unbound and the keeper handles the key.
     onboarding=True: this home is running its own first-run (docs/native-onboarding.md): melonDS leaves the guest's settings alone.
@@ -288,10 +330,9 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     for w, sz in (("Window0", SIZING["top"] if dual else 0), ("Window1", SIZING["bottom"])):
         c[f"{I}{w}.ScreenSizing"] = sz
         c[f"{I}{w}.ScreenLayout"] = 0
-        # original = native 4:3 (aspect id 0), fill = "window" (id 3), integer = native 4:3 on whole-number scaling (melonDS applies it per window)
-        sm = settings.get("screen.top.mode" if w == "Window0" else "screen.bottom.mode", "original")
-        c[f"{I}{w}.ScreenAspect{'Top' if w == 'Window0' else 'Bot'}"] = 3 if sm == "fill" else 0
-        c[f"{I}{w}.IntegerScaling"] = sm == "integer"
+        # fit = native 4:3 (aspect id 0), fill = "window" (id 3), Integer scale = whole-number scaling (melonDS applies it per window), matched = a
+        # custom picture size (our patch 0006, MatchedW/H); docs/settings-app.md "Screen modes"
+        for k, v in window_screen_cfg(settings, w, panels, dual).items(): c[f"{I}{w}.{k}"] = v
         c[f"{I}{w}.ShowOSD"] = True
     c[I + "Window0.Enabled"], c[I + "Window1.Enabled"] = True, dual  # single output: one window with both screens
     # input from the device profile
@@ -341,6 +382,8 @@ def return_plan(origin, mode, modes, applets_dir=None, exists=os.path.exists):
     overlay row's text (None = keep the system's own default); native = the emulator's own shortcut already does it (the DS firmware relaunch,
     the DSi power button), so no switch is needed. An unknown, absent or invalid origin plans today's behaviour: this system's own menu."""
     o = (modes.get("origins") or {}).get(origin) if valid_origin(origin) else None
+    if (modes["modes"].get(mode) or {}).get("game_only") and not isinstance(o, dict):   # a game-only mode has no menu of its own: HOME goes to the default home
+        return {"origin": None, "mode": modes["default"], "game": None, "label": None, "native": False}
     if not isinstance(o, dict):   # also the "_note" key
         # no origin: this system's own home. DS mode's home is the Games cart when installed (cart_path), else the firmware menu
         cart = cart_path(modes, mode, applets_dir)
@@ -358,7 +401,7 @@ def return_plan(origin, mode, modes, applets_dir=None, exists=os.path.exists):
 
 def agent_handles_home(mode, modes, plan):
     """DS: the keeper relaunches the menu (or leaves) on the HOME key. DSi: melonDS's power button does it, unless HOME leaves the DSi Menu."""
-    return modes["modes"][mode].get("home") == "relaunch" or not plan["native"]
+    return modes["modes"][mode].get("home") == "relaunch" or modes["modes"][mode].get("game_only") or not plan["native"]
 
 
 def next_switch(mode, game, origin, persisted, cur_mode, modes, boot=False, applets_dir=None, exists=os.path.exists):
@@ -367,7 +410,7 @@ def next_switch(mode, game, origin, persisted, cur_mode, modes, boot=False, appl
     running (crash, supervisor restart, reboot), so it boots the origin's home instead of a blank DS mode. A plain switch clears a stale origin;
     the settings applet keeps it so its Close goes home."""
     if origin is not None and not valid_origin(origin): raise SwitchError(f"bad origin {origin!r}")
-    leaving = mode == "return" or (boot and persisted and modes["modes"].get(mode, {}).get("emulator") == "melonds")
+    leaving = mode == "return" or (boot and persisted and modes["modes"].get(mode, {}).get("emulator") in ("melonds", "retroarch"))
     if leaving:
         p = return_plan(persisted, cur_mode if mode == "return" else mode, modes, applets_dir, exists)
         return p["mode"], p["game"], None
@@ -416,6 +459,7 @@ def validate(mode, modes, game=None, missing=None):
     """Everything that can refuse a switch before anything is stopped (the transition starts only after this passes)."""
     if mode not in modes["modes"]: raise SwitchError(f"unknown mode {mode!r} (have {', '.join(modes['modes'])})")
     m = modes["modes"][mode]
+    if m.get("game_only") and not game: raise SwitchError(f"{m.get('label', mode)} only runs a game: pick one from its tile")
     check_game(mode, modes, game)
     miss = (missing or (lambda mo: []))(mode)
     if miss: raise SwitchError(f"{m.get('label', mode)} is off: it needs your own files first ({', '.join(miss)}). Add them from EternalOS Connect.")
@@ -424,7 +468,7 @@ def validate(mode, modes, game=None, missing=None):
 def switch(mode, modes, ctl, game=None, missing=None):
     validate(mode, modes, game, missing)
     m = modes["modes"][mode]
-    if m["emulator"] != "melonds": ctl.agent(False)
+    if m["emulator"] == "azahar": ctl.agent(False)
     run = ctl.current_running()
     if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")
     getattr(ctl, "onboard_sync", lambda: None)()
@@ -434,6 +478,7 @@ def switch(mode, modes, ctl, game=None, missing=None):
         if mode == "dsi": getattr(ctl, "music_sync", lambda: None)()  # melonDS is stopped: the only moment the DSi SD folder may change
         if m.get("twilight") and game is None: game = getattr(ctl, "boot_game", lambda m: None)(mode)   # TWiLight's own BOOT.NDS from its SD folder
         ctl.write_config(mode, game)
+    elif m["emulator"] == "retroarch": ctl.write_config(mode, game)
     ctl.start(mode, game)
     ctl.set_mode(mode)
-    if m["emulator"] == "melonds": ctl.agent(True)
+    if m["emulator"] in ("melonds", "retroarch"): ctl.agent(True)
