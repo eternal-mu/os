@@ -46,7 +46,7 @@ cp $W/azahar-out/runtime-packages.txt $X/; cp -R $REPO/stage/overlay $X/overlay;
 # DS/DSi modes: the mode scripts and, when melonds/build.sh + melonds/extra-libs.sh ran, the pinned melonDS and its runtime packages
 cp -R $REPO/modes $X/modes; find $X/modes -name __pycache__ -type d -prune -exec find {} -delete \;; mkdir -p $X/melonds; : > $X/melonds/runtime-packages.txt
 [ -x $W/melonds-out/melonDS ] && cp $W/melonds-out/melonDS $W/melonds-out/runtime-packages.txt $X/melonds/
-$REPO/third_party/ewdb/build.sh $X/ewdb arm64 >/dev/null; mkdir -p $X/usbbridge; cp -R $REPO/usbbridge/. $X/usbbridge/
+$REPO/third_party/ewdb/build.sh $X/ewdb arm64 >/dev/null; mkdir -p $X/usbbridge; cp -R $REPO/usbbridge/. $X/usbbridge/; mkdir -p $X/games; cp -R $REPO/games/. $X/games/
 cp -R $REPO/sysbridge $X/sysbridge; cp -R $REPO/ota $X/ota; cp -R $REPO/tests/guest $X/tests-guest
 # screen map + boot splash for DEVICE (default qemu): sway.conf/screens.json/splash.conf, eternalos-splash binary, splash images
 docker run --rm -e DEVICE=${DEVICE:-qemu} -v $S:/repo:ro -v $X/overlay:/o eternalos-tools bash -c \
