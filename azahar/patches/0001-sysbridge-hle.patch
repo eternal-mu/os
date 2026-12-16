@@ -13,19 +13,28 @@ index 814863e..7db992b 100644
      hle/service/ac/ac_u.cpp
      hle/service/ac/ac_u.h
 diff --git a/src/core/hle/service/ac/ac.cpp b/src/core/hle/service/ac/ac.cpp
-index 6a12090..d9386c4 100644
+index 6a12090..bf49f29 100644
 --- a/src/core/hle/service/ac/ac.cpp
 +++ b/src/core/hle/service/ac/ac.cpp
-@@ -2,6 +2,8 @@
+@@ -2,6 +2,17 @@
  // Licensed under GPLv2 or any later version
  // Refer to the misc/licenses/gplv2.txt file included.
  
 +#include <algorithm>
++#include <chrono>
++#include <cstddef>
++#include <cstdio>
++#include <cstdlib>
++#ifdef __linux__
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++#endif
 +#include <cstring>
  #include <vector>
  #include "common/archives.h"
  #include "common/common_types.h"
-@@ -16,7 +18,10 @@
+@@ -16,7 +27,10 @@
  #include "core/hle/kernel/shared_page.h"
  #include "core/hle/result.h"
  #include "core/hle/service/ac/ac.h"
@@ -36,7 +45,7 @@ index 6a12090..d9386c4 100644
  #include "core/hle/service/ac/ac_u.h"
  #include "core/hle/service/soc/soc_u.h"
  #include "core/memory.h"
-@@ -43,18 +48,24 @@ void Module::Interface::ConnectAsync(Kernel::HLERequestContext& ctx) {
+@@ -43,18 +57,24 @@ void Module::Interface::ConnectAsync(Kernel::HLERequestContext& ctx) {
  
      rp.Skip(2, false); // ProcessId descriptor
      ac->connect_event = rp.PopObject<Kernel::Event>();
@@ -65,7 +74,7 @@ index 6a12090..d9386c4 100644
  }
  
  void Module::Interface::GetConnectResult(Kernel::HLERequestContext& ctx) {
-@@ -62,9 +73,7 @@ void Module::Interface::GetConnectResult(Kernel::HLERequestContext& ctx) {
+@@ -62,9 +82,7 @@ void Module::Interface::GetConnectResult(Kernel::HLERequestContext& ctx) {
      rp.Skip(2, false); // ProcessId descriptor
  
      IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
@@ -76,7 +85,7 @@ index 6a12090..d9386c4 100644
  }
  
  void Module::Interface::CancelConnectAsync(Kernel::HLERequestContext& ctx) {
-@@ -116,15 +125,27 @@ void Module::Interface::GetStatus(Kernel::HLERequestContext& ctx) {
+@@ -116,15 +134,27 @@ void Module::Interface::GetStatus(Kernel::HLERequestContext& ctx) {
  
      IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
      rb.Push(ResultSuccess);
@@ -106,7 +115,7 @@ index 6a12090..d9386c4 100644
  }
  
  void Module::Interface::GetInfraPriority(Kernel::HLERequestContext& ctx) {
-@@ -184,6 +205,16 @@ void Module::Interface::RegisterDisconnectEvent(Kernel::HLERequestContext& ctx)
+@@ -184,6 +214,16 @@ void Module::Interface::RegisterDisconnectEvent(Kernel::HLERequestContext& ctx)
      LOG_WARNING(Service_AC, "(STUBBED) called");
  }
  
@@ -123,7 +132,7 @@ index 6a12090..d9386c4 100644
  void Module::Interface::GetConnectingProxyEnable(Kernel::HLERequestContext& ctx) {
      IPC::RequestParser rp(ctx);
      constexpr bool proxy_enabled = false;
-@@ -203,7 +234,8 @@ void Module::Interface::IsConnected(Kernel::HLERequestContext& ctx) {
+@@ -203,7 +243,8 @@ void Module::Interface::IsConnected(Kernel::HLERequestContext& ctx) {
  
      IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
      rb.Push(ResultSuccess);
@@ -133,7 +142,7 @@ index 6a12090..d9386c4 100644
  
      LOG_DEBUG(Service_AC, "(STUBBED) called unk=0x{:08X} descriptor=0x{:08X} param=0x{:08X}", unk,
                unk_descriptor, unk_param);
-@@ -221,6 +253,146 @@ void Module::Interface::SetClientVersion(Kernel::HLERequestContext& ctx) {
+@@ -221,6 +262,146 @@ void Module::Interface::SetClientVersion(Kernel::HLERequestContext& ctx) {
      rb.Push(ResultSuccess);
  }
  
@@ -280,7 +289,7 @@ index 6a12090..d9386c4 100644
  Module::Interface::Interface(std::shared_ptr<Module> ac, const char* name, u32 max_session)
      : ServiceFramework(name, max_session), ac(std::move(ac)) {}
  
-@@ -231,7 +403,54 @@ void InstallInterfaces(Core::System& system) {
+@@ -231,7 +412,81 @@ void InstallInterfaces(Core::System& system) {
      std::make_shared<AC_U>(ac)->InstallAsService(service_manager);
  }
  
@@ -296,7 +305,34 @@ index 6a12090..d9386c4 100644
 +
 +Module::~Module() = default;
 +
++/// eternalos: systemd watchdog heartbeat, sent from the emulation thread so a hung emulator stops beating.
++static void WatchdogBeat() {
++#ifdef __linux__
++    static std::chrono::steady_clock::time_point last{};
++    const auto now = std::chrono::steady_clock::now();
++    if (now - last < std::chrono::seconds(2))
++        return;
++    last = now;
++    const char* path = std::getenv("NOTIFY_SOCKET");
++    if (!path || !*path)
++        return;
++    sockaddr_un addr{};
++    addr.sun_family = AF_UNIX;
++    std::snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
++    if (addr.sun_path[0] == '@')
++        addr.sun_path[0] = '\0'; // abstract socket
++    int fd = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
++    if (fd < 0)
++        return;
++    static const char msg[] = "WATCHDOG=1";
++    ::sendto(fd, msg, sizeof(msg) - 1, MSG_NOSIGNAL, reinterpret_cast<sockaddr*>(&addr),
++             offsetof(sockaddr_un, sun_path) + std::strlen(path));
++    ::close(fd);
++#endif
++}
++
 +void Module::Poll(s64 cycles_late) {
++    WatchdogBeat();
 +    const WifiSnapshot snap = net->Snapshot();
 +    if (snap.available) {
 +        auto& page = system.Kernel().GetSharedPageHandler();
@@ -456,10 +492,10 @@ index dd252e4..23f6092 100644
  } // namespace Service::AC
 diff --git a/src/core/hle/service/ac/ac_net.cpp b/src/core/hle/service/ac/ac_net.cpp
 new file mode 100644
-index 0000000..1d699ea
+index 0000000..cfad5f3
 --- /dev/null
 +++ b/src/core/hle/service/ac/ac_net.cpp
-@@ -0,0 +1,556 @@
+@@ -0,0 +1,561 @@
 +// eternalos: bridge between the 3DS AC (Internet) HLE services and the Linux system (sysbridge daemon).
 +// Licensed under GPLv2 or any later version
 +
@@ -1015,13 +1051,18 @@ index 0000000..1d699ea
 +    }
 +}
 +
++bool SysbridgeCommand(const std::string& line) {
++    auto r = Request(line, 3000);
++    return r && r->Flag("ok");
++}
++
 +} // namespace Service::AC
 diff --git a/src/core/hle/service/ac/ac_net.h b/src/core/hle/service/ac/ac_net.h
 new file mode 100644
-index 0000000..4851f5d
+index 0000000..bc2f863
 --- /dev/null
 +++ b/src/core/hle/service/ac/ac_net.h
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,108 @@
 +// eternalos: bridge between the 3DS AC (Internet) HLE services and the Linux system (sysbridge daemon).
 +// Licensed under GPLv2 or any later version
 +
@@ -1038,6 +1079,9 @@ index 0000000..4851f5d
 +#include "common/common_types.h"
 +
 +namespace Service::AC {
++
++/// eternalos: fire a one-shot sysbridge command (e.g. power.off). True if sysbridge answered ok.
++bool SysbridgeCommand(const std::string& line);
 +
 +struct WifiSnapshot {
 +    bool available = false; ///< sysbridge answered recently; when false the HLE keeps its stub behaviour
@@ -1186,6 +1230,35 @@ index 0000000..06c933a
 +    {0x469, 1, 0x20},
 +    {0x46b, 0, 0x4},
 +    {0x46d, 0, 0x4},
+diff --git a/src/core/hle/service/apt/apt.cpp b/src/core/hle/service/apt/apt.cpp
+index 40ab7c5..bf7dd7c 100644
+--- a/src/core/hle/service/apt/apt.cpp
++++ b/src/core/hle/service/apt/apt.cpp
+@@ -18,6 +18,7 @@
+ #include "core/hle/romfs.h"
+ #include "core/hle/service/am/am.h"
+ #include "core/hle/service/apt/applet_manager.h"
++#include "core/hle/service/ac/ac_net.h"
+ #include "core/hle/service/apt/apt.h"
+ #include "core/hle/service/apt/apt_a.h"
+ #include "core/hle/service/apt/apt_s.h"
+@@ -96,6 +97,8 @@ void Module::NSInterface::ShutdownAsync(Kernel::HLERequestContext& ctx) {
+ 
+     LOG_INFO(Service_APT, "called");
+ 
++    // eternalos: the 3DS "Power Off" really powers the machine off (no-op without sysbridge)
++    AC::SysbridgeCommand("{\"cmd\":\"power.off\"}");
+     apt->system.RequestShutdown();
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
+@@ -118,6 +121,7 @@ void Module::NSInterface::RebootSystem(Kernel::HLERequestContext& ctx) {
+         NS::RebootToTitle(apt->system, media_type, title_id,
+                           static_cast<Kernel::MemoryMode>(mem_type));
+     } else {
++        AC::SysbridgeCommand("{\"cmd\":\"power.reboot\"}"); // eternalos: "Restart" reboots the machine
+         apt->system.RequestReset();
+     }
+ 
 diff --git a/src/core/hle/service/frd/frd.cpp b/src/core/hle/service/frd/frd.cpp
 index debd6cc..cb6bc55 100644
 --- a/src/core/hle/service/frd/frd.cpp

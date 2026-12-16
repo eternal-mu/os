@@ -2,7 +2,7 @@ import json, os, socket, sys, tempfile, threading, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge"))
 from backends import FakeWifi, NMWifi, WifiError, link_level, parse_security, _split_t  # noqa: E402
 from sysbridge import Bridge, make_server  # noqa: E402
-from hw import Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery, battery_level, load_profile  # noqa: E402
+from hw import PowerCtl, Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery, battery_level, load_profile  # noqa: E402
 from store import Store  # noqa: E402
 
 NETS = {"HomeWPA2": {"security": "wpa2", "signal": 80, "psk": "correct horse"},
@@ -298,7 +298,8 @@ class ApiTest(unittest.TestCase):
         self.bat, self.bl, self.mix, self.rec = FakeBattery(80, True), SysfsBacklight(None), Mixer("none"), Rec()
         self.store = Store(d + "/st.json")
         self.srv = make_server(self.path, Bridge(FakeWifi({}), battery=self.bat, backlight=self.bl, mixer=self.mix,
-                                                 clock=Clock(self.rec, now=lambda: 5), store=self.store, profile={"name": "t"}))
+                                                 clock=Clock(self.rec, now=lambda: 5), store=self.store, profile={"name": "t"},
+                                                 power=PowerCtl(self.rec)))
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.c = Client(self.path)
 
@@ -327,6 +328,15 @@ class ApiTest(unittest.TestCase):
     def test_stored_settings_applied_at_startup(self):
         self.store.set("display.brightness", 33)
         bl = SysfsBacklight(None); Bridge(FakeWifi({}), backlight=bl, store=self.store); self.assertEqual(bl.get(), 33)
+
+    def test_power_actions_go_through_systemctl_only(self):
+        for cmd, what in (("power.off", "poweroff"), ("power.reboot", "reboot"), ("power.sleep", "suspend")):
+            self.assertTrue(self.c.call(id=1, cmd=cmd)["ok"])
+            self.assertEqual(self.rec.calls[-1], ["systemctl", what, "--no-block"])
+        n = len(self.rec.calls)
+        with self.assertRaises(ValueError):
+            PowerCtl(self.rec).act("halt; rm")
+        self.assertEqual(len(self.rec.calls), n)
 
     def test_power_and_time(self):
         self.assertEqual(self.c.call(id=1, cmd="power.status")["result"]["percent"], 80)

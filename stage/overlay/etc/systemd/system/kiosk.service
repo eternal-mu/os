@@ -2,6 +2,7 @@
 Description=Azahar HOME Menu kiosk (sway on two panels, cage on one)
 After=systemd-user-sessions.service systemd-logind.service dbus.service
 Conflicts=getty@tty1.service
+StartLimitIntervalSec=0   # a crash loop keeps retrying; never give up and leave a black screen
 After=getty@tty1.service
 
 [Service]
@@ -19,6 +20,13 @@ Environment=XDG_SESSION_TYPE=wayland
 ExecStart=/usr/local/bin/eternalos-session
 Restart=always
 RestartSec=1
+# hang detection: Azahar beats from its emulation thread (AC::Poll -> sd_notify WATCHDOG=1); no beat for 20 s -> killed and restarted
+WatchdogSec=20
+NotifyAccess=all
+WatchdogSignal=SIGKILL
+TimeoutStopSec=5
+# a SIGSTOPped/hung Azahar lives in the login session scope, not this cgroup: reap it explicitly
+ExecStopPost=-/usr/bin/pkill -KILL -u kiosk -x azahar
 
 [Install]
 WantedBy=graphical.target

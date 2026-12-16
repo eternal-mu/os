@@ -3,7 +3,7 @@
   -> {"id":1,"cmd":"wifi.scan"}      <- {"id":1,"ok":true,"result":{...}}   (or {"ok":false,"error":"code"})
 Commands: ping, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
 wifi.slot_delete{slot}, wifi.connect{slot}, wifi.disconnect, wifi.enable{enabled}; hello, settings.all/get/set,
-power.status, time.get/set, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
+power.status, power.off/reboot/sleep, time.get/set, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
 import argparse
 import json
 import os
@@ -14,7 +14,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backends import FakeWifi, NMWifi, WifiError  # noqa: E402
-from hw import Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
+from hw import PowerCtl, Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
 
@@ -25,9 +25,10 @@ class Bridge:
     """Dispatches commands. wifi.scan answers from a cache refreshed in the background (a live nmcli rescan takes seconds
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
-    def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None):
+    def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None):
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
+        self.power = power or PowerCtl()
         self.clock, self.store, self.profile = clock or Clock(), store or Store(), profile or {"profile": 1, "name": "none"}
         self.ota = ota  # ota.OtaApi or None (docs/ota.md)
         self._apply_all()
@@ -81,6 +82,9 @@ class Bridge:
                 return {}
             if cmd == "power.status":
                 return self.battery.status()
+            if cmd in ("power.off", "power.reboot", "power.sleep"):
+                self.power.act({"power.off": "poweroff", "power.reboot": "reboot", "power.sleep": "suspend"}[cmd])
+                return {}
             if cmd == "time.get":
                 return {"epoch": self.clock.get(), "zone": self.store.get("time.zone")}
             if cmd == "time.set":

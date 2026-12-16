@@ -99,3 +99,15 @@ class Clock:
 
     def set_zone(self, zone):
         self.run(["timedatectl", "set-timezone", zone], capture_output=True)
+
+
+class PowerCtl:
+    """System power actions through logind (systemctl). The runner is injectable so tests never power anything off."""
+
+    def __init__(self, runner=None):
+        self.run = runner or subprocess.run
+
+    def act(self, what):
+        if what not in ("poweroff", "reboot", "suspend"):
+            raise ValueError("bad_value")
+        self.run(["systemctl", what, "--no-block"], capture_output=True)

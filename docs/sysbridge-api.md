@@ -14,6 +14,7 @@ Clients call `hello` first and check `api`.
 | `settings.all` | | `values` map |
 | `settings.get` / `settings.set` | `key` / `key`,`value` | `value` / `{}` (applies to hardware, persists) |
 | `power.status` | | `present`, `percent`, `charging`, `level` (0..5, 3DS scale) |
+| `power.off` / `power.reboot` / `power.sleep` | | `{}`; runs `systemctl poweroff/reboot/suspend --no-block` |
 | `time.get` / `time.set` | / `epoch` | `epoch`, `zone` / `{}` (disables NTP, sets clock) |
 | `wifi.scan` | `fresh?` | `networks`: `[{ssid, security: open\|wep\|wpa\|wpa2\|wpa3, signal 0-100}]` (cached, refreshed every 6 s) |
 | `wifi.status` | | `enabled`, `linked`, `ssid`, `signal`, `level` (0..3), `slot` |
