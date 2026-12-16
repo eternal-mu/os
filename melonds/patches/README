@@ -6,4 +6,6 @@ pin rebases by fixing a few lines.
   0002-eternalos-build         qt_sdl/CMakeLists.txt: the new sources, the include dir, Qt::Svg
   0003-eternalos-retroachievements  four hardcore gates (state load, undo load, cheats, slow-mo, frame step) and one reset call into EternalOS::Hooks; CMake: rcheevos
                           static lib (fetched by melonds/fetch-rcheevos.sh, not committed) + the two RA sources
+  0004-eternalos-dsi-launch-hook  DSi_SDHost::NANDReadHook (one call per NAND block read), a eternalosBootROM accessor, DsiNandCli at the top of main,
+                          dsi_launch.cpp in CMake, default EternalOS.DsiLaunchHook=true (docs/ds-dsi-applets.md section 1)
 Design, wire formats and the test: docs/melonds-patch.md.

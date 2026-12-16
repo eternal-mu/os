@@ -1,0 +1,91 @@
+diff --git a/src/DSi_SD.cpp b/src/DSi_SD.cpp
+index ee8c45c..0defa60 100644
+--- a/src/DSi_SD.cpp
++++ b/src/DSi_SD.cpp
+@@ -1113,6 +1113,7 @@ u32 DSi_MMCStorage::ReadBlock(u64 addr)
+     {
+         FileSeek(nand->GetFile(), addr, FileSeekOrigin::Start);
+         FileRead(&data[addr & 0x1FF], 1, len, nand->GetFile());
++        if (Host->NANDReadHook) Host->NANDReadHook(addr); // ds-os
+     }
+ 
+     return Host->DataRX(&data[addr & 0x1FF], len);
+diff --git a/src/DSi_SD.h b/src/DSi_SD.h
+index 924d490..2d94751 100644
+--- a/src/DSi_SD.h
++++ b/src/DSi_SD.h
+@@ -19,6 +19,7 @@
+ #ifndef DSI_SD_H
+ #define DSI_SD_H
+ 
++#include <functional>
+ #include <cstring>
+ #include <variant>
+ #include "FIFO.h"
+@@ -76,6 +77,9 @@ enum class MMCAppCommand : u32
+ class DSi_SDHost
+ {
+ public:
++    /// ds-os (melonds/patches/0004): called for every block the console reads from the NAND (byte offset in the image)
++    std::function<void(u64 addr)> NANDReadHook;
++
+     /// Creates an SDMMC host.
+     DSi_SDHost(melonDS::DSi& dsi, std::optional<DSi_NAND::NANDImage>&& nand, std::optional<FATStorage>&& sdcard = std::nullopt) noexcept;
+ 
+diff --git a/src/frontend/qt_sdl/CMakeLists.txt b/src/frontend/qt_sdl/CMakeLists.txt
+index 448e8ba..8b6b555 100644
+--- a/src/frontend/qt_sdl/CMakeLists.txt
++++ b/src/frontend/qt_sdl/CMakeLists.txt
+@@ -61,6 +61,7 @@ set(SOURCES_QT_SDL
+     LANDialog.cpp
+     NetplayDialog.cpp
+     eternalos/eternalos_hooks.cpp
++    eternalos/dsi_launch.cpp
+     eternalos/overlay_qt.cpp
+     eternalos/core/eternalos/sb_client.cpp
+     eternalos/ra_hooks.cpp
+diff --git a/src/frontend/qt_sdl/Config.cpp b/src/frontend/qt_sdl/Config.cpp
+index 0d48ee1..c946773 100644
+--- a/src/frontend/qt_sdl/Config.cpp
++++ b/src/frontend/qt_sdl/Config.cpp
+@@ -95,6 +95,7 @@ RangeList IntRanges =
+ 
+ DefaultList<bool> DefaultBools =
+ {
++    {"EternalOS.DsiLaunchHook", true}, // ds-os: DSi Menu tiles of EternalOS titles launch (melonds/eternalos/dsi_launch.h)
+     {"Screen.Filter", true},
+     {"3D.Soft.Threaded", true},
+     {"3D.GL.HiresCoordinates", true},
+diff --git a/src/frontend/qt_sdl/EmuInstance.h b/src/frontend/qt_sdl/EmuInstance.h
+index 231a53c..9795781 100755
+--- a/src/frontend/qt_sdl/EmuInstance.h
++++ b/src/frontend/qt_sdl/EmuInstance.h
+@@ -312,6 +312,7 @@ public:
+     EternalOS::Hooks* eternalos = nullptr;
+     melonDS::u32 eternalosInputMask() const { return ~inputMask & 0xFFF; } ///< DS pad as pressed bits (A=1, B=2, ... Y=0x800)
+     std::string eternalosStatePath(int slot) { return getSavestateName(slot); }
++    bool eternalosBootROM(const QString& path, QString& err) { return loadROM(QStringList{path}, true, err); } ///< 0004: the DSi launch hook
+     bool eternalosStateExists(int slot) { return savestateExists(slot); }
+     melonDS::u32 eternalosKeyBit(int qtkey) const
+     {
+diff --git a/src/frontend/qt_sdl/main.cpp b/src/frontend/qt_sdl/main.cpp
+index c7f9787..04f50ae 100644
+--- a/src/frontend/qt_sdl/main.cpp
++++ b/src/frontend/qt_sdl/main.cpp
+@@ -54,6 +54,7 @@
+ 
+ #include "Config.h"
+ 
++#include "eternalos/dsi_launch.h"
+ #include "EmuInstance.h"
+ #include "ArchiveUtil.h"
+ #include "CameraManager.h"
+@@ -276,6 +277,8 @@ static void signalHandler(int signal)
+ 
+ int main(int argc, char** argv)
+ {
++    if (int rc = EternalOS::DsiNandCli(argc, argv); rc >= 0) return rc; // ds-os: tools/dsi-import's NAND edits, no emulator
++
+     sysTimer.start();
+     srand(time(nullptr));
+ 

@@ -29,6 +29,7 @@
 #include <QWidget>
 
 #include "DSi.h"
+#include "dsi_launch.h"
 #include "DSi_I2C.h"
 #include "EmuInstance.h"
 #include "EmuThread.h"
@@ -152,9 +153,10 @@ struct Hooks::Impl {
     Jobs jobs; // beat + mailbox round trips: never behind a slow poll
     std::thread poller, ctl;
     std::unique_ptr<RaHooks> ra;          // RetroAchievements (docs/retroachievements.md)
+    DsiLaunch dsi_launch;                 // DSi Menu tiles of EternalOS titles direct-boot their .nds (dsi_launch.h)
     std::atomic<bool> resume_load{false}; ///< the next state load is the sleep keeper's resume, not the player's: hardcore ends instead of refusing
 
-    explicit Impl(EmuInstance* e) : ei(e), et(e->getEmuThread()), ra(std::make_unique<RaHooks>(e, e->getEmuThread())) {
+    explicit Impl(EmuInstance* e) : ei(e), et(e->getEmuThread()), ra(std::make_unique<RaHooks>(e, e->getEmuThread())), dsi_launch(e) {
         poller = std::thread([this] { PollLoop(); });
         ctl = std::thread([this] { CtlLoop(); });
     }
@@ -178,6 +180,7 @@ struct Hooks::Impl {
     void Tick() {
         const double now = Secs();
         ++ticks;
+        dsi_launch.Tick();
         if (now >= next_beat) { // a hung loop stops queueing beats: that is the whole point
             next_beat = now + 3.0;
             ++beats_queued;

@@ -1,0 +1,3 @@
+#!/bin/sh
+# EternalOS DSi Menu tiles: see tools/dsi_import.py
+exec python3 "$(dirname "$0")/dsi_import.py" "$@"
