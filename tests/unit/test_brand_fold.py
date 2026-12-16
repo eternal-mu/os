@@ -111,6 +111,23 @@ class RigidMotionTest(unittest.TestCase):
             self.assertLess(np.ptp(face) - np.ptp(deck), .1 * np.ptp(deck))
 
 
+class SilhouetteTest(unittest.TestCase):
+    """Seen through each animation's camera, the panels are either two separate slabs
+    with a clear gap or a stack whose lid hides the deck. A lid lying on a deck that
+    shows past it at the side reads as two misaligned shapes."""
+
+    def test_no_frame_shows_the_deck_past_a_stacked_lid(self):
+        for (anim, size), rows in measure.all_silhouettes().items():
+            for i, (gap, out) in enumerate(rows):
+                self.assertTrue(gap >= measure.GAP or out <= measure.COVER,
+                                f'{anim} @{size} frame {i}: gap {gap:.2f} px, deck {out:.2f} px past the lid')
+
+    def test_boot_starts_lifted(self):
+        # From black, the first frame already shows the lid clear of the deck.
+        (gap, _), = measure.silhouettes(measure.boot()[:1], 'ortho', 160)
+        self.assertGreaterEqual(gap, 3)
+
+
 class WordmarkTest(unittest.TestCase):
     def test_wordmark_is_eternalos(self):
         svg = (BRAND / 'wordmark.svg').read_text()
