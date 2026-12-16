@@ -21,6 +21,8 @@ RP=$(python3 -c 'import json;print(json.load(open("/var/lib/eternalos/resume-pen
 # pin Azahar's region to the installed HOME Menu's: a mismatch crashes Azahar, and only that region's languages show (docs/firstboot.md)
 RV=$(python3 "$FBPY" region-value 2>/dev/null)
 case "$RV" in [0-6]) sed -i "s/^region_value=.*/region_value=$RV/" /home/kiosk/.config/azahar-emu/qt-config.ini;; esac
+# fast forward (ff.key / ff.speed, docs/fast-forward.md): merge turbo_limit and the hold hotkey into the config before Azahar reads it (the dual copy below inherits them)
+python3 /opt/eternalos/modes/eternalos-mode azahar-ff /home/kiosk/.config/azahar-emu/qt-config.ini --game /home/kiosk/.config/azahar-emu/qt-config.ini 2>/dev/null
 if [ "$1" = dual ]; then
   export XDG_CONFIG_HOME
   XDG_CONFIG_HOME=/run/user/$(id -u)/eternalos-xdg

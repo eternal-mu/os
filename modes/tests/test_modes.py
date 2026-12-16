@@ -157,6 +157,55 @@ class MissingFiles(unittest.TestCase):
         self.assertEqual(ml.missing_files("3ds", MODES, "/s", exists=lambda p: False), [])
 
 
+class FastForward(unittest.TestCase):
+    """ff.key / ff.speed -> melonDS (Keyboard.HK_FastForward, FastForwardFPS) and Azahar (Turbo Mode (Hold) shortcut, turbo_limit).
+    melonDS keys per Config.cpp (HKKey_FastForward = Keyboard.HK_FastForward, hold; FastForwardFPS, base TargetFPS 60); Azahar per config.cpp
+    (Shortcuts\\Main Window\\Turbo Mode (Hold)), turbo_limit in percent, 0 = unlimited (perf_stats.cpp)."""
+    PROF = {"reserved_keys": ["f12", "f10"]}
+    F10, F12 = 0x1000030 + 9, 0x1000030 + 11
+
+    def mel(self, st, prof=PROF):
+        return cfg("ds", st, profile=prof)[0]
+
+    def test_melonds_default_is_the_last_reserved_key_at_2x(self):
+        c = self.mel({})
+        self.assertEqual(c["Instance0"]["Keyboard"]["HK_FastForward"], self.F10)
+        self.assertEqual(c["FastForwardFPS"], 120.0)
+
+    def test_melonds_speeds(self):
+        for sp, fps in (("2x", 120.0), ("3x", 180.0), ("unlimited", 1000.0)):
+            self.assertEqual(self.mel({"ff.speed": sp})["FastForwardFPS"], fps, sp)
+
+    def test_melonds_explicit_key(self):
+        self.assertEqual(self.mel({"ff.key": "f12", "overlay.hotkey": "f10"})["Instance0"]["Keyboard"]["HK_FastForward"], self.F12)
+
+    def test_ff_key_never_the_overlay_key(self):
+        self.assertIsNone(ml.ff_key({}, {"reserved_keys": ["f12"]}))                      # only one reserved key: nothing to bind
+        self.assertNotIn("HK_FastForward", self.mel({}, {"reserved_keys": ["f12"]}).get("Instance0", {}).get("Keyboard", {}))
+        self.assertEqual(ml.ff_key({"overlay.hotkey": "f10"}, self.PROF), "f12")            # default skips the overlay's key
+
+    def test_unmappable_key_binds_nothing(self):
+        self.assertNotIn("HK_FastForward", self.mel({"ff.key": "select+r"}, {"reserved_keys": ["f12", "select+r"]})["Instance0"]["Keyboard"])
+
+    def test_bad_values_fall_back(self):
+        c = self.mel({"ff.speed": "9x", "ff.key": "nope"})
+        self.assertEqual(c["FastForwardFPS"], 120.0); self.assertEqual(c["Instance0"]["Keyboard"]["HK_FastForward"], self.F10)
+
+    def test_azahar_ini(self):
+        t = ml.azahar_ff_ini({}, self.PROF)
+        self.assertIn("[Renderer]\nturbo_limit\\default=false\nturbo_limit=200", t)
+        self.assertIn("[Shortcuts]\nMain%20Window\\Turbo%20Mode%20%28Hold%29\\KeySeq\\default=false\nMain%20Window\\Turbo%20Mode%20%28Hold%29\\KeySeq=F10", t)
+        self.assertIn("turbo_limit=300", ml.azahar_ff_ini({"ff.speed": "3x"}, self.PROF))
+        self.assertIn("turbo_limit=0", ml.azahar_ff_ini({"ff.speed": "unlimited"}, self.PROF))
+        self.assertNotIn("KeySeq", ml.azahar_ff_ini({}, {"reserved_keys": ["f12"]}))
+
+    def test_merge_ini_replaces_in_section(self):
+        base = "[Renderer]\nturbo_limit=200\nfoo=1\n\n[Layout]\na=b\n"
+        out = ml.merge_ini(base, "[Renderer]\nturbo_limit=300\n\n[Shortcuts]\nk=v\n")
+        self.assertEqual(out.count("turbo_limit"), 1); self.assertIn("turbo_limit=300", out); self.assertIn("foo=1", out)
+        self.assertIn("[Shortcuts]\nk=v", out); self.assertIn("[Layout]\na=b", out)
+
+
 class FakeCtl:
     """Records what the switcher asks the system to do."""
     def __init__(self, running=None, stop_ok=True):

@@ -11,7 +11,8 @@
     }
   ],
   "reserved_keys": [
-    "f12"
+    "f12",
+    "f10"
   ],
   "inputs": {
     "keyboard": "virtio",

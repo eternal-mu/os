@@ -112,7 +112,8 @@ class Real(modelib.Controller):
     def write_config(self, mode, game):
         settings = sbclient.settings()
         dual = outputs() >= 2
-        text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual)
+        text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual,
+                                        profile=modelib.load_profile())
         d = f"{env['XDG_CONFIG_HOME']}/melonDS"
         for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log"): self._mkdir(p)
         with open(f"{d}/melonDS.toml", "w") as f: f.write(text)

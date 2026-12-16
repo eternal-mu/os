@@ -73,6 +73,72 @@ def _user_overrides(settings):
     return o
 
 
+# ---- fast forward (ff.key, ff.speed): melonDS Keyboard.HK_FastForward + FastForwardFPS, Azahar "Turbo Mode (Hold)" + turbo_limit ----
+FF_MULT = {"2x": 2, "3x": 3}   # "unlimited" = no cap
+MELON_BASE_FPS, MELON_UNLIMITED_FPS = 60.0, 1000.0
+
+
+def load_profile(path="/etc/eternalos/device.json"):
+    try:
+        with open(path) as f: return json.load(f)
+    except (OSError, ValueError): return {}
+
+
+def reserved_keys(profile): return list((profile or {}).get("reserved_keys") or [])
+
+
+def overlay_key(settings, profile):
+    """The overlay's key: its setting, else the profile's first reserved key (sysbridge/schema.py)."""
+    k, r = settings.get("overlay.hotkey", "default"), reserved_keys(profile)
+    return k if k in r else (r[0] if r else None)
+
+
+def ff_key(settings, profile):
+    """The fast-forward key name: ff.key, "default" = the profile's last reserved key. Never the overlay's key, None when there is none."""
+    r, ov, k = reserved_keys(profile), overlay_key(settings, profile), settings.get("ff.key", "default")
+    if k == "default" or k not in r: k = next((x for x in reversed(r) if x != ov), None)
+    return k if k != ov else None
+
+
+def qt_key(name):
+    """Qt::Key code of a plain function key ("f10"); chords and pad buttons have no keyboard code (None)."""
+    m = re.fullmatch(r"f([1-9]|1[0-9]|2[0-4])", name or "")
+    return 0x1000030 + int(m[1]) - 1 if m else None
+
+
+def ff_speed(settings):
+    v = settings.get("ff.speed", "2x")
+    return v if v in FF_MULT or v == "unlimited" else "2x"
+
+
+def azahar_ff_ini(settings, profile):
+    """qt-config.ini fragment for Azahar: turbo_limit in percent (0 = unlimited) and the hold hotkey (Turbo Mode (Hold))."""
+    sp = ff_speed(settings)
+    out = ["[Renderer]", "turbo_limit\\default=false", f"turbo_limit={0 if sp == 'unlimited' else FF_MULT[sp] * 100}"]
+    k = ff_key(settings, profile)
+    if k and qt_key(k):
+        g = "Main%20Window\\Turbo%20Mode%20%28Hold%29\\KeySeq"
+        out += ["", "[Shortcuts]", f"{g}\\default=false", f"{g}={k.upper()}"]
+    return "\n".join(out) + "\n"
+
+
+def merge_ini(base, frag):
+    """Qt ini merge: every key of `frag` replaces the same key in the same section of `base` (added at the section's end, or a new section)."""
+    def parse(t):
+        secs, cur = {}, None
+        for ln in t.splitlines():
+            m = re.fullmatch(r"\[(.*)\]", ln.strip())
+            if m: cur = m[1]; secs.setdefault(cur, [])
+            elif cur is not None and ln.strip(): secs[cur].append(ln)
+            elif cur is None and ln.strip(): secs.setdefault("", []).append(ln)
+        return secs
+    b, f = parse(base), parse(frag)
+    for sec, lines in f.items():
+        keys = {l.split("=", 1)[0] for l in lines}
+        b[sec] = [l for l in b.get(sec, []) if l.split("=", 1)[0] not in keys] + lines
+    return "".join((f"[{k}]\n" if k else "") + "".join(l + "\n" for l in v) + ("\n" if k else "") for k, v in b.items())
+
+
 def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True):
     """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values."""
     storage = storage or modes.get("storage", "/storage")
@@ -137,6 +203,10 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     if ((profile or {}).get("inputs") or {}).get("gamepad"):
         for k, v in modes["input"]["gamepad"].items():
             if not k.startswith("_"): c[f"{I}Joystick.{k}"] = v
+    # fast forward: hold key (Keyboard.HK_FastForward, hold) and target speed
+    fk = qt_key(ff_key(settings, profile))
+    if fk: c[I + "Keyboard.HK_FastForward"] = fk
+    c["FastForwardFPS"] = MELON_UNLIMITED_FPS if ff_speed(settings) == "unlimited" else MELON_BASE_FPS * FF_MULT[ff_speed(settings)]
     # guest identity (DS only: in DSi mode melonDS applies it by writing the NAND, which is D6 work)
     ov = {} if dsi else _user_overrides(settings)
     c[I + "Firmware.OverrideSettings"] = bool(ov)

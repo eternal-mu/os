@@ -29,9 +29,15 @@ def main(argv=None):
         except OSError: pass
         print(json.dumps({"mode": last or modes["default"], "running": runtime.Real(modes, storage).current_running(),
                           "missing": {m: missing(m) for m in modes["modes"]}})); return 0
+    if a.mode == "azahar-ff":      # qt-config.ini fragment (turbo_limit + hold hotkey) that eternalos-azahar merges into its per-boot config
+        frag = modelib.azahar_ff_ini(sbclient.settings(), modelib.load_profile())
+        if a.arg and a.game:       # eternalos-mode azahar-ff IN --game OUT: merge into IN, write OUT
+            open(a.game, "w").write(modelib.merge_ini(open(a.arg).read(), frag))
+        else: sys.stdout.write(frag)
+        return 0
     if a.mode == "config":
         mode = a.arg or "ds"
-        text, env = modelib.build_config(mode, modes, sbclient.settings(), storage=storage, game=a.game)
+        text, env = modelib.build_config(mode, modes, sbclient.settings(), storage=storage, game=a.game, profile=modelib.load_profile())
         if a.out:
             d = os.path.join(a.out, "melonDS"); os.makedirs(d, exist_ok=True); open(os.path.join(d, "melonDS.toml"), "w").write(text)
             print(json.dumps(env))
