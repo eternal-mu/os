@@ -510,7 +510,8 @@ def main():
                     profile=prof, report=report_src,
                     screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),
                     release=release, supervisor=sup, ota=ota,
-                    saves=saves_from_profile(prof, lambda: release_version(a.ota)))
+                    saves=saves_from_profile(prof, lambda: release_version(a.ota)),
+                    games_storage=(prof.get("games") or {}).get("storage") or "/storage/eternalos")
     if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back
         health = firstboot_mod.BootHealth(["/run/eternalos/home-frame", "/run/eternalos/firstboot-frame"], lambda: ota_hook.dispatch(bridge.ota, "ota.mark_good", {}), timeout=a.health_timeout)
         threading.Thread(target=firstboot_mod.run_health, args=(health,), daemon=True).start()

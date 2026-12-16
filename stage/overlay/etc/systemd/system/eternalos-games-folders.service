@@ -1,0 +1,15 @@
+[Unit]
+Description=File the DS/DSi/.3dsx forwarders and 3DS homebrew into HOME's "DS" and "Homebrew" folders (waits for HOME to list them, restarts HOME once; docs/forwarders.md)
+After=kiosk.service eternalos-games-sync.service eternalos-home-layout.service
+Wants=eternalos-games-sync.service
+
+[Service]
+Type=simple
+# root: it stops and starts kiosk.service around the patch (the same lock as eternalos-home-layout.service). A tile the user moved out is never filed again (tools/home_layout.py).
+# It gives up after 10 min, and a failure here never holds HOME back (HOME is already running).
+WorkingDirectory=/opt/eternalos
+ExecStart=-/usr/bin/python3 -m games --storage /storage/eternalos --azahar /home/kiosk/.local/share/azahar-emu folders --timeout 600
+TimeoutStopSec=5
+
+[Install]
+WantedBy=graphical.target

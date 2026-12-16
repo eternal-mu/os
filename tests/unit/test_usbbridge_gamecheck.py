@@ -53,8 +53,13 @@ def cia(types, flag7=NOCRYPTO, sig=0x00010004):
     return out + content
 
 
-def nds():
-    return b"\0" * 0x200
+def nds(unit=0, arm9=(0x4000, 0x100), arm7=(0x4200, 0x80), size=0x4400):
+    """A DS/DSi header (0x200) padded to `size`: unit code at 0x12, ARM9 rom offset/size at 0x20/0x2C, ARM7 at 0x30/0x3C (ndstool/GBATEK layout)."""
+    h = bytearray(size)
+    h[0x12] = unit
+    struct.pack_into("<I", h, 0x20, arm9[0]); struct.pack_into("<I", h, 0x2C, arm9[1])
+    struct.pack_into("<I", h, 0x30, arm7[0]); struct.pack_into("<I", h, 0x3C, arm7[1])
+    return bytes(h)
 
 
 def hb():
@@ -107,6 +112,13 @@ class Allowed(Base):
     def test_cia_with_each_signature_type(self):
         for sig in (0x00010003, 0x00010004, 0x00010005):
             self.assertIsNone(self.put("s%x.cia" % sig, cia([0], sig=sig)), hex(sig))
+
+    def test_ds_and_dsi_files_into_their_folders(self):
+        for name in ("ds/a.nds", "dsi/a.dsi", "ds/a.srl", "DS/A.NDS", "ds/sub/b.nds"):
+            self.assertIsNone(self.put(name, nds()), name)
+            self.assertTrue(self.stored(name), name)
+        for unit in (0, 2, 3):
+            self.assertIsNone(self.put("dsi/u%d.nds" % unit, nds(unit=unit)), unit)
 
     def test_extension_case_and_subdir(self):
         self.assertIsNone(self.put("Sub/dir/A.3DSX", hb()))
@@ -185,11 +197,27 @@ class Other(Base):
         self.assertEqual(json.loads(cm.exception.message)["reason"], "no_space")
         self.assertEqual(os.listdir(self.games), [])
 
-    def test_ds_files_refused_for_this_device(self):
-        for n in ("a.nds", "a.dsi", "a.srl", "A.NDS"):
-            r = self.put(n, nds())
-            self.assertEqual(r[0], "wrong_system", n)
-            self.assertEqual(r[1], "DS mode isn't available yet.")
+    def test_ds_header_table(self):
+        """The accept/refuse table for DS/DSi headers (offsets only: no content is read beyond the first 0x200 bytes)."""
+        bad = {
+            "shorter than a header": nds()[:0x1FF],
+            "empty": b"",
+            "unit code not DS/DSi": nds(unit=5),
+            "arm9 inside the header": nds(arm9=(0x100, 0x100)),
+            "arm9 past the end": nds(arm9=(0x4000, 0x10000)),
+            "arm7 past the end": nds(arm7=(0x4200, 0x10000)),
+            "arm7 inside the header": nds(arm7=(0x10, 0x20)),
+            "offset overflow": nds(arm9=(0xFFFFFF00, 0x1000)),
+        }
+        for why, data in bad.items():
+            r = self.put("ds/a.nds", data)
+            self.assertIsNotNone(r, why)
+            self.assertEqual(r[0], "mismatch", why)
+            self.assertFalse(self.stored("ds/a.nds"), why)
+
+    def test_ds_header_check_works_with_tiny_chunks(self):
+        self.assertIsNone(self.put("ds/a.nds", nds(), chunk=64))
+        self.assertEqual(self.put("ds/b.nds", nds(arm9=(0x4000, 0x10000)), chunk=64)[0], "mismatch")
 
     def test_final_check_catches_a_resumed_part_that_changed(self):
         good, bad = ncsd(NOCRYPTO) + b"\0" * 2000, ncsd(0) + b"\0" * 2000

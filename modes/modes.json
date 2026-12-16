@@ -6,7 +6,7 @@
   "modes": {
     "3ds": {
       "label": "3DS", "emulator": "azahar", "process": "azahar", "app_id": "org.azahar_emu.Azahar",
-      "launch": ["/usr/local/bin/eternalos-azahar", "dual"]
+      "launch": ["/usr/local/bin/eternalos-azahar", "dual"], "games": [".3dsx"]
     },
     "ds": {
       "label": "DS", "emulator": "melonds", "console_type": 0, "menu": "DS firmware menu",

@@ -329,7 +329,7 @@ def cart_path(modes, mode, applets_dir=None):
 def check_game(mode, modes, game):
     m = modes["modes"][mode]
     if game is None: return
-    if m["emulator"] != "melonds": raise SwitchError(f"{mode} mode takes no --game")
+    if m["emulator"] != "melonds" and not m.get("games"): raise SwitchError(f"{mode} mode takes no --game")
     if not any(game.lower().endswith(e) for e in m["games"]): raise SwitchError(f"{mode} mode runs {'/'.join(m['games'])} files")
 
 

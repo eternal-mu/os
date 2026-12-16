@@ -99,9 +99,9 @@ refusal deletes the `.part`, drops the handle and leaves an existing destination
 |---|---|---|
 | `encrypted` | NCCH flags[7] has NoCrypto (0x04) clear (fixed-key too), in `.3ds`/`.cci` (partition 0), `.cxi`/`.app`, or the first content of a `.cia`; or any `.cia` content chunk has type bit 0x0001 | This game is encrypted. Decrypt it on your own console first. |
 | `unknown_format` | extension is not `.3ds .cci .cxi .app .cia .3dsx .elf .axf` | This file type can't be played. Use a .3ds, .cci, .cxi, .cia or .3dsx file. |
-| `mismatch` | magic/structure does not fit the extension, or the file is too short for its header | This file doesn't match its name, or it is damaged. Copy it again. |
+| `mismatch` | magic/structure does not fit the extension (for `.nds .dsi .srl`: unit code, ARM9/ARM7 offsets inside the file), or the file is too short for its header | This file doesn't match its name, or it is damaged. Copy it again. |
 | `no_space` | `size` > free space (at `PUT_BEGIN`, before any data) | Not enough free space on the device for this game. |
-| `wrong_system` | `.nds .dsi .srl` | DS mode isn't available yet. |
+| `wrong_system` | no longer issued (`.nds .dsi .srl` are accepted since the forwarders work) | DS mode isn't available yet. |
 
 Format sources are cited in `gamecheck.py` (3dbrew NCSD, NCCH, CIA, Title metadata, 3DSX; Azahar's loader for the accepted
 set). Other roots are not checked. Error code added in v2: 17 `GAME_REFUSED`.
