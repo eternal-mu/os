@@ -16,13 +16,17 @@ static const sb_row rows_0[] = {
     {SB_ROW_ACTION, "Update Homebrew Launcher", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "hbmenu.update", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0, NULL}
 };
 
+static const char *const ch_1_6[] = {"device", "blow", "off"};
+static const char *const cl_1_6[] = {"Device mic", "Blow", "Off"};
 static const sb_row rows_1[] = {
     {SB_ROW_SETTING, "Quick overlay", "overlay.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_SETTING, "Hotkey", "overlay.hotkey", SB_V_STR, 0, 0, 1, NULL, NULL, 0, 1, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_INFO, "Account", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.status", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_ACTION, "Sign in", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.login", NULL, NULL, NULL, NULL, 0, 0, {"user", "password"}, 2, NULL},
     {SB_ROW_ACTION, "Sign out", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.logout", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0, NULL},
-    {SB_ROW_SETTING, "Achievements", "ra.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL}
+    {SB_ROW_SETTING, "Achievements", "ra.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Microphone", "audio.mic.input", SB_V_STR, 0, 0, 1, ch_1_6, cl_1_6, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Motion controls", "input.motion", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL}
 };
 
 static const char *const ch_2_0[] = {"original", "fill", "integer"};
@@ -108,7 +112,7 @@ static const sb_row rows_9[] = {
 
 const sb_page sb_pages[] = {
     {"updates", "Updates", rows_0, 10, NULL},
-    {"overlay", "Overlay", rows_1, 6, NULL},
+    {"overlay", "Overlay", rows_1, 8, NULL},
     {"screen", "Screen", rows_2, 3, NULL},
     {"resolution", "Internal resolution", rows_3, 1, NULL},
     {"report", "Report a problem", rows_4, 4, "report.begin"},
