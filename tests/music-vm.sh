@@ -19,9 +19,9 @@ from usbbridge.wire import crc32
 h, _ = f.put_begin("music", "Tones/tone.m4a", len(d), crc32(d)); f.put_chunk(h, 0, d); f.put_end(h)
 time.sleep(3); print("put done")'
 gx -t 120 "python3 -c '$PUT'" | tail -1
-check "copy in Azahar sdmc" 'gx "ls $AZ/sdmc/Music/EternalOS/Tones/tone.m4a" | tail -1 | grep -q tone.m4a'
-check "copy in the DSi SD folder" 'gx "ls $DSI/Music/EternalOS/Tones/tone.m4a" | tail -1 | grep -q tone.m4a'
+check "copy in Azahar sdmc" '[ "$(gx "test -f $AZ/sdmc/Music/EternalOS/Tones/tone.m4a && echo present" | tail -1 | tr -d "\r ")" = present ]'
+check "copy in the DSi SD folder" '[ "$(gx "test -f $DSI/Music/EternalOS/Tones/tone.m4a && echo present" | tail -1 | tr -d "\r ")" = present ]'
 check "music.status counts it" 'gx "cd /opt/eternalos && python3 -m music status" | tail -1 | grep -q "\"tracks\": 1"'
 gx "rm $LIB/Tones/tone.m4a && cd /opt/eternalos && python3 -m music sync" >/dev/null
-check "delete removes both copies" '! gx "ls $AZ/sdmc/Music/EternalOS/Tones/tone.m4a $DSI/Music/EternalOS/Tones/tone.m4a 2>&1" | tail -2 | grep -q "^/.*tone.m4a$"'
+check "delete removes both copies" '[ "$(gx "ls $AZ/sdmc/Music/EternalOS/Tones/tone.m4a $DSI/Music/EternalOS/Tones/tone.m4a 2>/dev/null | wc -l" | tail -1 | tr -d "\r ")" = 0 ] && [ "$(gx "test -f $LIB/Tones/tone.m4a && echo present" | tail -1 | tr -d "\r ")" != present ]'
 [ $FAILED = 0 ] && echo "music-vm: ALL PASS" || echo "music-vm: FAILURES"
