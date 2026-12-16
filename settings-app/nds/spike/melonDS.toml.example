@@ -1,0 +1,14 @@
+[Emu]
+ConsoleType = 1
+DirectBoot = false
+ExternalBIOSEnable = true
+[DS]
+BIOS9Path = "/w/biosnds9.bin"
+BIOS7Path = "/w/biosnds7.bin"
+FirmwarePath = "/w/dsfirmware.bin"
+[DSi]
+ExternalBIOSEnable = true
+BIOS9Path = "/w/biosdsi9.bin"
+BIOS7Path = "/w/biosdsi7.bin"
+FirmwarePath = "/w/dsifirmware.bin"
+NANDPath = "/w/nand-work.bin"

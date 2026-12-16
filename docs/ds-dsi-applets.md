@@ -23,15 +23,19 @@ the 3DS applet does from HOME. Closing it (B on the home page, "Close") exits to
   banner and name, and the user taps it. Same binary; we only pick the flag. Kept as an option, not the default, because it
   adds the firmware's boot screen to every open.
 
-### DSi mode: a title in the user's NAND (to be proven), else the same direct boot
-**Decision:** try the DSi Menu icon first, ship with direct boot if the spike fails.
-- Plan A (spike D3): import the applet as a DSiWare-style title into the user's NAND image only, via melonDS'
-  `NANDMount::ImportTitle` (`src/DSi_NAND.cpp:1122`), never editing a Nintendo file. Reading melonDS (`068ef39`):
-  `CreateTicket` (`DSi_NAND.cpp:917-945`) writes a ticket with a dummy signature ("make it look like we tried"), and nothing in
-  `DSi.cpp` bypasses the launcher's own checks. The DSi Menu is Nintendo's code running on the emulated CPU, and on hardware it
-  checks each title's signed header before launching it. So the honest expectation is: **the title is listed, but launching it
-  is refused** (or it is not listed). Unconfirmed until one run with Kyle's NAND (`/mnt/build/eternalos/private/`, VM only).
-- Plan B (expected): same as DS mode, the launcher and the overlay boot the applet with `Emu.ConsoleType=1`,
+### DSi mode: a title in the user's NAND (proven: listed, launch refused), so the same direct boot
+**Decision:** no DSi Menu icon. Ship with direct boot (Plan B); the DSi applet is a launcher/overlay entry only.
+- **Spike D3 result (run on melonDS `068ef39`, real DSi firmware and a copy of a user NAND, headless, 2026-12-16):** an unsigned
+  homebrew (BlocksDS, DSi-only unit code, title category 00030004) imported with melonDS' own `NANDMount::ImportTitle`
+  (`DSi_NAND.cpp:1122`; it writes the dummy-signature ticket, as read from source) **is listed** on the DSi Menu with its own
+  banner icon and name (a control run on the same NAND without the import shows no such tile), **but launching it is refused**:
+  the Menu goes to its black "An error has occurred" screen and stays there. Repeated with the correct content SHA-1 in the
+  TMD: same result, so it is not a missing TMD hash. Only the TMD signature and ticket remain, which we cannot supply
+  without Nintendo keys. Screenshots stay private; recipe in `settings-app/nds/spike/`.
+- Caveat: the Menu's exact check was not isolated (signature vs. another header field); either way it needs a Nintendo-signed
+  title, so the decision holds. The only other route this doc names (the cart tile) was ruled out as the same blocker.
+- Not done: patching the DSi Menu or replacing any Nintendo file (both modify Nintendo files, so out of bounds).
+- Plan B (chosen): same as DS mode, the launcher and the overlay boot the applet with `Emu.ConsoleType=1`,
   `Emu.DirectBoot=true` as a DSi-mode `.nds` (16 MB, `sd:/`). Close returns to the DSi Menu by relaunching melonDS on the NAND.
 - Not done either way: patching the DSi Menu, or installing a launcher replacement in the NAND (both modify Nintendo files).
 - Ruled out: the DSi Menu's cart tile (a DS-mode homebrew cart in a DSi needs a whitelist/signature pass the DSi applies to

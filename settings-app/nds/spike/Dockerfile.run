@@ -1,0 +1,2 @@
+FROM eternalos-melonds-builder:latest
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xdotool imagemagick x11-apps libgl1-mesa-dri >/dev/null 2>&1; which Xvfb xdotool import
