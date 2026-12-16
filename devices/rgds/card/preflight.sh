@@ -7,11 +7,12 @@
 set -uo pipefail
 export PATH=$PATH:/usr/sbin:/sbin
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../../.." && pwd)
-NONFREE=1; SRC=""
-while [ $# -gt 1 ] || [ "${1:-}" = --no-nonfree ]; do case $1 in --no-nonfree) NONFREE=0; shift;; --sources) SRC=$2; shift 2;; *) break;; esac; done
+NONFREE=1; SRC=""; SRC_GIVEN=0
+while [ $# -gt 1 ] || [ "${1:-}" = --no-nonfree ]; do case $1 in --no-nonfree) NONFREE=0; shift;; --sources) SRC=$2; SRC_GIVEN=1; shift 2;; *) break;; esac; done
 IMG=${1:?usage: preflight.sh [--no-nonfree] [--sources F] image.img[.xz]}
 W=$(mktemp -d); trap 'find "${W:?}" -mindepth 1 -delete; rmdir "$W"' EXIT
 case $IMG in *.xz) xz -dc "$IMG" > "$W/disk.img" || { echo "FAIL cannot unpack $IMG"; exit 1; }; D=$W/disk.img; [ -n "$SRC" ] || SRC=$(dirname "$IMG")/SOURCES.txt;; *) D=$IMG; [ -n "$SRC" ] || SRC=$(dirname "$IMG")/SOURCES.txt;; esac
+[ "$NONFREE" = 1 ] || [ "$SRC_GIVEN" = 1 ] || SRC=$(dirname "$IMG")/SOURCES-no-nonfree.txt
 want() { [ -z "${ONLY:-}" ] || case ",$ONLY," in *",$1,"*) return 0;; *) return 1;; esac; }
 ok() { echo "PASS  $*"; }; bad() { echo "FAIL  $*"; exit 1; }
 chk() { local m=$1; shift; if "$@" >/dev/null 2>&1; then ok "$m"; else bad "$m"; fi; }
@@ -103,7 +104,7 @@ if want modules; then
   ok "devpack: $n module(s), vermagic == $KVER (mali_kbase.ko and all others)"
 fi
 if want devpack; then
-  unsquashfs -ll "$W/devpack.sqfs" 2>/dev/null | awk '{print $NF}' | sed 's|^squashfs-root/||' > "$W/dp.ls"
+  unsquashfs -ll "$W/devpack.sqfs" 2>/dev/null | sed 's/ -> .*//' | awk '{print $NF}' | sed 's|^squashfs-root/||' > "$W/dp.ls"
   has() { grep -qx "$1" "$W/dp.ls"; }
   has etc/eternalos/device && ok "devpack: etc/eternalos/device" || bad "devpack: etc/eternalos/device missing"
   has etc/eternalos/storage.sh && has etc/systemd/system/eternalos-storage.service && ok "devpack: storage service (mounts games at /storage/eternalos, grows it on first boot)" || bad "devpack: storage service missing"
@@ -122,7 +123,7 @@ fi
 if want system; then
   [ "$(rd "$(pbyte system_a)" 4)" = hsqs ] && ok "system_a: squashfs magic" || bad "system_a: no squashfs at the start of the partition"
   extract system_a "$W/sys.sqfs"; unsquashfs -s "$W/sys.sqfs" > "$W/sys.s" 2>&1 || bad "system_a: unsquashfs cannot read it"; ok "system_a: readable ($(sed -n 's/^Compression //p' "$W/sys.s"))"
-  unsquashfs -ll "$W/sys.sqfs" 2>/dev/null | awk '{print $NF}' > "$W/sys.ls"; grep -q 'opt/azahar/usr/bin/azahar$' "$W/sys.ls" && ok "system_a: Azahar present" || bad "system_a: no Azahar binary"
+  unsquashfs -ll "$W/sys.sqfs" 2>/dev/null | sed 's/ -> .*//' | awk '{print $NF}' > "$W/sys.ls"; grep -q 'opt/azahar/usr/bin/azahar$' "$W/sys.ls" && ok "system_a: Azahar present" || bad "system_a: no Azahar binary"
   if python3 -I "$REPO/tools/release" check "$W/sys.sqfs" > "$W/rel" 2>&1; then ok "system_a: no forbidden files (tools/release check: Nintendo data, keys)"; else head -5 "$W/rel"; bad "system_a: forbidden files (tools/release check)"; fi
   [ "$(unsquashfs -ll "$W/sys.sqfs" 2>/dev/null | grep -c -i -E 'ROCKNIX|rocknix')" = 0 ] && ok "system_a: no ROCKNIX files" || bad "system_a: contains ROCKNIX files"
   [ "$(rd "$(pbyte system_b)" 16 | tr -d '\0' | wc -c)" = 0 ] && ok "system_b: empty (the OTA streams into it)" || bad "system_b: not empty"

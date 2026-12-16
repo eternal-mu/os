@@ -5,7 +5,7 @@
 # Fails if a component used by steps 3-6 (a `cached <id>` call in the scripts) is not in pins.txt, or a binary in the image has no entry.
 . "$(dirname "$0")/lib.sh"
 [ "${1:-}" = --no-nonfree ] && NONFREE=0
-SYSTEM_IMG=${SYSTEM_IMG:-$OUT/input/system-arm64.img}; S=$OUT/SOURCES.txt
+SYSTEM_IMG=${SYSTEM_IMG:-$OUT/input/system-arm64.img}; S=$OUT/SOURCES.txt; [ "$NONFREE" = 1 ] || S=$OUT/SOURCES-no-nonfree.txt
 used=$(cd "$CARD_DIR" && grep -ho 'cached [a-z0-9_-]*' uboot.sh kernel.sh gpu.sh firmware.sh assemble.sh | awk '{print $2}' | sort -u)
 for id in $used; do [ -n "$(pin "$id" file)" ] || die "a build script uses '$id' but pins.txt has no such pin"; done
 KCFG=$BUILD/kernel-out/kernel.config.card

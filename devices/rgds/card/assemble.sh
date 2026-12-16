@@ -30,7 +30,7 @@ N
 # ---- device layer (devpack): modules + firmware + libmali + etc
 L=$A/layer; mkdir -p "$L/etc/vulkan/icd.d" "$L/etc/systemd/system/kiosk.service.d" "$L/etc/tmpfiles.d" "$L/etc/eternalos/licences" "$L/etc/modules-load.d" "$L/usr/lib/modules"
 cp -a "$K/modroot/lib/modules/$KVER" "$L/usr/lib/modules/$KVER"; rm -f "$L/usr/lib/modules/$KVER/build" "$L/usr/lib/modules/$KVER/source"
-cp -a "$F/usr/lib/firmware" "$L/usr/lib/firmware"; cp "$LIC/Realtek-firmware-LICENCE.rtlwifi-firmware.txt" "$L/usr/lib/firmware/"
+cp -a "$F/usr/lib/firmware" "$L/usr/lib/firmware"; cp "$F/usr/share/licenses/linux-firmware-realtek/LICENCE.rtlwifi-firmware.txt" "$F/usr/share/licenses/linux-firmware-realtek/WHENCE" "$L/usr/lib/firmware/"
 cp -a "$REPO/devices/rgds/card/overlay/etc/." "$L/etc/"; cp "$LIC"/* "$L/etc/eternalos/licences/"
 if [ "$NONFREE" = 1 ]; then
   cp -a "$G/usr/lib/eternalos-gpu" "$L/usr/lib/eternalos-gpu"; cp "$G/usr/share/licenses/libmali/LES-PRE-20769.txt" "$L/usr/lib/eternalos-gpu/LES-PRE-20769.txt"
@@ -40,7 +40,7 @@ fi
 echo mali_kbase > "$L/etc/modules-load.d/eternalos-gpu.conf"; echo 'L+ /dev/ttyS0 - - - - ttyS2' > "$L/etc/tmpfiles.d/eternalos-console.conf"; echo rgds > "$L/etc/eternalos/device"
 python3 "$REPO/tools/screens_conf.py" "$REPO/devices/rgds.screens.toml" "$L"
 # ---- boot piece (boot_a): shared helpers from image/ (make_devpack, make_fat, mkinitramfs)
-export HERE=$REPO OUT=$A/out T=$A/tmp; mkdir -p "$OUT" "$T"; . "$REPO/image/boot-lib.sh"
+FINAL_OUT=$OUT; export HERE=$REPO OUT=$A/out T=$A/tmp; mkdir -p "$OUT" "$T"; . "$REPO/image/boot-lib.sh"; OUT=$FINAL_OUT   # boot-lib.sh wants its own OUT/T
 P=$A/piece; mkdir -p "$P/dtb" "$P/extlinux" "$P/licences"
 make_devpack "$P/devpack.sqfs" "$L"
 mkdir -p "$A/kroot/usr/lib"; cp -a "$K/modroot/lib/modules" "$A/kroot/usr/lib/"
@@ -74,6 +74,6 @@ put() { dd if="$1" of="$IMG" bs=512 seek="$2" conv=notrunc,sparse status=none; }
 put "$A/esp.img" $P1; put "$A/boot.img" $P2; put "$SYSTEM_IMG" $P4; put "$A/data.img" $P6; put "$A/games.img" $P7   # boot_b and system_b stay empty: the OTA copies/streams into them
 log "partitions (sectors): esp $P1 boot_a $P2 boot_b $P3 system_a $P4 system_b $P5 data $P6 games $P7; image $((TOTAL/2048)) MiB"
 find "${A:?}" -mindepth 1 -delete
-log "xz -T0 -9 (this takes a while)"
-rm -f "$IMG.xz"; xz -T"$JOBS" -9 -k -f "$IMG"; (cd "$OUT" && sha256sum "rgds-card-$TAG.img.xz" > "rgds-card-$TAG.img.xz.sha256")
+log "xz -9 with ${XZ_THREADS:-3} threads (about 700 MB RAM each; a bigger count was OOM-killed in the 12 GB colima VM)"
+rm -f "$IMG.xz"; xz -T"${XZ_THREADS:-3}" -9 -k -f "$IMG"; (cd "$OUT" && sha256sum "rgds-card-$TAG.img.xz" > "rgds-card-$TAG.img.xz.sha256")
 ls -l "$IMG" "$IMG.xz" | awk '{print "[assemble.sh] " $5, $NF}'
