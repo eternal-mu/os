@@ -2,8 +2,8 @@
 # VM check for the older-console games (docs/classic-consoles.md): boot the 7-partition test disk (DISK=...) built with RETROARCH_DIR (retroarch/build.sh output),
 # write one dummy game per installed core (tests/guest/mkclassic.py: generated files with valid headers, no real game data), sync, and for each system: the games index has the
 # game, a forwarder is installed, mode.switch {mode: retro, game, origin: 3ds} (what the tile sends) starts retroarch on that file with that core, a screenshot of both panels
-# goes to $SHOTS, and HOME (the B key) returns to the 3DS home. Systems whose core is not in the image are skipped, not failed. The BIOS consoles (PlayStation, Saturn,
-# Dreamcast) are also launched once with no BIOS, which must answer bios_missing and start nothing.
+# goes to $SHOTS, and HOME (the B key) returns to the 3DS home. Systems whose core is not in the image are skipped, not failed. The BIOS consoles (PlayStation, Saturn)
+# are also launched once with no BIOS, which must answer bios_missing and start nothing.
 #   ETERNALOS_WORK=<dir> DISK=<disk-qemu-arm64.qcow2> SHOTS=<private dir outside the repo> tests/classic-vm.sh
 # NOT RUN yet: written on an x86 Linux host with no arm64 image (the maintainer runs it on the Mac); the unit tests cover the logic, the aspect indexes in
 # modes/modes.json (retroarch.aspect) and the HOME key name below still need a real run.
@@ -39,18 +39,22 @@ PY" | tail -1; }
 LIST=$(gx "python3 -c \"import json; g=json.load(open('/home/kiosk/state/games.json'))['games']; print(' '.join(i+':'+v['system'] for i,v in g.items() if v['system'] not in ('3ds','ds','dsi')))\"" | tail -1 | tr -d '\r')
 echo "games: $(echo $LIST | wc -w)"
 CORES=$(python3 -c "import json; print(json.dumps(json.load(open('modes/modes.json'))['retroarch']['cores']))")
+STANDALONE=$(python3 -c "import json; print(json.dumps(json.load(open('modes/modes.json'))['retroarch'].get('standalone', {})))")   # N64: mupen64plus, not a libretro core
 for e in $LIST; do gid=${e%%:*}; sys=${e##*:}
-  core=$(python3 -c "import json,sys; print(json.loads(sys.argv[1]).get(sys.argv[2],''))" "$CORES" "$sys")
-  if [ "$(gx "ls /opt/retroarch/cores/$core 2>/dev/null | wc -l" | tail -1 | tr -d '\r ')" = 0 ]; then echo "SKIP  $sys (core $core not in the image)"; continue; fi
+  core=$(python3 -c "import json,sys; print(json.loads(sys.argv[1]).get(sys.argv[2],''))" "$CORES" "$sys"); PROC=retroarch; WHERE=/opt/retroarch/cores/$core
+  if [ -z "$core" ]; then   # a standalone app: its binary is the "core", its process the one to watch
+    core=$(python3 -c "import json,sys; d=json.loads(sys.argv[1]).get(sys.argv[2],{}); print(d.get('binary',''))" "$STANDALONE" "$sys"); PROC=$(python3 -c "import json,sys; print(json.loads(sys.argv[1]).get(sys.argv[2],{}).get('process',''))" "$STANDALONE" "$sys"); WHERE=$core
+  fi
+  if [ -z "$core" ] || [ "$(gx "ls $WHERE 2>/dev/null | wc -l" | tail -1 | tr -d '\r ')" = 0 ]; then echo "SKIP  $sys (core $core not in the image)"; continue; fi
   r=$(sb "{'id': 1, 'cmd': 'mode.switch', 'mode': 'retro', 'game': '$gid', 'origin': '3ds'}")
   if echo "$r" | grep -q bios_missing; then
-    check "$sys: no BIOS answers bios_missing and starts nothing" '! gx "pgrep -u kiosk -x retroarch" | tail -1 | grep -q "^[0-9]"'; continue
+    check "$sys: no BIOS answers bios_missing and starts nothing" '! gx "pgrep -u kiosk -x $PROC" | tail -1 | grep -q "^[0-9]"'; continue
   fi
   sleep 25
-  check "$sys: retroarch runs the game with its core" 'gx "pgrep -u kiosk -a retroarch" | grep -q "$core"'
+  check "$sys: $PROC runs the game with its core" 'gx "pgrep -u kiosk -a $PROC" | grep -q "$core"'
   python3 tools/guestshot.py $R/ser.sock $SHOTS/classic-$sys-top.png Virtual-1; python3 tools/guestshot.py $R/ser.sock $SHOTS/classic-$sys-bot.png Virtual-2
   python3 tools/qmp.py $R/qmp.sock key b 250 >/dev/null; sleep 20
-  check "$sys: HOME returns to the 3DS home and retroarch is gone" '! gx "pgrep -u kiosk -x retroarch" | tail -1 | grep -q "^[0-9]" && gx "pgrep -u kiosk -x azahar" | tail -1 | grep -q "^[0-9]"'
+  check "$sys: HOME returns to the 3DS home and $PROC is gone" '! gx "pgrep -u kiosk -x $PROC" | tail -1 | grep -q "^[0-9]" && gx "pgrep -u kiosk -x azahar" | tail -1 | grep -q "^[0-9]"'
 done
 echo "screenshots (private, outside the repo): $SHOTS/classic-*.png"
 [ $FAILED = 0 ] && echo "classic-vm: ALL PASS" || echo "classic-vm: FAILURES"

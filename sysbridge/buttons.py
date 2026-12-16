@@ -104,18 +104,33 @@ def input_matches(inp, name):
     return any(n in name for n in inp["names"]) and not any(x in name for x in inp["exclude"])
 
 
+def match_score(profile, present):
+    """How specifically the profile's input names fit the present devices: for every present device, the length of the longest
+    profile name inside it (so "gpio-keys-control" beats the generic "gpio-keys" of the Android handhelds' profiles)."""
+    sc = 0
+    for name in present:
+        n = name.lower()
+        hits = [len(w) for i in profile["inputs"] for w in i["names"] if input_matches(i, n) and w in n]
+        sc += max(hits, default=0)
+    return sc
+
+
 def choose(profiles, present, device_id=None, log=print):
-    """Pick the profile: an explicit id, else the first whose input names match an evdev device that is present, else the VM
+    """Pick the profile: an explicit id, else the one whose input names fit the present evdev devices best, else the VM
     profile (with a log line). `present` = lowercase evdev device names."""
     if device_id and device_id in profiles:
         return profiles[device_id]
     if device_id:
         log("buttons: no profile %r, trying to match the input devices" % device_id)
+    best, best_score = None, 0
     for pid, p in sorted(profiles.items()):
         if pid == FALLBACK or pid == "qemu-arm64":
             continue
-        if any(input_matches(i, name) for i in p["inputs"] for name in present):
-            return p
+        sc = match_score(p, present)
+        if sc > best_score:
+            best, best_score = p, sc
+    if best:
+        return best
     q = profiles[FALLBACK]
     if any(input_matches(i, name) for i in q["inputs"] for name in present):
         return q

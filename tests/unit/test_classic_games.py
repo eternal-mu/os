@@ -120,8 +120,27 @@ class Bios(unittest.TestCase):
         write(C.bios_dir(self.d, system), name, data)
 
     def test_which_systems_need_one(self):
-        self.assertEqual({s for s in C.SYSTEMS if C.needs_bios(s)}, {"ps1", "saturn", "dc"})
+        self.assertEqual({s for s in C.SYSTEMS if C.needs_bios(s)}, {"ps1", "saturn"})
         self.assertTrue(C.bios_present(self.d, "nes"))
+
+    def test_dreamcast_and_gba_take_a_bios_but_run_without(self):
+        # our catalog (rust/upstream-bios catalog.rs): Flycast boots on its own HLE BIOS, mGBA on its built-in one; a real dump is read when it is there
+        for s in ("dc", "gba"):
+            self.assertTrue(C.BIOS[s].get("optional"), s)
+            self.assertFalse(C.needs_bios(s), s)
+            self.assertTrue(C.bios_present(self.d, s), s)
+        self.assertEqual(C.bios_names("gba"), ["gba_bios.bin"])
+
+    def test_the_ps1_and_saturn_names_are_the_ones_upstream_lists(self):
+        self.assertEqual(C.bios_names("ps1"), ["scph5500.bin", "scph5501.bin", "scph5502.bin", "scph1001.bin", "scph7001.bin", "scph101.bin"])
+        self.assertEqual(C.bios_names("saturn"), ["saturn_bios.bin", "sega_101.bin", "mpr-17933.bin"])
+
+    def test_a_row_without_a_known_digest_is_checked_by_size_only(self):
+        self.put("saturn", "saturn_bios.bin", b"\1" * 100)
+        self.assertEqual(C.bios_found(self.d, "saturn"), [])               # wrong size
+        self.put("saturn", "saturn_bios.bin", b"\1" * 524288)
+        self.assertEqual(C.bios_found(self.d, "saturn"), ["saturn_bios.bin"])
+        self.assertTrue(C.bios_present(self.d, "saturn"))
 
     def test_absent_wrong_size_and_wrong_content_are_not_present(self):
         self.assertFalse(C.bios_present(self.d, "ps1"))
@@ -146,7 +165,9 @@ class Bios(unittest.TestCase):
 
     def test_dreamcast_needs_every_listed_file(self):
         self.assertEqual(C.bios_names("dc"), ["dc_boot.bin", "dc_flash.bin"])
-        self.assertFalse(C.bios_present(self.d, "dc"))
+        self.assertTrue(C.bios_present(self.d, "dc"))                    # optional: HLE BIOS
+        self.put("dc", "dc_boot.bin", b"\0" * 2097152)
+        self.assertEqual(C.bios_found(self.d, "dc"), ["dc_boot.bin"])
 
 
 class Titles(unittest.TestCase):

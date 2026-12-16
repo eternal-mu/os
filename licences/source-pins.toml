@@ -80,12 +80,20 @@ pinfile = "retroarch/PIN"
 [[source]]
 component = "retro-cores"
 kind = "git"
-pinfile = "retroarch/cores/fceumm.pin"
+pinfile = "retroarch/cores/armnes.pin"
+submodules = true
 
 [[source]]
 component = "retro-cores"
 kind = "git"
-pinfile = "retroarch/cores/gambatte.pin"
+pinfile = "retroarch/cores/clownmdemu.pin"
+submodules = true
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/flycast.pin"
+submodules = true
 
 [[source]]
 component = "retro-cores"
@@ -100,12 +108,58 @@ pinfile = "retroarch/cores/pce_fast.pin"
 [[source]]
 component = "retro-cores"
 kind = "git"
-pinfile = "retroarch/cores/bsnes_mercury.pin"
+pinfile = "retroarch/cores/pcsx.pin"
 
 [[source]]
 component = "retro-cores"
 kind = "git"
-pinfile = "retroarch/cores/clownmdemu.pin"
+pinfile = "retroarch/cores/ppsspp.pin"
+submodules = true
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/supafaust.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/yabasanshiro.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "mupen64plus/audio-sdl.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "mupen64plus/core.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "mupen64plus/input-sdl.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "mupen64plus/rsp-hle.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "mupen64plus/ui-console.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "mupen64plus/video-rice.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "repo"
+paths = ["mupen64plus"]
 
 [[source]]
 component = "retroarch"

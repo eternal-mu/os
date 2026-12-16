@@ -1,0 +1,11 @@
+# The files of PPSSPP's assets/ the libretro port reads from <system dir>/PPSSPP (same list as our cores/ppsspp/assets-manifest.txt):
+# per-game fixes, the PSP's system fonts (flash0), the on-screen-display atlas, the language region table, post-processing shaders.
+# Paths are relative to assets/; a directory means everything under it. retroarch/container-build.sh stages them into out/system/PPSSPP.
+compat.ini
+compatvr.ini
+langregion.ini
+knownfuncs.ini
+ppge_atlas.zim
+ppge_atlas.meta
+flash0
+shaders

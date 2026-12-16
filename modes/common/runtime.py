@@ -135,28 +135,34 @@ class Real(modelib.Controller):
 
     # --- what runs now
     def current_running(self):
-        if pids(self.modes["retroarch"]["process"]): return "retroarch"
+        if any(pids(n) for n in self._retro_procs()): return "retroarch"
         if pids(self.mel["process"]): return "melonds"
         if pids(self.modes["modes"]["3ds"]["process"]): return "azahar"
         return None
 
+    def _retro_procs(self):
+        """RetroArch's process and the standalone emulators the same mode runs (N64: mupen64plus, modes.json retroarch.also_processes)."""
+        ra = self.modes["retroarch"]
+        return [ra["process"], *ra.get("also_processes", [])]
+
     def stop(self, kind):
-        proc, app = ((self.mel["process"], self.mel["app_id"]) if kind == "melonds"
-                     else (self.modes["retroarch"]["process"], self.modes["retroarch"]["app_id"]) if kind == "retroarch"
-                     else (self.modes["modes"]["3ds"]["process"], self.modes["modes"]["3ds"]["app_id"]))
+        procs, app = (([self.mel["process"]], self.mel["app_id"]) if kind == "melonds"
+                      else (self._retro_procs(), self.modes["retroarch"]["app_id"]) if kind == "retroarch"
+                      else ([self.modes["modes"]["3ds"]["process"]], self.modes["modes"]["3ds"]["app_id"]))
+        pids_of = lambda: [p for n in procs for p in pids(n)]
         swaymsg(f'[app_id="{app}"] kill')           # the compositor's own close request: Qt runs its normal shutdown (config, saves)
         gone = False
         for sig, wait in ((None, 10), (signal.SIGTERM, 5), (signal.SIGKILL, 3)):
             t = time.time() + wait
             while not gone and time.time() < t:
-                if not any(alive(p) for p in pids(proc)): gone = True
+                if not any(alive(p) for p in pids_of()): gone = True
                 else: time.sleep(0.2)
             if gone: break
             if sig:
-                for p in pids(proc):
+                for p in pids_of():
                     try: os.kill(p, sig)
                     except OSError: pass
-        gone = gone or not any(alive(p) for p in pids(proc))
+        gone = gone or not any(alive(p) for p in pids_of())
         if gone and kind == "retroarch": self._panel_off()
         if gone and kind == "melonds" and "twilight" in self.modes["modes"] and os.path.isdir(twilight.work_dir(self.modes)):
             twilight.finish(self.storage, self.modes, log=self.log)     # melonDS wrote its SD back into the folder: the saves go home
@@ -244,10 +250,11 @@ class Real(modelib.Controller):
             if os.path.isdir(os.path.join(sys_path, "games")) and sys_path not in os.sys.path: os.sys.path.append(sys_path)
             from games import consoles
             system = consoles.detect(game) or ""
-        if system not in self.modes["retroarch"]["cores"]: raise modelib.SwitchError("this file is not a game EternalOS can run")
+        ra = self.modes["retroarch"]
+        if system not in ra["cores"] and system not in ra.get("standalone", {}): raise modelib.SwitchError("this file is not a game EternalOS can run")
         run = f"{RUN}/retro"
         self._mkdir_run(run)
-        sysdir = retro.stage_bios(f"{self.storage}/eternalos", system, run) or f"{run}/retro-system"
+        sysdir = retro.stage_bios(f"{self.storage}/eternalos", system, run, assets=ra.get("assets")) or f"{run}/retro-system"
         os.makedirs(sysdir, exist_ok=True); os.makedirs(f"{run}/retro-cache", exist_ok=True)
         cfg = retro.build_cfg(sbclient.settings(), system, self.storage, gid, self.modes, profile=modelib.load_profile(), system_dir=sysdir, run=run)
         for k in ("savefile_directory", "savestate_directory"): self._mkdir(cfg[k])
@@ -258,7 +265,7 @@ class Real(modelib.Controller):
                 p = os.path.join(root, n)
                 if not os.path.islink(p): self._own(p)
         self._own(run)
-        self.retro = {"system": system, "argv": retro.launch_argv(self.modes, system, game, path)}
+        self.retro = {"system": system, "argv": retro.launch_argv(self.modes, system, game, path, saves=cfg["savefile_directory"], states=cfg["savestate_directory"])}
 
     def _mkdir_run(self, d):
         os.makedirs(d, exist_ok=True); self._own(d)

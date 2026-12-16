@@ -23,7 +23,7 @@ valid_rc() {
   else [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]] || die "rc must look like 0.1.0-rc0, got '${1:-}'"; fi
 }
 # safe_dir <dir>: an absolute path at least 3 levels deep and not the home dir itself; guards every find -delete
-safe_dir() { local d=${1:?safe_dir needs a directory}; [[ "$d" == /* ]] || die "not absolute: $d"; [ "$(echo "$d" | tr -cd / | wc -c)" -ge 3 ] || die "refusing a shallow path: $d"; [ "$d" != "${HOME:-/nonexistent}" ] || die "refusing \$HOME"; }
+safe_dir() { local d=${1:?safe_dir needs a directory} min=${2:-3}; [[ "$d" == /* ]] || die "not absolute: $d"; [ "$(echo "$d" | tr -cd / | wc -c)" -ge "$min" ] || die "refusing a shallow path: $d"; [ "$d" != "${HOME:-/nonexistent}" ] || die "refusing \$HOME"; }
 wipe_dir() { local d=${1:?}; safe_dir "$d"; mkdir -p "$d"; find "${d:?}" -mindepth 1 -delete; }
 
 # ---------------------------------------------------------------------------------------------------------------- build
@@ -51,6 +51,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
       fi;;
     card)
       mkdir -p out/rgds-card/input && cp "$W/input/system-arm64.img" out/rgds-card/input/system-arm64.img
+      cp "$W/app/eternalos-settings.manifest.json" out/rgds-card/input/system-arm64.img.applets.json   # preflight accepts our settings-app CIA only by this same-build manifest
       VERSION=$RC devices/rgds/card/build.sh 2>&1 | tee "$W/logs/card.log" | tail -5
       grep -E '^(PASS|FAIL)  |^preflight:' "$W/logs/card.log" > "$W/logs/preflight.txt" || true
       grep -q '^preflight: all selected checks passed' "$W/logs/preflight.txt" && ! grep -q '^FAIL' "$W/logs/preflight.txt" || die "card preflight did not pass (see $W/logs/card.log)";;
@@ -84,7 +85,7 @@ sys.exit("no boot_a partition")
 PY
       (cd "$S" && sha256sum system-arm64.img boot-rgds.img > pieces.sha256)
       cp "$W/logs/preflight.txt" "$S/preflight.txt"
-      { echo "rc=$RC"; echo "repo_commit=$(git rev-parse HEAD)"; sed 's/^/azahar /' azahar/PIN | grep -E 'tag|commit'; sed 's/^/melonds /' melonds/PIN | grep commit; } > "$S/BUILD.txt"
+      { echo "rc=$RC"; echo "repo_commit=$(git rev-parse HEAD)"; grep -E '^(tag|commit)=' azahar/PIN | sed 's/^/azahar /'; grep -E '^[a-z_]*commit=' melonds/PIN | sed 's/^/melonds /'; } > "$S/BUILD.txt"
       chmod -R a+rX "$S"
       # build scratch goes now; the staged files are the only thing kept (disk floor on the Mac)
       find "out/rgds-card" -maxdepth 1 -type f \( -name '*.img' -o -name '*.xz' -o -name '*.zst' \) -delete
@@ -147,7 +148,7 @@ cmd_publish() {
   [ -n "$stage" ] || [ -n "$from" ] || die "need --stage DIR or --from HOST:DIR"
   local TAG=eternalos-rgds-$RC N=${RC##*rc} CARD=rgds-card-$RC.img.xz
   local BUILD=$(( ${RC_BUILD_BASE:-100} + N )) TITLE="EternalOS RG DS ${RC%-rc*} rc$N"
-  T=$(mktemp -d "${TMPDIR:-/tmp}/rc-publish.XXXXXX"); safe_dir "$T"; trap 'find "${T:?}" -mindepth 1 -delete; rmdir "${T:?}"' EXIT
+  T=$(mktemp -d "${TMPDIR:-/tmp}/rc-publish.XXXXXX"); safe_dir "$T" 2; trap 'find "${T:?}" -mindepth 1 -delete; rmdir "${T:?}"' EXIT
   if [ -n "$from" ]; then stage=$T/stage; mkdir -p "$stage"; say "fetch $from"; rsync -a "$from/" "$stage/"; fi
   for f in "$CARD" "$CARD.sha256" system-arm64.img boot-rgds.img eternalos-settings.manifest.json pieces.sha256; do [ -f "$stage/$f" ] || die "missing $stage/$f"; done
 
@@ -164,7 +165,7 @@ cmd_publish() {
   say "release $TAG ($repo, prerelease)"
   local dryarg=(); [ $dry = 1 ] && dryarg=(--dry-run)
   python3 -I "$HERE/tools/ota-make-release" github --dir "$T/ota" --channel beta --repo "$repo" --test-key --tag "$TAG" --prerelease --title "$TITLE" \
-      --notes "$TITLE. Test build." --extra "$stage/$CARD" --extra "$stage/$CARD.sha256" "${dryarg[@]}"
+      --notes "$TITLE. Test build." --extra "$stage/$CARD" --extra "$stage/$CARD.sha256" --manifest "$stage/eternalos-settings.manifest.json" "${dryarg[@]}"
   [ $dry = 1 ] && { echo "dry run: nothing uploaded"; return 0; }
 
   say "download back and verify"

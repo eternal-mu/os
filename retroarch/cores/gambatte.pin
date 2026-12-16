@@ -1,9 +1,0 @@
-# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). Bump: change repo/commit only, rebuild, rerun tests/classic-vm.sh.
-repo=https://github.com/libretro/gambatte-libretro
-commit=c29be25df4e65241cb91830f138e2ef93a4cbdbd
-licence=GPL-2.0-only
-submodules=0
-build=make
-dir=.
-args="-f Makefile.libretro platform=unix"
-out=gambatte_libretro.so

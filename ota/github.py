@@ -33,7 +33,7 @@ def asset_url(repo, tag, name):
     return f"https://github.com/{repo}/releases/download/{tag}/{name}"
 
 
-def prepare(root, channel, repo, seed=None, tag=None, channel_tag=None, n=None, extra_assets=(), max_asset=MAX_ASSET):
+def prepare(root, channel, repo, seed=None, tag=None, channel_tag=None, n=None, extra_assets=(), max_asset=MAX_ASSET, applet_manifest=None):
     """Everything publish does before a signature is needed: validate <root>/<channel>, rewrite the blob urls to absolute asset urls and write the
     UNSIGNED manifest to <root>/<channel>/github/manifest.json (CI signs it in a separate, approval-gated job). seed (optional) only feeds the
     private-key scan of the blobs. Returns {"tag", "channel_tag", "manifest", "files": {name: path}, "extras": {name: path}}.
@@ -68,7 +68,7 @@ def prepare(root, channel, repo, seed=None, tag=None, channel_tag=None, n=None, 
         files[name] = path
         p["url"] = asset_url(repo, tag, name)
     secrets = [seed, seed.hex().encode()] if seed else []
-    probs = [x for path in files.values() for x in pub.check_artifact(path, secrets, require_listing=False)]
+    probs = [x for path in files.values() for x in pub.check_artifact(path, secrets, require_listing=False, manifest=applet_manifest)]
     if probs:
         raise OtaError("forbidden_content", "; ".join(probs[:8]))
     gd = os.path.join(d, "github")
@@ -116,13 +116,14 @@ def upload(plan, repo, runner=None, dry_run=False, out=print, prerelease=False, 
 
 
 def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=print, max_asset=MAX_ASSET, n=None,
-            tag=None, channel_tag=None, prerelease=False, title=None, notes=None, extra_assets=()):
+            tag=None, channel_tag=None, prerelease=False, title=None, notes=None, extra_assets=(), applet_manifest=None):
     """tag/channel_tag/prerelease/title/notes/extra_assets: the one-release mode (an rc): everything goes to ONE release `tag`, blobs, the
     extra files (the card image and its checksum, not scanned here: the card build's preflight owns them) and last the manifest.
     runner(argv) -> exit code. Returns {"tag", "channel_tag", "manifest", "assets", "url"}. prepare + sign + upload in one go (tests, rcs);
     CI runs the three apart so the signing key lives only in the approval-gated job."""
     if seed is None:
         raise OtaError("no_key", "a seed is needed to sign the rewritten manifest")
-    plan = prepare(root, channel, repo, seed=seed, tag=tag, channel_tag=channel_tag, n=n, extra_assets=extra_assets, max_asset=max_asset)
+    plan = prepare(root, channel, repo, seed=seed, tag=tag, channel_tag=channel_tag, n=n, extra_assets=extra_assets, max_asset=max_asset,
+                   applet_manifest=applet_manifest)
     sign_manifest(plan["manifest"], seed)
     return upload(plan, repo, runner=runner, dry_run=dry_run, out=out, prerelease=prerelease, title=title, notes=notes)

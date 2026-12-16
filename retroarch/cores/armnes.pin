@@ -1,0 +1,12 @@
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
+upstream=armnes
+repo=https://github.com/Arqulation/arqNES
+commit=0af33d4934396d9d9c4863d2c3247cec73c9fe5d
+licence=GPL-2.0-or-later
+submodules=1
+build=cmake
+dir=.
+args="-DCMAKE_POSITION_INDEPENDENT_CODE=ON"
+out=arq_nes_libretro.so
+target=arq_nes_libretro
+install=arqnes_libretro.so

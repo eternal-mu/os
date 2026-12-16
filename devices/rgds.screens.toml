@@ -23,9 +23,11 @@ transform = "normal"
 #   bottom panel: platform-fe5e0000.i2c (i2c5, /dev/input/event3)    top panel: platform-fe5c0000.i2c (i2c3, event2)
 # ROCKNIX's udev rule (quirks/devices/Anbernic RG DS/touchcontrol) scales each into one half of the 1280x480 layout (top
 # panel x 0..0.5 = DSI-2 at pos 0, bottom x 0.5..1 = DSI-1 at pos 640), which is why this file keeps top at pos 0 and bottom at
-# pos 640. With that, no map_to_output is needed. eternalos-inputs matches by name only, so here it maps BOTH to the bottom
-# output; fix by matching on path (bottom_path / top_path) in eternalos-inputs before shipping.
+# pos 640. Our own image has no ROCKNIX rule and both controllers report their raw panel, so tools/screens_conf.py writes a udev rule per I2C path
+# (/etc/udev/rules.d/71-eternalos-touch.rules): bottom -> WL_OUTPUT=DSI-1, top -> ignored (top = "ignore") or WL_OUTPUT=DSI-2 (top = "map"). eternalos-inputs
+# (by name) stands down when bottom_path and top_path are set: sway could not map two devices with one identifier apart.
 bottom = "Goodix Capacitive TouchScreen"
 ignore = []
+top = "ignore"        # 3DS homes: the top screen has no touch. "map" = the top controller goes to its own panel (a home that uses it)
 bottom_path = "platform-fe5e0000.i2c"
 top_path = "platform-fe5c0000.i2c"

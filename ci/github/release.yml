@@ -102,6 +102,7 @@ jobs:
             tools/ci-release prepare --stage "$S" --out "$RUNNER_TEMP/ota" --repo "$GITHUB_REPOSITORY" --tag "$TAG" --version "$V" --build "$BUILD" \
               --channel "$CHANNEL" --channel-tag "$CTAG" --notes "$TITLE" --extra "$S/rgds-card-$V.img.xz" --extra "$S/rgds-card-$V.img.xz.sha256"
             echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          cp "$S/eternalos-settings.manifest.json" "$RUNNER_TEMP/ota/"   # the publish job's content check needs the same applet manifest
           mkdir -p "$RUNNER_TEMP/source-inputs"   # what the strict source bundle needs from this build: the image's dpkg status and the kernel config (full builds only)
           [ "$MODE" = fixture ] || cp "$S/system-arm64.img.dpkg-status" "$S/kernel.config.card" "$RUNNER_TEMP/source-inputs/"
           mkdir -p "$RUNNER_TEMP/card" && cp "$S/rgds-card-$V.img.xz" "$S/rgds-card-$V.img.xz.sha256" "$RUNNER_TEMP/card/"
@@ -252,7 +253,7 @@ jobs:
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "release $TAG already exists: delete it (and re-run) to rebuild"; exit 1; fi
           PREARG=(); [ "$PRE" = true ] && PREARG=(--prerelease)
           tools/ci-release publish --out "$I/ota-release" --channel "$CHANNEL" --repo "$GITHUB_REPOSITORY" --tag "$TAG" --channel-tag "$CTAG" \
-            --signed "$I/signed-manifest/manifest.json" --title "$TITLE" "${PREARG[@]}" \
+            --signed "$I/signed-manifest/manifest.json" --applet-manifest "$I/ota-release/eternalos-settings.manifest.json" --title "$TITLE" "${PREARG[@]}" \
             --extra "$I/card/rgds-card-$V.img.xz" --extra "$I/card/rgds-card-$V.img.xz.sha256" \
             --extra "$I/source-bundle/eternalos-source-$V.tar.xz" --extra "$I/source-bundle/eternalos-source-$V.tar.xz.sha256"
       - name: Download it back and verify

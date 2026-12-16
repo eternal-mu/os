@@ -642,7 +642,7 @@ void OverlayWindow::DrawBottom(QPainter& p, const Style& s, const Palette& pal, 
             const bool chosen = i == m.Selected();
             Pill(p, b, 11, chosen ? C(pal.violet) : C(pal.surface2));
             QString label = m.GetMode() == Mode::Slots
-                                ? QStringLiteral("Slot %1 \xC2\xB7 %2").arg(i + 1).arg(m.Slots()[i].used ? QString::fromStdString(m.Slots()[i].when) : QStringLiteral("Empty"))
+                                ? QStringLiteral("Slot %1 \u00B7 %2").arg(i + 1).arg(m.Slots()[i].used ? QString::fromStdString(m.Slots()[i].when) : QStringLiteral("Empty"))
                                 : cheats ? QStringLiteral("%1  %2").arg(m.Cheats()[i].on ? QStringLiteral("ON ") : QStringLiteral("OFF")).arg(QString::fromStdString(m.Cheats()[i].name))
                                          : QString::fromStdString(r.choices[i].label);
             const bool grey = m.GetMode() == Mode::Choice && r.choices[i].disabled; // a home without its files
@@ -679,7 +679,7 @@ void OverlayWindow::DrawBottom(QPainter& p, const Style& s, const Palette& pal, 
                 Text(p, QString::fromStdString(r.label), QRectF(b.left() + 36, b.top(), 120, b.height()), s.rowFont, ink, Qt::AlignVCenter | Qt::AlignLeft);
                 const double barsW = 5 * s.barW + 4 * 3, minusX = b.right() - 14 - barsW - 12 - 20 - 6;
                 const QRectF minus(minusX, b.center().y() - 10, 20, 20), plus(b.right() - 30, b.center().y() - 10, 20, 20);
-                for (const auto& [rc, ch] : {std::pair{minus, QStringLiteral("\xE2\x88\x92")}, {plus, QStringLiteral("+")}})
+                for (const auto& [rc, ch] : {std::pair{minus, QStringLiteral("\u2212")}, {plus, QStringLiteral("+")}})
                     Text(p, ch, rc, 18, C(pal.accentInk), Qt::AlignCenter, false, QFont::Bold);
                 const int level = m.Level(r);
                 for (int k = 1; k <= r.steps; ++k) {

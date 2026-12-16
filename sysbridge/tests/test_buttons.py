@@ -86,24 +86,25 @@ class ProfileTest(unittest.TestCase):
                 self.assertNotIn(c, p["keys"], pid)
 
     def test_rgds_inputs_match_only_the_real_nodes(self):
-        """Names from the device (cat /proc/bus/input/devices, 2026-12): the DualSense pad is grabbed, its touchpad/motion/headset nodes
-        and the physical gpio-keys-control/adc-keys-home (owned by InputPlumber) must not be."""
+        """Names read on the device under our own image (no InputPlumber, 2026-12-16): the pad node gpio-keys-control is grabbed;
+        HOME, volume and power are read but not grabbed; touchscreens, the lid switch, the stick and the headphone jack never match."""
         inputs = B.load_profiles(DEVICES)["rgds"]["inputs"]
         hit = lambda n: [i["grab"] for i in inputs if B.input_matches(i, n)]
-        ds = "Sony Interactive Entertainment DualSense Wireless Controller"
-        self.assertEqual(hit(ds), [True])
-        for n in (ds + " Motion Sensors", ds + " Touchpad", ds + " Headset Jack", "gpio-keys-control", "adc-keys-home",
-                  "InputPlumber Keyboard", "gpio-keys-hall", "Goodix Capacitive TouchScreen"):
+        self.assertEqual(hit("gpio-keys-control"), [True])
+        for n in ("adc-keys-home", "gpio-keys-volume", "rk805 pwrkey"):
+            self.assertEqual(hit(n), [False], n)
+        for n in ("gpio-keys-hall", "Goodix Capacitive TouchScreen", "adc-joystick", "adc-keys-play", "rk817_ext Headphones",
+                  "pwm-vibrator", "InputPlumber Keyboard", "Sony Interactive Entertainment DualSense Wireless Controller"):
             self.assertEqual(hit(n), [], n)
-        self.assertEqual(hit("gpio-keys-volume"), [False])
-        self.assertEqual(hit("rk805 pwrkey"), [False])
 
     def test_choose(self):
         ps, logs = B.load_profiles(DEVICES), []
+        real = {"gpio-keys-control", "adc-keys-home", "gpio-keys-volume", "rk805 pwrkey", "gpio-keys-hall", "goodix capacitive touchscreen"}
         self.assertEqual(B.choose(ps, set(), "rgds", logs.append)["id"], "rgds")
         self.assertEqual(B.choose(ps, {"qemu virtio keyboard"}, None, logs.append)["id"], "qemu")
         self.assertEqual(logs, [])
-        self.assertEqual(B.choose(ps, {"sony interactive entertainment dualsense wireless controller"}, None, logs.append)["id"], "rgds")
+        self.assertEqual(B.choose(ps, real, None, logs.append)["id"], "rgds")
+        self.assertEqual(logs, [])
         self.assertEqual(B.choose(ps, {"some usb mouse"}, None, logs.append)["id"], "qemu")
         self.assertIn("falling back", logs[-1])
         self.assertEqual(B.choose(ps, {"x"}, "nonexistent", logs.append)["id"], "qemu")

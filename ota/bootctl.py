@@ -34,6 +34,20 @@ class BootControl:
     def target(self, kind, slot): raise NotImplementedError
 
 
+class NoSlots(BootControl):
+    """A device without update slots (the RG DS own-image card: one system, no A/B yet): checking for an update works, writing one never does.
+    target() is the only way the engine reaches a block device, and it refuses, so no apply can start."""
+    def booted(self): return "a"
+    def active(self): return "a"
+    def set_active(self, slot): raise OtaError("bootctl_failed", "no update slots on this device")
+    def mark_successful(self, slot): pass
+    def mark_unbootable(self, slot): pass
+    def is_successful(self, slot): return True
+    def is_unbootable(self, slot): return False
+    def tries_left(self, slot): return TRIES
+    def target(self, kind, slot): raise OtaError("bootctl_failed", "no update slots on this device")
+
+
 class FakeBootControl(BootControl):
     """File-backed simulation of a bootloader with Android-A/B semantics, including the retry countdown and the fall
     back to the other slot. Slot targets are plain files in `root`. reboot() plays one boot; tests call it between

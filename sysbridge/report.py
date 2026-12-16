@@ -297,14 +297,14 @@ class UrlHttp:
         return self._do(urllib.request.Request(url, data, dict(headers), method="PUT"))[0]
 
 
-def grim_grab(output, path, run=subprocess.run):
-    """One output to a JPEG (grim; half size, quality 60, well under the 25 MiB cap). Returns the bytes or None."""
-    argv = ["grim", "-t", "jpeg", "-q", "60", "-s", "0.5"] + (["-o", output] if output else []) + [path]
+def grim_grab(output, path, run=subprocess.run, user="kiosk", runtime_base="/run/user/"):
+    """One output to a JPEG (grim; half size, quality 60, well under the 25 MiB cap). Returns the bytes or None. grim runs as the kiosk user in its Wayland
+    session (as root it had no compositor to talk to) and writes to stdout, so the root-owned reports dir never needs to be writable by it. `path` is unused."""
+    from hw import as_kiosk
+    argv = ["grim", "-t", "jpeg", "-q", "60", "-s", "0.5"] + (["-o", output] if output else []) + ["-"]
     try:
-        if run(argv, capture_output=True, timeout=15).returncode != 0:
-            return None
-        with open(path, "rb") as f:
-            return f.read()
+        r = run(as_kiosk(argv, run, user, runtime_base), capture_output=True, timeout=15)
+        return r.stdout if r.returncode == 0 and r.stdout else None
     except (OSError, subprocess.SubprocessError):
         return None
 

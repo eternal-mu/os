@@ -7,7 +7,7 @@
                                                                OTA dir from the stage's pieces; writes the UNSIGNED github/manifest.json (no key involved)
   ci-release sign --manifest FILE --kind K --repo O/N --tag T --version V --build N --channel C       key from $OTA_SIGNING_KEY (hex seed); writes FILE.sig
   ci-release verify --repo O/N --tag T --channel-tag CT --channel C --kind K --version V --build N     download the release back and check it as a device would
-  ci-release publish --out DIR --channel C --repo O/N --tag T --channel-tag CT --signed FILE [--extra FILE]... [--prerelease] [--title T] [--dry-run]
+  ci-release publish --out DIR --applet-manifest FILE --channel C --repo O/N --tag T --channel-tag CT --signed FILE [--extra FILE]... [--prerelease] [--title T] [--dry-run]
                                                                prepares again, requires the signed manifest to be byte-identical, then uploads (gh)
 The key is read from the environment only (never argv, never printed)."""
 import argparse
@@ -53,7 +53,8 @@ def prepare(a):
     # the intermediate manifest is signed with the public TEST key and never published: CI signs the real one in the gated job
     release.build_release(a.out, a.channel, a.version, a.build, sysimg, {"rgds": (boot, "raw", 1)}, TEST_SEED, 0, a.notes,
                           time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-    plan = github.prepare(a.out, a.channel, a.repo, tag=a.tag, channel_tag=a.channel_tag, extra_assets=a.extra)
+    plan = github.prepare(a.out, a.channel, a.repo, tag=a.tag, channel_tag=a.channel_tag, extra_assets=a.extra,
+                          applet_manifest=os.path.join(a.stage, "eternalos-settings.manifest.json"))
     print(f"unsigned manifest: {plan['manifest']}")
     with open(plan["manifest"]) as f:
         import json
@@ -74,7 +75,7 @@ def sign(a):
 
 
 def publish(a):
-    plan = github.prepare(a.out, a.channel, a.repo, tag=a.tag, channel_tag=a.channel_tag, extra_assets=a.extra)
+    plan = github.prepare(a.out, a.channel, a.repo, tag=a.tag, channel_tag=a.channel_tag, extra_assets=a.extra, applet_manifest=a.applet_manifest)
     with open(plan["manifest"], "rb") as f, open(a.signed, "rb") as g:
         if f.read() != g.read():
             sys.exit("error: the signed manifest is not the manifest this job prepared")
@@ -135,6 +136,7 @@ def main():
     p.add_argument("--out", required=True); p.add_argument("--channel-tag", required=True); p.add_argument("--signed", required=True)
     p.add_argument("--extra", action="append", default=[]); p.add_argument("--prerelease", action="store_true"); p.add_argument("--title", default="")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--applet-manifest", help="the build's eternalos-settings.manifest.json (our own CIA passes the content check by it)")
     p = sub.add_parser("verify"); common(p)
     p.add_argument("--channel-tag", required=True); p.add_argument("--kind", required=True, choices=["stable", "beta", "citest", "gatetest"])
     p.add_argument("--version", required=True); p.add_argument("--build", type=int, required=True)

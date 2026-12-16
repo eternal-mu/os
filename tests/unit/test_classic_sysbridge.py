@@ -103,7 +103,8 @@ class Classic(unittest.TestCase):
         self.add(1, "ps1", ext="iso"); self.add(2, "ps1", ext="iso"); self.add(3, "nes")
         r = self.call("classic.bios")["result"]
         by = {c["system"]: c for c in r["consoles"]}
-        self.assertEqual(set(by), {"ps1", "saturn", "dc"})
+        self.assertEqual(set(by), {"ps1", "saturn", "dc", "gba"})
+        self.assertEqual({s: c["optional"] for s, c in by.items()}, {"ps1": False, "saturn": False, "dc": True, "gba": True})
         self.assertEqual((by["ps1"]["games"], by["ps1"]["present"], by["ps1"]["dir"]), (2, False, "system/bios/ps1"))
         self.assertEqual(by["dc"]["files"], ["dc_boot.bin", "dc_flash.bin"])
         self.assertEqual(r["missing"], ["ps1"])                      # only consoles that have games waiting
@@ -114,8 +115,8 @@ class Classic(unittest.TestCase):
     def test_classic_bios_never_reveals_a_digest(self):
         self.real_bios("ps1")
         raw = str(self.call("classic.bios"))
-        for _, _, md5 in C.BIOS["ps1"]["any"] + C.BIOS["dc"]["all"]:
-            self.assertNotIn(md5, raw)
+        for _, _, md5 in C.BIOS["ps1"]["any"] + C.BIOS["dc"]["all"] + C.BIOS["gba"]["any"]:
+            if md5: self.assertNotIn(md5, raw)
 
     # ---- mode.switch retro
     def test_retro_game_switches_with_its_path_and_origin(self):

@@ -1,0 +1,202 @@
+{
+  "profile": 1,
+  "name": "rgds",
+  "buttons": "rgds",
+  "_note": "Anbernic RG DS (RK3568), read on the device 2026-12-16. devices/rgds/boot/build.sh installs it into the devpack as /etc/eternalos/device.json, over the shared image's generic profile.",
+  "screens": [
+    {
+      "id": "top",
+      "w": 640,
+      "h": 480
+    },
+    {
+      "id": "bottom",
+      "w": 640,
+      "h": 480
+    }
+  ],
+  "reserved_keys": [],
+  "inputs": {
+    "pad": "gpio-keys-control (buttons, d-pad) + adc-joystick",
+    "system": "adc-keys-home, gpio-keys-volume, rk805 pwrkey",
+    "pointer": "Goodix Capacitive TouchScreen x2"
+  },
+  "pad": {
+    "evdev": "gpio-keys-control",
+    "clone": "eternalos-clone gpio-keys-control",
+    "keys": [
+      "BTN_SOUTH",
+      "BTN_EAST",
+      "BTN_NORTH",
+      "BTN_WEST",
+      "BTN_TL",
+      "BTN_TR",
+      "BTN_TL2",
+      "BTN_TR2",
+      "BTN_SELECT",
+      "BTN_START",
+      "BTN_MODE",
+      "BTN_THUMBL",
+      "BTN_THUMBR",
+      "BTN_DPAD_UP",
+      "BTN_DPAD_DOWN",
+      "BTN_DPAD_LEFT",
+      "BTN_DPAD_RIGHT"
+    ],
+    "buttons": {
+      "B": "BTN_SOUTH",
+      "A": "BTN_EAST",
+      "X": "BTN_NORTH",
+      "Y": "BTN_WEST",
+      "L": "BTN_TL",
+      "R": "BTN_TR",
+      "Select": "BTN_SELECT",
+      "Start": "BTN_START",
+      "Up": "BTN_DPAD_UP",
+      "Down": "BTN_DPAD_DOWN",
+      "Left": "BTN_DPAD_LEFT",
+      "Right": "BTN_DPAD_RIGHT"
+    },
+    "stick": {
+      "evdev": "adc-joystick",
+      "x": "ABS_X",
+      "y": "ABS_Y"
+    },
+    "_note": "modes/common/padmap.py turns this and the live /sys/class/input nodes into Azahar, melonDS and RetroArch controller settings at mode start. Face buttons by position (3DS A = east/right, B = south, X = north, Y = west): UNVERIFIED on the device, the first real press confirms (devices/rgds.md STATUS). `keys` is the fallback when the node is missing."
+  },
+  "battery": {
+    "path": "/sys/class/power_supply/battery"
+  },
+  "backlight": {
+    "path": [
+      "/sys/class/backlight/backlight0",
+      "/sys/class/backlight/backlight1"
+    ],
+    "note": "one backlight per panel; brightness and panel power drive both"
+  },
+  "audio": {
+    "backend": "alsa",
+    "mixer": {
+      "card": "rk817ext",
+      "control": "Master"
+    },
+    "jack": {
+      "name": "rk817_ext Headphones"
+    },
+    "route": {
+      "speaker": [
+        [
+          "amixer",
+          "-q",
+          "-c",
+          "rk817ext",
+          "sset",
+          "Master",
+          "80%"
+        ]
+      ],
+      "headphones": [
+        [
+          "amixer",
+          "-q",
+          "-c",
+          "rk817ext",
+          "sset",
+          "Master",
+          "40%"
+        ]
+      ]
+    },
+    "mic": {
+      "source": null
+    },
+    "note": "rk817 codec card rk817_ext (id rk817ext); headset jack switch is the input device 'rk817_ext Headphones'. A body mic is unconfirmed (docs/input.md): source null = blow only until probed."
+  },
+  "motion": {
+    "iio": "icm42607p",
+    "rotate": 0,
+    "mount_matrix": [
+      [
+        -1,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        -1
+      ]
+    ]
+  },
+  "wifi": {
+    "interface": "wlan0"
+  },
+  "usb_bridge": {
+    "model": "Anbernic RG DS",
+    "roots": {
+      "games": {
+        "path": "/home/kiosk/games"
+      },
+      "music": {
+        "path": "/storage/eternalos/music"
+      },
+      "saves": {
+        "path": "/home/kiosk/.local/share/azahar-emu/sdmc"
+      },
+      "states": {
+        "path": "/home/kiosk/.local/share/azahar-emu/states"
+      },
+      "screenshots": {
+        "path": "/home/kiosk/screenshots"
+      },
+      "reports": {
+        "path": "/var/lib/eternalos/reports"
+      },
+      "transfer": {
+        "path": "/storage/eternalos/transfer"
+      },
+      "system": {
+        "path": "/storage/eternalos/system"
+      }
+    },
+    "gadget": {
+      "ncm": true,
+      "max_speed": "high-speed"
+    }
+  },
+  "saves": {
+    "backups_dir": "/storage/eternalos/backups",
+    "transfer_dir": "/storage/eternalos/transfer",
+    "roots": {
+      "azahar": {
+        "path": "/home/kiosk/.local/share/azahar-emu",
+        "include": [
+          "sdmc/Nintendo 3DS/*/*/title/00040000/*/data/**",
+          "sdmc/Nintendo 3DS/*/*/extdata/**",
+          "nand/data/*/sysdata/**",
+          "nand/data/*/extdata/**",
+          "nand/*/title/*/*/data/**"
+        ]
+      },
+      "eternalos-saves": {
+        "path": "/storage/eternalos/saves",
+        "include": [
+          "**"
+        ]
+      }
+    }
+  },
+  "dev": {
+    "usb": {
+      "iface": "usb0"
+    },
+    "wifi": {
+      "iface": "wlan0"
+    }
+  }
+}

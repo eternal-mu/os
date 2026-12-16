@@ -5,6 +5,7 @@
 #   2. firmware + game from $ETERNALOS_PRIVATE        -> $ETERNALOS_WORK/userdata/azahar-emu      (tools/userdata.sh, same step as Linux build.sh)
 #   3. arm64 Debian rootfs (stage/Dockerfile with arm64 kernel/grub + sysbridge + Wi-Fi bits) -> $ETERNALOS_WORK/out/eternalos.img
 set -euo pipefail
+export COPYFILE_DISABLE=1   # macOS tar/cp would add ._* AppleDouble files to everything staged below
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd); source "$HERE/env.sh"
 JOBS=$(sysctl -n hw.performancecpu 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || nproc); ONLY=0
 while [ $# -gt 0 ]; do case $1 in --azahar-only) ONLY=1;; --jobs) JOBS=$2; shift;; esac; shift; done
@@ -48,7 +49,7 @@ cp $W/azahar-out/runtime-packages.txt $X/; cp -R $REPO/stage/overlay $X/overlay;
 cp -R $REPO/modes $X/modes; find $X/modes -name __pycache__ -type d -prune -exec find {} -delete \;; mkdir -p $X/melonds; : > $X/melonds/runtime-packages.txt
 [ -x $W/melonds-out/melonDS ] && cp $W/melonds-out/melonDS $W/melonds-out/runtime-packages.txt $X/melonds/
 $REPO/third_party/ewdb/build.sh $X/ewdb arm64 >/dev/null; mkdir -p $X/usbbridge $X/games $X/saves $X/themes; cp -R $REPO/usbbridge/. $X/usbbridge/; cp -R $REPO/games/. $X/games/; cp -R $REPO/saves/. $X/saves/; cp -R $REPO/themes/. $X/themes/
-cp -R $REPO/sysbridge $X/sysbridge; cp -R $REPO/ota $X/ota; cp -R $REPO/tests/guest $X/tests-guest
+cp -R $REPO/sysbridge $X/sysbridge; find $S $X -name "._*" -type f -delete 2>/dev/null; find $S $X -name .DS_Store -type f -delete 2>/dev/null; cp -R $REPO/ota $X/ota; cp -R $REPO/tests/guest $X/tests-guest
 # screen map + boot splash for DEVICE (default qemu): sway.conf/screens.json/splash.conf, eternalos-splash binary, splash images
 docker run --rm -e DEVICE=${DEVICE:-qemu} -v $S:/repo:ro -v $X/overlay:/o eternalos-tools bash -c \
   'T=/repo/devices/$DEVICE.screens.toml; /repo/stage/splash/build.sh $T /o'
