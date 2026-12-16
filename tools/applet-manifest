@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""applet-manifest: write the build manifest for one of our own CIAs (title id, sha256, source commit, installed-file hashes).
+  tools/applet-manifest CIA [-o MANIFEST] [--commit SHA]     default MANIFEST: CIA with .cia replaced by .manifest.json
+Refuses a CIA whose title id is outside our unique-id range (settings-app/titles.conf). settings-app/3ds/build.sh runs this after makerom;
+`tools/release check --manifest` is what trusts the result (docs/image.md "Applets")."""
+import argparse
+import os
+import subprocess
+import sys
+
+REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, REPO)
+from ota import applets  # noqa: E402
+
+
+def source_commit():
+    try:
+        c = subprocess.run(["git", "-C", REPO, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        dirty = subprocess.run(["git", "-C", REPO, "status", "--porcelain", "--", "settings-app", "tools", "assets", "sysbridge"],
+                               capture_output=True, text=True).stdout.strip()
+        return c + ("-dirty" if dirty else "")
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("cia"); ap.add_argument("-o", "--out"); ap.add_argument("--commit")
+    a = ap.parse_args(argv)
+    out = a.out or (a.cia[:-4] if a.cia.endswith(".cia") else a.cia) + ".manifest.json"
+    try:
+        m = applets.build_manifest(a.cia, a.commit or source_commit())
+    except (ValueError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    applets.write_manifest(m, out)
+    t = m["titles"][0]
+    print(f"{out}: {t['title_id']} {t['sha256'][:12]} {t['commit'][:12]}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

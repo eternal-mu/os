@@ -7,14 +7,16 @@ Static layout (the publish root is what a web server / R2 bucket serves; the dev
   channels/<channel>/blobs/<sha256>.img|.boot   content-addressed artifacts, immutable
 """
 import fnmatch
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import tarfile
+import tempfile
 
-from . import ed25519, manifest as mf, release
+from . import applets, ed25519, manifest as mf, release
 from .errors import OtaError
 
 KEY_DIR = os.path.expanduser("~/.config/eternalos-release")
@@ -36,21 +38,91 @@ def forbidden(path):
     return None
 
 
-def list_names(path):
-    """File names inside an artifact, or None when the format is not one we can list (then the caller must refuse)."""
+class _Squash:
+    """A squashfs image: listing from `unsquashfs -ll`, file contents from one extraction into a temp dir (made on first read)."""
+    def __init__(self, path):
+        self.path, self.dir = path, None
+        p = subprocess.run(["unsquashfs", "-ll", "-no-progress", path], capture_output=True, text=True)
+        if p.returncode:
+            raise OSError("unsquashfs failed")
+        self.entries = []
+        for ln in p.stdout.splitlines():
+            f = ln.split(None, 5)
+            if len(f) < 6 or not ln[:1] in "-dlcbps" or not f[5].startswith("squashfs-root/"):
+                continue
+            n = f[5][len("squashfs-root"):]
+            self.entries.append((n.split(" -> ")[0] if ln[0] == "l" else n, ln[0] == "d", ln[0] == "-"))
+
+    def _real(self, name):
+        if self.dir is None:
+            self.dir = tempfile.mkdtemp(prefix="relcheck-")
+            # a non-root extraction cannot make device nodes (exit 1 for them): the files are what matters, a missing one is caught in read()
+            subprocess.run(["unsquashfs", "-no-progress", "-ignore-errors", "-f", "-d", self.dir + "/r", self.path], capture_output=True)
+        return os.path.join(self.dir, "r", name.lstrip("/"))
+
+    def head(self, name, n=8):
+        with open(self._real(name), "rb") as f:
+            return f.read(n)
+
+    def sha256(self, name):
+        return _sha256_path(self._real(name))
+
+    def close(self):
+        if self.dir:
+            shutil.rmtree(self.dir, True)
+
+
+class _Tar:
+    def __init__(self, path):
+        self.t = tarfile.open(path)
+        self.entries = [(m.name, m.isdir(), m.isfile()) for m in self.t.getmembers()]
+
+    def head(self, name, n=8):
+        return self.t.extractfile(name).read(n)
+
+    def sha256(self, name):
+        h = hashlib.sha256(); f = self.t.extractfile(name)
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+        return h.hexdigest()
+
+    def close(self):
+        self.t.close()
+
+
+def _sha256_path(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def open_members(path):
+    """A lister/reader for an artifact we can look inside (squashfs, tar), or None (then the caller must refuse)."""
     with open(path, "rb") as f:
         head = f.read(1024)
     if head[:4] == b"hsqs":
         if not shutil.which("unsquashfs"):
             return None
-        p = subprocess.run(["unsquashfs", "-l", "-no-progress", path], capture_output=True, text=True)
-        if p.returncode:
+        try:
+            return _Squash(path)
+        except OSError:
             return None
-        return [ln[len("squashfs-root"):] for ln in p.stdout.splitlines() if ln.startswith("squashfs-root/")]
     if tarfile.is_tarfile(path):
-        with tarfile.open(path) as t:
-            return t.getnames()
+        return _Tar(path)
     return None
+
+
+def list_names(path):
+    """File names inside an artifact, or None when the format is not one we can list (then the caller must refuse)."""
+    m = open_members(path)
+    if m is None:
+        return None
+    try:
+        return [n for n, _, _ in m.entries]
+    finally:
+        m.close()
 
 
 # distinctive file names only: a raw kernel Image would contain "nand" or "sdmc" as driver strings
@@ -88,22 +160,62 @@ def scan_bytes(path, secrets=(), names=()):
             tail = buf[-keep:]
 
 
-def check_artifact(path, secrets=(), require_listing=True):
-    """Problems (list of strings) that must fail a release build: forbidden file names, key material, unlistable format."""
+# Of the forbidden patterns only these can be lifted, and only for our own titles (ota/applets.py): a .cia, and the nand/sdmc roots an installed title sits under.
+RELAXABLE = {"*.cia", "sdmc", "nand"}
+
+
+def forbidden_all(path):
+    """Every forbidden pattern matched by a component of the path."""
+    return [pat for part in path.lower().strip("/").split("/") for pat in FORBIDDEN_NAMES if fnmatch.fnmatchcase(part, pat)]
+
+
+def _check_members(m, manifest, probs, label):
+    ours, dirs = set(), []
+    for name, is_dir, is_file in m.entries:
+        pats = forbidden_all(name)
+        hard = [p for p in pats if p not in RELAXABLE]
+        if hard:
+            probs.append(f"{label}: forbidden file {name} (matches {hard[0]})")
+        elif is_dir:
+            if pats == ["*.cia"] or "*.cia" in pats:
+                probs.append(f"{label}: forbidden file {name} (matches *.cia)")
+            elif pats:
+                dirs.append(name)   # a sdmc/nand root: fine only above one of our own files
+        else:
+            head = m.head(name) if is_file else b""
+            if not (pats or applets.is_cia(head) or applets.looks_installed(name)):
+                continue
+            why = applets.judge(name, head, m.sha256(name), manifest) if is_file else "not a regular file"
+            if why is None:
+                ours.add(name.strip("/"))
+            else:
+                probs.append(f"{label}: forbidden file {name} ({'matches ' + pats[0] if pats else 'an applet or installed title'}; {why})")
+        if len(probs) > 20:
+            return
+    for d in dirs:
+        d = d.strip("/")
+        if not any(o.startswith(d + "/") for o in ours):
+            probs.append(f"{label}: forbidden file {d} (matches {forbidden_all(d)[0]})")
+
+
+def check_artifact(path, secrets=(), require_listing=True, manifest=None):
+    """Problems (list of strings) that must fail a release build: forbidden file names, key material, unlistable format.
+    manifest (dict or path, ota/applets.py): our own CIAs of this build; a .cia, a CIA by content or an installed-title path is accepted
+    only when its sha256 is in it and its title id is in our range."""
     probs = []
-    names = list_names(path)
-    fat = names is None and is_fat(path)
-    if names is None and not fat and require_listing:
-        probs.append(f"{os.path.basename(path)}: cannot list contents (not squashfs/tar/FAT, or unsquashfs missing)")
-    for n in names or []:
-        pat = forbidden(n)
-        if pat:
-            probs.append(f"{os.path.basename(path)}: forbidden file {n} (matches {pat})")
-            if len(probs) > 20:
-                break
+    label = os.path.basename(path)
+    m = open_members(path)
+    fat = m is None and is_fat(path)
+    if m is None and not fat and require_listing:
+        probs.append(f"{label}: cannot list contents (not squashfs/tar/FAT, or unsquashfs missing)")
+    if m is not None:
+        try:
+            _check_members(m, manifest, probs, label)
+        finally:
+            m.close()
     hit = scan_bytes(path, secrets, _LITERAL if fat else ())
     if hit:
-        probs.append(f"{os.path.basename(path)}: contains {hit}")
+        probs.append(f"{label}: contains {hit}")
     return probs
 
 
@@ -149,7 +261,7 @@ def current_build(root, channel):
         return None
 
 
-def build_channel(root, channel, version, build, system, boots, seed, notes="", min_build=0, released="", force=False, extra_secrets=()):
+def build_channel(root, channel, version, build, system, boots, seed, notes="", min_build=0, released="", force=False, extra_secrets=(), applet_manifest=None):
     """Checks every artifact, then writes <root>/channels/<channel>/. Returns the manifest. Refuses a build <= what the channel
     already serves (devices would ignore it anyway: build is the replay guard) unless force."""
     if channel not in mf.CHANNELS:
@@ -160,9 +272,9 @@ def build_channel(root, channel, version, build, system, boots, seed, notes="", 
     if cur is not None and build <= cur and not force:
         raise OtaError("build_not_newer", f"{channel} already serves build {cur}")
     secrets = [seed, seed.hex().encode(), *extra_secrets]
-    probs = check_artifact(system, secrets)
+    probs = check_artifact(system, secrets, manifest=applet_manifest)
     for dev, (path, kind, rev) in boots.items():
-        probs += check_artifact(path, secrets)
+        probs += check_artifact(path, secrets, manifest=applet_manifest)
     if probs:
         raise OtaError("forbidden_content", "; ".join(probs[:8]))
     m = release.build_release(os.path.join(root, "channels"), channel, version, build, system, boots, seed, min_build, notes, released)
