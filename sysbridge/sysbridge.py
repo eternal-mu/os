@@ -104,7 +104,7 @@ class Bridge:
         if cmd == "firstboot.files":
             return fb.files()
         if cmd == "firstboot.options":
-            return {"languages": firstboot_mod.LANGUAGES, "zones": firstboot_mod.ZONES}
+            return fb.options()
         if cmd == "firstboot.detect_zone":
             return {"zone": fb.detect()}
         if cmd == "firstboot.complete":

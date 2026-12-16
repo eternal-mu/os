@@ -8,7 +8,7 @@ User files live in a folder tree ("roots", default /data/eternalos/system, the c
   sysdata/aes_keys.txt  firmware/*.cia  [nand/ sdmc/]        3DS mode (required)
   ds/bios7.bin bios9.bin firmware.bin                         DS mode (optional)
   dsi/bios7.bin bios9.bin firmware.bin nand.bin               DSi mode (optional)
-CLI (for the session script): `firstboot.py phase|home-app|prepare|install`."""
+CLI (for the session script): `firstboot.py phase|home-app|region-value|prepare|install`."""
 import json
 import os
 import re
@@ -42,7 +42,34 @@ ZONES = [{"zone": z, "city": c, "label": l} for z, c, l in [
     ("Asia/Tokyo", "Tokyo", "UTC+9 · Japan"), ("Asia/Seoul", "Seoul", "UTC+9 · Korea"), ("Australia/Sydney", "Sydney", "UTC+10 · Eastern Australia"),
     ("Pacific/Auckland", "Auckland", "UTC+12 · New Zealand")]]
 
-HOME_IDS = ("00008202", "00008f02", "00009802", "0000a102", "0000a902", "0000b102")  # HOME Menu per region (JPN USA EUR CHN KOR TWN)
+# Per region: HOME Menu title id (00040030/<id>), Azahar's region_value (settings.h: 0 JPN 1 USA 2 EUR 3 AUS 4 CHN 5 KOR 6 TWN; EUR HOME serves AUS too),
+# and the SystemLanguage ids it can show (azahar-src src/core/hle/service/cfg/cfg.cpp AdjustLanguageInfoBlock `region_languages`, ids from cfg.h SystemLanguage).
+# A language outside its region's list is stored but never shown, and a region that differs from the installed HOME crashes Azahar (docs/firstboot.md).
+REGIONS = {"jpn": ("00008202", 0, (0,)), "usa": ("00008f02", 1, (1, 2, 5, 9)), "eur": ("00009802", 2, (1, 2, 3, 4, 5, 8, 9, 10)),
+           "chn": ("0000a102", 4, (6,)), "kor": ("0000a902", 5, (7,)), "twn": ("0000b102", 6, (11,))}
+HOME_IDS = tuple(r[0] for r in REGIONS.values())  # JPN USA EUR CHN KOR TWN
+DEFAULT_REGION = "usa"  # no HOME Menu installed yet (wizard before install): the image's long-standing pin
+
+
+def region_language_ids(region):
+    return list(REGIONS[region][2])
+
+
+def region_value(region):
+    """Azahar's region_value for a region name."""
+    return REGIONS[region][1]
+
+
+def home_region(nand):
+    """Region name of the installed HOME Menu (from its title id), or None."""
+    app = home_app(nand)
+    if app is None:
+        return None
+    parts = app.split(os.sep)
+    tid = parts[-3].lower() if len(parts) >= 3 else ""
+    return next((r for r, v in REGIONS.items() if v[0] == tid), None)
+
+
 TREE = ["system/3ds", "system/ds", "system/dsi", "games/3ds", "games/ds", "games/dsi", "saves", "updates", "screenshots", "reports"]
 ZONE_URLS = ["https://ipapi.co/timezone", "https://worldtimeapi.org/api/ip"]
 _ZONE_RE = re.compile(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,2}$")
@@ -327,6 +354,17 @@ class FirstBoot:
     def detect(self):
         return detect_zone()
 
+    def region(self):
+        return home_region(self.nand) or DEFAULT_REGION
+
+    def languages(self):
+        """LANGUAGES the installed HOME's region can show, in the wizard's order."""
+        ok = set(region_language_ids(self.region()))
+        return [l for l in LANGUAGES if l["id"] in ok]
+
+    def options(self):
+        return {"languages": self.languages(), "zones": ZONES, "region": self.region()}
+
     def status(self):
         d, sc = self._load(), self.files()
         app = home_app(self.nand)
@@ -432,12 +470,14 @@ def default(store=None, on_zone=None, config="/etc/eternalos/firstboot.json"):
 
 
 def main(argv):
-    fb, cfg = default()
+    fb, cfg = default(config=os.environ.get("ETERNALOS_FIRSTBOOT_CONFIG", "/etc/eternalos/firstboot.json"))
     cmd = argv[1] if len(argv) > 1 else "phase"
     if cmd == "phase":
         print(fb.status()["phase"])
     elif cmd == "prepare":
         return 0 if fb.prepare() else 1
+    elif cmd == "region-value":  # what Azahar's region_value must be so it matches the installed HOME Menu
+        print(region_value(fb.region()))
     elif cmd == "home-app":
         print(fb.status()["home_app"] or "")
     elif cmd == "install":
@@ -445,7 +485,7 @@ def main(argv):
         print(r["state"] + (" " + r["error"] if r.get("error") else ""))
         return 0 if r["state"] == "done" else 1
     else:
-        print("usage: firstboot.py phase|home-app|prepare|install", file=sys.stderr)
+        print("usage: firstboot.py phase|home-app|region-value|prepare|install", file=sys.stderr)
         return 2
     return 0
 
