@@ -12,15 +12,16 @@ set -u; HERE=$(cd "$(dirname "$0")/../.." && pwd); WORK=${WORK:-$HOME/.cache/ete
 BV=$HERE/tools/build-vm.sh; mkdir -p "$PF"; fail=0
 ok() { echo "PASS  $*"; }; bad() { echo "FAIL  $*"; fail=1; }
 echo "== files (sha256)"; (cd "$CARD" && shasum -a 256 flash/eternalos/Image flash/eternalos/initrd.img flash/eternalos/devpack.sqfs flash/eternalos/boot.scr storage/eternalos/system-arm64.img | cut -c1-16,65-) 
+[ -f "$PF/test_key" ] || ssh-keygen -q -t ed25519 -N "" -f "$PF/test_key" -C preflight </dev/null >/dev/null
 echo "== 1. static"; "$BV" up >/dev/null && "$BV" sync >/dev/null && "$BV" push "$CARD/" /work/preflight/card/ || { echo "FAIL  builder"; exit 2; }
 "$BV" run "devices/rgds/preflight-static.sh /work/preflight/card" | tee "$PF/static.log"; [ "${PIPESTATUS[0]}" = 0 ] || { echo "PREFLIGHT: FAIL (static)"; exit 1; }
-echo "== 2. qemu"; "$BV" run "devices/rgds/preflight-disks.sh /work/preflight/card /work/preflight/vm" >/dev/null && "$BV" pull /work/preflight/vm/ "$PF/vm/" || { echo "FAIL  disks"; exit 2; }
+echo "== 2. qemu"; mkdir -p "$PF/key" && cp "$PF/test_key.pub" "$PF/key/" && "$BV" push "$PF/key/" /work/preflight/key/ >/dev/null 2>&1; "$BV" run "devices/rgds/preflight-disks.sh /work/preflight/card /work/preflight/vm" >/dev/null && "$BV" pull /work/preflight/vm/ "$PF/vm/" || { echo "FAIL  disks"; exit 2; }
 APPEND=$(grep 'setenv bootargs' "$HERE/devices/rgds/boot/boot-rocknix.cmd" | head -1 | sed 's/.*setenv bootargs //; s/console=ttyS2,1500000 console=tty0/console=ttyAMA0/; s/loglevel=4/loglevel=7/')
 runvm() { # name kernel initrd storage-img extra-append timeout  -> sets T_EXIT (seconds) and ALIVE (1 = had to be killed)
   local n=$1 ser="$PF/$1.serial"; : > "$ser"; cp "$PF/vm/flash.img" "$PF/$n-flash.img"; cp "$PF/vm/$4" "$PF/$n-storage.img"
   qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host -smp 2 -m 2048 -nographic -monitor none -no-reboot -serial "file:$ser" \
-    -device i6300esb -action watchdog=reset -kernel "$2" -initrd "$3" -append "$APPEND $5" -drive "file=$PF/$n-flash.img,if=virtio,format=raw" -drive "file=$PF/$n-storage.img,if=virtio,format=raw" >/dev/null 2>&1 &
-  local pid=$! t0=$(date +%s); ALIVE=0
+    -device i6300esb -action watchdog=reset ${QEXTRA:-} -kernel "$2" -initrd "$3" -append "$APPEND $5" -drive "file=$PF/$n-flash.img,if=virtio,format=raw" -drive "file=$PF/$n-storage.img,if=virtio,format=raw" >/dev/null 2>&1 &
+  local pid=$! t0=$(date +%s); ALIVE=0; echo $pid > "$PF/$1.pid"
   while kill -0 $pid 2>/dev/null; do [ $(( $(date +%s) - t0 )) -ge "$6" ] && { ALIVE=1; kill $pid; break; }; sleep 1; done; wait $pid 2>/dev/null; T_EXIT=$(( $(date +%s) - t0 ))
 }
 has() { grep -q -- "$2" "$PF/$1.serial"; }
@@ -44,6 +45,20 @@ runvm A2 "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage-stale.img "eternalos.
 has A2 "ETERNALOS-SELFTEST stale-marker-cleared" && ok "A2 stale shader-cache marker cleared at boot" || bad "A2 stale marker still there"
 has A2 "ETERNALOS-SELFTEST cache-kept" && ok "A2 the pipeline cache file survived" || bad "A2 cache file lost"
 has A2 "ETERNALOS-SELFTEST state-writable" && ok "A2 existing state copy is kept and writable" || bad "A2 state not writable"
+ssh_case() { # name append-extra: boots with a virtio NIC (slirp, host 127.0.0.1:2299 -> guest 22), must ssh in as root with the card's key (usbnet's dropbear path)
+  local n=$1; : > "$PF/$n.ssh"; rm -f "$PF/$n.pid"
+  ( for _ in $(seq 1 $((BOOT_MAX + 100))); do
+      if [ -f "$PF/$n.pid" ]; then
+        r=$(ssh -i "$PF/test_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=3 -p 2299 root@127.0.0.1 'echo SSHOK $(cat /etc/eternalos/device) $(cut -d. -f1 /proc/uptime)' 2>/dev/null) && { echo "$r" > "$PF/$n.ssh"; kill "$(cat "$PF/$n.pid")" 2>/dev/null; exit 0; }
+      fi; sleep 1; done ) &
+  local probe=$!
+  QEXTRA="-device virtio-net-pci,netdev=n0 -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2299-:22" runvm "$n" "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage.img "eternalos.testnet=1 $2" $(( BOOT_MAX + 120 ))
+  kill $probe 2>/dev/null; wait $probe 2>/dev/null
+  grep -q SSHOK "$PF/$n.ssh" && ok "$n ssh as root over the usbnet dropbear path: $(cat "$PF/$n.ssh")" || bad "$n could NOT ssh in (see $PF/$n.serial: $(grep -a 'eternalos-usbnet' "$PF/$n.serial" | tail -2 | tr '\n' '|' | cut -c1-200))"
+}
+echo "-- S1/S2: ssh must work after boot (the 2026-12-16 wdt try had a running board with no ssh)"
+ssh_case S1 "systemd.mask=kiosk.service"   # mode wdt
+ssh_case S2 ""                              # mode real (kiosk, sway, Azahar on lavapipe running)
 echo "-- D/E: the hardware watchdog resets a hung userspace and a dead kernel"
 wdt_case() { # name mode panic-arg marker
   runvm "$1" "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage.img "eternalos.selftest=$2 $3" 240
