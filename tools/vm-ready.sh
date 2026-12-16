@@ -5,6 +5,7 @@
 #   tools/vm-ready.sh --check            only say fresh/stale (exit 0 fresh, 3 stale); never builds
 #   tools/vm-ready.sh --private NAME     ready first, then make the private work dir ~/eternalos/work/NAME (APFS clones, no copy cost) and print the exports the tests need:
 #                                          eval "$(tools/vm-ready.sh --private mything)"      ->  ETERNALOS_WORK DISK SHOTS (+ R left to each test)
+#   tools/vm-ready.sh --stamp            record the current shared contents as built from REF (after a manual build of the same inputs; never needed otherwise)
 #   tools/vm-ready.sh --force            rebuild even when fresh
 # Env: REF (default origin/main; the tree the build comes from), ETERNALOS_SHARED, ETERNALOS_PRIVATE (the user's own 3DS files, host/mac/env.sh), DS_FILES (DS/DSi files, tests/modes-disk.sh),
 #      PRIMED_SRC (a primed Azahar user dir for the HOME-tapping tests, default $ETERNALOS_SHARED/primed), VM_BUILD_WAIT (s a caller waits for another's build, default 5400).
@@ -12,7 +13,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd); source "$HERE/host/mac/env.sh"
 SHARED=${ETERNALOS_SHARED:-$HOME/eternalos/work/shared}; REF=${REF:-origin/main}; MODE=ready; NAME=
-while [ $# -gt 0 ]; do case $1 in --check) MODE=check;; --force) MODE=force;; --private) MODE=private; NAME=${2:?--private NAME}; shift;; *) echo "unknown $1" >&2; exit 2;; esac; shift; done
+while [ $# -gt 0 ]; do case $1 in --check) MODE=check;; --force) MODE=force;; --stamp) MODE=stamp;; --private) MODE=private; NAME=${2:?--private NAME}; shift;; *) echo "unknown $1" >&2; exit 2;; esac; shift; done
 INPUTS="azahar melonds sysbridge modes games saves usbbridge ota image stage devices profiles settings-app gamescart forwarder firstboot installer third_party host/mac licences assets tests/guest tools/build-vm.sh tools/decrypt_cia.py tools/install_cias.py tools/install_app.py tools/install_applets.py tools/make_title.py tools/userdata.sh tools/screens_conf.py tools/splash_render.py"
 case "$SHARED" in "$HOME"/eternalos/work/*) ;; *) echo "ETERNALOS_SHARED must sit under ~/eternalos/work (the colima mount)" >&2; exit 2;; esac
 git -C "$HERE" fetch -q origin 2>/dev/null || true
@@ -58,6 +59,7 @@ build() {
 }
 
 case $MODE in
+  stamp) echo "$WANT $(git -C "$HERE" rev-parse "$REF") $(date +%s) stamped" > "$SHARED/stamp"; say stamped; exit 0;;
   check) fresh && { say fresh; exit 0; } || { say stale; exit 3; };;
   force) build;;
   *) fresh || build;;
