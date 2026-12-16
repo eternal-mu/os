@@ -1,7 +1,7 @@
 #!/bin/bash
 # Everything for one arch, on the builder (tools/build-vm.sh image arm64 runs this): data (test), system, boot pieces, test disk.
 #   ARCH=arm64 [STEPS="data system boot disk"] [AZAHAR_DIR=/work/azahar-$ARCH] [PRIVATE=/work/private]
-set -euo pipefail
+set -euo pipefail; export PATH=$PATH:/usr/sbin:/sbin
 export HERE=$(cd "$(dirname "$0")/.." && pwd) ARCH=${ARCH:-arm64} OUT=${OUT:-/work/out} T=${T:-/work/tmp} TMPDIR=${T:-/work/tmp}
 export AZAHAR_DIR=${AZAHAR_DIR:-/work/azahar-$ARCH} PRIVATE=${PRIVATE:-/work/private}
 STEPS=${STEPS:-"data system boot disk"}; mkdir -p "$OUT" "$T"

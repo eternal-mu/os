@@ -1,6 +1,6 @@
 # Shared helpers for the per-device boot recipes (devices/<dev>/boot/build.sh source this). Run on the Debian builder.
 # Env: HERE (repo), OUT, T (tmp), ARCH (arm64). Needs: apt (backports enabled), dpkg-deb, kmod, squashfs-tools, dosfstools, mtools.
-set -euo pipefail
+set -euo pipefail; export PATH=$PATH:/usr/sbin:/sbin
 HERE=${HERE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}; OUT=${OUT:-/work/out}; T=${T:-/work/tmp}; mkdir -p "$OUT" "$T"
 
 # kernel_fetch [suite]: unpack Debian's arm64 kernel (default trixie-backports: 7.x has rk3568-anbernic-rg-ds.dtb; trixie's 6.12 does not).
@@ -23,8 +23,8 @@ make_devpack() {
   [ -d "$extra" ] && cp -a "$extra/." "$s/"
   mkdir -p "$s/usr/lib/modules/$KVER" "$s/etc"
   # modules only: no kernel image, no device trees (those are loose files in the boot piece)
-  (cd "$K/usr/lib/modules/$KVER" && tar -cf - --exclude=./vmlinuz --exclude=./dtb --exclude=./System.map --exclude=./config .) | (cd "$s/usr/lib/modules/$KVER" && tar -xf -)
-  depmod -b "$s" -a "$KVER"
+  [ -d "$s/usr/lib/modules/$KVER/kernel" ] || (cd "$K/usr/lib/modules/$KVER" && tar -cf - --exclude=./vmlinuz --exclude=./dtb --exclude=./System.map --exclude=./config .) | (cd "$s/usr/lib/modules/$KVER" && tar -xf -)
+  ln -s usr/lib "$s/lib"; depmod -b "$s" -a "$KVER"; rm "$s/lib"
   mksquashfs "$s" "$out" -comp zstd -Xcompression-level 15 -b 256K -noappend -all-root -quiet
   find "${s:?}" -mindepth 1 -delete
 }

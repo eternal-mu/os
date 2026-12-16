@@ -1,0 +1,111 @@
+# Shared system image and per-device boot pieces (2026-12-16)
+
+One read-only **system image** for every device, one small **boot piece** per device. Decided 12-15 (Kyle) on top of
+`docs/os-base.md` (own Debian userland on the OpenABL/ROCKNIX/Armada device layer). Compatible with the A/B plan in
+`docs/ota.md` (written by the teammate; the names below are the ones it uses: `system_a/b`, `boot_a/b`, one slot flag).
+
+## What was built and proven (arm64 VM, Apple silicon, hvf)
+`tools/build-vm.sh image arm64` builds in a Debian 13 arm64 VM under qemu (no Docker, no root on the host):
+`system-arm64.img` 232.8 MiB (squashfs, zstd), boot piece `qemu-arm64`, a test disk, and boots it. Power-on to first HOME
+frame with two virtual outputs: **25.4 / 23.1 s** on the first two boots (shader cache cold), **13.5 / 13.9 / 13.6 s,
+median 13.6 s** afterwards (guest uptime 7.8 s of that; includes UEFI and GRUB; software GL, llvmpipe, 4 vCPU 4 GB).
+`tools/test-two-screens.sh` (run with `RUN=tools/run-arm64.sh`): top screen on Virtual-1, bottom on Virtual-2, top
+panel's touch disabled: PASS. The tap checks fail because the HOME state is not primed (first-run dialogs cover the
+bottom screen; the old x86 image was primed by hand and priming is still not scripted, `NOTES.md`).
+Not run: amd64 (`ARCH=amd64` is wired through the scripts, no x86 builder here), the A/B flip, the rgds and duo pieces on
+hardware.
+
+## Partition layout (GPT, names are the contract)
+| # | GPT name | Content | Size (test disk) | Written by |
+|---|---|---|---|---|
+| 1 | `esp` | FAT. Boot loader files and the **slot flag** (`eternalos/grubenv` on qemu, `eternalos/env.txt` + `boot.scr` on the RG DS). Outside both slots, one copy. | 64 MiB | installer |
+| 2 | `boot_a` | FAT image of the device's boot piece | 256 MiB | installer, then OTA |
+| 3 | `boot_b` | same, other slot | 256 MiB | OTA |
+| 4 | `system_a` | the shared system image, **raw squashfs** written at the start of the partition | image + 64 MiB (rounded to 16 MiB) | installer, then OTA |
+| 5 | `system_b` | same, other slot | same | OTA |
+| 6 | `data` | ext4 label `eternalos-data`: `/home`, `/var`, the user's 3DS files, sysbridge settings, OTA state | rest of the disk | installer; never touched by OTA |
+
+Partition numbers 1/2/3 are fixed because the boot loader scripts address the slot's boot partition by number (GRUB and
+U-Boot cannot search GPT names). Real devices: the Qualcomm/Android-style A/B of `docs/ota.md` maps `boot_a/b` to the same
+names; only the boot-loader side differs. A raw squashfs needs no resize and no mount to be written, which is what
+`docs/ota.md` wants (raw blobs streamed into the inactive slot, then sha256 read-back). One slot flag switches system and
+boot together, as `docs/ota.md` says, so a kernel/modules/firmware change and a system change can never be mismatched.
+
+## The system image (`image/build-system.sh`)
+Debian 13 (`image/packages.txt` + Azahar's runtime libraries) with sway/cage, Azahar at `/opt/azahar/usr/bin/azahar`, the
+kiosk session and the repo's `stage/overlay/` (taken by path; teammate edits it), then `image/overlay/` (fstab).
+**No kernel, no boot loader, no firmware, no device files**: `/usr/lib/modules`, `/usr/lib/firmware`,
+`/usr/lib/eternalos-gpu` and `/data` are empty mount points. Read-only: nothing writes to it at run time.
+Run time writable state: `/tmp` tmpfs; `/var` and `/home` are bind mounts of `/data/var`, `/data/home` (seeded from the
+image on first boot; later boots only add files that are missing from `/data/home`, so a changed image default does not
+overwrite the user's copy: settings migration belongs to sysbridge); `/etc` is an overlay with a tmpfs upper (changes do not
+survive a reboot; machine-id is regenerated each boot, persist it later if a service needs it).
+amd64 keeps working for the old x86 VM tests through `build.sh`; this pipeline takes `ARCH=amd64`, unrun.
+
+## What a boot piece must provide (`devices/<dev>/boot/build.sh` writes `$OUT/boot-<dev>.img`)
+A FAT image, written raw to `boot_a` and `boot_b`, holding:
+| File | What |
+|---|---|
+| kernel | `Image` (arm64, uncompressed or what the boot loader can start) |
+| `initrd.img` | built by `image/mkinitramfs.sh`: busybox + `image/initramfs/init` + only the storage/filesystem modules of that kernel (`modules.txt`) |
+| DTB | `dtb/<name>.dtb` if the loader needs one (U-Boot yes; UEFI/qemu no; OpenABL picks it from its "Device model") |
+| `devpack.sqfs` | the **device layer**: `usr/lib/modules/<ver>` (this kernel's modules, `depmod` run), `usr/lib/firmware`, optionally `usr/lib/eternalos-gpu`, and `etc/` files that appear over the image's `/etc` (the screens map from `devices/<dev>.screens.toml` via `tools/screens_conf.py`, the console symlink, GPU ICD files, `modules-load.d`) |
+| boot loader config | `extlinux/extlinux.conf` (U-Boot) or BLS entry/`grub.cfg`; kernel command line **must** carry `eternalos.slot=a|b` |
+| `eternalos-boot.conf`, `kver` | device name, boot loader, kernel version (what the OTA engine compares) |
+
+Why the modules, firmware and per-device `/etc` are in the boot piece, not in the system: one system image must run under
+different kernels (Debian 7.3.4 on the VM, ROCKNIX 7.3.5 on the RG DS, Retroid's tree on the Duo), and a module tree must match
+its kernel exactly (libmali's out-of-tree `mali_kbase.ko` makes that matter in practice).
+
+### How the initramfs finds the active slot and assembles the root (`image/initramfs/init`)
+1. The boot loader chose the slot and passes `eternalos.slot=a|b` (qemu: `grub.cfg` reads `boot_slot` from `eternalos/grubenv`; RG DS:
+   `boot.scr` reads `eternalos/env.txt`; both keep `boot_slot`, `boot_try`, `boot_ok` exactly as `docs/ota.md` "UBootEnv").
+   Retry logic is in the loader script: `boot_ok=0` costs a try, at 0 tries the other slot is taken. Marking a boot good
+   (`boot_ok=1`) is the OTA engine's `BootControl` job; **not implemented here** (it needs a writer for the env file in the
+   system, grubenv or env.txt).
+2. It loads the modules in `/etc/modules.load`, finds partitions by GPT name from `/sys/class/block/*/uevent` (`PARTNAME=`),
+   mounts `system_<slot>` (squashfs, ro) as root, `boot_<slot>` ro at `/run/eternalos/boot`, `devpack.sqfs` ro at `/run/eternalos/devpack`,
+   `data` at `/data`, binds `/data/var` and `/data/home`, binds the devpack's `modules`, `firmware`, `eternalos-gpu`, overlays
+   the devpack's `etc` over `/etc`, and `switch_root`s to systemd. It writes the slot to `/run/eternalos/slot`.
+3. Any failure prints `eternalos-init: FATAL ...` on the console and drops to a shell.
+
+### Compatibility with `docs/ota.md` (two system slots)
+- Slots are `system_a/b` plus `boot_a/b`; the engine writes the inactive pair and flips one flag. A device whose boot
+  piece did not change gets the active `boot_x` copied locally (the engine already does this).
+- `ota` needs `target(kind, slot)` = `/dev/disk/by-partlabel/{system,boot}_<slot>`; `kind: raw` fits both (squashfs and FAT image).
+- Open: the engine reads `booted()` from `/run/eternalos/slot` (written by the initramfs); `mark_successful` must write the
+  flag in the ESP (qemu grubenv: 1 KiB text block, `grub-editenv` format; RG DS: `eternalos/env.txt` plain `key=value`). Both files
+  live on the shared `esp`, which the OTA never overwrites. The ESP itself (boot loader) is updated only by the installer or a
+  separate, rare "boot loader" update.
+- Slot B is empty on the test disk (`SLOT_B=copy image/assemble-disk.sh` fills it with a copy to test a flip; flip not run).
+
+## Sizes (arm64, this build)
+| Piece | Size |
+|---|---|
+| `system-arm64.img` | 244.1 MB (232.8 MiB), 10 093 inodes |
+| `qemu-arm64` boot piece content | 139.5 MB: kernel Image 51.6, devpack 86.3 (all Debian modules), initrd 1.5 |
+| `rgds` boot piece content | 77.8 MB: kernel Image 30.5, devpack 46.4 (mali + firmware + libmali 60 MB uncompressed), initrd 0.9, DTB 0.14 |
+| `uboot-rgds.bin` | 16.7 MB (SD LBA 64..32767) |
+| Azahar (arm64, from the Mac Docker build) | 33.6 MB |
+| test disk (qcow2, slot A only, with the user's 547 MB data partition image) | 736 MB |
+OTA download per update: system (244 MB, less if delta) + boot piece only if its sha256 changed (qemu 140 MB, rgds 78 MB).
+
+## Build host (`tools/build-vm.sh`)
+Needs `qemu-system-aarch64`, `qemu-img`, `curl`, `python3`, `ssh`, `rsync` on the host. Downloads Debian 13's arm64
+genericcloud image (321 MB), boots it with cloud-init from a throwaway local HTTP seed, uses a tmpfs for big trees (builder
+disk stays about 2.6 GB). Steps (`image/build-all.sh`): `data` (test only: the user's files into `data-private.img`,
+decrypted with `tools/decrypt_cia.py`, never in the repo or in `system-*.img`), `system` (about 60 s), `boot` per device,
+`disk` (GPT + `qemu-img convert`). Inputs by env: `AZAHAR_OUT` = dir with an arm64 `azahar` and `runtime-packages.txt`
+(the Mac Docker volumes `eternalos-azahar-build`/`eternalos-ccache` of `host/mac/build.sh --azahar-only` on branch
+`eternalos-mac-setup` produce exactly that, about 12 min first time), `PRIVATE_SRC` = `fixes/ america/ game/`.
+`tools/run-arm64.sh` boots the disk (`--two-screens`, `--shot`, `--keep`, `--persist`).
+`host/mac/build.sh` (colima) builds one monolithic image; once both branches are on main its step 3 should call
+`image/build-system.sh` + the boot recipes instead. Not folded in here because that branch is not on main yet.
+
+## Per device
+| Device | Boot loader | Piece | State |
+|---|---|---|---|
+| `qemu-arm64` | UEFI + GRUB (stand-in for OpenABL/U-Boot) | Debian 7.3.4 kernel, no DTB | **built, boots to HOME** |
+| `rgds` | ROCKNIX's U-Boot from the SD (idblock LBA 64), `boot.scr` + extlinux | ROCKNIX 7.3.5 kernel + modules + libmali + DTB | built, not flashed, unverified on the device (`devices/rgds.md`) |
+| `duo` | OpenABL, BLS entries / UKI / `\EFI\BOOT\BOOTAA64.EFI` | Retroid's Linux tree + Armada patches | recipe only, all unverified (`devices/duo/boot/README.md`) |
+| `thor`, `rgdds` | OpenABL (Qualcomm; DDS can share the Duo-family piece) | not started | after the Duo |

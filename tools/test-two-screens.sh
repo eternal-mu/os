@@ -11,7 +11,7 @@ TOP=${TOP:-Virtual-1}; BOT=${BOT:-Virtual-2}; BUBBLE="130 90 510 230"; fail=0
 q() { python3 $HERE/qmp.py $R/qmp.sock "$@"; }
 shot() { python3 $HERE/guestshot.py $R/ser.sock "$S/$1.png" "$2"; }
 ok() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
-out=$($HERE/../run.sh --headless --keep --two-screens) || { echo "$out"; echo "FAIL boot to HOME"; exit 1; }
+out=$(${RUN:-$HERE/../run.sh} --headless --keep --two-screens) || { echo "$out"; echo "FAIL boot to HOME"; exit 1; }
 echo "$out" | head -1; echo "PASS boot to HOME"
 sleep 6
 shot ts-top $TOP; shot ts-bottom $BOT; shot ts-b0 $BOT

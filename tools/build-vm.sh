@@ -50,7 +50,7 @@ users:
     ssh_authorized_keys: ["$(cat "$KEY.pub")"]
 package_update: true
 packages: [mmdebstrap, squashfs-tools, rsync, dosfstools, e2fsprogs, fdisk, gdisk, mtools, python3, python3-cryptography,
-  busybox-static, kmod, qemu-utils, u-boot-tools, grub-efi-arm64-bin, grub-common, xz-utils, zstd, cpio, binutils, ca-certificates, curl, jq]
+  busybox-static, kmod, qemu-utils, u-boot-tools, mtools, grub-efi-arm64-bin, grub-common, xz-utils, zstd, cpio, binutils, ca-certificates, curl, jq]
 runcmd:
   - mkdir -p /work/tmp /work/repo /work/out
   - mount -t tmpfs -o size=6g tmpfs /work/tmp

@@ -13,7 +13,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 | Device | Role | Status |
 |---|---|---|
 | RG DS (RK3568, Mali-G52) | First real target; goal is full integration, not speed | **HOME Menu runs on both screens on ROCKNIX (microSD), 2026-12-15**: top DSI-2, bottom DSI-1, HOME in ~18.5 s from Azahar start, the test game boots (~60 fps on dialogs, ~45 in an intro scene). Vulkan only via the libmali blob (PanVK is 1.0, Azahar needs 1.1; GL fails). Virtual pad and touch reach HOME; real buttons and finger untested. `devices/rgds.md`, `docs/gpu.md` |
-| QEMU VM | Day-to-day development and the integration suite | Boots to HOME in about 19 s |
+| QEMU VM | Day-to-day development and the integration suite | x86: HOME in about 19 s; arm64 (shared image, hvf, two screens): 13.6 s median |
 | RG Vita | Test device only | Not probed |
 | Retroid Pocket Duo | Primary target | OS base researched (`docs/os-base.md`): Debian userland on the donor kernel and OpenABL boot used by Armada/ROCKNIX; stripped LineageOS is the runner-up. Needs device checks |
 | AYN Thor (SM8550), Anbernic RG DDS (Snapdragon G2 Gen 2, SM7675) | Later targets | Same Qualcomm image path as the Duo; DDS support still a ROCKNIX PR (`docs/os-base.md`) |
@@ -32,6 +32,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 | OTA updates (below) | Planned, with the settings app | |
 | Web installer (below) | Prototype: site, loader and protocol proven without a device (`installer/`, `docs/installer.md`); device run pending | |
 | OS base: Debian + donor kernel via OpenABL (Qualcomm), per-SoC image split (Rockchip RG DS separate) | Researched, device checks pending | `docs/os-base.md` |
+| Shared system image (squashfs, read-only, A/B-ready) + per-device boot pieces | **arm64 VM boots to HOME**: first boots 25.4 / 23.1 s, then 13.5 / 13.9 / 13.6 s (median 13.6 s), `system-arm64.img` 244 MB; `rgds` piece built (ROCKNIX kernel + libmali + U-Boot), not flashed; `duo` recipe only, unverified; amd64 unbuilt, tap tests need a primed HOME | `docs/image.md`, `tools/build-vm.sh`, `devices/*/boot/` |
 | DSi and DS modes | Later | Share sysbridge and the settings app |
 
 ## OTA updates

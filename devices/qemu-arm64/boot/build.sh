@@ -4,12 +4,12 @@
 # (the firmware passes one). Output: $OUT/boot-qemu-arm64.img (FAT, written to boot_a/boot_b), $OUT/esp-qemu-arm64.img (FAT, the ESP).
 set -euo pipefail
 HERE=${HERE:-$(cd "$(dirname "$0")/../../.." && pwd)}; . "$HERE/image/boot-lib.sh"
-D=$HERE/devices/qemu-arm64/boot; P=$T/boot-qemu-arm64; [ -d "$P" ] && find "${P:?}" -mindepth 1 -delete; mkdir -p "$P/piece" "$P/esp" "$P/etc"
+D=$HERE/devices/qemu-arm64/boot; P=$T/boot-qemu-arm64; [ -d "$P" ] && find "${P:?}" -mindepth 1 -delete; L=$P/layer; mkdir -p "$P/piece" "$P/esp" "$L/etc"
 kernel_fetch
 # /etc layer: screens map for this device + the serial console name the image's scripts expect (ttyS0 -> ttyAMA0)
-python3 "$HERE/tools/screens_conf.py" "$HERE/devices/qemu.screens.toml" "$P"
-mkdir -p "$P/etc/tmpfiles.d" "$P/etc/eternalos"; echo 'L /dev/ttyS0 - - - - ttyAMA0' > "$P/etc/tmpfiles.d/eternalos-console.conf"; echo qemu-arm64 > "$P/etc/eternalos/device"
-make_devpack "$P/piece/devpack.sqfs" "$P"
+python3 "$HERE/tools/screens_conf.py" "$HERE/devices/qemu.screens.toml" "$L"
+mkdir -p "$L/etc/tmpfiles.d" "$L/etc/eternalos"; echo "L+ /dev/ttyS0 - - - - ttyAMA0" > "$L/etc/tmpfiles.d/eternalos-console.conf"; echo qemu-arm64 > "$L/etc/eternalos/device"
+make_devpack "$P/piece/devpack.sqfs" "$L"
 "$HERE/image/mkinitramfs.sh" "$K" "$KVER" "$D/modules.txt" "$P/piece/initrd.img"
 cp "$K/usr/lib/modules/$KVER/vmlinuz" "$P/piece/Image"; echo "$KVER" > "$P/piece/kver"
 cp "$D/eternalos-boot.conf" "$P/piece/"

@@ -3,7 +3,7 @@
 #   image/mkinitramfs.sh <kernel root (has usr/lib/modules/<ver>)> <kver> <modules.txt (module names, one per line)> <out initrd>
 # Needs busybox-static, kmod, cpio, zstd. Modules are written uncompressed; the order is dependency order (modprobe --show-depends).
 set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd); K=$1; KVER=$2; LIST=$3; OUTF=$4
+export PATH=$PATH:/usr/sbin:/sbin; HERE=$(cd "$(dirname "$0")" && pwd); K=$1; KVER=$2; LIST=$3; OUTF=$4
 t=$(mktemp -d); trap 'find "${t:?}" -mindepth 1 -delete; rmdir "$t"' EXIT
 mkdir -p "$t"/{bin,sbin,etc,proc,sys,dev,run,newroot,lib/modules}
 cp /usr/bin/busybox "$t/bin/busybox"; cp "$HERE/initramfs/init" "$t/init"; chmod 755 "$t/init"
@@ -11,7 +11,7 @@ cp /usr/bin/busybox "$t/bin/busybox"; cp "$HERE/initramfs/init" "$t/init"; chmod
 [ -f "$K/lib/modules/$KVER/modules.dep" ] || depmod -b "$K" -a "$KVER"
 : > "$t/etc/modules.load"
 grep -v -E '^(#|$)' "$LIST" | while read -r m; do
-  /sbin/modprobe -d "$K" -S "$KVER" --show-depends "$m" 2>/dev/null | sed -n 's/^insmod //p'
+  modprobe -d "$K" -S "$KVER" --show-depends "$m" 2>/dev/null | sed -n 's/^insmod //p' || true
 done | awk '!s[$0]++' | while read -r p; do
   n=$(basename "${p%.xz}"); n=${n%.zst}; cp "$p" "$t/lib/modules/$(basename "$p")"
   case $p in *.xz) xz -d -f "$t/lib/modules/$(basename "$p")";; *.zst) zstd -d -q --rm -f "$t/lib/modules/$(basename "$p")";; esac

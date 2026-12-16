@@ -72,3 +72,22 @@ Device runs ROCKNIX 20261201 (kernel 7.3.5, mainline-based) from the microSD; An
 5. Two Azahars at once (3.0 GB RAM, about 0.9 GB each) trigger the OOM killer; kill by PID before relaunching.
 6. Switching GPU userspace: `gpudriver panfrost|libmali` then reboot (it swaps kernel modules and masks the other Vulkan ICD). Left on `libmali`, the ROCKNIX default. PanVK needs `PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1`.
 7. Audio: master volume set to 0 at the start (`amixer sset Master 0`); the screens were blanked at the end.
+
+## microSD boot piece next to ROCKNIX (built 2026-12-16, `eternalos-shared-image`; NOT flashed, nothing here ran on the device)
+`devices/rgds/boot/build.sh` (run through `tools/build-vm.sh image arm64`, `DEVICES=rgds STEPS=boot`) takes ROCKNIX 20261201's RK3566 **Specific**
+image (the one listing "Anbernic Rg Ds") and produces `boot-rgds.img`, `esp-rgds.img` and `uboot-rgds.bin` (16.7 MB, SD LBA 64..32767: Rockchip
+idbloader at LBA 64, U-Boot proper `u-boot.itb` at LBA 16384). Why ROCKNIX's kernel and not Debian's 7.3.4 (which does have the DTB): libmali
+is the only working Vulkan here (`docs/gpu.md`) and needs ROCKNIX's out-of-tree `mali_kbase.ko` (`usr/lib/kernel-overlays/base/lib/modules/7.3.5/mali-bifrost`),
+built for ROCKNIX's 7.3.5. The devpack carries that module, `arm/mali/*` firmware and `libmali.so.1` + `libMaliVulkan.so.1` (g29p1) with an ICD file and
+`LD_LIBRARY_PATH` drop-in for the kiosk session. **Licences:** kernel GPL-2.0, U-Boot GPL-2.0+, ROCKNIX distribution GPL-2.0 (its README adds NonCommercial/ShareAlike
+wording: check before redistributing), idbloader contains Rockchip's rkbin DDR blob, libmali is Arm proprietary (EULA `LES-PRE-20769`): never put it in a
+public download; fetch it from ROCKNIX at install time on the user's machine.
+
+Putting it on a card next to ROCKNIX (the stock U-Boot in eMMC boots the SD when LBA 64 holds the idblock magic, Q3 above; Android stays on eMMC):
+1. Two options: (a) own card: GPT per `docs/image.md` (`esp` 64 MiB at 16 MiB or later because the loader occupies LBA 64..32767, `boot_a`, `boot_b`, `system_a`, `system_b`, `data`),
+   `dd if=uboot-rgds.bin of=/dev/sdX bs=512 seek=64 conv=notrunc`, then the images into the partitions with `dd`; (b) the same card as ROCKNIX: ROCKNIX already has the
+   loader at LBA 64 and partitions 1 (`ROCKNIX`, 2 GiB, LBA 32768) and 2 (`STORAGE`); shrink/skip `STORAGE`, add our 5 partitions after it. ROCKNIX's `extlinux/extlinux.conf`
+   would then boot first, so ours must be selected by editing which one U-Boot finds first (its `boot_targets` order and `-bootable` partition flags) **(not tested)**.
+2. Install our `boot.scr` where U-Boot's `distro_bootcmd` looks first (partition 1 of our card, `bootable` flag), which then chooses `boot_a`/`boot_b` by `eternalos/env.txt`.
+3. Unverified until a card boots: `env import`/`fatwrite`/`sysboot` in ROCKNIX's U-Boot; `${boot_slot}` expansion in extlinux `APPEND`; whether ROCKNIX's kernel builds
+   squashfs/overlay/vfat/ext4 in (the initramfs found no module to load: `initrd 888K: 0 modules`); the screens map match by I2C path (`eternalos-inputs` still matches by name).

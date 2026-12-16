@@ -1,0 +1,10 @@
+# storage and filesystem modules the initramfs needs IF ROCKNIX's kernel does not build them in (unverified; names missing from the tree are skipped)
+dw_mmc_rockchip
+mmc_block
+loop
+squashfs
+vfat
+nls_cp437
+nls_ascii
+ext4
+overlay

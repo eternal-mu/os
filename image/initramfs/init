@@ -23,12 +23,12 @@ mount -t squashfs -o ro,loop /run/eternalos/boot/devpack.sqfs /run/eternalos/dev
 mount -t ext4 "$DATA" /newroot/data || die "cannot mount data $DATA"
 # /var persists on data (seeded once from the image); /home persists on data (files missing there are added from the image, never overwritten)
 [ -d /newroot/data/var ] || { mkdir -p /newroot/data/var; cp -a /newroot/var/. /newroot/data/var/; }
-mkdir -p /newroot/data/home; cp -an /newroot/home/. /newroot/data/home/ 2>/dev/null
+mkdir -p /newroot/data/home
+(cd /newroot/home && find . | while read -r p; do [ -e "/newroot/data/home/$p" ] || [ -L "/newroot/data/home/$p" ] || cp -a "$p" "/newroot/data/home/$p"; done)
 mount --bind /newroot/data/var /newroot/var; mount --bind /newroot/data/home /newroot/home
 # device layer: modules and firmware of this device's kernel, and its /etc files (screens map, console link) over the image's /etc
 D=/run/eternalos/devpack
-[ -d $D/usr/lib/modules ]  && mount --bind $D/usr/lib/modules  /newroot/usr/lib/modules
-[ -d $D/usr/lib/firmware ] && mount --bind $D/usr/lib/firmware /newroot/usr/lib/firmware
+for d in modules firmware eternalos-gpu; do [ -d $D/usr/lib/$d ] && [ -d /newroot/usr/lib/$d ] && mount --bind $D/usr/lib/$d /newroot/usr/lib/$d; done
 mkdir -p /run/etc-up /run/etc-work
 mount -t overlay overlay -o "lowerdir=$D/etc:/newroot/etc,upperdir=/run/etc-up,workdir=/run/etc-work" /newroot/etc || die "etc overlay"
 echo "$SLOT" > /run/eternalos/slot
