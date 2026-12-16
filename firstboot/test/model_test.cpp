@@ -17,18 +17,16 @@ struct Fake : Backend {
     std::vector<Net> scan() override { return wifiOn ? nets : std::vector<Net>{}; }
     std::string connect(const Net&, const std::string& pw) override { password = pw; return connectErr; }
     std::string detectZone() override { return detect; }
-    Files files() override { Files f; f.ready = ready; f.storage = storage; f.start = startHomes; f.startDefault = startDefault; f.items = {{"3ds.home", "3ds", "HOME Menu data", true, ready}, {"3ds.keys", "3ds", "Console keys", true, ready}, {"ds.files", "ds", "DS BIOS and firmware", false, false}}; return f; }
+    Files files() override { Files f; f.ready = ready; f.storage = storage; f.items = {{"3ds.home", "3ds", "HOME Menu data", true, ready}, {"3ds.keys", "3ds", "Console keys", true, ready}, {"ds.files", "ds", "DS BIOS and firmware", false, false}}; return f; }
     bool installed() override { return isInstalled; }
     bool startInstall() override { ++startCalls; return true; }
     InstallState install() override { return inst; }
-    std::string complete(const std::string& l, const std::string& z, const std::string& st) override { completedLang = l; completedZone = z; completedStart = st; return completeErr; }
-    std::string completedStart; std::vector<HomeOpt> startHomes; std::string startDefault;
+    std::string complete(const std::string& l, const std::string& z) override { completedLang = l; completedZone = z; return completeErr; }
     std::string setCrashReports(const std::string& c) override { crashChoice = c; return crashErr; }
     std::string crashChoice, crashErr;
     void powerOff() override { powered = true; }
 };
 
-static const Button& bt(const View& v, size_t i) { static const Button none; return i < v.btns.size() ? v.btns[i] : none; }   // a missing button reads as blank, so a red run fails on assertions
 static void walkTo(Wizard& w, const char* id) { for (int i = 0; i < 20 && w.screen() != id; ++i) w.key(Key::B); }
 
 int main() {
@@ -123,40 +121,6 @@ int main() {
         x.key(Key::Down); x.key(Key::Down); x.key(Key::Down); x.key(Key::A); CHECK(x.modalOpen()); CHECK(g.completedLang.empty());
         Fake h; Wizard y(h, Mode::Missing); CHECK(y.view().title == "System files missing");   // mounted: the normal screen
         auto how = Wizard::howtoFor(2); CHECK(how.size() == 5); CHECK(how[2].find("ETERNALOS") != std::string::npos); CHECK(how[4].find("system/3ds") != std::string::npos);
-    }
-    { // "Start in": several enabled homes ask; the first is preselected; the choice is saved with complete(); nothing is saved before Next
-        Fake f; f.ready = true; f.startHomes = {{"3ds", "3DS"}, {"ds", "DS"}, {"dsi", "DSi"}}; f.startDefault = "3ds";
-        Wizard w(f, Mode::Wizard); w.key(Key::A); w.key(Key::X); w.key(Key::X); w.key(Key::X); w.key(Key::X); CHECK(w.screen() == "files");
-        w.key(Key::Down); w.key(Key::Down); w.key(Key::Down); w.key(Key::A);
-        CHECK(w.screen() == "start"); CHECK(w.view().step == 4); CHECK(f.completedLang.empty() && f.startCalls == 0);
-        auto v = w.view(); CHECK(v.btns.size() == 3); CHECK(bt(v, 0).text == "3DS" && bt(v, 1).text == "DS" && bt(v, 2).text == "DSi");
-        CHECK(v.focus == 0 && bt(v, 0).chosen && !bt(v, 1).chosen);
-        w.key(Key::Down); w.key(Key::A); CHECK(bt(w.view(), 1).chosen && !bt(w.view(), 0).chosen); CHECK(f.completedLang.empty());
-        w.key(Key::X); CHECK(f.completedStart == "ds"); CHECK(w.screen() == "setup"); CHECK(f.startCalls == 1);
-        f.inst = {false, 100, "Done", "done", ""}; w.tick(); CHECK(w.screen() == "done"); CHECK(w.view().body.find("Starts in DS") != std::string::npos);
-    }
-    { // Next on the preselected home is an answer; the default may be a later home (3DS files not added); Back leaves without saving
-        Fake f; f.ready = true; f.startHomes = {{"ds", "DS"}, {"dsi", "DSi"}}; f.startDefault = "ds"; f.isInstalled = true;
-        Wizard w(f, Mode::Wizard); w.key(Key::A); w.key(Key::X); w.key(Key::X); w.key(Key::X); w.key(Key::X);
-        w.key(Key::Down); w.key(Key::Down); w.key(Key::Down); w.key(Key::A); CHECK(w.screen() == "start"); CHECK(w.view().btns.size() == 2);
-        CHECK(bt(w.view(), 0).text == "DS" && bt(w.view(), 0).chosen);
-        w.key(Key::B); CHECK(w.screen() == "files"); CHECK(f.completedLang.empty());
-        w.key(Key::A); CHECK(w.screen() == "start"); w.key(Key::X); CHECK(f.completedStart == "ds"); CHECK(w.screen() == "done");
-    }
-    { // one enabled home: no question, that home is saved and named on the done screen
-        Fake f; f.ready = true; f.isInstalled = true; f.startHomes = {{"dsi", "DSi"}}; f.startDefault = "dsi";
-        Wizard w(f, Mode::Wizard); w.key(Key::A); w.key(Key::X); w.key(Key::X); w.key(Key::X); w.key(Key::X);
-        w.key(Key::Down); w.key(Key::Down); w.key(Key::Down); w.key(Key::A);
-        CHECK(w.screen() != "start"); CHECK(f.completedStart == "dsi"); CHECK(w.view().body.find("Starts in DSi") != std::string::npos);
-    }
-    { // a refused save keeps the user on the question
-        Fake f; f.ready = true; f.completeErr = "bad_value"; f.startHomes = {{"ds", "DS"}, {"dsi", "DSi"}}; f.startDefault = "ds";
-        Wizard w(f, Mode::Wizard); w.key(Key::A); w.key(Key::X); w.key(Key::X); w.key(Key::X); w.key(Key::X);
-        w.key(Key::Down); w.key(Key::Down); w.key(Key::Down); w.key(Key::A); w.key(Key::X); CHECK(w.screen() == "start"); CHECK(w.modalOpen());
-    }
-    { // nothing offered by the backend: the old flow, nothing sent
-        Fake f; f.ready = true; Wizard w(f, Mode::Wizard); w.key(Key::A); w.key(Key::X); w.key(Key::X); w.key(Key::X); w.key(Key::X);
-        w.key(Key::Down); w.key(Key::Down); w.key(Key::Down); w.key(Key::A); CHECK(w.screen() == "setup"); CHECK(f.completedStart.empty());
     }
     std::printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

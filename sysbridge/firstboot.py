@@ -183,16 +183,8 @@ def scan(roots, modes=None):
     ok = {i["id"]: i["found"] for i in items}
     three = [r for r, i in (("home", "3ds.home"), ("keys", "3ds.keys")) if not ok[i]]
     hs = homes.status(modes, roots, three)
-    return {"ready": homes.ready(hs, modes), "items": items, "homes": hs, "start": start_choices(hs),
+    return {"ready": homes.ready(hs, modes), "items": items, "homes": hs,
             "modes": {h["id"]: {"ok": h["enabled"], "missing": h["missing"]} for h in hs}}
-
-
-# ---- which home starts ----
-def start_choices(hs):
-    """The "Start in" step's question (docs/firstboot.md) from `homes.status` rows: the enabled homes in modes.json order (a disabled home is never
-    offered), the first one preselected, `ask` False when there is nothing to choose between. One source for the wizard and for complete()'s check."""
-    homes_ = [{"id": h["id"], "label": h["label"]} for h in hs if h.get("enabled")]
-    return {"homes": homes_, "preselect": homes_[0]["id"] if homes_ else None, "ask": len(homes_) > 1}
 
 
 # ---- which screen ----
@@ -378,9 +370,6 @@ class FirstBoot:
         r = scan(self.roots)
         return {"ready": r["ready"], "homes": r["homes"]}
 
-    def start_choices(self):
-        return start_choices(self.homes()["homes"])
-
     def detect(self):
         return detect_zone()
 
@@ -401,7 +390,7 @@ class FirstBoot:
         return {"phase": phase(bool(d.get("done")), app is not None, sc["ready"], sc["modes"]["3ds"]["ok"]), "done": bool(d.get("done")), "installed": app is not None,
                 "home_app": app, "ready": sc["ready"], "storage": sc["storage"], "language_pending": d.get("language_pending") is not None, "progress": self.progress, "install": self.result}
 
-    def complete(self, language=None, zone=None, start=None):
+    def complete(self, language=None, zone=None):
         lang = None
         if language is not None:
             lang = next((l["id"] for l in LANGUAGES if l["name"] == language), None)
@@ -409,14 +398,10 @@ class FirstBoot:
                 raise ValueError("bad_value")
         if zone is not None and not zone_ok(zone):
             raise ValueError("bad_value")
-        if start is not None and start not in [h["id"] for h in self.start_choices()["homes"]]:
-            raise ValueError("bad_value")  # an unknown or disabled home: nothing is written
         if zone is not None and self.store is not None:
             self.store.set("time.zone", zone)
             if self.on_zone:
                 self.on_zone(zone)
-        if start is not None and self.store is not None:
-            self.store.set("session.mode", start)  # the same value the settings apps' System row edits
         d = self._load()
         d["done"] = True
         if lang is not None:
