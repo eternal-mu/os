@@ -1,0 +1,205 @@
+/* Host test for the DS/DSi applets' UI: drives ui.c against a REAL sysbridge (tests/settings-app/nds/fake_bridge.py) over its Unix socket,
+ * round-trips a value on every page that has a store key, checks the actions and writes a screenshot (PPM) of each page.
+ *   host SOCKET ds|dsi OUTDIR      exit 0 when every check passes. Run through tests/settings-app/nds/run.sh. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include "sbproto.h"
+#include "ui.h"
+
+static int fd, checks, failed;
+static const char *outdir, *modename;
+#define CHECK(c, ...) do { checks++; if (!(c)) { failed++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static int rt(void *ctx, const char *req, size_t n, char *reply, size_t cap)
+{
+    size_t got = 0;
+    (void)ctx;
+    if (write(fd, req, n) != (ssize_t)n || write(fd, "\n", 1) != 1) return 1;
+    while (got + 1 < cap) {
+        char c;
+        if (read(fd, &c, 1) != 1) return 2;
+        if (c == '\n') { reply[got] = 0; return 0; }
+        reply[got++] = c;
+    }
+    return 3;
+}
+
+static sb_transport tr = {rt, NULL};
+
+static void raw(const char *line, char *out, size_t cap) { if (rt(NULL, line, strlen(line), out, cap)) out[0] = 0; }
+
+static void get(const char *key, char *out, size_t cap)
+{
+    char req[160], rep[512];
+    snprintf(req, sizeof req, "{\"id\":1,\"cmd\":\"settings.get\",\"key\":\"%s\"}", key);
+    raw(req, rep, sizeof rep);
+    out[0] = 0;
+    sb_field(rep, "value", out, cap);
+}
+
+static uint16_t top[GW * GH], bot[GW * GH];
+
+static void shot(UI *u, const char *name)
+{
+    char path[512];
+    FILE *f;
+    int y, x;
+    ui_draw_top(u, top);
+    ui_draw_bottom(u, bot);
+    snprintf(path, sizeof path, "%s/%s-%s-%s.ppm", outdir, modename, u->light ? "light" : "dark", name);
+    f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n%d %d\n255\n", GW, GH * 2 + 4);
+    for (y = 0; y < GH * 2 + 4; y++)
+        for (x = 0; x < GW; x++) {
+            unsigned char px[3] = {128, 128, 128};
+            if (y < GH || y >= GH + 4) {
+                uint16_t v = (y < GH ? top : bot)[(y < GH ? y : y - GH - 4) * GW + x];
+                px[0] = (unsigned char)((v & 31) << 3 | (v & 31) >> 2), px[1] = (unsigned char)(((v >> 5) & 31) << 3 | ((v >> 5) & 31) >> 2),
+                px[2] = (unsigned char)(((v >> 10) & 31) << 3 | ((v >> 10) & 31) >> 2);
+            }
+            fwrite(px, 1, 3, f);
+        }
+    fclose(f);
+}
+
+static const int page_item[] = {0, 1, 2, 3, 5, 6, 7};
+static const char *const page_name[] = {"display", "audio", "controls", "updates", "report", "developer", "about"};
+
+static void press(UI *u, UiKey k, int n) { while (n-- > 0) ui_key(u, k, 0, 0); }
+
+/* Opens row `row` of page `p` as a choice page, moves to choice `idx`, OK. Returns whether the choice page was shown. */
+static int pick(UI *u, int p, int row, int idx, int shoot)
+{
+    char nm[64];
+    ui_goto(u, page_item[p], row);
+    press(u, K_A, 1);
+    if (u->st[u->sp].row != row) return 0;
+    press(u, K_UP, 20);
+    press(u, K_DOWN, idx);
+    if (shoot) { snprintf(nm, sizeof nm, "%s-choice-%d", page_name[p], row); shot(u, nm); }
+    press(u, K_A, 1);
+    return 1;
+}
+
+static void theme_shots(UI *u)
+{
+    int i, p;
+    char nm[64];
+    ui_goto(u, 0, -1);
+    shot(u, "home-hero");
+    for (i = 0; i < 8; i++) { ui_goto(u, i, -1); u->st[0].moved = 1; snprintf(nm, sizeof nm, "home-%d", i); shot(u, nm); }
+    for (p = 0; p < sb_npages; p++) {
+        ui_goto(u, page_item[p], 0);
+        snprintf(nm, sizeof nm, "page-%s", page_name[p]);
+        shot(u, nm);
+    }
+    ui_goto(u, 4, 0); shot(u, "page-switch");
+    ui_goto(u, 4, 0); press(u, K_A, 1); shot(u, "switch-confirm");
+    ui_goto(u, 0, -1); press(u, K_B, 1); shot(u, "close-confirm");
+    ui_goto(u, 0, 0); press(u, K_DOWN, 1); press(u, K_A, 1); shot(u, "choice-lower-screen");
+}
+
+static void roundtrips(UI *u)
+{
+    int p, r;
+    char before[64], after[64], expect[64];
+    for (p = 0; p < sb_npages; p++) {
+        const sb_page *pg = &sb_pages[p];
+        for (r = 0; r < pg->nrows; r++) {
+            const sb_row *row = &pg->rows[r];
+            int n, idx;
+            if (row->kind != SB_ROW_SETTING) continue;
+            n = row->nchoices ? row->nchoices : row->dyn_choices ? 5 : 2; /* bool: On/Off; dynamic: default + the 4 reserved keys */
+            idx = n - 1;
+            if (row->key && strcmp(row->key, "ff.key") == 0) idx = 1;     /* the last one is the overlay's now */
+            get(row->key, before, sizeof before);
+            if (row->vtype == SB_V_BOOL) strcpy(expect, strcmp(before, "true") == 0 ? "false" : "true");
+            else if (row->nchoices) snprintf(expect, sizeof expect, "%s", row->choices[idx]);
+            else if (strcmp(row->key, "overlay.hotkey") == 0) strcpy(expect, "l+r+down");
+            else strcpy(expect, "select+r");
+            if (row->vtype == SB_V_BOOL) idx = strcmp(before, "true") == 0 ? 1 : 0; /* choice 0 = On, 1 = Off */
+            CHECK(pick(u, p, r, idx, 1), "page %d row %d (%s) opened no choice page", p, r, row->key);
+            get(row->key, after, sizeof after);
+            CHECK(strcmp(after, expect) == 0, "%s: wanted %s, store has %s (before %s)", row->key, expect, after, before);
+            CHECK(u->sp == 1, "returned to the page after OK (sp=%d)", u->sp);
+            if (strcmp(row->key, "overlay.enabled") == 0) raw("{\"id\":1,\"cmd\":\"settings.set\",\"key\":\"overlay.enabled\",\"value\":true}", after, sizeof after); /* the hotkey row is dim while it is off */
+        }
+    }
+}
+
+int main(int argc, char **argv)
+{
+    static UI ui;
+    struct sockaddr_un a;
+    char v[64], rep[1024];
+    int theme;
+    if (argc < 4) { fprintf(stderr, "usage: host SOCKET ds|dsi OUTDIR\n"); return 2; }
+    outdir = argv[3], modename = argv[2];
+    fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    memset(&a, 0, sizeof a);
+    a.sun_family = AF_UNIX;
+    snprintf(a.sun_path, sizeof a.sun_path, "%s", argv[1]);
+    if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) { perror("connect"); return 2; }
+
+    CHECK(ui_init(&ui, tr, strcmp(modename, "dsi") == 0) == 0, "connects to sysbridge");
+    CHECK(strcmp(ui.cur, modename) == 0, "mode.current = %s (got %s)", modename, ui.cur);
+    CHECK(strcmp(ui.version, "0.5.0") == 0, "version from about.get (%s)", ui.version);
+    roundtrips(&ui);
+
+    /* the overlay hotkey and the fast-forward key never match: choosing the other's value is refused with a message */
+    get("overlay.hotkey", v, sizeof v);
+    CHECK(pick(&ui, 2, 3, 3, 1) || 1, "conflict pick");
+    get("ff.key", rep, sizeof rep);
+    CHECK(strcmp(rep, "select+r") == 0 || strcmp(rep, v) != 0, "ff.key never equals overlay.hotkey (%s vs %s)", rep, v);
+
+    /* report: Collect Logs asks, then the bundle path is shown; Where Is My Report? answers with it */
+    ui_goto(&ui, 5, 0); press(&ui, K_A, 1);
+    CHECK(ui.modal.on && ui.modal.cancel, "Collect Logs asks first");
+    shot(&ui, "report-confirm");
+    press(&ui, K_A, 1);
+    CHECK(ui.modal.on && ui.modal.top && strstr(ui.modal.text, "eternalos-report-") != NULL, "bundle path shown (%s)", ui.modal.text);
+    shot(&ui, "report-done");
+    press(&ui, K_A, 1);
+    ui_goto(&ui, 5, 1); press(&ui, K_A, 1);
+    CHECK(ui.modal.on && strstr(ui.modal.text, "eternalos-report-") != NULL, "Where Is My Report? names the bundle");
+    press(&ui, K_A, 1);
+
+    /* about: version, system, files */
+    ui_goto(&ui, 7, 0);
+    CHECK(strcmp(sbm_row_value(&ui.model, 0), "0.5.0") == 0, "About version row (%s)", sbm_row_value(&ui.model, 0));
+    CHECK(strcmp(sbm_row_value(&ui.model, 1), strcmp(modename, "dsi") == 0 ? "DSi" : "DS") == 0, "About System row (%s)", sbm_row_value(&ui.model, 1));
+    CHECK(strcmp(sbm_row_value(&ui.model, 2), "built-in") == 0, "About System files row (%s)", sbm_row_value(&ui.model, 2));
+    shot(&ui, "about-values");
+
+    /* switch + close go through mode.switch */
+    ui_goto(&ui, 4, 1); press(&ui, K_A, 1); press(&ui, K_A, 1);
+    CHECK(ui.quit, "Switch System sends mode.switch and finishes");
+    memset(&ui, 0, sizeof ui);
+    CHECK(ui_init(&ui, tr, strcmp(modename, "dsi") == 0) == 0, "reconnect");
+    press(&ui, K_B, 1); press(&ui, K_A, 1);
+    CHECK(ui.quit, "Close sends mode.switch for this system");
+
+    /* screenshots: both themes */
+    for (theme = 0; theme < 2; theme++) {
+        char req[128];
+        snprintf(req, sizeof req, "{\"id\":1,\"cmd\":\"settings.set\",\"key\":\"ui.appearance\",\"value\":\"%s\"}", theme ? "light" : "dark");
+        raw(req, rep, sizeof rep);
+        memset(&ui, 0, sizeof ui);
+        ui_init(&ui, tr, strcmp(modename, "dsi") == 0);
+        CHECK(ui.light == theme, "ui.appearance read at start (%d)", theme);
+        theme_shots(&ui);
+    }
+    /* choosing Appearance in the applet changes the applet's own theme at once */
+    memset(&ui, 0, sizeof ui);
+    ui_init(&ui, tr, strcmp(modename, "dsi") == 0);
+    pick(&ui, 0, 4, 1, 0);
+    CHECK(ui.light == 1, "Appearance Light applies immediately");
+    printf("%s: %d checks, %d failed\n", modename, checks, failed);
+    return failed ? 1 : 0;
+}

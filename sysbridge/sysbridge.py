@@ -27,9 +27,18 @@ import extras  # noqa: E402
 import report  # noqa: E402
 import overlay  # noqa: E402
 import firstboot as firstboot_mod  # noqa: E402
-from schema import ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
+from schema import MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
 
 API = 1  # socket protocol version; bump only on breaking changes. Additive commands/fields do not bump it.
+
+
+def run_mode_switch(mode, game=None):
+    """Start `eternalos-mode <mode> [--game FILE]` detached (a switch takes seconds and stops the app that asked for it)."""
+    import subprocess
+    argv = ["eternalos-mode", mode] + (["--game", game] if game else [])
+    if os.geteuid() == 0:   # the session user owns the mode state (/run/eternalos, /storage/eternalos), the same as at session start
+        argv = ["runuser", "-u", "kiosk", "--"] + argv
+    subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 class Bridge:
@@ -37,7 +46,10 @@ class Bridge:
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
-                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, screenshot=None, firstboot=None, sleeper=None):
+                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, screenshot=None, firstboot=None, sleeper=None,
+                 mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None):
+        self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
+        self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
@@ -106,6 +118,43 @@ class Bridge:
             fb.reset()
             return {}
         raise ValueError("unknown_cmd")
+
+    def _running_mode(self):
+        try:
+            cur = open(self.mode_file).read().strip()
+        except OSError:
+            cur = ""
+        return cur if cur in MODES else self.store.get("session.mode")
+
+    def _probe_files(self):
+        """Roles only, never paths: "yours" when every system file the running DS/DSi mode needs is on the card, else "built-in"."""
+        mode = self._running_mode()
+        try:
+            with open("/opt/eternalos/modes/modes.json") as f:
+                m = json.load(f)
+            need = (m["modes"].get(mode) or {}).get("files") or {}
+            base = m.get("storage", "/storage") + "/eternalos/system/"
+            return "yours" if need and all(os.path.exists(base + p) for p in need.values()) else "built-in"
+        except (OSError, ValueError):
+            return "built-in"
+
+    def _check_hotkeys(self, key, v):
+        """The overlay hotkey and the fast-forward key are two different reserved keys ("default" resolves per device, so it never clashes)."""
+        other = {"overlay.hotkey": "ff.key", "ff.key": "overlay.hotkey"}.get(key)
+        if key in ("overlay.hotkey", "ff.key") and v != "default" and v not in self.reserved_keys():
+            raise ValueError("bad_value")
+        if other and v != "default" and v == self.store.get(other):
+            raise ValueError("bad_value")
+
+    @staticmethod
+    def _check_user(key, v):
+        if key == "user.nickname" and (not isinstance(v, str) or len(v) > 10):
+            raise ValueError("bad_value")
+        if key == "user.birthday":
+            import re
+            m = re.fullmatch(r"(\d{1,2})-(\d{1,2})", v) if isinstance(v, str) else None
+            if not m or not (1 <= int(m[1]) <= 12 and 1 <= int(m[2]) <= 31):
+                raise ValueError("bad_value")
 
     def reserved_keys(self):
         return list(self.profile.get("reserved_keys") or [])
@@ -197,19 +246,39 @@ class Bridge:
                 return self.schema()
             if cmd == "overlay.rows":  # the quick overlay's rows, built from the schema (sysbridge/overlay.py)
                 return {"rows": overlay.rows(self.schema()), "reserved_keys": self.reserved_keys()}
-            if cmd.startswith("report.") and cmd != "report.collect":
+            if cmd.startswith("report.") and cmd not in ("report.collect", "report.last"):
                 return self.report_cmd(cmd, req)
             if cmd == "report.collect":
                 return self.collect_report()
             if cmd == "about.get":
                 return {"version": self.release.get("version", "dev"), "build": self.release.get("build", 0),
-                        "device": self.profile.get("name"), "api": API}
+                        "device": self.profile.get("name"), "api": API, "files": self.files_probe(),
+                        "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi"}[self._running_mode()]}
             if cmd == "about.licences":
                 return {"licences": extras.LICENCES, "text": "\n".join(
                     "%s - %s%s" % (e["name"], e["licence"], " (" + e["note"] + ")" if e.get("note") else "") for e in extras.LICENCES)}
-            if cmd == "settings.set":
-                if req["key"] == "overlay.hotkey" and req["value"] != "default" and req["value"] not in self.reserved_keys():
+            if cmd == "mode.current":  # the running system (what eternalos-mode wrote to /run/eternalos/mode), else the stored last-used one
+                return {"mode": self._running_mode(), "modes": list(MODES)}
+            if cmd == "applet.open":  # the running DS/DSi mode's settings applet, direct-booted as the cart (docs/ds-dsi-applets.md 1)
+                mode = self._running_mode()
+                game = os.path.join(self.applet_dir, "eternalos-settings-%s.nds" % mode)
+                if mode not in ("ds", "dsi") or not os.path.isfile(game):
                     raise ValueError("bad_value")
+                self.mode_runner(mode, game=game)
+                return {}
+            if cmd == "report.last":  # the newest collected bundle ("" when none): the applets' "Where is my report?"
+                d = self.report["dir"]
+                names = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else []) if n.startswith("eternalos-report-") and n.endswith(".tar.gz"))
+                return {"path": os.path.join(d, names[-1]) if names else ""}
+            if cmd == "mode.switch":  # {mode}: the session stops the running emulator, writes the next config and starts the new one
+                if req.get("mode") not in MODES:
+                    raise ValueError("bad_value")
+                self.store.set("session.mode", req["mode"])
+                self.mode_runner(req["mode"])
+                return {}
+            if cmd == "settings.set":
+                self._check_user(req["key"], req["value"])
+                self._check_hotkeys(req["key"], req["value"])
                 self.store.set(req["key"], req["value"])
                 self._apply(req["key"], req["value"])
                 return {}
@@ -343,7 +412,7 @@ def main():
     release = extras.read_version(a.ota)
     home = "/home/kiosk/.local/share/azahar-emu"
     report_src = {"dir": os.path.join(os.path.dirname(a.state), "reports"), "units": ["sysbridge", "kiosk"],
-              "files": [(home + "/log/azahar_log.txt", "azahar_log.txt"), (home + "/log/azahar_log.txt.old", "azahar_log.old.txt")]}
+              "files": extras.report_files(home)}
     sup = Supervisor(timeout=a.watchdog)
     au = prof.get("audio") or {}
     mixer, store = Mixer(au.get("backend", "none"), card=(au.get("mixer") or {}).get("card", "0"), control=(au.get("mixer") or {}).get("control", "Master")), Store(a.state)
@@ -352,8 +421,7 @@ def main():
     cfg = report.read_config((prof.get("report") or {}).get("config", "/etc/eternalos/report.json"))
     reports = report.Reports(
         store, prof, release, os.path.join(os.path.dirname(a.state), "reports"), units=["sysbridge", "kiosk"],
-        files=[(home + "/log/azahar_log.txt", "azahar_log.txt"), (home + "/log/azahar_log.txt.old", "azahar_log.old.txt"),
-               ("/home/kiosk/.config/melonDS/melonDS.log", "melonds_log.txt")],
+        files=extras.report_files(home),
         journal=lambda u, n: extras.journal(u, lines=n), grab=report.grim_grab,
         outputs=report.load_screens((prof.get("dev") or {}).get("devices_dir", "/opt/eternalos/devices"), prof),
         names=lambda: report.games_names(games), ssids=report.wifi_names, mode=report.read_mode,

@@ -19,7 +19,9 @@ typedef struct {
 
 static inline void eternalos_mbx_init(eternalos_mailbox *m) {
     memset(m, 0, sizeof *m);
-    m->version = 1, m->req_cap = ETERNALOS_MBX_REQ_CAP, m->rep_cap = ETERNALOS_MBX_REP_CAP;
+    m->version = 1;
+    m->req_cap = ETERNALOS_MBX_REQ_CAP;
+    m->rep_cap = ETERNALOS_MBX_REP_CAP;
     __sync_synchronize();
     memcpy(m->magic, "ETOSMBX1", 8); /* last: the emulator binds only to a finished header */
 }
@@ -28,7 +30,9 @@ static inline void eternalos_mbx_init(eternalos_mailbox *m) {
  * Returns 0 and a NUL-terminated reply in `out`, or nonzero (too long, timed out, bad status, reply does not fit). */
 static inline int eternalos_mbx_roundtrip(eternalos_mailbox *m, const char *req, size_t n, char *out, size_t cap, int (*wait)(void *), void *ctx) {
     if (n >= ETERNALOS_MBX_REQ_CAP) return 1;
-    memcpy(m->req, req, n), m->req[n] = 0, m->req_len = (uint32_t)n;
+    memcpy(m->req, req, n);
+    m->req[n] = 0;
+    m->req_len = (uint32_t)n;
     uint32_t seq = m->req_seq + 1;
     __sync_synchronize();
     m->req_seq = seq;

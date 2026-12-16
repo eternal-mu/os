@@ -8,7 +8,13 @@ PAGES  the v1 settings-app pages, in order; rows are setting keys or actions (a 
 ACTIONS quick-overlay actions that are commands, not stored values."""
 
 SCREEN_MODES = ["original", "fill", "integer"]
+MODES = ["3ds", "ds", "dsi"]
+USER_LANGUAGES = ["ja", "en", "fr", "de", "it", "es"]
 RESOLUTIONS = ["auto", "1x", "2x", "3x", "4x"]
+GFX_FILTERS = ["nearest", "smooth"]
+AUDIO_INTERPS = ["none", "linear", "cosine", "cubic"]
+MIC_INPUTS = ["device", "blow", "off"]
+FF_SPEEDS = ["2x", "3x", "unlimited"]
 
 KEYS = {
     "display.brightness": (int, 1, 100, 100),
@@ -30,9 +36,20 @@ KEYS = {
     "screen.bottom.mode": (str, None, None, "original"),
     "screen.swap": (bool, None, None, False),
     "gfx.resolution": (str, None, None, "auto"),
+    # DS/DSi applets (docs/ds-dsi-applets.md 2); ff.* apply to every system (one shared setting)
+    "gfx.filter": (str, None, None, "nearest"),
+    "audio.interp": (str, None, None, "cubic"),
+    "audio.mic.input": (str, None, None, "device"),  # what a DS/DSi game hears when audio.mic is on
+    "ff.key": (str, None, None, "default"),          # "default" = the device's last reserved key; never the overlay's
+    "ff.speed": (str, None, None, "2x"),
     # hybrid sleep (docs/sleep.md): after this long asleep, or below this battery %, save a state and power off
     "sleep.deep_after_h": (int, 0, 72, 3),  # 0 = never
     "sleep.deep_on_battery_pct": (int, 0, 50, 10),  # 0 = never
+    # which system runs (3DS or a melonDS mode) and the DS/DSi user fields (the guest firmware is written from these, never the other way round)
+    "session.mode": (str, None, None, "3ds"),
+    "user.language": (str, None, None, "en"),
+    "user.nickname": (str, None, None, "EternalOS"),
+    "user.birthday": (str, None, None, "1-1"),   # month-day, "M-D"
 }
 
 META = {
@@ -54,13 +71,29 @@ META = {
     "screen.swap": {"label": "Swap screens", "page": None, "quick": True},
     "gfx.resolution": {"label": "Internal resolution", "page": "resolution", "choices": RESOLUTIONS,
                        "help": "Auto picks 1x-4x from live frame times."},
+    "gfx.filter": {"label": "Filter", "page": "display", "choices": GFX_FILTERS,
+                   "help": "Nearest keeps hard pixels. Smooth softens scaled pictures."},
+    "audio.interp": {"label": "Sound quality", "page": "audio", "choices": AUDIO_INTERPS,
+                     "help": "Smoothing for the original sound chip. Cubic sounds best; None is the original."},
+    "audio.mic.input": {"label": "Microphone", "page": "audio", "choices": MIC_INPUTS,
+                        "help": "What games hear when they use the microphone: the device's, a steady blow noise, or silence."},
+    "ff.key": {"label": "Fast forward key", "page": "controls", "choices_from": "profile.reserved_keys",
+               "help": "Hold to speed up. One of this device's reserved keys, not the overlay's."},
+    "ff.speed": {"label": "Fast forward speed", "page": "controls", "choices": FF_SPEEDS,
+                 "help": "How fast the game runs while the key is held."},
     "sleep.deep_after_h": {"label": "Deep sleep after (hours)", "page": None, "help": "0 = never. Then the game state is saved and the console powers off."},
     "sleep.deep_on_battery_pct": {"label": "Deep sleep below battery %", "page": None, "help": "0 = never."},
+    "session.mode": {"label": "System", "page": None, "choices": MODES, "help": "The system that starts at power-on: the last one used."},
+    "user.language": {"label": "Language", "page": None, "choices": USER_LANGUAGES},
+    "user.nickname": {"label": "Nickname", "page": None, "help": "Up to 10 characters."},
+    "user.birthday": {"label": "Birthday", "page": None, "help": "Month-day, e.g. 3-14."},
 }
 CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "Controller", "wont_start": "Game won't start",
                  "crash": "Crash", "other": "Something else",
                  "original": "Original", "fill": "Fill", "integer": "Integer", "auto": "Auto",
-                 "1x": "1x", "2x": "2x", "3x": "3x", "4x": "4x"}
+                 "1x": "1x", "2x": "2x", "3x": "3x", "4x": "4x",
+                 "nearest": "Nearest", "smooth": "Smooth", "none": "None", "linear": "Linear", "cosine": "Cosine", "cubic": "Cubic",
+                 "device": "Device mic", "blow": "Blow", "off": "Off", "unlimited": "Unlimited", "stable": "Stable", "beta": "Beta"}
 
 # row kinds: setting (a KEYS key; its type and range come from KEYS/META) | info (a read-only field of a command's reply; `lazy` =
 # only filled by an action's reply, never fetched on its own) | choice / toggle (a command that sets `arg`, current value read from
@@ -110,6 +143,60 @@ PAGES = [
         {"kind": "info", "cmd": "about.get", "field": "version", "label": "ds-os version"},
         {"kind": "info", "cmd": "about.get", "field": "device", "label": "Device"},
         {"kind": "action", "cmd": "about.licences", "label": "Open-source licences", "show": "text"},
+    ]},
+]
+
+# The DS and DSi applets' pages (docs/ds-dsi-applets.md 2); one table for both modes. Switch System is not here: it is native UI over
+# mode.current / mode.switch. Same row kinds as PAGES. tools/gen-pages.py -> settings-app/nds/source/pages_ds_gen.c.
+DS_PAGES = [
+    {"id": "display", "title": "Display", "rows": [
+        {"kind": "setting", "key": "screen.top.mode", "label": "Upper Screen",
+         "help": "How the upper screen's picture fits its panel: Original keeps 4:3, Fill stretches, Integer uses whole-number scaling."},
+        {"kind": "setting", "key": "screen.bottom.mode", "label": "Lower Screen",
+         "help": "How the lower screen's picture fits its panel. Same choices as the upper screen."},
+        {"kind": "setting", "key": "gfx.resolution", "label": "3D Resolution",
+         "help": "Draw 3D at a higher resolution than the original hardware. Auto picks 1x-4x from live frame times."},
+        {"kind": "setting", "key": "gfx.filter"},
+        {"kind": "setting", "key": "ui.appearance", "help": "Colour theme for Settings and the overlay, in every system."},
+    ]},
+    {"id": "audio", "title": "Audio", "rows": [
+        {"kind": "setting", "key": "audio.interp"},
+        {"kind": "setting", "key": "audio.mic.input"},
+    ]},
+    {"id": "controls", "title": "Controls", "rows": [
+        {"kind": "setting", "key": "overlay.enabled", "label": "Overlay", "help": "Allow the overlay to open during games."},
+        {"kind": "setting", "key": "overlay.hotkey", "label": "Overlay Hotkey", "help": "Press these together to open the overlay."},
+        {"kind": "setting", "key": "ff.key"},
+        {"kind": "setting", "key": "ff.speed"},
+    ]},
+    {"id": "updates", "title": "Updates", "rows": [
+        {"kind": "action", "cmd": "ota.check", "label": "Check for updates", "help": "Look for a newer EternalOS on the current channel."},
+        {"kind": "choice", "cmd": "ota.channel", "arg": "channel", "read": ["ota.status", "channel"],
+         "choices": ["stable", "beta"], "label": "Channel",
+         "help": "Stable gets tested releases. Beta gets new features sooner and may have bugs."},
+        {"kind": "toggle", "cmd": "ota.auto", "arg": "enabled", "read": ["ota.status", "auto"], "label": "Automatic updates", "help": "Download while charging. You are always asked before one is applied."},
+        {"kind": "info", "cmd": "ota.check", "field": "notes", "label": "What's new", "lazy": True, "help": "What changed in the latest version. Choose Check for updates first."},
+        {"kind": "action", "cmd": "ota.rollback", "label": "Roll back", "confirm": True, "help": "Go back to the version before the last update. Games and saves are kept."},
+    ]},
+    {"id": "report", "title": "Report a problem", "rows": [
+        {"kind": "action", "cmd": "report.collect", "label": "Collect logs", "confirm": True, "show": "path",
+         "help": "Gather the system and emulator logs into one file. No game data, saves or system files."},
+        {"kind": "action", "cmd": "report.last", "label": "Where is my report?", "show": "path", "help": "Shows where the latest report file is."},
+    ]},
+    {"id": "developer", "title": "Developer", "rows": [
+        {"kind": "setting", "key": "dev.ssh.usb"},
+        {"kind": "setting", "key": "dev.ssh.wifi"},
+        {"kind": "setting", "key": "dev.adb.usb"},
+        {"kind": "info", "cmd": "dev.status", "field": "addresses", "label": "Addresses", "help": "Where to connect: ssh root@<address>."},
+        {"kind": "action", "cmd": "dev.password", "label": "Show password", "show": "password", "help": "Reveal this device's SSH password."},
+        {"kind": "action", "cmd": "dev.password.new", "label": "New password", "confirm": True, "show": "password",
+         "help": "Make a new random password. The old one stops working."},
+    ]},
+    {"id": "about", "title": "About", "rows": [
+        {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version", "help": "The installed EternalOS release."},
+        {"kind": "info", "cmd": "about.get", "field": "system", "label": "System", "help": "Name, language and the other settings of this system are in its own Settings."},
+        {"kind": "info", "cmd": "about.get", "field": "files", "label": "System files", "help": "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only."},
+        {"kind": "action", "cmd": "about.licences", "label": "Licences", "show": "text", "help": "Open-source software and its licences."},
     ]},
 ]
 

@@ -14,11 +14,22 @@ LICENCES = [
     {"name": "NetworkManager", "licence": "GPL-2.0-or-later"},
     {"name": "cage / sway / wlroots", "licence": "MIT"},
     {"name": "Python", "licence": "PSF-2.0"},
+    {"name": "melonDS", "licence": "GPL-3.0-only", "note": "DS and DSi emulator, with ds-os patches (source offered)"},
+    {"name": "BlocksDS, libnds", "licence": "zlib and others", "note": "used by the DS and DSi settings applets"},
     {"name": "Lucide icons", "licence": "ISC and MIT"},
     {"name": "Inter and Outfit", "licence": "OFL-1.1"},
     {"name": "libctru, citro2d, citro3d", "licence": "zlib", "note": "used by the settings app"},
     {"name": "ds-os (sysbridge, OTA, settings app)", "licence": "see the project's LICENSE"},
 ]
+
+
+MELONDS_LOG = "/storage/eternalos/log/melonds.log"  # where eternalos-mode redirects melonDS's output (modes/common/runtime.py)
+
+
+def report_files(home):
+    """(path, name in the bundle) for the report: the 3DS emulator's logs under `home`, and melonDS's."""
+    return [(home + "/log/azahar_log.txt", "azahar_log.txt"), (home + "/log/azahar_log.txt.old", "azahar_log.old.txt"),
+            (MELONDS_LOG, "melonds_log.txt")]
 
 
 def collect_report(out_dir, files, now=None, extra=None):

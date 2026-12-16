@@ -57,6 +57,9 @@ Also in the image (2026-12-16): sysbridge, OTA engine and USB bridge under `/opt
 daemon (`ewdbd`), and `python3`, NetworkManager, Wi-Fi tools. The settings app CIA is **not** in it: `tools/release check` forbids `*.cia` and installed-title
 paths, so it is installed from data (`image/build-data.sh` for the test disk). Inputs by env (`tools/build-vm.sh`): `AZAHAR_OUT`, `MELONDS_OUT`, `EWDB_OUT`, `FIRSTBOOT_BIN`, `APP_CIA`.
 The test disk (`image/assemble-disk.sh`) has the same 7 partitions as the card (`games` last, exFAT `ETERNALOS`, 128 MiB); `tests/storage-grow.sh` proves the first-boot grow in the VM.
+DS/DSi modes: `modes/` goes to `/opt/eternalos/modes` and, when `MELONDS_DIR` (melonDS binary + `runtime-packages.txt`, from `melonds/build.sh`) is set, the pinned melonDS to
+`/opt/melonds/melonDS` with its runtime packages. The session starts through `eternalos-boot` (`eternalos-mode --boot`); user files live on the card under
+`/storage/eternalos/system/<mode>/`, never in the image (`docs/ds-dsi-integration.md`, section 10).
 amd64 keeps working for the old x86 VM tests through `build.sh`; this pipeline takes `ARCH=amd64`, unrun.
 
 ## What a boot piece must provide (`devices/<dev>/boot/build.sh` writes `$OUT/boot-<dev>.img`)

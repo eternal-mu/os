@@ -1,0 +1,4 @@
+#!/bin/bash
+# sway.conf's session start: the last-used system (3DS, DS or DSi) through eternalos-mode; Azahar directly when the image lacks the modes.
+if [ -x /usr/local/bin/eternalos-mode ]; then eternalos-mode --boot && exit 0; fi
+exec /usr/local/bin/eternalos-azahar dual

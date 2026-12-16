@@ -50,6 +50,12 @@ const char *sbm_row_value(const sb_model *m, int row);
 void sbm_activate(sb_model *m, int row);
 /* Left/right on a row: int +-step, choice prev/next, toggle. */
 void sbm_adjust(sb_model *m, int row, int dir);
+/* Choice lists, for a UI that shows them as a page of options (the DS and DSi applets). A bool row is the two choices On/Off; an int row has none.
+ * sbm_choice_index is the current value's place (-1 = unknown); sbm_choose writes choice i and reloads the page. 1 = written. */
+int sbm_choice_count(const sb_model *m, int row);
+const char *sbm_choice_label(const sb_model *m, int row, int i);
+int sbm_choice_index(sb_model *m, int row);
+int sbm_choose(sb_model *m, int row, int i);
 const char *sbm_status(const sb_model *m);
 const char *sbm_detail(const sb_model *m);
 /* A row is changeable by the user (not INFO). */

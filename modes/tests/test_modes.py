@@ -32,9 +32,9 @@ class DsConfig(unittest.TestCase):
         c, _ = cfg("ds")
         self.assertEqual(c["Emu"]["ConsoleType"], 0)
         self.assertTrue(c["Emu"]["ExternalBIOSEnable"])
-        self.assertEqual(c["DS"]["BIOS9Path"], "/storage/eternalos/files/ds/bios9.bin")
-        self.assertEqual(c["DS"]["BIOS7Path"], "/storage/eternalos/files/ds/bios7.bin")
-        self.assertEqual(c["DS"]["FirmwarePath"], "/storage/eternalos/files/ds/firmware.bin")
+        self.assertEqual(c["DS"]["BIOS9Path"], "/storage/eternalos/system/ds/bios9.bin")
+        self.assertEqual(c["DS"]["BIOS7Path"], "/storage/eternalos/system/ds/bios7.bin")
+        self.assertEqual(c["DS"]["FirmwarePath"], "/storage/eternalos/system/ds/firmware.bin")
         self.assertNotIn("NANDPath", c.get("DSi", {}))
 
     def test_menu_boot_has_no_direct_boot(self):
@@ -66,9 +66,9 @@ class DsiConfig(unittest.TestCase):
         self.assertEqual(c["Emu"]["ConsoleType"], 1)
         self.assertTrue(c["Emu"]["ExternalBIOSEnable"], "DS BIOS switch is checked in DSi mode too (doc 6.1)")
         self.assertTrue(c["DSi"]["ExternalBIOSEnable"])
-        self.assertEqual(c["DSi"]["NANDPath"], "/storage/eternalos/files/dsi/nand.bin")
-        self.assertEqual(c["DSi"]["BIOS9Path"], "/storage/eternalos/files/dsi/bios9i.bin")
-        self.assertEqual(c["DSi"]["FirmwarePath"], "/storage/eternalos/files/dsi/firmware.bin")
+        self.assertEqual(c["DSi"]["NANDPath"], "/storage/eternalos/system/dsi/nand.bin")
+        self.assertEqual(c["DSi"]["BIOS9Path"], "/storage/eternalos/system/dsi/bios9i.bin")
+        self.assertEqual(c["DSi"]["FirmwarePath"], "/storage/eternalos/system/dsi/firmware.bin")
         self.assertFalse(c["Emu"]["DirectBoot"])
 
     def test_power_button_hotkey_on_home_key(self):
@@ -105,20 +105,20 @@ class Hooks(unittest.TestCase):
 
     def test_firmware_override_only_when_user_keys_exist(self):
         c, _ = cfg("ds"); self.assertFalse(c["Instance0"]["Firmware"]["OverrideSettings"])
-        c, _ = cfg("ds", dict(SET, **{"user.name": "Ada", "user.language": "fr", "user.birthday": "07-04", "user.colour": 5}))
+        c, _ = cfg("ds", dict(SET, **{"user.nickname": "Ada", "user.language": "fr", "user.birthday": "07-04", "user.colour": 5}))
         f = c["Instance0"]["Firmware"]
         self.assertTrue(f["OverrideSettings"]); self.assertEqual(f["Username"], "Ada"); self.assertEqual(f["Language"], 2)
         self.assertEqual((f["BirthdayMonth"], f["BirthdayDay"]), (7, 4)); self.assertEqual(f["FavouriteColour"], 5)
 
     def test_firmware_override_never_in_dsi_mode(self):
-        c, _ = cfg("dsi", dict(SET, **{"user.name": "Ada"})); self.assertFalse(c["Instance0"]["Firmware"]["OverrideSettings"])
+        c, _ = cfg("dsi", dict(SET, **{"user.nickname": "Ada"})); self.assertFalse(c["Instance0"]["Firmware"]["OverrideSettings"])
 
     def test_bad_user_values_ignored(self):
-        c, _ = cfg("ds", dict(SET, **{"user.name": "", "user.language": "klingon", "user.birthday": "13-45", "user.colour": 99}))
+        c, _ = cfg("ds", dict(SET, **{"user.nickname": "", "user.language": "klingon", "user.birthday": "13-45", "user.colour": 99}))
         f = c["Instance0"]["Firmware"]; self.assertFalse(f["OverrideSettings"])
 
     def test_toml_string_escaping(self):
-        c, _ = cfg("ds", dict(SET, **{"user.name": 'A"b\\c'})); self.assertEqual(c["Instance0"]["Firmware"]["Username"], 'A"b\\c')
+        c, _ = cfg("ds", dict(SET, **{"user.nickname": 'A"b\\c'})); self.assertEqual(c["Instance0"]["Firmware"]["Username"], 'A"b\\c')
 
     def test_gamepad_profile(self):
         c, _ = cfg("ds", SET, profile={"inputs": {"gamepad": "dualsense"}}); self.assertEqual(c["Instance0"]["Joystick"]["Up"], 257)
@@ -131,7 +131,7 @@ class Hooks(unittest.TestCase):
 class MissingFiles(unittest.TestCase):
     def test_reports_missing_roles_per_mode(self):
         have = {"ds/bios9.bin", "ds/bios7.bin"}
-        self.assertEqual(ml.missing_files("ds", MODES, "/s", exists=lambda p: p[len("/s/eternalos/files/"):] in have), ["firmware"])
+        self.assertEqual(ml.missing_files("ds", MODES, "/s", exists=lambda p: p[len("/s/eternalos/system/"):] in have), ["firmware"])
         self.assertEqual(sorted(ml.missing_files("dsi", MODES, "/s", exists=lambda p: False)),
                          sorted(["bios9", "bios7", "bios9i", "bios7i", "firmware", "nand"]))
         self.assertEqual(ml.missing_files("3ds", MODES, "/s", exists=lambda p: False), [])
@@ -193,6 +193,43 @@ class RunMode(unittest.TestCase):
             for m in ("3ds", "ds", "dsi", "3ds"):
                 runtime.write_run_mode(m)
                 self.assertEqual(open(os.path.join(d, "mode")).read(), m + "\n")
+
+
+
+
+class AppletSettings(unittest.TestCase):
+    """The settings the DS/DSi applets write reach melonDS's config (key names checked against the pinned melonDS, Config.cpp / Screen.h)."""
+    def test_defaults_match_the_schema_defaults(self):
+        c, _ = cfg("ds", {})
+        self.assertFalse(c["Screen"]["Filter"]); self.assertEqual(c["Audio"]["Interpolation"], 3); self.assertEqual(c["Mic"]["InputType"], 1)
+        w0 = c["Instance0"]["Window0"]
+        self.assertEqual((w0["ScreenAspectTop"], w0["IntegerScaling"]), (0, False))
+
+    def test_filter_and_sound_quality(self):
+        c, _ = cfg("ds", dict(SET, **{"gfx.filter": "smooth", "audio.interp": "none"}))
+        self.assertTrue(c["Screen"]["Filter"]); self.assertEqual(c["Audio"]["Interpolation"], 0)
+        for name, n in (("linear", 1), ("cosine", 2), ("cubic", 3)):
+            self.assertEqual(cfg("dsi", {"audio.interp": name})[0]["Audio"]["Interpolation"], n)
+
+    def test_microphone_input(self):
+        for v, n in (("device", 1), ("blow", 2), ("off", 0)):
+            self.assertEqual(cfg("ds", {"audio.mic": True, "audio.mic.input": v})[0]["Mic"]["InputType"], n, v)
+        self.assertEqual(cfg("ds", {"audio.mic": False, "audio.mic.input": "blow"})[0]["Mic"]["InputType"], 0)   # the master switch wins
+
+    def test_screen_modes_per_window(self):
+        c, _ = cfg("ds", {"screen.top.mode": "fill", "screen.bottom.mode": "integer"})
+        i = c["Instance0"]
+        self.assertEqual((i["Window0"]["ScreenAspectTop"], i["Window0"]["IntegerScaling"]), (3, False))   # melonDS aspect id 3 = window size
+        self.assertEqual((i["Window1"]["ScreenAspectBot"], i["Window1"]["IntegerScaling"]), (0, True))
+
+    def test_applet_is_a_direct_boot(self):
+        for m in ("ds", "dsi"):
+            c, _ = cfg(m, game="/usr/share/eternalos/applets/eternalos-settings-%s.nds" % m)
+            self.assertTrue(c["Emu"]["DirectBoot"], m)
+        self.assertEqual(ml.applet_path(MODES, "dsi"), "/usr/share/eternalos/applets/eternalos-settings-dsi.nds")
+        self.assertEqual(ml.applet_path(MODES, "ds", "/x"), "/x/eternalos-settings-ds.nds")
+        with self.assertRaises(ml.SwitchError): ml.applet_path(MODES, "3ds")
+        for m in ("ds", "dsi"): ml.check_game(m, MODES, ml.applet_path(MODES, m))   # a game file the mode accepts
 
 
 if __name__ == "__main__":

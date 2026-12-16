@@ -278,6 +278,52 @@ void sbm_adjust(sb_model *m, int row, int dir)
     }
 }
 
+static int is_bool_row(const sb_row *r) { return r->kind == SB_ROW_TOGGLE || (r->kind == SB_ROW_SETTING && r->vtype == SB_V_BOOL); }
+
+int sbm_choice_count(const sb_model *m, int row)
+{
+    const sb_row *r;
+    if (row < 0 || row >= sb_pages[m->page].nrows) return 0;
+    r = &sb_pages[m->page].rows[row];
+    if (is_bool_row(r)) return 2;
+    return (r->kind == SB_ROW_SETTING || r->kind == SB_ROW_CHOICE) ? nch(m, r) : 0;
+}
+
+const char *sbm_choice_label(const sb_model *m, int row, int i)
+{
+    const sb_row *r = &sb_pages[m->page].rows[row];
+    if (is_bool_row(r)) return i ? "Off" : "On";
+    return chlabel(m, r, i);
+}
+
+int sbm_choice_index(sb_model *m, int row)
+{
+    const sb_row *r = &sb_pages[m->page].rows[row];
+    char raw[64];
+    row_raw(m, r, raw, sizeof raw);
+    if (is_bool_row(r)) return raw[0] ? (strcmp(raw, "true") == 0 ? 0 : 1) : -1;
+    return index_of(m, r, raw);
+}
+
+int sbm_choose(sb_model *m, int row, int i)
+{
+    const sb_row *r;
+    const char *wire;
+    int ok;
+    if (row < 0 || row >= sb_pages[m->page].nrows || i < 0 || i >= sbm_choice_count(m, row)) return 0;
+    r = &sb_pages[m->page].rows[row];
+    m->status[0] = 0;
+    if (is_bool_row(r)) {
+        wire = i ? "false" : "true";
+        ok = r->kind == SB_ROW_TOGGLE ? set_via_cmd(m, r, wire, 1) : set_setting(m, r, wire);
+    } else {
+        wire = chval(m, r, i);
+        ok = r->kind == SB_ROW_SETTING ? set_setting(m, r, wire) : set_via_cmd(m, r, wire, 0);
+    }
+    if (ok) load_page(m, 1);
+    return ok;
+}
+
 void sbm_activate(sb_model *m, int row)
 {
     const sb_page *p = &sb_pages[m->page];

@@ -7,6 +7,7 @@
 #include "ds_rows.h"
 #include "hw_map.h"
 #include "mailbox.h"
+#include "mailbox_guest.h" // the guest half the applets use (settings-app/nds/source/transport_melonds.c), run here against the real host Port
 
 static int fails = 0, runs = 0;
 #define CHECK(c) do { ++runs; if (!(c)) { ++fails; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -28,6 +29,50 @@ static void guest_send(std::vector<uint8_t>& ram, size_t at, const std::string& 
 static bool guest_done(const std::vector<uint8_t>& ram, size_t at) { return Rd32(&ram[at + oRepSeq]) == Rd32(&ram[at + oReqSeq]); }
 static std::string guest_reply(const std::vector<uint8_t>& ram, size_t at, uint32_t rc) {
     return std::string(reinterpret_cast<const char*>(&ram[at + kHeaderSize + rc]), Rd32(&ram[at + oRepLen]));
+}
+
+// The applet's real guest code (eternalos_mbx_init / eternalos_mbx_roundtrip) against the host Port, one "frame" per wait() call, the way the emulator pumps it.
+struct Frame {
+    std::vector<uint8_t>* ram;
+    Port* port;
+    std::string (*answer)(const std::string&);
+    int frames = 0, drop_after = -1;
+};
+static int frame_wait(void* ctx) {
+    auto* f = static_cast<Frame*>(ctx);
+    std::string req;
+    if (f->port && f->port->Poll(f->ram->data(), f->ram->size(), req)) f->port->Reply(f->ram->data(), f->ram->size(), f->answer(req));
+    return ++f->frames != f->drop_after;
+}
+static void test_guest_transport() {
+    std::vector<uint8_t> ram(4 << 20);
+    auto* m = reinterpret_cast<eternalos_mailbox*>(ram.data() + 0x40000); // 16-aligned, anywhere in main RAM
+    eternalos_mbx_init(m);
+    Port p;
+    Frame f{&ram, &p, [](const std::string& q) { return R"({"v":1,"ok":true,"echo":)" + std::to_string(q.size()) + "}"; }};
+    char out[256];
+    for (int i = 0; i < Port::kScanEvery + 1 && !p.Bound(); ++i) { std::string r; p.Poll(ram.data(), ram.size(), r); }
+    CHECK(p.Bound() && p.Offset() == 0x40000); // bound by the guest's magic, written last
+    const char* q1 = R"({"id":1,"cmd":"hello"})";
+    CHECK(eternalos_mbx_roundtrip(m, q1, std::strlen(q1), out, sizeof out, frame_wait, &f) == 0 && std::string(out) == R"({"v":1,"ok":true,"echo":22})");
+    CHECK(f.frames >= 1 && p.Served() == 1);
+    const char* q2 = R"({"id":2,"cmd":"settings.set","key":"gfx.filter","value":"smooth"})"; // a second request: sequence numbers advance
+    CHECK(eternalos_mbx_roundtrip(m, q2, std::strlen(q2), out, sizeof out, frame_wait, &f) == 0 && std::string(out).find("\"echo\":" + std::to_string(std::strlen(q2))) != std::string::npos);
+    CHECK(p.Served() == 2);
+    // a request longer than the block: refused by the guest before anything is sent
+    std::string big(ETERNALOS_MBX_REQ_CAP, 'x');
+    CHECK(eternalos_mbx_roundtrip(m, big.data(), big.size(), out, sizeof out, frame_wait, &f) == 1 && p.Served() == 2);
+    // a reply that does not fit the caller's buffer: error, not a truncated line
+    char tiny[8];
+    CHECK(eternalos_mbx_roundtrip(m, q1, std::strlen(q1), tiny, sizeof tiny, frame_wait, &f) == 3);
+    // the host never answers: the guest's wait() gives up (timeout)
+    Frame dead{&ram, &p, f.answer};
+    dead.drop_after = 3;
+    dead.port = nullptr; // nothing serves the request
+    CHECK(eternalos_mbx_roundtrip(m, q1, std::strlen(q1), out, sizeof out, frame_wait, &dead) == 2);
+    // a reply bigger than rep_cap comes back as status 3 from the host
+    Frame huge{&ram, &p, [](const std::string&) { return std::string(ETERNALOS_MBX_REP_CAP + 10, 'z'); }};
+    CHECK(eternalos_mbx_roundtrip(m, q1, std::strlen(q1), out, sizeof out, frame_wait, &huge) == 3);
 }
 
 static void test_mailbox() {
@@ -114,7 +159,8 @@ static void test_rows(const char* rows_json) {
     AdaptRowsForDs(*rs, true);
     std::string ids;
     for (auto& r : rs->rows) ids += r.id + " ";
-    CHECK(rs->rows.size() == 11 && ids.find("gfx.resolution") == std::string::npos && ids.find("screen.mode") == std::string::npos);
+    CHECK(rs->rows.size() == 12 && ids.find("gfx.resolution") == std::string::npos && ids.find("screen.mode") == std::string::npos);
+    CHECK(rs->rows[rs->rows.size() - 2].id == "settings.open" && rs->rows[rs->rows.size() - 2].cmd == "applet.open" && rs->rows[rs->rows.size() - 2].src == "cmd");
     CHECK(rs->rows.front().id == "resume" && rs->rows.back().id == "home.return" && rs->rows.back().label == "Return to DSi Menu");
     CHECK(rs->rows.back().confirm.find("Unsaved progress") != std::string::npos && rs->rows.back().confirm.find("HOME") == std::string::npos);
     auto ds = ParseRows(ss.str());
@@ -123,11 +169,12 @@ static void test_rows(const char* rows_json) {
     OverlayModel m;
     m.SetRows(*ds);
     m.Reset();
-    CHECK(m.PageCount() == 3); // 11 rows in pages of four
+    CHECK(m.PageCount() == 3); // 12 rows in pages of four
 }
 
 int main(int argc, char** argv) {
     test_mailbox();
+    test_guest_transport();
     test_maps();
     test_ctl();
     if (argc > 1) test_rows(argv[1]);

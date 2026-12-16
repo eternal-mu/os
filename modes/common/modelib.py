@@ -44,7 +44,7 @@ def to_toml(flat):
     return "\n".join(out).lstrip("\n")
 
 
-def files_dir(storage): return f"{storage}/eternalos/files"
+def files_dir(storage): return f"{storage}/eternalos/system"
 def state_dir(storage, mode): return f"{storage}/eternalos/states/{mode}"
 def run_dir(storage, mode): return f"{storage}/eternalos/run/{mode}"
 
@@ -60,7 +60,7 @@ def missing_files(mode, modes, storage, exists=os.path.exists):
 def _user_overrides(settings):
     """Optional settings keys (not in the schema yet: additive later). Bad values are ignored, never fatal."""
     o = {}
-    n = settings.get("user.name")
+    n = settings.get("user.nickname", settings.get("user.name"))
     if isinstance(n, str) and n.strip(): o["Username"] = n.strip()[:10]
     l = settings.get("user.language")
     if isinstance(l, str) and l.lower() in LANGS: o["Language"] = LANGS[l.lower()]
@@ -105,7 +105,12 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     I = "Instance0."
     c[I + "Audio.Volume"] = 256
     c[I + "Audio.DSiVolumeSync"] = False
-    c["Mic.InputType"] = 1 if settings.get("audio.mic", True) else 0
+    # applet settings (docs/ds-dsi-applets.md 2); melonDS keys per its Config.cpp / Screen.h: Audio.Interpolation 0-3 = none/linear/cosine/cubic,
+    # Mic.InputType 0 silence / 1 host mic / 2 noise ("blow"), Screen.Filter bool
+    mic = {"device": 1, "blow": 2, "off": 0}.get(settings.get("audio.mic.input", "device"), 1)
+    c["Mic.InputType"] = mic if settings.get("audio.mic", True) else 0
+    c["Audio.Interpolation"] = {"none": 0, "linear": 1, "cosine": 2, "cubic": 3}.get(settings.get("audio.interp", "cubic"), 3)
+    c["Screen.Filter"] = settings.get("gfx.filter", "nearest") == "smooth"
     # clock: host-synced RTC, the zone arrives through TZ (env)
     c[I + "RTC.SyncToHost"] = True
     # battery: static until the D4 emu-thread poll exists
@@ -119,6 +124,10 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     for w, sz in (("Window0", SIZING["top"] if dual else 0), ("Window1", SIZING["bottom"])):
         c[f"{I}{w}.ScreenSizing"] = sz
         c[f"{I}{w}.ScreenLayout"] = 0
+        # original = native 4:3 (aspect id 0), fill = "window" (id 3), integer = native 4:3 on whole-number scaling (melonDS applies it per window)
+        sm = settings.get("screen.top.mode" if w == "Window0" else "screen.bottom.mode", "original")
+        c[f"{I}{w}.ScreenAspect{'Top' if w == 'Window0' else 'Bot'}"] = 3 if sm == "fill" else 0
+        c[f"{I}{w}.IntegerScaling"] = sm == "integer"
         c[f"{I}{w}.ShowOSD"] = True
     c[I + "Window0.Enabled"], c[I + "Window1.Enabled"] = True, dual  # single output: one window with both screens
     # input from the device profile
@@ -147,6 +156,12 @@ class Controller:
     def start(self, mode, game): raise NotImplementedError
     def set_mode(self, mode): raise NotImplementedError
     def agent(self, on): raise NotImplementedError         # heartbeat + HOME + sleep keeper for melonDS modes
+
+
+def applet_path(modes, mode, applets_dir=None):
+    """The settings applet's .nds for a melonDS mode: read-only in the image, built by settings-app/nds/build.sh."""
+    if modes["modes"].get(mode, {}).get("emulator") != "melonds": raise SwitchError(f"{mode} has no settings applet of its own")
+    return f"{applets_dir or modes.get('applets', '/usr/share/eternalos/applets')}/eternalos-settings-{mode}.nds"
 
 
 def check_game(mode, modes, game):
