@@ -310,6 +310,66 @@ class FolderWatch(FoldersOnDisk):
         self.assertEqual(self.run_watch({F1: "DS"}), [])
 
 
+class IconCache(DiskBase):
+    """HOME caches each title's SMDH (its icon) per slot: Cache.dat lists the titles (u64 id + u64 from 0x8, 16 bytes a slot), CacheD.dat holds one
+    0x36C0-byte SMDH a slot. An updated applet keeps its old tile until its slot is emptied, which HOME then refills from the installed title.
+    refresh_icons empties only the slots of the titles it is given. The files here are synthetic."""
+    SM = hl.SMDH_SIZE
+
+    def write(self, listed=(GAME, OURS)):
+        c = bytearray(hl.CACHE_SIZE); struct.pack_into("<II", c, 0, 1, 0)
+        for i in range(hl.SLOTS):
+            struct.pack_into("<QQ", c, 8 + 16 * i, 2 ** 64 - 1, 0)
+        for i, t in enumerate(listed):
+            struct.pack_into("<QQ", c, 8 + 16 * i, t, 0x100000000)
+        d = bytearray(hl.CACHEDAT_SIZE)
+        for i, _ in enumerate(listed):
+            d[i * self.SM:(i + 1) * self.SM] = b"SMDH" + bytes([i + 1]) * (self.SM - 4)
+        open(os.path.join(self.sp, "SaveData.dat"), "wb").write(save([t for t in listed], list(range(6, 6 + len(listed)))))
+        open(os.path.join(self.sp, "Cache.dat"), "wb").write(bytes(c)); open(os.path.join(self.sp, "CacheD.dat"), "wb").write(bytes(d))
+        return bytes(c), bytes(d)
+
+    def cached(self): return open(os.path.join(self.sp, "CacheD.dat"), "rb").read()
+
+    def test_only_our_slot_is_emptied(self):
+        c, d = self.write()
+        self.assertEqual(hl.refresh_icons(self.u, [OURS]), "refreshed")
+        n = self.cached()
+        self.assertEqual(len(n), len(d))
+        self.assertEqual(n[:self.SM], d[:self.SM], "the other title's icon stays")
+        self.assertEqual(n[self.SM:2 * self.SM], bytes(self.SM))
+        self.assertEqual(n[2 * self.SM:], d[2 * self.SM:])
+        self.assertEqual(open(os.path.join(self.sp, "Cache.dat"), "rb").read(), c, "the title list is not touched")
+
+    def test_a_title_not_in_the_cache_changes_nothing(self):
+        _, d = self.write(); self.assertEqual(hl.refresh_icons(self.u, [0x0004000000D5B200]), "nothing"); self.assertEqual(self.cached(), d)
+
+    def test_no_titles_given_changes_nothing(self):
+        _, d = self.write(); self.assertEqual(hl.refresh_icons(self.u, []), "nothing"); self.assertEqual(self.cached(), d)
+
+    def test_home_has_not_written_its_files_yet(self):
+        self.assertEqual(hl.refresh_icons(self.u, [OURS]), "waiting"); self.assertEqual(os.listdir(self.sp), [])
+        open(os.path.join(self.sp, "SaveData.dat"), "wb").write(save([OURS], [0]))
+        self.assertEqual(hl.refresh_icons(self.u, [OURS]), "waiting")
+
+    def test_unexpected_sizes_are_never_written(self):
+        _, d = self.write()
+        open(os.path.join(self.sp, "CacheD.dat"), "ab").write(b"\0")
+        self.assertEqual(hl.refresh_icons(self.u, [OURS]), "unknown format"); self.assertEqual(len(self.cached()), len(d) + 1)
+        self.write(); open(os.path.join(self.sp, "Cache.dat"), "wb").write(b"")
+        self.assertEqual(hl.refresh_icons(self.u, [OURS]), "unknown format"); self.assertEqual(self.cached(), self.write()[1])
+
+    def test_a_slot_table_that_names_a_title_twice_empties_both(self):
+        c, _ = self.write(listed=(OURS, OURS))
+        self.assertEqual(hl.refresh_icons(self.u, [OURS]), "refreshed"); self.assertEqual(self.cached(), bytes(hl.CACHEDAT_SIZE))
+
+    def test_empty_slots_never_match(self):
+        _, d = self.write(); self.assertEqual(hl.refresh_icons(self.u, [2 ** 64 - 1]), "nothing"); self.assertEqual(self.cached(), d)
+
+    def test_second_run_is_a_no_op_on_the_bytes(self):
+        self.write(); hl.refresh_icons(self.u, [OURS]); a = self.cached(); hl.refresh_icons(self.u, [OURS]); self.assertEqual(self.cached(), a)
+
+
 class Wiring(unittest.TestCase):
     REPO = os.path.join(os.path.dirname(__file__), "..", "..")
 
