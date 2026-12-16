@@ -304,7 +304,7 @@ def main():
                                  release=release, supervisor=sup,
                                  ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))
     if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back
-        health = firstboot_mod.BootHealth(["/run/eternalos/home-frame", "/run/eternalos/firstboot-frame"], lambda: bridge.handle({"cmd": "ota.mark_good"}), timeout=a.health_timeout)
+        health = firstboot_mod.BootHealth(["/run/eternalos/home-frame", "/run/eternalos/firstboot-frame"], lambda: ota_hook.dispatch(bridge.ota, "ota.mark_good", {}), timeout=a.health_timeout)
         threading.Thread(target=firstboot_mod.run_health, args=(health,), daemon=True).start()
     make_server(a.socket, bridge).serve_forever()
 

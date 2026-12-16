@@ -223,13 +223,33 @@ def _run(cmd, **kw):
     return subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, **kw).returncode
 
 
-def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3"):
+def _parent_owner(dest):
+    p = dest
+    while p and not os.path.exists(p) and os.path.dirname(p) != p:
+        p = os.path.dirname(p)
+    st = os.stat(p)
+    return (st.st_uid, st.st_gid)
+
+
+def _give(dest, owner, chown):
+    """sysbridge is root, Azahar is the kiosk user: hand what was written to the owner of dest's nearest existing parent (or `owner`)."""
+    owner = owner or _parent_owner(dest)
+    for base, dirs, files in os.walk(dest, followlinks=False):
+        for n in [""] + dirs + files:
+            try:
+                chown(os.path.join(base, n) if n else base, owner[0], owner[1])
+            except OSError:
+                pass
+
+
+def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3", owner=None, chown=os.lchown):
     """Put the user's 3DS files where Azahar looks: copy sysdata/ nand/ sdmc/, decrypt and install each firmware package.
     Refuses (touching nothing) unless the required files are all there. Never modifies or deletes the user's source files."""
     P = progress or (lambda pct, label: None)
     if not scan(roots)["ready"]:
         return {"state": "failed", "error": "files_missing"}
     roots = [r for r in roots if isinstance(r, str) and r]
+    owner = owner or _parent_owner(dest)
     os.makedirs(dest, exist_ok=True)
     P(2, "Copying")
     for r in roots:
@@ -257,6 +277,7 @@ def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3")
     finally:
         if tmp.startswith(dest.rstrip("/") + "/") and os.path.basename(tmp) == ".firstboot-tmp":
             shutil.rmtree(tmp, ignore_errors=True)
+    _give(dest, owner, chown)
     P(100, "Done")
     return {"state": "done"}
 

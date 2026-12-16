@@ -3,6 +3,7 @@ settings writes, the one-shot language hand-off to Azahar, the install steps and
 import json, os, struct, sys, tempfile, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge"))
 sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 import firstboot as fb  # noqa: E402
 from backends import FakeWifi  # noqa: E402
 from store import Store  # noqa: E402
@@ -280,6 +281,22 @@ class Install(T):
         self.assertEqual(self.cmds, []); self.assertFalse(os.path.exists(self.dest))
         self.assertEqual(os.listdir(self.tmp), before)
 
+    def test_everything_written_is_handed_to_the_azahar_user(self):
+        # sysbridge runs as root, Azahar as kiosk: a root-owned nand would be read-only to it
+        put_3ds(self.root); got = []
+        r = fb.install([self.root], self.dest, run=self.run_ok, tools="/t", owner=(1234, 5678), chown=lambda p, u, g: got.append((p, u, g)))
+        self.assertEqual(r["state"], "done")
+        paths = {p for p, u, g in got}
+        self.assertTrue({self.dest, self.dest + "/sysdata", self.dest + "/sysdata/aes_keys.txt", self.dest + "/nand"} <= paths)
+        self.assertTrue(all((u, g) == (1234, 5678) for p, u, g in got)); self.assertTrue(all(p.startswith(self.dest) for p in paths))
+        self.assertFalse(any(".firstboot-tmp" in p for p in paths))
+
+    def test_owner_defaults_to_the_owner_of_the_existing_parent(self):
+        put_3ds(self.root); got = []
+        st = os.stat(self.tmp)
+        fb.install([self.root], self.dest, run=self.run_ok, tools="/t", chown=lambda p, u, g: got.append((u, g)))
+        self.assertTrue(got and all(x == (st.st_uid, st.st_gid) for x in got))
+
     def test_copies_trees_decrypts_then_installs_with_progress(self):
         put_3ds(self.root)
         os.makedirs(self.root + "/3ds/nand/data"); open(self.root + "/3ds/nand/data/f", "w").write("n")
@@ -368,6 +385,48 @@ class RunHealth(unittest.TestCase):
         def sleep(s):
             t[0] += s
         self.assertEqual(fb.run_health(h, sleep=sleep), "timeout"); self.assertEqual(good, [])
+
+
+class Rollback(T):
+    """The boot-health rule against the OTA engine's file-backed bootloader: a boot that reached HOME (or the setup screen) is
+    confirmed; one that never did is left unmarked and the bootloader's retry counter falls back to the previous slot."""
+    def boot_health(self, bc, markers, t):
+        return fb.BootHealth(markers, lambda: bc.mark_successful(bc.booted()), timeout=90, now=lambda: t[0])
+
+    def wait(self, h, t):
+        def sleep(s):
+            t[0] += s
+        return fb.run_health(h, sleep=sleep, every=10)
+
+    def test_a_boot_that_reaches_home_is_confirmed(self):
+        from ota.bootctl import FakeBootControl
+        bc = FakeBootControl(self.tmp + "/bc"); bc.set_active("b"); self.assertEqual(bc.reboot(), "b")
+        self.assertFalse(bc.is_successful("b"))
+        open(self.tmp + "/home-frame", "w").close(); t = [0.0]
+        self.assertEqual(self.wait(self.boot_health(bc, [self.tmp + "/home-frame"], t), t), "done")
+        self.assertTrue(bc.is_successful("b"))
+
+    def test_a_boot_that_never_reaches_home_rolls_back(self):
+        from ota.bootctl import FakeBootControl, TRIES
+        bc = FakeBootControl(self.tmp + "/bc")  # slot a is the known-good one
+        bc.set_active("b"); booted = []
+        for _ in range(TRIES + 1):
+            booted.append(bc.reboot()); t = [0.0]
+            self.assertEqual(self.wait(self.boot_health(bc, [self.tmp + "/never"], t), t), "timeout")
+            self.assertFalse(bc.is_successful(bc.booted()) and bc.booted() == "b")
+        self.assertEqual(booted, ["b"] * TRIES + ["a"])
+        self.assertTrue(bc.is_unbootable("b"))
+
+    def test_mark_good_goes_through_the_ota_api_dispatch(self):
+        import ota_hook
+        calls = []
+
+        class Api:
+            def handle(self, cmd, req):
+                calls.append(cmd); return {"slot": "b"}
+        ota_hook.dispatch(Api(), "ota.mark_good", {}); self.assertEqual(calls, ["ota.mark_good"])
+        with self.assertRaises(Exception):
+            ota_hook.dispatch(None, "ota.mark_good", {})  # no OTA: BootHealth sees the error and retries/gives up quietly
 
 
 class Socket(T):
