@@ -16,13 +16,13 @@ mkdir -p "$OUT" "$T"
 # /usr/share/eternalos/applets/3ds/{eternalos-settings.cia,manifest.json}; eternalos-applets.service installs it into the data partition on first boot and again
 # whenever a later system image ships a different build (docs/image.md "Applets"). `tools/release check --manifest` accepts it by provenance only.
 # No manifest, no CIA: the image then has no settings app and the check below refuses any stray .cia.
-APP_DIR=${APP_DIR:-$([ -f /work/app/eternalos-settings.manifest.json ] && echo /work/app)}
+APP_DIR=${APP_DIR:-$([ -f /work/app/eternalos-settings.manifest.json ] && echo /work/app || true)}
 # The forwarder template (FWD_DIR: forwarder.tpl from forwarder/build.sh; an NCCH by content, named .tpl so the release guard's *.cxi rule needs no exception) rides as
 # /usr/share/eternalos/forwarder/forwarder.tpl: games/forwarder.py patches a copy per DS/DSi/.3dsx game. No template, no forwarder tiles (the games sync works without).
-FWD_DIR=${FWD_DIR:-$([ -f /work/forwarder/forwarder.tpl ] && echo /work/forwarder)}
+FWD_DIR=${FWD_DIR:-$([ -f /work/forwarder/forwarder.tpl ] && echo /work/forwarder || true)}
 # Boot splash (stage/splash): the program, its LD_PRELOAD hand-over library and the default splash.conf + images (qemu's two heads; a device layer carries its own).
 # Built here, not in a container: needs gcc, libdrm-dev, libwlroots-0.18-dev, python3-pil on the builder (tools/build-vm.sh installs them).
-FIRSTBOOT_BIN=${FIRSTBOOT_BIN:-$([ -f /work/firstboot/eternalos-firstboot ] && echo /work/firstboot/eternalos-firstboot)}
+FIRSTBOOT_BIN=${FIRSTBOOT_BIN:-$([ -f /work/firstboot/eternalos-firstboot ] && echo /work/firstboot/eternalos-firstboot || true)}
 EWDB_BIN=${EWDB_BIN:-/work/ewdb/ewdbd-$ARCH}
 X=$T/extra; [ -d "$X" ] && sudo find "${X:?}" -mindepth 1 -delete; mkdir -p "$X/opt/eternalos" "$X/opt/eternalos/tests" "$X/usr/local/bin" "$X/usr/lib/systemd/system-sleep"
 cp_tree() { mkdir -p "$2"; tar -C "$1" --exclude __pycache__ --exclude tests -cf - . | tar -C "$2" -xf -; }
