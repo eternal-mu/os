@@ -2,12 +2,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "model.h"
+#include "applet.h"
 #include "sbproto.h"
 
 static int fails, runs;
 #define CHECK(c) do { runs++; if (!(c)) { fails++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
 
+static char appearance[16]="dark";
 static char top[16] = "original", res[8] = "auto", hot[16] = "default", channel[8] = "stable";
 static int overlay = 0, auto_upd = 1, hardcore = 0, signed_in = 0;
 static char last_password[64], last_req[600];
@@ -25,10 +26,11 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     if (!strcmp(cmd, "hello")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"api\": 1, \"device\": \"qemu-vm\"}}");
     else if (!strcmp(cmd, "settings.all"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"values\": {\"overlay.enabled\": %s, \"overlay.hotkey\": \"%s\", \"screen.top.mode\": \"%s\", "
-                 "\"screen.bottom.mode\": \"original\", \"gfx.resolution\": \"%s\", \"ra.hardcore\": %s}}}", overlay ? "true" : "false", hot, top, res, hardcore ? "true" : "false");
+                 "\"screen.bottom.mode\": \"original\", \"ui.appearance\": \"%s\", \"gfx.resolution\": \"%s\", \"ra.hardcore\": %s}}}", overlay ? "true" : "false", hot, top, appearance, res, hardcore ? "true" : "false");
     else if (!strcmp(cmd, "settings.set")) {
         sb_field(req, "key", k, sizeof k); sb_field(req, "value", v, sizeof v);
         if (!strcmp(k, "screen.top.mode")) { if (strcmp(v, "original") && strcmp(v, "fill") && strcmp(v, "integer")) goto bad; strcpy(top, v); }
+        else if (!strcmp(k,"ui.appearance")) strcpy(appearance,v);
         else if (!strcmp(k, "gfx.resolution")) strcpy(res, v);
         else if (!strcmp(k, "overlay.enabled")) overlay = !strcmp(v, "true");
         else if (!strcmp(k, "overlay.hotkey")) strcpy(hot, v);
@@ -44,6 +46,7 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "ra.status")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"signed_in\": %s, \"user\": \"%s\"}}", signed_in ? "true" : "false", signed_in ? "kyle" : "");
     else if (!strcmp(cmd, "ra.login")) { sb_field(req, "password", last_password, sizeof last_password); signed_in = 1; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"signed_in\": true, \"user\": \"kyle\"}}"); }
     else if (!strcmp(cmd, "report.collect")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"path\": \"/var/lib/eternalos/reports/r.tar.gz\", \"bytes\": 10}}");
+    else if (!strcmp(cmd, "about.licences")) snprintf(reply,cap,"{\"ok\":true,\"result\":{\"text\":\"Licences\"}}");
     else if (!strcmp(cmd, "about.get")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"version\": \"0.3.0\", \"device\": \"qemu-vm\"}}");
     else goto bad;
     return 0;
@@ -66,6 +69,94 @@ static int row_index(int page, const char *label)
     int i;
     for (i = 0; i < sb_pages[page].nrows; i++) if (sb_pages[page].rows[i].label && !strcmp(sb_pages[page].rows[i].label, label)) return i;
     return -1;
+}
+
+
+static Applet app;
+static Cue cues[1024];
+static int played, frames;
+static void record(Cue cue) { cues[played++] = cue; }
+void overflow(const char *label) { printf("FAIL overflow: %s\n",label); fails++; }
+void begin_screen(int bottom, uint32_t bg) { (void)bottom; (void)bg; }
+void blit(Sprite sprite, Box dest, uint32_t tint)
+{
+    (void)tint;
+    if (sprite.x<0 || sprite.y<0 || sprite.x+sprite.w>1024 || sprite.y+sprite.h>512 ||
+        dest.w<=0 || dest.h<=0) { printf("FAIL sprite bounds\n"); fails++; }
+}
+static void draw(void)
+{
+    int light = app.light;
+    for (int theme=0; theme<2; theme++) {
+        app.light = theme;
+        app_draw(&app,"12/15 (Tue)  10:42",5,4);
+        frames++;
+    }
+    app.light = light;
+}
+static void input(Input key, int x, int y, Cue expected)
+{
+    int before = played;
+    app_input(&app,key,x,y);
+    if (played!=before+1 || cues[before]!=expected)
+        printf("page %d, row %d, key %d: expected %d, heard %d\n",app.page,app.row,key,expected,cues[before]);
+    CHECK(played==before+1 && cues[before]==expected);
+    draw();
+}
+static void press(Input key, Cue expected) { input(key,0,0,expected); }
+static void tap(int index, Cue expected)
+{
+    Box b = app_box(&app,index);
+    input(TOUCH,b.x+b.w/2,b.y+b.h/2,expected);
+}
+static void choices(int index)
+{
+    tap(index,OPEN);
+    CHECK(app.choice);
+    for (int i=0; i<app_count(&app); i++) tap(i,MOVE);
+    input(TOUCH,50,228,BACK);
+}
+static void walk(void)
+{
+    signed_in=overlay=hardcore=0;
+    auto_upd=1;
+    app_start(&app,(sb_transport){fake,NULL},(sb_ui){prompt,NULL,NULL},record);
+    CHECK(played==1 && cues[0]==OPEN && !app.light);
+    draw();
+    press(UP,ERROR_CUE);
+    press(DOWN,MOVE); press(RIGHT,MOVE); press(LEFT,MOVE); press(DOWN,MOVE);
+    CHECK(app.home==SCREEN);
+    press(ACCEPT,OPEN);
+    choices(0); choices(1); choices(2);
+    tap(2,OPEN); press(DOWN,MOVE); press(ACCEPT,OK);
+    CHECK(app.light && !strcmp(appearance,"light"));
+    press(CANCEL,BACK);
+    tap(UPDATES,OPEN);
+    tap(0,OPEN); press(CANCEL,BACK);
+    choices(1); choices(2);
+    tap(2,OPEN); tap(1,MOVE); input(TOUCH,250,228,OFF);
+    tap(2,OPEN); press(UP,MOVE); press(ACCEPT,ON);
+    tap(4,OPEN); press(ACCEPT,ERROR_CUE); press(ACCEPT,OK);
+    tap(0,OPEN); press(ACCEPT,OK); press(ACCEPT,OK);
+    CHECK(app.install);
+    tap(3,OK); press(ACCEPT,OK);
+    tap(0,OPEN); press(CANCEL,BACK); press(CANCEL,BACK);
+    tap(OVERLAY,OPEN);
+    tap(1,ERROR_CUE); press(CANCEL,BACK);
+    tap(0,OPEN); press(UP,MOVE); press(ACCEPT,ON);
+    choices(1); press(CANCEL,BACK);
+    tap(ACHIEVEMENTS,OPEN);
+    tap(1,ERROR_CUE); press(ACCEPT,OK);
+    tap(0,OK); press(ACCEPT,OK);
+    choices(1); tap(0,OPEN); press(CANCEL,BACK); press(CANCEL,BACK);
+    choices(RESOLUTION);
+    tap(REPORT,OPEN); tap(0,OPEN); press(ACCEPT,OK); press(ACCEPT,OK);
+    tap(1,OK); press(CANCEL,BACK); press(CANCEL,BACK);
+    tap(ABOUT,OPEN);
+    for (int i=0;i<3;i++) { tap(i,OK); press(ACCEPT,OK); }
+    press(CANCEL,BACK); press(CANCEL,BACK); press(ACCEPT,OK);
+    CHECK(app.quit);
+    printf("%d silent cue events, %d offscreen frames\n",played,frames);
 }
 
 int main(void)
@@ -122,6 +213,7 @@ int main(void)
 
     p = page_index("about"); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 1), "qemu-vm"));
+    walk();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

@@ -14,7 +14,10 @@ static char g_rep[SB_REPLY_MAX] __attribute__((aligned(0x1000)));
 
 int eternalos_transport_open(void)
 {
+    /* Stock Azahar otherwise suspends this thread indefinitely for an absent service. */
+    srvSetBlockingPolicy(true);
     Result rc = srvGetServiceHandle(&g_h, "eos:sb");
+    srvSetBlockingPolicy(false);
     g_open = R_SUCCEEDED(rc);
     return g_open ? 0 : (int)rc;
 }

@@ -6,4 +6,4 @@ trap 'find "${T:?}" -mindepth 1 -delete; rmdir "${T:?}"' EXIT
 python3 "$H/tools/gen-pages.py" --check || { echo "FAIL pages_gen.c is stale: run tools/gen-pages.py"; exit 1; }
 CF="-std=c99 -Wall -Wextra -Werror -I$S"
 ${CC:-cc} $CF "$H/tests/settings-app/sbproto_test.c" "$S/sbproto.c" -o "$T/a" && "$T/a"
-${CC:-cc} $CF "$H/tests/settings-app/model_test.c" "$S/model.c" "$S/sbproto.c" "$S/pages_gen.c" -o "$T/b" && "$T/b"
+${CC:-cc} $CF "$H/tests/settings-app/model_test.c" "$S/applet.c" "$S/draw.c" "$S/model.c" "$S/sbproto.c" "$S/pages_gen.c" -o "$T/b" && "$T/b"

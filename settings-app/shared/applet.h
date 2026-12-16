@@ -1,0 +1,38 @@
+#ifndef ETERNALOS_APPLET_H
+#define ETERNALOS_APPLET_H
+#include "model.h"
+#include <stdint.h>
+
+typedef enum { MOVE, OK, BACK, ON, OFF, OPEN, ERROR_CUE, TICK } Cue;
+typedef enum { UP, DOWN, LEFT, RIGHT, ACCEPT, CANCEL, TOUCH } Input;
+enum { HOME = -1, UPDATES, OVERLAY, ACHIEVEMENTS, SCREEN, RESOLUTION, REPORT, ABOUT };
+typedef struct { int x,y,w,h; } Box;
+typedef struct { int x,y,w,h; } Sprite;
+typedef struct {
+    uint32_t bg,surface,secondary,ink,soft,dim,icon,violet,lilac,tab,tabInk,white;
+} Palette;
+typedef struct {
+    sb_model model;
+    void (*play)(Cue);
+    int page, home, row, choice, pending, moved, light, quit;
+    char version[64], path[256];
+    const char *message;
+    int confirm, install;
+} Applet;
+typedef struct {
+    const char *label, *description;
+    int model_row;
+} Item;
+
+void app_start(Applet *a, sb_transport tr, sb_ui ui, void (*play)(Cue));
+void app_input(Applet *a, Input key, int x, int y);
+int app_count(const Applet *a);
+Item app_item(const Applet *a, int index);
+int app_disabled(const Applet *a, int index);
+const char *app_option(const Applet *a, int i);
+Box app_box(const Applet *a, int i);
+void app_draw(const Applet *a, const char *clock, int battery, int signal);
+void begin_screen(int bottom, uint32_t bg);
+void blit(Sprite sprite, Box dest, uint32_t tint);
+void overflow(const char *label);
+#endif

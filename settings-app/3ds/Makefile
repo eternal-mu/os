@@ -2,19 +2,23 @@
 # Needs devkitARM, libctru, citro2d (DEVKITPRO/DEVKITARM set by the image), makerom, bannertool.
 TARGET   := eternalos-settings
 SHARED   := ../shared
-SRC      := source/main.c source/transport_eternalos.c $(SHARED)/model.c $(SHARED)/sbproto.c $(SHARED)/pages_gen.c
+SRC      := source/main.c source/assets.S source/audio.c $(SHARED)/applet.c $(SHARED)/draw.c source/transport_eternalos.c $(SHARED)/model.c $(SHARED)/sbproto.c $(SHARED)/pages_gen.c
 OUT      := out
 CTRU     := $(DEVKITPRO)/libctru
 PORT     := $(DEVKITPRO)/portlibs/3ds
 ARCH     := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
-CFLAGS   := -std=gnu99 -g -Wall -O2 -mword-relocations -ffunction-sections $(ARCH) -D__3DS__ -I$(CTRU)/include -I$(PORT)/include -I$(SHARED) -Isource
+CFLAGS   := $(EXTRA_CFLAGS) -std=gnu99 -g -Wall -O2 -mword-relocations -ffunction-sections $(ARCH) -D__3DS__ -I$(CTRU)/include -I$(PORT)/include -I$(SHARED) -Isource
 LDFLAGS  := -specs=3dsx.specs -g $(ARCH) -Wl,--gc-sections -L$(CTRU)/lib -L$(PORT)/lib
 LIBS     := -lcitro2d -lcitro3d -lctru -lm
 CC       := $(DEVKITARM)/bin/arm-none-eabi-gcc
 
 all: $(OUT)/$(TARGET).cia
 
-$(OUT)/$(TARGET).elf: $(SRC) $(wildcard source/*.h) $(wildcard $(SHARED)/*.h)
+$(OUT)/upstream.t3x: assets/upstream.png
+	@mkdir -p $(OUT)
+	tex3ds -f rgba8888 -z auto -o $@ $<
+
+$(OUT)/$(TARGET).elf: $(SRC) $(OUT)/upstream.t3x $(wildcard assets/sfx/*.wav) $(wildcard source/*.h) $(wildcard $(SHARED)/*.h)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(SRC) $(LDFLAGS) $(LIBS) -o $@
 

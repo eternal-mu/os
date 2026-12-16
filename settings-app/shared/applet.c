@@ -1,0 +1,271 @@
+/* Portable navigation. Touch and keys share the same layout, transitions and audio sink. */
+#include <stdio.h>
+#include <string.h>
+#include "applet.h"
+
+static const Item home[] = {
+    {"Updates","Update the system, choose a release channel, or go back to the previous version.",-1},
+    {"Overlay","Save states, screenshots and quick options during a game.",-1},
+    {"Achievements","Sign in to RetroAchievements to earn achievements in supported games.",-1},
+    {"Screen","How each screen's picture fits the panel.",-1},
+    {"Internal\nResolution","Render 3D games at a higher resolution than the original hardware.",-1},
+    {"Report a\nProblem","Collect the system logs into one file for a bug report.",-1},
+    {"About","Version, device and software licences.",-1}
+};
+
+/* Display order differs from schema order. Keep info rows in the model for descriptions. */
+static const Item menus[][5] = {
+    [UPDATES] = {
+        {"Check for Updates","Look for a newer system version on the current channel.",5},
+        {"Update Channel","Stable gets tested releases.\nBeta gets new features sooner and may have bugs.",3},
+        {"Automatic Updates","Download updates while the system is charging.\nYou are always asked before one is applied.",4},
+        {"What's New","See what changed in the latest update.",2},
+        {"Roll Back","Go back to the version installed before the last update.\nGames and save data are kept.",7}},
+    [OVERLAY] = {
+        {"Overlay","Allow the overlay to open during games.",0},
+        {"Hotkey","Press these buttons together during a game to open the overlay.",1}},
+    [ACHIEVEMENTS] = {
+        {"Sign In","Sign in with your retroachievements.org account.\nOnly a login token is stored.",1},
+        {"Hardcore Mode","Earn hardcore achievements. Save states, cheats and slow motion are off while it is on.",3}},
+    [SCREEN] = {
+        {"Upper Screen","How the upper screen's picture fits the panel.",0},
+        {"Lower Screen","How the lower screen's picture fits the panel.",1},
+        {"Appearance","Choose a colour theme for Settings and the overlay.",2}},
+    [RESOLUTION] = {{"Internal Resolution","Render resolution.",0}},
+    [REPORT] = {
+        {"Collect Logs","Gather the system and emulator logs into one file.\nNo game data or account details are included.",0},
+        {"Where Is My Report?","Find the most recent report collected here.",-1}},
+    [ABOUT] = {
+        {"System Version","Installed system version.",0},
+        {"Device","Device running eternalos-os.",1},
+        {"Software Licences","Open-source software in this system and its licences.",2}}
+};
+
+static int logged_in(const Applet *a) { return strcmp(a->model.values[0],"-") != 0; }
+
+Item app_item(const Applet *a, int i)
+{
+    if (a->page == HOME) return home[i];
+    if (a->page == ACHIEVEMENTS && i == 0 && logged_in(a))
+        return (Item){"Sign Out","Sign out to stop earning achievements here.",2};
+    if (a->page == UPDATES && i == 0 && a->install)
+        return (Item){"Install Update","An update is available. Install it now?",6};
+    return menus[a->page][i];
+}
+
+int app_disabled(const Applet *a, int i)
+{
+    return i == 1 && ((a->page == OVERLAY && strcmp(a->model.values[0],"On")) ||
+                      (a->page == ACHIEVEMENTS && !logged_in(a)));
+}
+
+static const sb_row *current(const Applet *a)
+{
+    return &sb_pages[a->page].rows[app_item(a,a->row).model_row];
+}
+
+int app_count(const Applet *a)
+{
+    if (a->page == HOME) return 7;
+    if (!a->choice) return (int[]){5,2,2,3,1,2,3}[a->page];
+    const sb_row *r = current(a);
+    return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
+}
+
+const char *app_option(const Applet *a, int i)
+{
+    const sb_row *r = current(a);
+    if (r->dyn_choices) return a->model.dyn_choices[i];
+    if (r->nchoices) return r->choice_labels[i];
+    return i ? "Off" : "On";
+}
+
+static int selected(const Applet *a)
+{
+    const char *v = a->model.values[app_item(a,a->row).model_row];
+    for (int i=0; i<app_count(a); i++) if (!strcmp(v,app_option(a,i))) return i;
+    return 0;
+}
+
+Box app_box(const Applet *a, int i)
+{
+    if (a->page == HOME) {
+        if (!i) return (Box){4,0,312,30};
+        return (Box){16+(i-1)%2*148,38+(i-1)/2*58,140,51};
+    }
+    if (a->choice) {
+        int n = app_count(a);
+        int h = n>5 ? 158/n-4 : n>4 ? 27 : n>2 ? 30 : 31;
+        return (Box){25,(n>2 ? 40 : 46)+i*(h+(n>5 ? 4 : n>4 ? 5 : 7)),270,h};
+    }
+    if (a->page == UPDATES || a->page == ACHIEVEMENTS || a->page == REPORT) {
+        if (!i) return (Box){21,16,278,58};
+        return (Box){32,86+(i-1)*30,256,25};
+    }
+    return (Box){30,46+i*40,260,30};
+}
+
+static void message(Applet *a, const char *text, int confirm, Cue sound)
+{
+    a->message = text;
+    a->confirm = confirm;
+    a->play(sound);
+}
+
+void app_start(Applet *a, sb_transport tr, sb_ui ui, void (*play)(Cue))
+{
+    memset(a,0,sizeof *a);
+    a->page = HOME;
+    a->play = play;
+    sbm_init(&a->model,tr,ui);
+    if (sbm_connect(&a->model)) {
+        message(a,a->model.status,0,ERROR_CUE);
+        return;
+    }
+    sbm_open_page(&a->model,SCREEN);
+    a->light = !strcmp(a->model.values[2],"Light");
+    sbm_open_page(&a->model,ABOUT);
+    strcpy(a->version,a->model.values[0]);
+    play(OPEN);
+}
+
+static void open_choice(Applet *a)
+{
+    a->choice = 1;
+    if (!app_count(a)) {
+        a->choice = 0;
+        message(a,"No hotkeys available.",0,ERROR_CUE);
+        return;
+    }
+    a->pending = selected(a);
+    a->play(OPEN);
+}
+
+static void save(Applet *a)
+{
+    int row = app_item(a,a->row).model_row;
+    int delta = a->pending - selected(a);
+    int toggle = !current(a)->nchoices && !current(a)->dyn_choices;
+    if (delta) {
+        sbm_adjust(&a->model,row,delta);
+        if (*a->model.status) {
+            message(a,a->model.status,0,ERROR_CUE);
+            return;
+        }
+    }
+    if (a->page == SCREEN) a->light = !strcmp(a->model.values[2],"Light");
+    a->play(toggle && delta ? (a->pending ? OFF : ON) : OK);
+    a->choice = 0;
+    if (a->page == RESOLUTION) a->page = HOME;
+}
+
+static void activate(Applet *a, int confirmed)
+{
+    sb_model *m = &a->model;
+    if (a->page == HOME) {
+        if (confirmed) { a->quit = 1; a->play(OK); return; }
+        a->page = a->home;
+        a->row = 0;
+        a->moved = 1;
+        sbm_open_page(m,a->page);
+        if (*m->status) {
+            if (a->page != UPDATES) a->page = HOME;
+            message(a,m->status,0,ERROR_CUE);
+        } else if (a->page == RESOLUTION) open_choice(a);
+        else a->play(OPEN);
+        return;
+    }
+    if (a->choice) { save(a); return; }
+    if (app_disabled(a,a->row)) {
+        message(a,a->page == OVERLAY ? "Enable the overlay first." : "Sign in to RetroAchievements first.",0,ERROR_CUE);
+        return;
+    }
+    int row = app_item(a,a->row).model_row;
+    if (row < 0) {
+        message(a,*a->path ? a->path : "No report collected yet.",0,OK);
+        return;
+    }
+    const sb_row *r = current(a);
+    if (r->kind == SB_ROW_SETTING || r->kind == SB_ROW_CHOICE || r->kind == SB_ROW_TOGGLE) {
+        open_choice(a);
+        return;
+    }
+    if (r->kind == SB_ROW_INFO) {
+        message(a,r->lazy && !strcmp(m->values[row],"-") ? "Check for updates first." : m->values[row],0,OK);
+        return;
+    }
+    if (!confirmed) {
+        const char *prompt = NULL;
+        if (a->page == REPORT) prompt = "Collect the logs now?";
+        if (a->page == ACHIEVEMENTS && logged_in(a)) prompt = "Sign out of RetroAchievements?";
+        if (a->page == UPDATES) prompt = r->confirm ? "Roll back to the previous version?" :
+            a->install ? "Install the update now?" : "Connect to the Internet and\ncheck for an update?";
+        if (prompt) { message(a,prompt,1,OPEN); return; }
+    }
+    m->detail[0] = 0;
+    sbm_activate(m,row);
+    if (!strcmp(m->status,"Cancelled")) { a->play(BACK); return; }
+    if (!strncmp(m->status,"Error",5) || !strncmp(m->status,"Cannot",6) || !strncmp(m->status,"Request",7)) {
+        message(a,m->status,0,ERROR_CUE);
+        return;
+    }
+    if (a->page == UPDATES) a->install = !strncmp(m->status,"Update ",7) && strstr(m->status,"available");
+    if (a->page == REPORT) snprintf(a->path,sizeof a->path,"%.255s",m->detail);
+    message(a,*m->detail ? m->detail : m->status,0,OK);
+}
+
+void app_input(Applet *a, Input key, int x, int y)
+{
+    int *cursor = a->page == HOME ? &a->home : a->choice ? &a->pending : &a->row;
+    int n = app_count(a);
+    if (key == TOUCH) {
+        if (y>=216 && x<120 && (!a->message || a->confirm)) key = CANCEL;
+        else if (y>=216 && x>=200 && (a->message || a->choice)) key = ACCEPT;
+        else if (y>=214 && !a->message && a->page==HOME) key = CANCEL;
+        else if (a->message) return;
+        else {
+            for (int i=0; i<n; i++) {
+                Box b = app_box(a,i);
+                if (x<b.x || x>=b.x+b.w || y<b.y || y>=b.y+b.h) continue;
+                *cursor = i;
+                if (a->choice) { a->play(MOVE); return; }
+                key = ACCEPT;
+                break;
+            }
+            if (key == TOUCH) return;
+        }
+    }
+    if (a->message) {
+        if (key != CANCEL && key != ACCEPT) return;
+        int run = a->confirm && key == ACCEPT;
+        a->message = NULL;
+        a->confirm = 0;
+        if (run) activate(a,1);
+        else a->play(key == CANCEL ? BACK : OK);
+        return;
+    }
+    if (key == ACCEPT) { activate(a,0); return; }
+    if (key == CANCEL) {
+        if (a->page == HOME) { message(a,"Close Settings and return\nto the HOME Menu?",1,BACK); return; }
+        if (!a->choice || a->page == RESOLUTION) a->page = HOME;
+        a->choice = 0;
+        a->play(BACK);
+        return;
+    }
+    int i = *cursor;
+    if (a->page == HOME) {
+        if (key == DOWN) i += i ? 2 : 1;
+        else if (key == UP) i = i<=2 ? 0 : i-2;
+        else if (i) i += i%2 ? 1 : -1;
+    } else if ((key == LEFT || key == RIGHT) && !a->choice) {
+        if (app_item(a,i).model_row < 0 || current(a)->kind != SB_ROW_SETTING ||
+            current(a)->vtype != SB_V_INT) { a->play(ERROR_CUE); return; }
+        sbm_adjust(&a->model,app_item(a,i).model_row,key == LEFT ? -1 : 1);
+        a->play(*a->model.status ? ERROR_CUE : TICK);
+        return;
+    } else i += (key == DOWN || key == RIGHT) ? 1 : -1;
+    if (i<0 || i>=n || i==*cursor) { a->play(ERROR_CUE); return; }
+    *cursor = i;
+    a->moved = 1;
+    a->play(MOVE);
+}
