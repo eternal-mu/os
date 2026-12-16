@@ -8,7 +8,7 @@ PAGES  the v1 settings-app pages, in order; rows are setting keys or actions (a 
 ACTIONS quick-overlay actions that are commands, not stored values."""
 
 SCREEN_MODES = ["original", "fill", "integer"]
-MODES = ["3ds", "ds", "dsi"]
+MODES = ["3ds", "ds", "dsi", "twilight"]
 USER_LANGUAGES = ["ja", "en", "fr", "de", "it", "es"]
 RESOLUTIONS = ["auto", "1x", "2x", "3x", "4x"]
 GFX_FILTERS = ["nearest", "smooth"]

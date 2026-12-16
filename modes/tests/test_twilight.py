@@ -197,7 +197,7 @@ class Switch(unittest.TestCase):
 class Home(unittest.TestCase):
     def test_home_inside_twilight_restarts_it(self):
         p = ml.return_plan(None, "twilight", MODES, exists=lambda p: False)
-        self.assertEqual((p["mode"], p["game"], p["native"]), ("twilight", None, True))
+        self.assertEqual((p["mode"], p["game"], p["native"], p["label"]), ("twilight", None, False, "Return to TWiLight Menu++"))   # the overlay row sends mode.return
         self.assertEqual(ml.next_switch("return", None, None, None, "twilight", MODES)[0], "twilight")
 
     def test_a_game_started_from_twilight_returns_to_it_from_any_home(self):

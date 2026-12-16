@@ -18,6 +18,7 @@ for mode in ds dsi; do
     for _ in $(seq 50); do grep -q ready "$T/$mode.log" 2>/dev/null && break; sleep 0.1; done
     "$T/host" "$T/$mode.sock" "$mode" "$SHOTS"
     grep -q "^[a-z0-9]* " "$T/$mode/ran" || { echo "FAIL no mode.switch reached sysbridge ($mode)"; exit 1; }
+    grep -q "^twilight" "$T/$mode/ran" || { echo "FAIL the TWiLight Menu++ row did not send mode.switch ($mode)"; exit 1; }
     grep -q "^return " "$T/$mode/ran" || { echo "FAIL Close did not send mode.return ($mode)"; exit 1; }
     kill "$BR"; BR=
 done

@@ -297,6 +297,8 @@ def return_plan(origin, mode, modes, applets_dir=None, exists=os.path.exists):
         # no origin: this system's own home. DS mode's home is the Games cart when installed (cart_path), else the firmware menu
         cart = cart_path(modes, mode, applets_dir)
         if cart and exists(cart): return {"origin": None, "mode": mode, "game": cart, "label": "Return to Games", "native": False}
+        if modes["modes"].get(mode, {}).get("twilight"):   # TWiLight Menu++ has no firmware menu to fall back on: its own start is the home (a restart)
+            return {"origin": None, "mode": mode, "game": None, "label": modes["origins"]["twilight"]["label"], "native": False}
         return {"origin": None, "mode": mode, "game": None, "label": None, "native": True}
     game = None
     if o.get("cart"):

@@ -261,6 +261,7 @@ def read_mode(path="/run/eternalos/mode"):
     """"3ds" | "ds" | "dsi": the running mode (written by the mode switch); 3ds when the file is absent."""
     try:
         v = open(path).read().strip().lower()
+        if v == "twilight": return "dsi"     # TWiLight Menu++ is DSi mode on melonDS: reports (and their server) know three systems
         return v if v in MODES else "3ds"
     except OSError:
         return "3ds"
