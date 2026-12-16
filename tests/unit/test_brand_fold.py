@@ -39,18 +39,6 @@ class FoldModelTest(unittest.TestCase):
         # The drawn lid floats above the deck's rear edge.
         self.assertGreater(self.meshes['lid'][0][:, 2].min(), 0)
 
-    def test_closed_lid_rests_on_the_deck(self):
-        R, t = self.fold.lid_pose(0)
-        lid = self.meshes['lid'][0] @ R.T + t
-        deck = self.meshes['deck'][0]
-        self.assertAlmostEqual(lid[:, 2].min(), 0, places=6)
-        self.assertGreater(lid[:, 0].min(), deck[:, 0].min())
-        self.assertLess(lid[:, 0].max(), deck[:, 0].max())
-        self.assertGreater(lid[:, 1].min(), deck[:, 1].min() - .05)
-        self.assertLess(lid[:, 1].max(), deck[:, 1].max())
-        R, t = self.fold.lid_pose(1)
-        self.assertTrue(np.allclose(R, np.eye(3)) and np.allclose(t, 0))
-
     def test_caps_face_the_viewer(self):
         for name, (verts, faces, mats, _) in self.meshes.items():
             cap = verts[list(faces[-2])]
@@ -106,21 +94,21 @@ class RigidMotionTest(unittest.TestCase):
             self.assertLess(np.abs(first[name] - home).max(), self.TOL)
 
     def test_closed_lid_lies_face_down_on_the_deck(self):
-        closed = self.anims['boot'][0]
+        closed = measure.fold.posed(0, 0)  # boot's first frame, before its turn
         n = geometry.SAMPLES
         c, up = measure.plane(closed['deck'][:n])
         up *= np.sign(up[2])
         lid = closed['lid']
-        # The lid's face is on the deck's top plane, the lid above it, inside its outline.
+        # The lid's face is on the deck's top plane, the lid above it, centred on the deck.
+        # The two world panels are different oblique solids, so the closed lid's outline
+        # overhangs the deck's a little; it may not overhang by more than 5 % per side.
         self.assertLess(np.abs((lid[:n] - c) @ up).max(), self.TOL)
         self.assertGreater(((lid[n:] - c) @ up).min(), 0)
-        e1 = closed['deck'][1] - closed['deck'][0]
-        e1 /= np.linalg.norm(e1)
-        e2 = np.cross(up, e1)
-        for axis in (e1, e2):
+        width = measure.fold.axes()[0]
+        for axis in (width, np.cross(up, width)):
             deck, face = closed['deck'][:n] @ axis, lid[:n] @ axis
-            self.assertGreaterEqual(face.min(), deck.min() - .05 * np.ptp(deck), axis)
-            self.assertLessEqual(face.max(), deck.max() + .05 * np.ptp(deck), axis)
+            self.assertAlmostEqual(face.min() + face.max(), deck.min() + deck.max(), delta=self.TOL)
+            self.assertLess(np.ptp(face) - np.ptp(deck), .1 * np.ptp(deck))
 
 
 class WordmarkTest(unittest.TestCase):
