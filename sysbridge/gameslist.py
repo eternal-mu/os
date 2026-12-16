@@ -186,7 +186,7 @@ class GamesView:
         return {"found": found or "No games yet", "bios": ", ".join(miss) or "None", "consoles": rows}
 
     def classic_bios(self):
-        """classic.bios: for each console that needs a BIOS file: its game count, the file names it takes, which are present (size + hash checked on the
+        """classic.bios: for each console that takes a BIOS file (`optional` when its core runs without: only the required ones can be `missing`): its game count, the file names it takes, which are present (size + hash checked on the
         card, never reported), `dir` (under the card's eternalos folder) and `present`; `missing` = consoles with games waiting and no BIOS."""
         counts = {s: 0 for s in C.SYSTEMS}
         for e in self.lib.games().values():
@@ -194,11 +194,11 @@ class GamesView:
                 counts[e["system"]] += 1
         out = []
         for s in C.SYSTEMS:
-            if not C.needs_bios(s):
+            if s not in C.BIOS:
                 continue
-            out.append({"system": s, "name": C.SYSTEMS[s]["name"], "games": counts[s], "dir": "system/bios/" + C.BIOS[s]["dir"],
+            out.append({"system": s, "optional": bool(C.BIOS[s].get("optional")), "name": C.SYSTEMS[s]["name"], "games": counts[s], "dir": "system/bios/" + C.BIOS[s]["dir"],
                         "files": C.bios_names(s), "found": C.bios_found(self.storage, s), "all_needed": "all" in C.BIOS[s], "present": C.bios_present(self.storage, s)})
-        return {"consoles": out, "missing": [r["system"] for r in out if r["games"] and not r["present"]]}
+        return {"consoles": out, "missing": [r["system"] for r in out if r["games"] and not r["present"] and not r["optional"]]}
 
     def mark_played(self, gid):
         try:

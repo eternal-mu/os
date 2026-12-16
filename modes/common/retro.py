@@ -108,23 +108,37 @@ def write_cfg(path, cfg, log=print):
     log("retro: config written (%d settings)" % len(cfg))
 
 
-def stage_bios(eternalos_root, system, run):
-    """<run>/retro-system/ holding links to the user's verified BIOS files for `system`, under the names the core looks for (Dreamcast under dc/); the
-    folder is rebuilt every launch. None when the system needs no BIOS. The user's files are only ever linked, never moved or deleted."""
-    if not consoles.needs_bios(system): return None
+def stage_bios(eternalos_root, system, run, assets=None):
+    """<run>/retro-system/ holding links to the user's verified BIOS files for `system` (also the optional ones when present), under the names the core
+    looks for (Dreamcast under dc/), and a link to the core's asset folder when `assets` ({system: dir}) names one (PSP: PPSSPP/). The folder is rebuilt
+    every launch. None when the system needs neither. The user's files are only ever linked, never moved or deleted."""
+    asset = (assets or {}).get(system)
+    if system not in consoles.BIOS and not asset: return None
     root = os.path.join(run, "retro-system")
     if os.path.isdir(root) and not os.path.islink(root): shutil.rmtree(root)
     elif os.path.lexists(root): os.unlink(root)
     sub = os.path.join(root, "dc") if system == "dc" else root
     os.makedirs(sub, exist_ok=True)
-    src = consoles.bios_dir(eternalos_root, system)
-    for n in consoles.bios_found(eternalos_root, system):
-        os.symlink(os.path.join(src, n), os.path.join(sub, n))
+    if system in consoles.BIOS:
+        src = consoles.bios_dir(eternalos_root, system)
+        for n in consoles.bios_found(eternalos_root, system):
+            os.symlink(os.path.join(src, n), os.path.join(sub, n))
+    if asset: os.symlink(asset, os.path.join(root, os.path.basename(asset)))
     return root
 
 
-def launch_argv(modes, system, game, cfg_path):
+def launch_argv(modes, system, game, cfg_path, saves=None, states=None):
+    """The command that plays `game`: RetroArch with the system's libretro core, or (N64) the mupen64plus console frontend with its plugins, which
+    keeps its own config under <run>/m64p and puts cartridge saves and states in `saves` / `states`."""
     ra = modes["retroarch"]
+    sa = ra.get("standalone", {}).get(system)
+    if sa:
+        argv = ["env", "SDL_VIDEO_WAYLAND_WMCLASS=" + ra["app_id"], sa["binary"], "--configdir", os.path.join(os.path.dirname(cfg_path), "m64p"),
+                "--corelib", sa["corelib"], "--plugindir", sa["plugindir"], "--datadir", sa["datadir"],
+                "--gfx", sa["video"], "--audio", sa["audio"], "--input", sa["input"], "--rsp", sa["rsp"], "--fullscreen"]
+        if saves: argv += ["--set", f"Core[SaveSRAMPath]={saves}"]
+        if states: argv += ["--set", f"Core[SaveStatePath]={states}"]
+        return argv + [game]
     core = ra["cores"].get(system)
     if not core: raise modelib.SwitchError(f"no core for {system!r}")
     return [ra["binary"], "-L", f"{ra['cores_dir']}/{core}", "--config", cfg_path, game]

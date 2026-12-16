@@ -25,9 +25,22 @@ class Entry(unittest.TestCase):
         self.assertEqual({e.lstrip(".") for e in MODES["modes"]["retro"]["games"]}, C.ALL_EXTS)
 
     def test_every_console_has_a_core_and_the_licences_are_listed(self):
-        self.assertEqual(set(MODES["retroarch"]["cores"]), set(C.SYSTEMS))
-        for s, f in MODES["retroarch"]["cores"].items():
+        ra = MODES["retroarch"]
+        self.assertEqual(set(ra["cores"]) | set(ra["standalone"]), set(C.SYSTEMS))
+        self.assertFalse(set(ra["cores"]) & set(ra["standalone"]))
+        for s, f in ra["cores"].items():
             self.assertRegex(f, r"^[a-z0-9_]+_libretro\.so$", s)
+
+    def test_n64_is_a_standalone_app_that_the_watcher_knows_about(self):
+        s = MODES["retroarch"]["standalone"]["n64"]
+        for k in ("binary", "process", "corelib", "plugindir", "datadir", "video", "audio", "input", "rsp"):
+            self.assertTrue(s.get(k), k)
+        self.assertIn(s["process"], MODES["retroarch"]["also_processes"])
+        for k in ("corelib", "plugindir", "datadir", "binary"):
+            self.assertTrue(s[k].startswith("/opt/mupen64plus/"), k)
+
+    def test_the_psp_assets_folder_is_listed(self):
+        self.assertEqual(MODES["retroarch"]["assets"]["psp"], "/opt/retroarch/system/PPSSPP")
 
 
 class Switching(unittest.TestCase):
@@ -235,6 +248,25 @@ class Bios(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(sysdir)), ["scph5501.bin"])
         self.assertEqual(open(os.path.join(sysdir, "scph5501.bin"), "rb").read(), data)
 
+    def test_the_psp_assets_are_linked_as_PPSSPP_in_the_system_folder(self):
+        assets = os.path.join(self.d, "PPSSPP"); os.makedirs(assets); open(os.path.join(assets, "compat.ini"), "w").write("x")
+        run = os.path.join(self.d, "run")
+        sysdir = retro.stage_bios(self.d + "/eternalos", "psp", run, assets={"psp": assets})
+        self.assertTrue(os.path.islink(os.path.join(sysdir, "PPSSPP")))
+        self.assertTrue(os.path.isfile(os.path.join(sysdir, "PPSSPP", "compat.ini")))
+        self.assertIsNone(retro.stage_bios(self.d + "/eternalos", "psp", run))               # no assets known: nothing to stage
+        self.assertTrue(os.path.isfile(os.path.join(assets, "compat.ini")))               # the source is never touched
+
+    def test_optional_bios_files_are_staged_when_present(self):
+        data = b"\x03" * 16384
+        old = C.BIOS["gba"]["any"]
+        C.BIOS["gba"]["any"] = [("gba_bios.bin", 16384, self.put("gba", "gba_bios.bin", data))]
+        try:
+            sysdir = retro.stage_bios(self.d + "/eternalos", "gba", os.path.join(self.d, "run"))
+            self.assertEqual(os.listdir(sysdir), ["gba_bios.bin"])
+        finally:
+            C.BIOS["gba"]["any"] = old
+
     def test_dreamcast_files_go_in_a_dc_folder_and_other_systems_need_none(self):
         C.BIOS["dc"]["all"] = [("dc_boot.bin", 4, self.put("dc", "dc_boot.bin", b"abcd")), ("dc_flash.bin", 4, self.put("dc", "dc_flash.bin", b"efgh"))]
         sysdir = retro.stage_bios(self.d + "/eternalos", "dc", os.path.join(self.d, "run"))
@@ -259,6 +291,24 @@ class Launch(unittest.TestCase):
 
     def test_unknown_system_is_refused(self):
         with self.assertRaises(ml.SwitchError): retro.launch_argv(MODES, "wii", "/g/x", "/c")
+
+    def test_n64_starts_the_console_frontend_with_its_plugins_and_the_game_last(self):
+        a = retro.launch_argv(MODES, "n64", "/g/x.z64", "/run/eternalos/retro/retroarch.cfg", saves="/s/saves", states="/s/states")
+        s = MODES["retroarch"]["standalone"]["n64"]
+        self.assertEqual(a[2], s["binary"])
+        self.assertEqual(a[-1], "/g/x.z64")
+        for flag, val in (("--corelib", s["corelib"]), ("--plugindir", s["plugindir"]), ("--datadir", s["datadir"]),
+                          ("--gfx", s["video"]), ("--audio", s["audio"]), ("--input", s["input"]), ("--rsp", s["rsp"]),
+                          ("--configdir", "/run/eternalos/retro/m64p")):
+            self.assertEqual(a[a.index(flag) + 1], val, flag)
+        self.assertIn("--fullscreen", a)
+        self.assertIn("Core[SaveSRAMPath]=/s/saves", a); self.assertIn("Core[SaveStatePath]=/s/states", a)
+        self.assertNotIn("-L", a)
+
+    def test_n64_window_gets_the_retroarch_app_id_so_one_sway_rule_covers_both(self):
+        a = retro.launch_argv(MODES, "n64", "/g/x.z64", "/c/retroarch.cfg")
+        self.assertEqual(a[0], "env")
+        self.assertIn("SDL_VIDEO_WAYLAND_WMCLASS=" + MODES["retroarch"]["app_id"], a)
 
     def test_game_system_is_read_from_the_index(self):
         d = tempfile.mkdtemp()

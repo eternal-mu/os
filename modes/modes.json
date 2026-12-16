@@ -70,9 +70,15 @@
     "binary": "/opt/retroarch/retroarch", "cores_dir": "/opt/retroarch/cores", "process": "retroarch", "app_id": "retroarch",
     "shader": "/opt/retroarch/shaders/eternalos-lcd.glslp", "audio_driver": "sdl2",
     "aspect": {"fit": 21, "fill": 23},
-    "cores": {"nes": "fceumm_libretro.so", "snes": "bsnes_mercury_performance_libretro.so", "gb": "gambatte_libretro.so", "gbc": "gambatte_libretro.so",
-              "gba": "mgba_libretro.so", "md": "clownmdemu_libretro.so", "pce": "mednafen_pce_fast_libretro.so", "n64": "mupen64plus_next_libretro.so",
-              "ps1": "pcsx_rearmed_libretro.so", "psp": "ppsspp_libretro.so", "saturn": "mednafen_saturn_libretro.so", "dc": "flycast_libretro.so"}
+    "cores": {"nes": "arqnes_libretro.so", "snes": "mednafen_supafaust_libretro.so", "gb": "mgba_libretro.so", "gbc": "mgba_libretro.so",
+              "gba": "mgba_libretro.so", "md": "clownmdemu_libretro.so", "pce": "mednafen_pce_fast_libretro.so",
+              "ps1": "pcsx_rearmed_libretro.so", "psp": "ppsspp_libretro.so", "saturn": "yabasanshiro_libretro.so", "dc": "flycast_libretro.so"},
+    "_cores_note": "The cores are our, at the commits of its pin-list.json (retroarch/cores/*.pin via tools/sync-core-pins.py; a test checks that every file named here is built by a pin).",
+    "standalone": {"n64": {"binary": "/opt/mupen64plus/mupen64plus", "process": "mupen64plus", "corelib": "/opt/mupen64plus/lib/libmupen64plus.so.2", "plugindir": "/opt/mupen64plus/plugins",
+                           "datadir": "/opt/mupen64plus/data", "video": "mupen64plus-video-rice.so", "audio": "mupen64plus-audio-sdl.so",
+                           "input": "mupen64plus-input-sdl.so", "rsp": "mupen64plus-rsp-hle.so"}},
+    "also_processes": ["mupen64plus"],
+    "assets": {"psp": "/opt/retroarch/system/PPSSPP"}
   },
   "input": {
     "_note": "Qt key codes (letters = ASCII). F11 (16777274) toggles melonDS fullscreen on every window: eternalos-mode taps it once after the windows map, which also hides their menu bars. B (HOME) and V (power menu) are what the system-key daemon taps for every mode, so no DS button uses them.",
