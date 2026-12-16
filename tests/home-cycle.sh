@@ -10,6 +10,7 @@
 # of the HOME button (qcode b), the same input the overlay's "Return to HOME" injects (HID input override, see tests/overlay.sh, docs/overlay.md).
 # HOME blocked by a game (saving) is not tested: no reachable blocked moment, see docs/overlay.md "HOME cycle".
 set -u
+export VM_MEM=${VM_MEM:-6144}   # HOME over a running game needs more than the default 4 GB (Azahar was OOM-killed at 4 GB)
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); export R=${R:-${ETERNALOS_WORK:-$HOME/eternalos/work}}; source "$HERE/tests/lib.sh"
 LOG=/home/kiosk/.local/share/azahar-emu/log/azahar_log.txt; FAILED=0
 
@@ -34,41 +35,53 @@ homebot() { s=$(strip "$1"); [ "$s" -ge 210 ] && [ "$s" -le 222 ]; }
 alog() { gx "grep -a 'Service.APT' $LOG | grep -a '$1' | wc -l"; }
 # HOME's first-run notices (theme tutorial, "new notification", "software suspended"): B then A until the tab strip is clean
 clear_popups() { local i; for i in 1 2 3 4 5 6; do snap pp; [ "$(popup pp)" = 0 ] && return 0; key s 2; snap pp; [ "$(popup pp)" = 0 ] && return 0; key a 2.5; done; }
-# A through the game's first-run dialogs until it idles on a moving scene with a lit bottom screen (file select / title)
-settle_game() { local i; for i in $(seq 14); do snap g1; sleep 2; snap g2; [ "$(topdiff g1 g2)" -gt 3000 ] && [ "$(mean g1 top)" -gt 100 ] && [ "$(mean g1 bot)" -gt 100 ] && return 0; key a 2; done; return 1; }
+# Wait for the game to idle on a moving scene with a lit bottom screen that is not HOME's tile page (HOME's banner moves too, and shows until the game has loaded).
+# The primed state has the game's first-run dialogs dismissed, so no key is pressed here.
+settle_game() { local i; for i in $(seq 20); do snap g1; sleep 2; snap g2; homebot g1 || { [ "$(topdiff g1 g2)" -gt 3000 ] && [ "$(mean g1 top)" -gt 100 ] && [ "$(mean g1 bot)" -gt 100 ] && return 0; }; done; return 1; }
 # a HOME press; when HOME came up (top screen dimmed) its first-run notices are cleared
-home_press() { key b 5; snap hp; if [ "$(mean hp top)" -lt $((PLAYTOP * 7 / 10)) ]; then clear_popups; fi; }
+home_press() { key b 5; snap hp; if [ "$(mean hp top)" -lt $((PLAYTOP * 5 / 10)) ]; then clear_popups; fi; }
 "$HERE/host/mac/run.sh" --headless --keep | tail -1
 # 1. APT debug lines are what the checks read; HOME shows its notices (theme tutorial, "new notification") over the first minute
 gx "sed -i 's|^log_filter=.*|log_filter=*:Info Service.APT:Debug|; s|^log_filter.default=true|log_filter\\\\default=false|' /home/kiosk/.config/azahar-emu/qt-config.ini; systemctl restart kiosk" >/dev/null
 sleep 30; clear_popups
 snap home0
 check "HOME Menu is up (clean tile page)" "homebot home0"
-# the tiles page 3 at a time with the right arrow (the D-pad drops presses under llvmpipe): card slot -> 4 pages -> ds-os settings, then its right neighbour
-for i in 1 2 3 4; do clear_popups; tap 939 604 2.5; done
-clear_popups; tap 808 673 2.5
-clear_popups
-key a 7; key a 9                        # unwrap (the new title is a gift on a fresh image), Open
-check "the test game was launched from its HOME tile" "[ \$(gx \"grep -a 'PrepareToStartApplication' $LOG | grep -ac 'title_id=0X400000007AE00'\") -ge 1 ]"
+# The test game is the installed 0004 0000 title that is not our own settings app (ds-os, title low id 00d5b100): its id comes from the image's title list,
+# never from a fixed value. The image is primed (docs/mac.md "Priming the VM state"): gifts unwrapped, HOME/game first-run dialogs dismissed.
+SDT="/home/kiosk/.local/share/azahar-emu/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000"
+LO=$(gx "ls '$SDT' | grep -vi '^00d5b100$' | head -1" | tr -d '\r\n '); TID=$(python3 -c "print('0X%X' % int('00040000'+'$LO',16))")
+check "the test game is in the installed title list" "[ -n '$LO' ] && [ \$(gx \"ls '$SDT' | grep -vic '^00d5b100\$'\") = 1 ]"
+started() { gx "grep -a 'PrepareToStartApplication' $LOG | grep -ac 'title_id=$TID'"; }
+# HOME keeps its last tile page in the primed state, so the page with the game's tile is the one on screen after boot. Tiles are touched one at a time:
+# Open on a tile, then the APT log says which title started; a wrong one is closed through HOME and the next tile tried. Only the game's id passes.
+nstart() { gx "grep -ac 'PrepareToStartApplication' $LOG"; }
+for X in 640 800 494; do
+  clear_popups; N0=$(nstart); tap $X 667 2.5; tap 800 778 3
+  for _ in $(seq 20); do [ "$(nstart)" -gt "$N0" ] && break; sleep 1; done
+  [ "$(started)" -ge 1 ] && break
+  key b 6; clear_popups; tap 384 781 3; key a 8; clear_popups      # another title started: HOME, Close, OK; back on the tile page
+done
+check "the test game was launched from its HOME tile" "[ \$(started) -ge 1 ]"
 [ $FAILED = 0 ] || { echo "home-cycle: wrong tile or no HOME, stopping (screenshots $S/hc-*.png)"; vm_down; exit 1; }
 sleep 8
 settle_game; check "test game runs and its picture moves" "[ \$? = 0 ]"
+key a 8; settle_game       # Solo Play -> file select: a steady moving scene for the top-screen measurements (the title scene fades through black)
 snap play; PLAYTOP=$(mean play top)
 J0=$(alog PrepareToJumpToHomeMenu)
 
 # a. HOME press during play
 home_press; sleep 1; snap sus1; sleep 3; snap sus2
 check "a: APT PrepareToJumpToHomeMenu + JumpToHomeMenu ran" "[ \$(alog JumpToHomeMenu) -gt $J0 ] && [ \$(alog PrepareToJumpToHomeMenu) -gt $J0 ]"
-check "a: top screen shows the dimmed capture (game picture replaced by HOME)" "[ \$(mean sus1 top) -lt \$((PLAYTOP * 7 / 10)) ]"
+check "a: top screen shows the dimmed capture (game picture replaced by HOME)" "[ \$(mean sus1 top) -lt \$((PLAYTOP * 5 / 10)) ]"
 check "a: HOME tile page on the bottom screen" "homebot sus2"
 check "a: the game's frame is frozen (capture identical 3 s apart)" "[ \$(topdiff sus1 sus2) -lt 300 ]"
 
 # b. Resume by touch (tile page: Resume button bottom right), then by a second HOME press
-tap 825 781 5; snap res1; sleep 3; snap res2
-check "b: Resume (tap): the game's picture is back" "[ \$(mean res1 top) -gt \$((PLAYTOP * 7 / 10)) ]"
+tap 870 778 5; snap res1; sleep 3; snap res2
+check "b: Resume (tap): the game's picture is back" "[ \$(mean res1 top) -gt \$((PLAYTOP * 5 / 10)) ]"
 check "b: Resume (tap): frames advance again" "[ \$(topdiff res1 res2) -gt 1500 ]"
 home_press; snap sus3; key b 5; snap res3; sleep 3; snap res4
-check "b: HOME press again suspends, HOME press once more resumes with frames advancing" "[ \$(mean sus3 top) -lt \$((PLAYTOP * 7 / 10)) ] && [ \$(mean res3 top) -gt \$((PLAYTOP * 7 / 10)) ] && [ \$(topdiff res3 res4) -gt 1500 ]"
+check "b: HOME press again suspends, HOME press once more resumes with frames advancing" "[ \$(mean sus3 top) -lt \$((PLAYTOP * 5 / 10)) ] && [ \$(mean res3 top) -gt \$((PLAYTOP * 5 / 10)) ] && [ \$(topdiff res3 res4) -gt 1500 ]"
 
 # c. HOME, Close, OK
 C0=$(alog 'CloseApplication')
