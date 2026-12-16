@@ -45,6 +45,7 @@ if SYSFILE=$(karg eternalos.file); then
   mount -t squashfs -o ro,loop "/run/eternalos/storage/$SYSFILE" /newroot || die "cannot mount /storage/$SYSFILE as squashfs"
   DDIR=/run/eternalos/storage/${SYSFILE%/*}/data; mkdir -p "$DDIR" && mkdir -p /newroot/data 2>/dev/null
   mount --bind "$DDIR" /newroot/data || die "cannot bind $DDIR"
+  [ -d /newroot/storage ] && mount --bind /run/eternalos/storage /newroot/storage   # the symlinks of ROCKNIX's Azahar tree are absolute (/storage/roms/...)
   mount -t squashfs -o ro,loop "/run/eternalos/boot/$DIR/devpack.sqfs" /run/eternalos/devpack || die "cannot mount $DIR/devpack.sqfs"
 else
 SYS=$(waitpart "system_$SLOT") || die "no partition system_$SLOT"

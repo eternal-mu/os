@@ -1,0 +1,91 @@
+#!/bin/bash
+# Static checks of the RG DS card files (runs in the builder; preflight.sh calls it).   preflight-static.sh <card dir with flash/eternalos and storage/eternalos>
+# Each check prints PASS or FAIL; exit 1 if any FAIL. Born from the 2026-12-15 failures: a zstd initrd ignored by a kernel with only RD_LZO.
+export PATH=$PATH:/usr/sbin:/sbin; CARD=$1; F=$CARD/flash/eternalos; S=$CARD/storage/eternalos; HERE=$(cd "$(dirname "$0")/../.." && pwd)
+W=$(mktemp -d /work/tmp/pf.XXXXXX); fail=0
+ok() { echo "PASS  $*"; }; bad() { echo "FAIL  $*"; fail=1; }
+chk() { local msg=$1; shift; if "$@"; then ok "$msg"; else bad "$msg"; fi; }
+for f in Image initrd.img devpack.sqfs boot.scr dtb/rk3568-anbernic-rg-ds.dtb; do [ -s "$F/$f" ] || bad "missing $F/$f"; done
+[ -s "$S/system-arm64.img" ] || bad "missing $S/system-arm64.img"
+# --- kernel config from the Image's IKCONFIG
+python3 - "$F/Image" "$W/kcfg" <<'PY'
+import sys,zlib
+d=open(sys.argv[1],'rb').read(); i=d.find(b'IKCFG_ST')
+open(sys.argv[2],'w').write(zlib.decompressobj(31).decompress(d[i+8:i+8+600000]).decode() if i>0 else '')
+PY
+[ -s "$W/kcfg" ] || bad "no IKCONFIG in the kernel Image"
+cfg() { grep -q "^CONFIG_$1=y" "$W/kcfg"; }
+for c in BLK_DEV_INITRD DEVTMPFS BLK_DEV_LOOP SQUASHFS OVERLAY_FS VFAT_FS EXT4_FS MMC_BLOCK DW_WATCHDOG; do chk "kernel config $c=y (built in: the initramfs loads no modules)" cfg $c; done
+# --- initrd: format must be one this kernel unpacks (the 2026-12-15 failure: zstd initrd, kernel with only RD_LZO: ignored, ROCKNIX's own /init ran)
+magic=$(head -c 6 "$F/initrd.img" | od -An -tx1 | tr -d ' \n')
+case $magic in
+  303730373031) fmt=none; need=BLK_DEV_INITRD;;
+  28b52ffd*) fmt=zstd; need=RD_ZSTD;; 1f8b*) fmt=gzip; need=RD_GZIP;; fd377a58*) fmt=xz; need=RD_XZ;; 894c5a4f*) fmt=lzo; need=RD_LZO;; 425a68*) fmt=bzip2; need=RD_BZIP2;;
+  04224d18*) fmt=lz4; need=RD_LZ4;; *) fmt=unknown; need=NONE;; esac
+chk "initrd format '$fmt' is accepted by the kernel (needs CONFIG_$need)" cfg $need
+if [ $fmt = none ]; then (cd "$W" && mkdir cpio && cd cpio && cpio -idm --quiet < "$F/initrd.img" 2>/dev/null); cpio -tv < "$F/initrd.img" > "$W/list" 2>/dev/null
+elif [ $fmt = zstd ]; then (cd "$W" && mkdir cpio && cd cpio && zstd -dc "$F/initrd.img" | cpio -idm --quiet 2>/dev/null); zstd -dc "$F/initrd.img" | cpio -tv > "$W/list" 2>/dev/null; fi
+R=$W/cpio
+chk "/init exists in the initrd, mode 0755" bash -c "grep -E '^-rwxr-xr-x.* init\$' '$W/list' >/dev/null"
+sh_line=$(head -1 "$R/init" 2>/dev/null); interp=$(echo "$sh_line" | sed -n 's/^#! *\([^ ]*\).*/\1/p')
+chk "/init interpreter '$interp' is in the initrd" test -x "$R$interp"
+chk "initrd busybox is static (no ELF interpreter)" bash -c "! readelf -l '$R/bin/busybox' 2>/dev/null | grep -q INTERP"
+"$R/bin/busybox" --list > "$W/applets" 2>/dev/null
+# every command word /init uses is an applet, a shell builtin, a function it defines, or a path inside the initrd
+defs=$(sed -n 's/^ *\([a-z_]*\)() *{.*/\1/p;s/.*; \([a-z_]*\)() *{.*/\1/p' "$R/init" | sort -u | tr '\n' ' ')
+used=$(sed -e 's/#.*//' -e "s/'[^']*'//g" -e 's/"[^"]*"//g' "$R/init" | sed -E 's/for [a-z_0-9]+ in/for/; s/case [^ ]+ in/case/' | grep -oE '(^|[;&|({]|\$\(|then|do|else|\|\|)[[:space:]]*[a-z][a-z0-9_.-]*([[:space:]]|;|$)' | sed -E 's/[[:space:];]+$//' | sed -E 's/^[;&|({$]*[[:space:]]*//;s/^(then|do|else)[[:space:]]*//;s/^\|\|[[:space:]]*//' | grep -vE '=$|^[a-z]$|^(g0|ne)$' | sort -u)
+builtins=" if then else elif fi for do done while case esac in function cd echo test read exec export set shift return local eval break continue true false exit unset wait trap type umask [ [[ "
+missing=""; for w in $used; do case " $defs " in *" $w "*) continue;; esac; case "$builtins" in *" $w "*) continue;; esac; grep -qx "$w" "$W/applets" || missing="$missing $w"; done
+# words that are env assignments or loop variables are filtered by the regex needing a letter start and no '=' follow; show what is left
+[ -z "$missing" ] && ok "every command /init calls is a busybox applet, builtin or function" || bad "commands in /init that are no applet/builtin/function:$missing"
+# modules /init would load
+if [ -s "$R/etc/modules.load" ]; then while read -r m; do [ -f "$R/lib/modules/$m" ] || bad "modules.load names $m, not in the initrd"; done < "$R/etc/modules.load"; fi
+chk "modules.load lists only files present (or is empty: filesystems built in)" bash -c "[ ! -s '$R/etc/modules.load' ] || ! while read -r m; do [ -f '$R/lib/modules/\$m' ] || echo x; done < '$R/etc/modules.load' | grep -q x"
+# --- system image compression vs kernel
+comp=$(unsquashfs -s "$S/system-arm64.img" 2>/dev/null | sed -n 's/^Compression \(.*\)/\1/p'); case $comp in zstd) c=SQUASHFS_ZSTD;; xz) c=SQUASHFS_XZ;; gzip) c=SQUASHFS_ZLIB;; lzo) c=SQUASHFS_LZO;; lz4) c=SQUASHFS_LZ4;; *) c=NONE;; esac
+chk "system image squashfs compression '$comp' (CONFIG_$c)" cfg $c
+d=$(unsquashfs -s "$F/devpack.sqfs" 2>/dev/null | sed -n 's/^Compression \(.*\)/\1/p'); case $d in zstd) c=SQUASHFS_ZSTD;; xz) c=SQUASHFS_XZ;; *) c=NONE;; esac
+chk "devpack squashfs compression '$d' (CONFIG_$c)" cfg $c
+# --- boot.scr and its command line
+mkimage -l "$F/boot.scr" > "$W/mk" 2>&1; chk "boot.scr is a valid U-Boot script image" grep -q 'Script' "$W/mk"
+tail -c +73 "$F/boot.scr" | strings -n 4 > "$W/body"; grep 'setenv bootargs' "$W/body" | head -1 > "$W/bargs"
+chk "boot.scr command line has rdinit=/init" grep -q 'rdinit=/init' "$W/bargs"
+chk "boot.scr command line has console=tty0" grep -q 'console=tty0' "$W/bargs"
+chk "boot.scr restores extlinux.conf (fatwrite) before arming the watchdog (mw.l) and booting" bash -c "grep -n fatwrite '$W/body' | head -1 | cut -d: -f1 > '$W/a'; grep -n 'mw.l 0xfe600000' '$W/body' | head -1 | cut -d: -f1 > '$W/b'; grep -n '^ *booti' '$W/body' | tail -1 | cut -d: -f1 > '$W/c'; [ -s '$W/a' ] && [ -s '$W/b' ] && [ \$(cat '$W/a') -lt \$(cat '$W/b') ] && [ \$(cat '$W/b') -lt \$(cat '$W/c') ]"
+chk "boot.scr matches devices/rgds/boot/boot-rocknix.cmd" bash -c "cmp -s <(tail -c +73 '$F/boot.scr' | head -c \$(stat -c %s '$HERE/devices/rgds/boot/boot-rocknix.cmd')) '$HERE/devices/rgds/boot/boot-rocknix.cmd'"
+# --- every ExecStart of an enabled unit exists in system image + devpack
+unsquashfs -ll "$S/system-arm64.img" 2>/dev/null | awk '{print "/" $NF}' | sed 's|^/squashfs-root||' > "$W/sysfiles"
+unsquashfs -ll "$F/devpack.sqfs" 2>/dev/null | awk '{print "/" $NF}' | sed 's|^/squashfs-root||' > "$W/devfiles"
+mkdir -p "$W/sysx" "$W/devx"; unsquashfs -q -f -d "$W/sysx" "$S/system-arm64.img" etc/systemd usr/lib/systemd/system etc/eternalos >/dev/null 2>&1; unsquashfs -q -f -d "$W/devx" "$F/devpack.sqfs" etc >/dev/null 2>&1
+python3 - "$W" > "$W/units.out" <<'PY'
+import os,sys,re
+W=sys.argv[1]; files=set(open(W+'/sysfiles').read().split('\n'))|set(open(W+'/devfiles').read().split('\n'))
+roots=[W+'/devx/etc/systemd/system',W+'/sysx/etc/systemd/system',W+'/sysx/usr/lib/systemd/system']
+def norm(x):
+    for a in ('/sbin/','/bin/','/lib/'):
+        if x.startswith(a): return '/usr'+x
+    return x
+def unit(n):
+    for r in roots:
+        p=os.path.join(r,n)
+        if os.path.lexists(p): return p
+enabled={}
+for r in roots[:2]:
+    for dp,dn,fn in os.walk(r):
+        if dp.endswith('.wants') or dp.endswith('.requires'):
+            for f in fn: enabled[f]=1
+masked={f for f in os.listdir(roots[0]) if os.path.islink(os.path.join(roots[0],f)) and os.readlink(os.path.join(roots[0],f))=='/dev/null'} if os.path.isdir(roots[0]) else set()
+bad=0
+for n in sorted(enabled):
+    if n in masked: continue
+    p=unit(n)
+    if not p: continue
+    for l in open(p,errors='ignore'):
+        m=re.match(r'\s*Exec(Start|StartPre)\s*=\s*[-@:+!]*\s*(/\S+)',l)
+        if m and norm(m.group(2)) not in files:
+            print('FAIL  %s: %s does not exist in the system image or devpack'%(n,m.group(2))); bad=1
+print('UNITS-OK' if not bad else 'UNITS-BAD')
+PY
+grep -E '^FAIL' "$W/units.out"; if grep -q UNITS-OK "$W/units.out"; then ok "every ExecStart of an enabled unit exists (masked units skipped)"; else fail=1; fi
+find "${W:?}" -mindepth 1 -delete; rmdir "$W"
+[ $fail = 0 ] && echo "STATIC: PASS" || echo "STATIC: FAIL"; exit $fail

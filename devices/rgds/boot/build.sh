@@ -42,6 +42,10 @@ mkdir -p "$L/etc/systemd/system.conf.d"; printf '[Manager]\nRuntimeWatchdogSec=3
 mkdir -p "$L/etc/eternalos" "$L/etc/systemd/system/multi-user.target.wants"
 cp "$D/eternalos-usbnet.sh" "$L/etc/eternalos/usbnet.sh"; chmod 755 "$L/etc/eternalos/usbnet.sh"
 printf '[Unit]\nDescription=eternalos USB network gadget, ssh, boot_ok mark\nAfter=local-fs.target\n[Service]\nType=simple\nExecStart=/etc/eternalos/usbnet.sh\nRestart=no\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-usbnet.service"
+cp "$D/eternalos-state.sh" "$L/etc/eternalos/state.sh"; cp "$D/eternalos-selftest.sh" "$L/etc/eternalos/selftest.sh"; chmod 755 "$L/etc/eternalos/state.sh" "$L/etc/eternalos/selftest.sh"
+printf '[Unit]\nDescription=eternalos: ROCKNIX Azahar state under the kiosk user (uid-mapped binds, nothing copied)\nAfter=local-fs.target\nBefore=kiosk.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/etc/eternalos/state.sh\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-state.service"
+ln -sf /etc/systemd/system/eternalos-state.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-state.service"
+ln -sf /dev/null "$L/etc/systemd/system/eternalos-splash.service"   # the shared image build never compiles stage/splash (only host/mac/build.sh did): no binary, no assets
 ln -sf /etc/systemd/system/eternalos-usbnet.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-usbnet.service"
 mkdir -p "$L/etc/modules-load.d"; echo mali_kbase > "$L/etc/modules-load.d/eternalos-gpu.conf"   # libmali needs this kernel module (ROCKNIX loads it from its `gpudriver` script)
 make_devpack "$P/piece/devpack.sqfs" "$L"

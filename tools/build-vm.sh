@@ -4,6 +4,7 @@
 #   tools/build-vm.sh up                 create (first time) and boot the builder, wait for ssh
 #   tools/build-vm.sh run CMD...         run a command in the builder (cwd /work/repo)
 #   tools/build-vm.sh sync               rsync this repo (and PRIVATE_SRC, see below) into /work/repo in the builder
+#   tools/build-vm.sh push LOCAL REMOTE   copy a local dir (trailing slash: its contents) into the builder
 #   tools/build-vm.sh pull REMOTE LOCAL  copy a file or dir out of the builder
 #   tools/build-vm.sh image ARCH         sync + run image/build-all.sh in the builder; artifacts land in $OUT
 #   tools/build-vm.sh down | destroy     power off | power off and delete the builder disk (keeps the downloaded base image)
@@ -79,6 +80,7 @@ sync() {
   # TEST ONLY: the user's own files (fixes/ america/ game/) go to /work/private in the builder and from there into the test disk's data partition
   [ -n "${PRIVATE_SRC:-}" ] && "${rs[@]}" --exclude re "$PRIVATE_SRC/" build@127.0.0.1:/work/private/ || true
 }
+push() { "${SSH[@]}" "mkdir -p $2" && rsync -a --delete -e "ssh -i $KEY -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR" "$1" "build@127.0.0.1:$2"; }
 pull() { rsync -a -e "ssh -i $KEY -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR" "build@127.0.0.1:$1" "$2"; }
 down() { "${SSH[@]}" 'sudo poweroff' 2>/dev/null || true; [ -f "$WORK/qemu.pid" ] && for _ in $(seq 1 40); do kill -0 "$(cat "$WORK/qemu.pid")" 2>/dev/null || break; sleep 0.5; done; }
 case "${1:-}" in
@@ -86,6 +88,7 @@ case "${1:-}" in
   run) shift; run "$@";;
   sync) sync;;
   pull) pull "$2" "$3";;
+  push) push "$2" "$3";;
   image) up; sync; run "ARCH=${2:-arm64} image/build-all.sh"; pull "/work/out/" "$OUT/";;
   down) down;;
   destroy) down; rm -f "$DISKF" "$WORK/vars.fd"; echo "builder disk deleted";;

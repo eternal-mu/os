@@ -26,7 +26,7 @@ if test "${mode}" = badkernel; then load ${d} ${kernel_addr_r} eternalos/dtb/rk3
 if load ${d} ${kernel_addr_r} eternalos/Image && load ${d} ${ramdisk_addr_r} eternalos/initrd.img; then
   setenv rdsize ${filesize}
   if load ${d} ${fdt_addr_r} eternalos/dtb/rk3568-anbernic-rg-ds.dtb; then
-    setenv bootargs eternalos.file=eternalos/system-arm64.img eternalos.dir=eternalos eternalos.slot=a eternalos.wdt=1 console=ttyS2,1500000 console=tty0 loglevel=4 panic=5 fsck.mode=skip
+    setenv bootargs rdinit=/init eternalos.file=eternalos/system-arm64.img eternalos.dir=eternalos eternalos.slot=a eternalos.wdt=1 console=ttyS2,1500000 console=tty0 loglevel=4 panic=5 fsck.mode=skip
     booti ${kernel_addr_r} ${ramdisk_addr_r}:${rdsize} ${fdt_addr_r}
   fi
 fi
