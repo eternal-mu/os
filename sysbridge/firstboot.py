@@ -459,7 +459,8 @@ class FirstBoot:
         home = mode if mode in on else (on[0] if on else None)
         if home is None:
             return
-        d["onboard"] = {"home": home, "state": "pending" if home in ONBOARD_HOMES else "none"}
+        # a card that already finished EternalOS' old setup wizard (an existing device, a VM test image marked done) keeps its settings
+        d["onboard"] = {"home": home, "state": "pending" if home in ONBOARD_HOMES and not d.get("done") else "none"}
         self._save(d)
 
     def onboard_status(self):

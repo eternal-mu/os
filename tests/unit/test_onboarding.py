@@ -211,6 +211,13 @@ class Routing(unittest.TestCase):
         f.seed_start_home()
         self.assertEqual(f.onboard_status()["home"], "ds")
 
+    def test_a_device_that_finished_the_old_wizard_is_not_onboarded(self):
+        put_3ds(self.root); f = self.make(); f.complete(language="English", zone="UTC")   # an existing card, or a VM test marking setup done
+        f.seed_start_home()
+        self.assertEqual(f.onboard_status(), {"home": "3ds", "state": "none"})
+        self.assertEqual(f.onboard_arm("3ds"), {"onboarding": False})
+        self.assertFalse(os.path.exists(config_path(self.nand)))
+
     def test_no_complete_home_records_nothing_yet(self):
         f = self.make(); f.seed_start_home()
         self.assertIsNone(f.onboard_status()["home"])
