@@ -44,7 +44,11 @@ python3 "$HERE/tools/gen-licences" --out "$X/usr/share/eternalos/licences" --pac
   ${MELONDS_DIR:+--packages "$MELONDS_DIR/runtime-packages.txt"} ${RETROARCH_DIR:+--packages "$RETROARCH_DIR/runtime-packages.txt"} --pins "$HERE/devices/rgds/card/pins.txt"
 pk=$( (grep -v '^#' "$HERE/image/packages.txt"; cat "$AZAHAR_DIR/runtime-packages.txt"; [ -z "$MELONDS_DIR" ] || cat "$MELONDS_DIR/runtime-packages.txt"; [ -z "$RETROARCH_DIR" ] || cat "$RETROARCH_DIR/runtime-packages.txt") | tr ' ' '\n' | grep -v '^$' | sort -u | paste -sd, -)
 # hooks run inside the new root; overlay order: the repo's stage/overlay, then the shared-image overlay (fstab), Azahar, customize.sh
-sudo mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" --components=main --include="$pk" \
+# Debian comes from one snapshot.debian.org timestamp (image/debian-snapshot, also read by tools/source-release.py), so the GPL source bundle fetches the
+# sources of exactly these binaries. The image's dpkg status is kept beside it ($OUT/system-$ARCH.img.dpkg-status = source-release.py --image-packages).
+SNAPSHOT=${DEBIAN_SNAPSHOT:-$(grep -v '^#' "$HERE/image/debian-snapshot" | head -1 | tr -d '[:space:]')}
+[[ "$SNAPSHOT" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || { echo "image/debian-snapshot is not a YYYYMMDDTHHMMSSZ timestamp: '$SNAPSHOT'" >&2; exit 1; }
+sudo mmdebstrap --mode=root --aptopt='Acquire::Check-Valid-Until "false";' --variant=minbase --architectures="$ARCH" --components=main --include="$pk" \
   --dpkgopt='path-exclude=/usr/share/doc/*' --dpkgopt='path-include=/usr/share/doc/*/copyright' --dpkgopt='path-exclude=/usr/share/man/*' --dpkgopt='path-exclude=/usr/share/info/*' \
   --dpkgopt='path-exclude=/usr/share/locale/*' --dpkgopt='path-include=/usr/share/locale/locale.alias' \
   --customize-hook="sync-in '$OVERLAY' /" \
@@ -58,7 +62,8 @@ sudo mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" --componen
   --customize-hook="cp '$HERE/stage/customize.sh' \"\$1/customize.sh\" && chroot \"\$1\" /customize.sh && rm \"\$1/customize.sh\"" \
   --customize-hook="chroot \"\$1\" systemctl enable sysbridge.service eternalos-rescue.service NetworkManager.service && chroot \"\$1\" systemctl mask ModemManager.service NetworkManager-wait-online.service hostapd.service" \
   --customize-hook="mkdir -p \"\$1/data\" \"\$1/storage\" \"\$1/usr/lib/modules\" \"\$1/usr/lib/firmware\" \"\$1/usr/lib/eternalos-gpu\" && chroot \"\$1\" chown -R 1000:1000 /home/kiosk && chroot \"\$1\" apt-get clean && find \"\$1/var/lib/apt/lists\" -mindepth 1 -delete && rm -f \"\$1/etc/machine-id\" && : > \"\$1/etc/machine-id\"" \
-  trixie - http://deb.debian.org/debian 2>"$T/mmdebstrap.log" | \
+  --customize-hook="cp \"\$1/var/lib/dpkg/status\" '$OUT/system-$ARCH.img.dpkg-status'" \
+  trixie - "http://snapshot.debian.org/archive/debian/$SNAPSHOT/" 2>"$T/mmdebstrap.log" | \
   mksquashfs - "$OUT/system-$ARCH.img" -tar -comp zstd -Xcompression-level 15 -b 256K -noappend -quiet -root-uid 0 -root-gid 0 -root-mode 755
 python3 "$HERE/tools/release" check ${APP_DIR:+--manifest "$APP_DIR/eternalos-settings.manifest.json"} "$OUT/system-$ARCH.img" || { rm -f "$OUT/system-$ARCH.img"; echo "image holds forbidden files (Nintendo data or keys): removed"; exit 1; }
 [ -z "${APP_DIR:-}" ] || cp "$APP_DIR/eternalos-settings.manifest.json" "$OUT/system-$ARCH.img.applets.json"   # the same-build manifest, beside the image: the card preflight and a release build check against it

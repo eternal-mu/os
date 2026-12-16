@@ -42,7 +42,7 @@ fails the build and no bundle is written. Upstream trees are as published and no
 - **Debian sources have no sha256**: the bundle lists the packages and `debian/fetch.sh` runs `apt-get source` for the release's suite.
   Pinning needs a snapshot.debian.org date recorded at image build time (`image/build-system.sh`); not done.
 - `kernel.config.card` (the final `.config`) is produced by the card build, not in the repo; its recipe is `kernel.sh` plus the pinned files.
-- Azahar's tag is pinned in `azahar/PIN` and again in `host/mac/build.sh` (`--branch 2127.1.1`); change both.
+- XX
 
 ## On release (not decided)
 

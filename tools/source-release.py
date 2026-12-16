@@ -2,14 +2,15 @@
 """source-release: build the per-version GPL source bundle (GPL section 3: the corresponding source next to the binary).
 
   tools/source-release.py build --version X --out DIR [--cache DIR] [--offline] [--dry-run] [--strict] [--repo PATH]
+    [--image-packages DPKG_STATUS] [--kernel-config kernel.config.card]
 
 Reads licences/components.toml (every component whose licence names GPL, LGPL included, must have a source), licences/source-pins.toml,
 devices/rgds/card/pins.txt (+ rocknix-files.txt), the package lists and the *PIN files. Writes DIR/eternalos-source-X/ with upstream/
 (pinned tarballs, sha256 verified; git pins as tar.gz), ours/ (our patches, configs, build scripts), debian/ (package lists + a fetch
 script), SOURCES.md, sha256sums and manifest.json. --cache keeps downloads between runs; --offline never touches the network;
---dry-run lists and fetches nothing; --strict also fails on sources that carry no sha256/commit (the Debian packages). Never uploads.
+--dry-run lists and fetches nothing; --strict also fails on sources that carry no sha256/commit (the Debian packages unless --image-packages pins them) and on a missing --kernel-config. Never uploads.
 Nothing here publishes: where the bundle goes on release is a separate decision (docs/source-release.md)."""
-import argparse, fnmatch, hashlib, json, os, re, shutil, subprocess, sys, tempfile, tomllib, urllib.request
+import argparse, fnmatch, hashlib, json, lzma, os, re, shutil, subprocess, sys, tempfile, tomllib, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.realpath(os.path.join(HERE, ".."))
@@ -124,7 +125,7 @@ def sha256_file(path):
 def fetch_tarball(s, cache, offline):
     dest = os.path.join(cache, s["name"])
     if os.path.isfile(dest):
-        if sha256_file(dest) == s["sha256"]: return dest
+        if s["sha256"] is None or sha256_file(dest) == s["sha256"]: return dest
         if offline: raise SystemExit("source-release: cached %s has the wrong sha256 (pinned %s)" % (s["name"], s["sha256"]))
         os.remove(dest)
     if offline: raise SystemExit("source-release: %s is not in the cache and --offline is set" % s["name"])
@@ -132,7 +133,7 @@ def fetch_tarball(s, cache, offline):
     with urllib.request.urlopen(urllib.request.Request(s["url"], headers={"User-Agent": "source-release"}), timeout=120) as r, open(part, "wb") as f:
         shutil.copyfileobj(r, f)
     got = sha256_file(part)
-    if got != s["sha256"]:
+    if s["sha256"] is not None and got != s["sha256"]:
         os.remove(part); raise SystemExit("source-release: %s sha256 %s, pinned %s" % (s["name"], got, s["sha256"]))
     os.replace(part, dest); return dest
 
@@ -162,6 +163,78 @@ def shlex_q(p):
     import shlex; return shlex.quote(p)
 
 
+SNAP = "https://snapshot.debian.org/archive/debian/"
+KCONFIG_REL = "devices/rgds/card/kernel.config.card"   # where the card's final .config sits under ours/
+
+
+def snapshot_ts(repo):
+    """The snapshot.debian.org timestamp the image was built from (image/debian-snapshot: the one place; build-system.sh reads it too)."""
+    p = os.path.join(repo, "image/debian-snapshot")
+    ts = (names(p) or [""])[0] if os.path.isfile(p) else ""
+    if not re.match(r"^\d{8}T\d{6}Z$", ts): raise SystemExit("source-release: image/debian-snapshot is missing or not a YYYYMMDDTHHMMSSZ timestamp")
+    return ts
+
+
+def deb822(text):
+    """[{field: value}] from a Packages/Sources/status style file (continuation lines joined with newlines)."""
+    out = []
+    for block in re.split(r"\n\s*\n", text.strip("\n")):
+        d, last = {}, None
+        for ln in block.split("\n"):
+            if ln[:1] in (" ", "\t") and last: d[last] += "\n" + ln.strip()
+            elif ":" in ln: last, v = ln.split(":", 1); d[last] = v.strip()
+        if d: out.append(d)
+    return out
+
+
+def parse_status(text):
+    """Installed binaries of a dpkg status file -> [{package, version, source, source_version}] (Source: name or 'name (version)')."""
+    out = []
+    for d in deb822(text):
+        if not d.get("Status", "").endswith(" installed") or "Package" not in d: continue
+        m = re.match(r"^(\S+)(?:\s+\((\S+)\))?$", d.get("Source", "")) if d.get("Source") else None
+        out.append(dict(package=d["Package"], version=d.get("Version", ""), source=m.group(1) if m else d["Package"],
+                        source_version=(m.group(2) if m and m.group(2) else d.get("Version", ""))))
+    return out
+
+
+def debian_pins(repo, status_text, cache, offline, claimed, problems):
+    """Resolve the image's binaries to source packages in the snapshot. -> dict(snapshot, suite, release_sha256, sources_sha256, sources=[...]); fills problems."""
+    ts, suite = snapshot_ts(repo), "trixie"; base = "%s%s/" % (SNAP, ts); pkgs = parse_status(status_text)
+    if not pkgs: problems.append("--image-packages: no installed packages in the dpkg status file"); return None
+    for cid, want in claimed.items():
+        for pk in sorted(set(want) - {p["package"] for p in pkgs}): problems.append("%s: claims %s, which the image does not install (rebuild the image or fix the lists)" % (cid, pk))
+    rel = fetch_tarball(dict(name="debian/%s/dists/%s/Release" % (ts, suite), url=base + "dists/%s/Release" % suite, sha256=None), cache, offline)
+    m = re.search(r"^ ([0-9a-f]{64}) +\d+ main/source/Sources\.xz$", open(rel, encoding="utf-8").read(), re.M)
+    if not m: raise SystemExit("source-release: the snapshot's Release file has no main/source/Sources.xz")
+    sx = dict(name="debian/%s/dists/%s/main/source/Sources.xz" % (ts, suite), url=base + "dists/%s/main/source/Sources.xz" % suite, sha256=m.group(1))
+    index = {(d["Package"], d["Version"]): d for d in deb822(lzma.open(fetch_tarball(sx, cache, offline), "rt", encoding="utf-8").read())}
+    bysrc = {}
+    for p in pkgs: bysrc.setdefault((p["source"], p["source_version"]), []).append(p["package"])
+    sources = []
+    for (src, ver), bins in sorted(bysrc.items()):
+        e = index.get((src, ver))
+        if not e: problems.append("%s %s (source of %s): not in the Debian snapshot %s" % (src, ver, ", ".join(sorted(bins)), ts)); continue
+        files = []
+        for ln in e.get("Checksums-Sha256", "").split("\n"):
+            if ln.strip(): h, size, n = ln.split(); files.append(dict(name=n, sha256=h, size=int(size)))
+        dsc = [f for f in files if f["name"].endswith(".dsc")]
+        if not dsc: problems.append("%s %s: no .dsc in the snapshot's Sources index" % (src, ver)); continue
+        sources.append(dict(source=src, version=ver, directory=e["Directory"], dsc_sha256=dsc[0]["sha256"], files=files, binaries=sorted(bins)))
+    return dict(snapshot=ts, suite=suite, release_sha256=sha256_file(rel), sources_sha256=sx["sha256"], sources=sources)
+
+
+def fetch_debian_sources(deb, cache, offline, stage):
+    """Download (verified against the snapshot's Sources index) every source file into stage/debian/sources; -> {relpath: sha256}."""
+    got = {}; d = os.path.join(stage, "debian", "sources"); os.makedirs(d)
+    for s in deb["sources"]:
+        for f in s["files"]:
+            src = fetch_tarball(dict(name="debian/%s/%s/%s" % (deb["snapshot"], s["directory"], f["name"]), sha256=f["sha256"],
+                                     url="%s%s/%s/%s" % (SNAP, deb["snapshot"], s["directory"], f["name"])), cache, offline)
+            if f["name"] not in got: shutil.copyfile(src, os.path.join(d, f["name"])); got[f["name"]] = f["sha256"]
+    return got
+
+
 def our_files(repo, paths, problems):
     """Files under the repo paths, minus caches; names and key material checked with the release guards."""
     out = []
@@ -181,7 +254,7 @@ def our_files(repo, paths, problems):
     return sorted(set(out))
 
 
-def sources_md(version, man, comps, ours, upstream, unpinned, rev):
+def sources_md(version, man, comps, ours, upstream, unpinned, rev, deb=None, kconfig=None):
     L = ["# EternalOS %s: corresponding source" % version, "",
          "This bundle holds the source of the GPL and LGPL parts of EternalOS %s: what each came from, our changes, and how to rebuild." % version, "",
          "Verify every file with `sha256sum -c sha256sums` in this folder. Our repo revision: `%s`." % rev, "",
@@ -193,17 +266,20 @@ def sources_md(version, man, comps, ours, upstream, unpinned, rev):
         cells = ["`upstream/%s` sha256 `%s`" % (x["name"], upstream[x["name"]]) + (" (git %s @ %s)" % (x["url"], x["commit"]) if x["kind"] == "git" else "") for x in up]
         if ts: cells.append("%d ROCKNIX text files under `upstream/rocknix/` (commit in pins.txt)" % len(ts))
         for x in srcs:
-            if x["kind"] == "debian": cells.append("Debian %s source of the packages in `debian/%s.packages`" % (x["release"], cid))
-        mine = sorted({p for x in srcs if x["kind"] == "repo" for p in x["paths"]})
+            if x["kind"] == "debian":
+                cells.append("Debian %s source of the packages in `debian/%s.packages`" % (x["release"], cid) +
+                             (": snapshot %s, files in `debian/sources/`, hashes in `debian/sources.txt`" % deb["snapshot"] if deb else ""))
+        mine = sorted({p for x in srcs if x["kind"] == "repo" for p in x["paths"]} | ({KCONFIG_REL} if kconfig and cid == "kernel" else set()))
         L.append("| %s | %s | %s | %s |" % (cid, byid[cid]["licence"], "<br>".join(cells) or "none", ", ".join("`ours/%s`" % p for p in mine) or "none"))
     L += ["", "## How to rebuild", "",
           "- Kernel, U-Boot, mali_kbase, firmware, the card image: `ours/devices/rgds/card/` (`build.sh`, `kernel.sh`, `uboot.sh`, `assemble.sh`; `pins.txt` and `rocknix-files.txt` name every input and its sha256).",
           "- Azahar: unpack `upstream/azahar-*.tar.gz` (submodules included), apply `ours/azahar/patches/*.patch` in order, copy `ours/azahar/overlay/` over the tree, build with `ours/azahar/build.sh`.",
           "- melonDS: unpack `upstream/melonds-*.tar.gz`, apply `ours/melonds/patches/*.patch`, copy `ours/melonds/eternalos/`, build with `ours/melonds/build.sh`.",
           "- RetroArch and the older-console cores: unpack `upstream/retroarch-*.tar.gz` and `upstream/retro-cores-*.tar.gz` (one per core, in the order of `ours/retroarch/cores/*.pin`), build with `ours/retroarch/build.sh` (a docker cross-build for aarch64).",
-          "- Debian parts (BusyBox and the libraries): `debian/fetch.sh` downloads the source packages for the lists in `debian/`; `ours/image/build-system.sh` builds the system image.", ""]
+          "- Debian parts (BusyBox and the libraries): " + ("`debian/sources/` holds the source package (`.dsc` + tarballs) of every binary in the system image, fetched from snapshot.debian.org at %s, which is the snapshot `ours/image/build-system.sh` installs from (`ours/image/debian-snapshot`); unpack one with `dpkg-source -x X.dsc`; `debian/sources.txt` lists each source with its .dsc sha256 and its binaries." % deb["snapshot"] if deb else "`debian/fetch.sh` downloads the source packages for the lists in `debian/`") + " `ours/image/build-system.sh` builds the system image.", ""]
     if unpinned:
         L += ["## Not pinned by hash", "", "These have no sha256 in this bundle (Debian source packages follow the release's suite); `debian/fetch.sh` fetches them: " + ", ".join(unpinned) + ".", ""]
+    if kconfig: L += ["The card kernel's final `.config` is `ours/%s` (sha256 `%s`): the pinned config plus the deltas of `kernel.sh`, as built." % (KCONFIG_REL, kconfig), ""]
     L += ["Upstream trees are as published; the forbidden-file guard applies to `ours/` only. No Nintendo file, key or game is in this bundle.", ""]
     return "\n".join(L)
 
@@ -226,25 +302,38 @@ def build(a):
     man, problems = manifest(repo)
     mine = sorted({p for s in man.values() for x in s if x["kind"] == "repo" for p in x["paths"]} | set(COMMON))
     files = our_files(repo, [p for p in mine if os.path.exists(os.path.join(repo, p))], problems)
-    unpinned = [cid for cid, s in man.items() if any(x["kind"] == "debian" for x in s)]
+    unpinned = [] if a.image_packages else [cid for cid, s in man.items() if any(x["kind"] == "debian" for x in s)]
+    if a.kernel_config and not os.path.isfile(a.kernel_config): problems.append("--kernel-config %s is not a file" % a.kernel_config)
+    if a.image_packages and not os.path.isfile(a.image_packages): problems.append("--image-packages %s is not a file" % a.image_packages)
+    if a.strict and "kernel" in man and not a.kernel_config:
+        problems.append("--strict: no kernel.config.card (the card build writes it next to the image: pass --kernel-config out/rgds-card/kernel.config.card)")
     if problems:
         print("source-release: problems:", file=sys.stderr)
         for p in problems: print("  " + p, file=sys.stderr)
         return 1
     if a.strict and unpinned:
-        print("source-release: --strict: no sha256 for the Debian sources of: " + ", ".join(unpinned), file=sys.stderr); return 1
+        print("source-release: --strict: no sha256 for the Debian sources of: " + ", ".join(unpinned) + " (pass --image-packages: the image's dpkg status)", file=sys.stderr); return 1
     if a.dry_run:
         for cid, srcs in man.items():
             for s in srcs:
                 if s["kind"] in ("tarball", "git"): print("%-14s %-6s %s  %s" % (cid, s["kind"], s["name"], s.get("sha256") or s["commit"]))
                 elif s["kind"] == "repo": print("%-14s repo   %s" % (cid, " ".join(s["paths"])))
                 else: print("%-14s debian %d packages (%s), no sha256" % (cid, len(s["packages"]), s["release"]))
+        if a.image_packages: print("debian: %d installed binaries in the image, sources pinned to snapshot %s" % (len(parse_status(open(a.image_packages, encoding="utf-8").read())), snapshot_ts(repo)))
         print("ours: %d files; bundle would be %s/eternalos-source-%s" % (len(files), a.out, a.version)); return 0
     b = os.path.join(a.out, "eternalos-source-" + a.version)
     if os.path.exists(b): raise SystemExit("source-release: %s exists; remove it yourself first" % b)
     own_cache = not a.cache; cache = a.cache or tempfile.mkdtemp(prefix="srcrel-cache-"); os.makedirs(cache, exist_ok=True)
     stage = tempfile.mkdtemp(prefix="srcrel-stage-", dir=os.path.realpath(a.out) if os.path.isdir(a.out) else None)
     try:
+        deb = None
+        if a.image_packages:
+            claimed = {cid: x["packages"] for cid, ss in man.items() for x in ss if x["kind"] == "debian"}
+            dprob = []; deb = debian_pins(repo, open(a.image_packages, encoding="utf-8").read(), cache, a.offline, claimed, dprob)
+            if dprob:
+                print("source-release: problems:", file=sys.stderr)
+                for p in dprob: print("  " + p, file=sys.stderr)
+                return 1
         upstream = {}
         for cid, srcs in man.items():
             for s in srcs:
@@ -254,16 +343,24 @@ def build(a):
                 upstream[s["name"]] = sha256_file(dst)
         for rel in files:
             dst = os.path.join(stage, "ours", rel); os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy2(os.path.join(repo, rel), dst)
-        os.makedirs(os.path.join(stage, "debian"))
+        kconfig = None
+        if a.kernel_config:
+            dst = os.path.join(stage, "ours", KCONFIG_REL); os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copyfile(a.kernel_config, dst); kconfig = sha256_file(dst)
+        debsrc = fetch_debian_sources(deb, cache, a.offline, stage) if deb else {}
+        os.makedirs(os.path.join(stage, "debian"), exist_ok=True)
+        if deb:
+            open(os.path.join(stage, "debian", "sources.txt"), "w").write(
+                "# snapshot %s (suite %s); sha256 of the .dsc, source package, version, binaries built from it\n" % (deb["snapshot"], deb["suite"]) +
+                "".join("%s  %s %s  %s\n" % (x["dsc_sha256"], x["source"], x["version"], " ".join(x["binaries"])) for x in deb["sources"]))
         for cid, srcs in man.items():
             for s in srcs:
                 if s["kind"] == "debian": open(os.path.join(stage, "debian", cid + ".packages"), "w").write("\n".join(s["packages"]) + "\n")
         rel_suite = next((s["release"] for ss in man.values() for s in ss if s["kind"] == "debian"), "stable")
-        fs = os.path.join(stage, "debian", "fetch.sh"); open(fs, "w").write(FETCH_SH % rel_suite); os.chmod(fs, 0o755)
+        if not deb: fs = os.path.join(stage, "debian", "fetch.sh"); open(fs, "w").write(FETCH_SH % rel_suite); os.chmod(fs, 0o755)
         try: rev = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip() or "unknown"
         except OSError: rev = "unknown"
-        open(os.path.join(stage, "SOURCES.md"), "w").write(sources_md(a.version, man, comps, files, upstream, unpinned, rev))
-        json.dump(dict(version=a.version, repo_revision=rev, components=man, unpinned=unpinned), open(os.path.join(stage, "manifest.json"), "w"), indent=1)
+        open(os.path.join(stage, "SOURCES.md"), "w").write(sources_md(a.version, man, comps, files, upstream, unpinned, rev, deb, kconfig))
+        json.dump(dict(version=a.version, repo_revision=rev, components=man, unpinned=unpinned, debian=deb, kernel_config_sha256=kconfig), open(os.path.join(stage, "manifest.json"), "w"), indent=1)
         allf = sorted(os.path.relpath(os.path.join(d, f), stage) for d, _, fl in os.walk(stage) for f in fl)
         open(os.path.join(stage, "sha256sums"), "w").write("".join("%s  %s\n" % (sha256_file(os.path.join(stage, f)), f) for f in allf))
         os.makedirs(a.out, exist_ok=True); os.replace(stage, b); stage = None
@@ -280,6 +377,8 @@ def main(argv=None):
     b = sub.add_parser("build"); b.add_argument("--version", required=True); b.add_argument("--out")
     b.add_argument("--cache"); b.add_argument("--offline", action="store_true"); b.add_argument("--dry-run", action="store_true")
     b.add_argument("--strict", action="store_true"); b.add_argument("--repo", default=REPO)
+    b.add_argument("--image-packages", help="dpkg status of the system image (image/build-system.sh writes system-ARCH.img.dpkg-status): pins the Debian sources")
+    b.add_argument("--kernel-config", help="kernel.config.card from the card build (devices/rgds/card/sources.sh copies it to out/rgds-card/)")
     a = ap.parse_args(argv)
     if not a.out and not a.dry_run: ap.error("--out is required unless --dry-run")
     a.out = a.out or "OUT"

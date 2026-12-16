@@ -185,5 +185,151 @@ class Mini(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
 
 
+# ---- Debian sources pinned to a snapshot.debian.org timestamp (image/debian-snapshot) -------------------------------------------------
+TS = "20261215T000000Z"
+SRC_FILES = {"barsrc_1.0-1.dsc": b"dsc of barsrc", "barsrc_1.0.orig.tar.gz": b"barsrc tarball",
+             "libbaz_2-1.dsc": b"dsc of libbaz", "libbaz_2.orig.tar.xz": b"libbaz tarball",
+             "extra_9-1.dsc": b"dsc of a source no image binary comes from", "extra_9.orig.tar.xz": b"extra tarball"}
+STATUS = """Package: libbarfoo
+Status: install ok installed
+Architecture: arm64
+Source: barsrc (1.0-1)
+Version: 1.0-1+b1
+Description: foo
+
+Package: libbarx
+Status: install ok installed
+Architecture: all
+Source: barsrc
+Version: 1.0-1
+Description: x
+
+Package: libbaz
+Status: install ok installed
+Architecture: arm64
+Version: 2-1
+Description: baz
+
+Package: leftover
+Status: deinstall ok config-files
+Architecture: arm64
+Version: 9-1
+Source: extra
+Description: removed, config only
+"""
+
+
+def sources_index(files=SRC_FILES):
+    def stanza(pkg, ver, dirn, names):
+        return "Package: %s\nVersion: %s\nDirectory: %s\nChecksums-Sha256:\n%s\n" % (pkg, ver, dirn, "".join(" %s %d %s\n" % (sha(files[n]), len(files[n]), n) for n in names))
+    return "\n".join([stanza("barsrc", "1.0-1", "pool/main/b/barsrc", ["barsrc_1.0-1.dsc", "barsrc_1.0.orig.tar.gz"]),
+                      stanza("libbaz", "2-1", "pool/main/libb/libbaz", ["libbaz_2-1.dsc", "libbaz_2.orig.tar.xz"]),
+                      stanza("extra", "9-1", "pool/main/e/extra", ["extra_9-1.dsc", "extra_9.orig.tar.xz"])]).encode()
+
+
+def snapshot_cache(cache, files=SRC_FILES, index=None):
+    """Lay out the snapshot files a --offline run reads: dists/trixie/Release, main/source/Sources.xz, the pool files."""
+    import lzma
+    root = os.path.join(cache, "debian", TS); xz = lzma.compress(index if index is not None else sources_index(files))
+    def w(rel, data):
+        p = os.path.join(root, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "wb").write(data)
+    w("dists/trixie/Release", ("Suite: stable\nSHA256:\n %s %d main/source/Sources.xz\n" % (sha(xz), len(xz))).encode())
+    w("dists/trixie/main/source/Sources.xz", xz)
+    dirs = {"barsrc": "pool/main/b/barsrc", "libbaz": "pool/main/libb/libbaz", "extra": "pool/main/e/extra"}
+    for n, d in files.items(): w(dirs[n.split("_")[0]] + "/" + n, d)
+
+
+class DebianPins(unittest.TestCase):
+    def setUp(self):
+        self.sr = load(); self.t = tempfile.mkdtemp(); self.repo = os.path.join(self.t, "r"); os.makedirs(self.repo)
+        self.cache = mini(self.repo, extra_files=[("image/debian-snapshot", "# pin\n" + TS + "\n")])
+        snapshot_cache(self.cache); self.status = os.path.join(self.t, "status"); open(self.status, "w").write(STATUS)
+        self.out = os.path.join(self.t, "out")
+
+    def build(self, *extra, status=True):
+        a = ["build", "--repo", self.repo, "--version", "1", "--out", self.out, "--cache", self.cache, "--offline", *extra]
+        if status: a += ["--image-packages", self.status]
+        return subprocess.run([sys.executable, TOOL, *a], capture_output=True, text=True)
+
+    def test_parse_status_keeps_installed_only_and_resolves_source_names(self):
+        got = {p["package"]: (p["source"], p["source_version"]) for p in self.sr.parse_status(STATUS)}
+        self.assertEqual(got, {"libbarfoo": ("barsrc", "1.0-1"), "libbarx": ("barsrc", "1.0-1"), "libbaz": ("libbaz", "2-1")})
+
+    def test_snapshot_timestamp_is_read_and_validated(self):
+        self.assertEqual(self.sr.snapshot_ts(self.repo), TS)
+        open(os.path.join(self.repo, "image/debian-snapshot"), "w").write("yesterday\n")
+        with self.assertRaises(SystemExit): self.sr.snapshot_ts(self.repo)
+
+    def test_strict_passes_when_every_source_is_pinned_and_bundles_exactly_the_image_sources(self):
+        p = self.build("--strict"); self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        b = os.path.join(self.out, "eternalos-source-1"); got = sorted(os.listdir(os.path.join(b, "debian", "sources")))
+        self.assertEqual(got, ["barsrc_1.0-1.dsc", "barsrc_1.0.orig.tar.gz", "libbaz_2-1.dsc", "libbaz_2.orig.tar.xz"])   # no 'extra'
+        m = json.load(open(os.path.join(b, "manifest.json")))
+        self.assertEqual(m["unpinned"], []); self.assertEqual(m["debian"]["snapshot"], TS)
+        src = {s["source"]: s for s in m["debian"]["sources"]}
+        self.assertEqual(src["barsrc"]["dsc_sha256"], sha(SRC_FILES["barsrc_1.0-1.dsc"])); self.assertEqual(src["barsrc"]["binaries"], ["libbarfoo", "libbarx"])
+        sums = dict(l.split("  ", 1)[::-1] for l in open(os.path.join(b, "sha256sums")).read().splitlines())
+        self.assertEqual(sums["debian/sources/libbaz_2.orig.tar.xz"], sha(SRC_FILES["libbaz_2.orig.tar.xz"]))
+        self.assertIn(TS, open(os.path.join(b, "SOURCES.md")).read()); self.assertNotIn("Not pinned by hash", open(os.path.join(b, "SOURCES.md")).read())
+        self.assertFalse(os.path.exists(os.path.join(b, "debian", "fetch.sh")))
+
+    def test_strict_still_fails_without_the_image_package_list(self):
+        p = self.build("--strict", status=False); self.assertNotEqual(p.returncode, 0); self.assertIn("deb", p.stdout + p.stderr)
+
+    def test_binary_whose_source_is_not_in_the_snapshot_fails_and_writes_no_bundle(self):
+        open(self.status, "a").write("\nPackage: ghostlib\nStatus: install ok installed\nVersion: 3-1\nArchitecture: arm64\n")
+        p = self.build("--strict"); self.assertNotEqual(p.returncode, 0); self.assertIn("ghostlib", p.stdout + p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.out, "eternalos-source-1")))
+
+    def test_cached_source_file_with_wrong_sha_fails(self):
+        d = os.path.join(self.cache, "debian", TS, "pool/main/b/barsrc/barsrc_1.0.orig.tar.gz"); open(d, "wb").write(b"tampered")
+        p = self.build("--strict"); self.assertNotEqual(p.returncode, 0); self.assertIn("sha256", p.stdout + p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.out, "eternalos-source-1")))
+
+    def test_sources_index_not_matching_the_release_file_fails(self):
+        snapshot_cache(self.cache, index=b"Package: barsrc\nVersion: 1.0-1\n"); r = os.path.join(self.cache, "debian", TS, "dists/trixie/Release")
+        import lzma; open(r, "w").write("SHA256:\n %s 1 main/source/Sources.xz\n" % sha(b"other"))
+        p = self.build("--strict"); self.assertNotEqual(p.returncode, 0); self.assertIn("Sources.xz", p.stdout + p.stderr)
+
+    def test_a_claimed_package_missing_from_the_image_fails(self):
+        open(self.status, "w").write(STATUS.replace("Package: libbarx", "Package: libbarother"))   # libbarx is in runtime-packages.txt, so claimed by 'deb'
+        p = self.build("--strict"); self.assertNotEqual(p.returncode, 0); self.assertIn("libbarx", p.stdout + p.stderr)
+
+    def test_strict_needs_the_card_kernel_config_when_there_is_a_kernel_component(self):
+        comps = COMPS + '[[component]]\nid = "kernel"\nname = "K"\nversion = "7"\nlicence = "GPL-2.0-only"\nsource = "x"\ntexts = ["gpl-2.0.txt"]\npins = ["gplpin"]\n'
+        mini(self.repo, comps, extra_files=[("image/debian-snapshot", TS + "\n")])
+        p = self.build("--strict"); self.assertNotEqual(p.returncode, 0); self.assertIn("kernel.config.card", p.stdout + p.stderr)
+        kc = os.path.join(self.t, "kernel.config.card"); open(kc, "w").write("CONFIG_RD_ZSTD=y\n")
+        p = self.build("--strict", "--kernel-config", kc); self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        b = os.path.join(self.out, "eternalos-source-1")
+        self.assertEqual(open(os.path.join(b, "ours/devices/rgds/card/kernel.config.card")).read(), "CONFIG_RD_ZSTD=y\n")
+        self.assertIn("kernel.config.card", open(os.path.join(b, "SOURCES.md")).read())
+
+    def test_dry_run_with_the_image_list_fetches_nothing(self):
+        os.remove(os.path.join(self.cache, "g.tar")); import shutil; shutil.rmtree(os.path.join(self.cache, "debian"))
+        p = self.build("--dry-run", "--strict"); self.assertEqual(p.returncode, 0, p.stdout + p.stderr); self.assertIn("3 installed", p.stdout)
+        self.assertFalse(os.path.exists(self.out))
+
+
+class SinglePlaceAndOutputs(unittest.TestCase):
+    def test_real_snapshot_pin_is_a_valid_timestamp(self):
+        self.assertRegex(load().snapshot_ts(REPO), r"^\d{8}T\d{6}Z$")
+
+    def test_image_build_uses_the_pinned_snapshot_and_keeps_the_dpkg_status(self):
+        s = open(os.path.join(REPO, "image/build-system.sh")).read()
+        self.assertIn("snapshot.debian.org/archive/debian/", s); self.assertIn("image/debian-snapshot", s)
+        self.assertNotIn("http://deb.debian.org/debian", s); self.assertIn("var/lib/dpkg/status", s)
+
+    def test_card_build_writes_kernel_config_to_the_release_outputs(self):
+        s = open(os.path.join(REPO, "devices/rgds/card/sources.sh")).read()
+        self.assertRegex(s, r'cp "\$KCFG" "\$OUT/kernel\.config\.card"')
+
+    def test_azahar_version_is_written_only_in_azahar_pin(self):
+        pin = open(os.path.join(REPO, "azahar/PIN")).read(); tag = re.search(r"^tag=(\S+)", pin, re.M).group(1)
+        build = open(os.path.join(REPO, "host/mac/build.sh")).read()
+        self.assertNotIn(tag, build); self.assertIn("azahar/PIN", build); self.assertIn('--branch "$tag"', build)
+        self.assertNotIn(tag, open(os.path.join(REPO, "docs/source-release.md")).read().replace("`azahar/PIN`", ""))   # the doc names the file, not a second copy
+
+
 if __name__ == "__main__":
     unittest.main()
