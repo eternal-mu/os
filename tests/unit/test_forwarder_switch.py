@@ -13,7 +13,7 @@ DS, DSI, HB, INST, GONE = "a" * 16, "b" * 16, "c" * 16, "d" * 16, "e" * 16
 
 class Switch(unittest.TestCase):
     def setUp(self):
-        self.d = tempfile.mkdtemp()
+        self.d = os.path.realpath(tempfile.mkdtemp())   # /var -> /private/var on macOS: the code under test canonicalises
         self.storage = self.d + "/eternalos"
         for rel in ("games/ds/x.nds", "games/dsi/y.dsi", "games/3ds/h.3dsx", "games/ds/../ds/z.nds"):
             os.makedirs(os.path.dirname(os.path.normpath(self.storage + "/" + rel)), exist_ok=True)
