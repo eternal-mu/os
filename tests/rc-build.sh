@@ -81,4 +81,16 @@ M=$W/key-card; rm -rf "$M"; cp -r "$S" "$M"; { head -c 5000 /dev/urandom; printf
 (cd "$M" && sha256sum rgds-card-0.1.0-rc0.img.xz > rgds-card-0.1.0-rc0.img.xz.sha256); refuse "$M" "card holding a private key"; grep -q "private key" "$W/o" && ok "  ... and says why" || bad "  ... no reason given"
 M=$W/nin; rm -rf "$M" "$W/sq2"; cp -r "$S" "$M"; mkdir -p "$W/sq2/sysdata"; echo k > "$W/sq2/sysdata/aes_keys.txt"; rm "$M/system-arm64.img"; mksquashfs "$W/sq2" "$M/system-arm64.img" -noappend -quiet -no-progress >/dev/null
 (cd "$M" && sha256sum system-arm64.img boot-rgds.img > pieces.sha256); refuse "$M" "system image holding a key file"
+
+# --- CI mode (docs/ci.md): --release names a release version, --native builds on this host; check runs the publish checks alone
+for v in 0.1.0 0.1.0-beta.2 0.1.0-citest.1 0.0.0-gatetest.1; do
+  RC_WORK=$W/work/r RC_STAGE=$W/out/r "$RC" build "$v" --release --native --dry-run >/dev/null 2>&1 && ok "--release accepts '$v'" || bad "--release refused '$v'"; done
+for v in 0.1.0-rc0 0.1 v0.1.0 "0.1.0; ls" 0.1.0-beta; do
+  RC_WORK=$W/work/r RC_STAGE=$W/out/r "$RC" build "$v" --release --dry-run >/dev/null 2>&1 && bad "--release accepted '$v'" || ok "--release refused '$v'"; done
+"$RC" build 0.1.0 --dry-run >/dev/null 2>&1 && bad "a release version passed as an rc without --release" || ok "an rc name still needs the rc form without --release"
+R=$W/rel; mkdir -p "$R"; cp -r "$S/." "$R/"; for f in rgds-card-0.1.0-rc0.img.xz rgds-card-0.1.0-rc0.img.xz.sha256; do mv "$R/$f" "$R/${f/0.1.0-rc0/0.1.0-beta.2}"; done
+sed -i 's/0.1.0-rc0/0.1.0-beta.2/' "$R/rgds-card-0.1.0-beta.2.img.xz.sha256"
+"$RC" check 0.1.0-beta.2 --release --stage "$R" >"$W/o" 2>&1 && ok "check passes a good release stage" || { bad "check on a good stage"; tail -5 "$W/o"; }
+"$RC" check 0.1.0-beta.2 --stage "$R" >/dev/null 2>&1 && bad "check without --release took a beta name" || ok "check needs --release for a beta name"
+"$RC" check 0.1.0-beta.2 --release --stage "$W/nonexistent" >/dev/null 2>&1 && bad "check on a missing stage" || ok "check refuses a missing stage"
 [ $fail = 0 ] && echo "ALL PASS" || echo "FAILED"; exit $fail

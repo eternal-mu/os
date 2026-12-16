@@ -1,0 +1,276 @@
+# EternalOS release pipeline (docs/ci.md). Source of truth: ci/github/release.yml in the EternalOS repo; installed into a target repo by ci/github/sync.sh.
+# One tag = one release:  vX.Y.Z-beta.N -> beta prerelease + beta channel;  vX.Y.Z -> stable release + stable channel;  anything else is ignored.
+# Jobs: plan -> build (arm64 card image + OTA pieces) and source (GPL bundle) in parallel -> sign (waits for the reviewer's approval of the `release`
+# environment; the OTA signing key exists only there) -> publish. Fork pull requests never run this (tag pushes only) and see none of its secrets.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions: {}
+defaults:
+  run:
+    shell: bash   # = bash -eo pipefail: a failing step before a `| tee` must fail the job
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  # Staging (the docs repo) reads the private source with a read-only deploy key and a pinned ref; in the real repo both vars are unset and the
+  # tag itself is built with the built-in token.
+  SRC_REPO: ${{ vars.SOURCE_REPO || github.repository }}
+  SRC_REF: ${{ vars.SOURCE_REF || github.ref }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      kind: ${{ steps.plan.outputs.kind }}
+      version: ${{ steps.plan.outputs.version }}
+      build: ${{ steps.plan.outputs.build }}
+      channel: ${{ steps.plan.outputs.channel }}
+      channel_tag: ${{ steps.plan.outputs.channel_tag }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      environment: ${{ steps.plan.outputs.environment }}
+      strict: ${{ steps.plan.outputs.strict }}
+      mode: ${{ steps.plan.outputs.mode }}
+      title: ${{ steps.plan.outputs.title }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ env.SRC_REF }}
+          ssh-key: ${{ secrets.ETERNALOS_SOURCE_KEY }}
+          persist-credentials: false
+      - id: plan
+        env:
+          TAG: ${{ github.ref_name }}
+          ALLOW_CITEST: ${{ vars.ALLOW_CITEST }}
+        run: |
+          set -euo pipefail
+          tools/ci-release plan --tag "$TAG" ${ALLOW_CITEST:+--allow-citest} | tee -a "$GITHUB_OUTPUT" | grep -E '^(kind|version|build|environment)='
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.kind != 'ignore'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    permissions:
+      contents: read
+    env:
+      V: ${{ needs.plan.outputs.version }}
+      MODE: ${{ needs.plan.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ env.SRC_REF }}
+          ssh-key: ${{ secrets.ETERNALOS_SOURCE_KEY }}
+          persist-credentials: false
+      - name: Tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -y -qq squashfs-tools dosfstools xz-utils e2fsprogs mtools python3 >/dev/null
+          [ "$MODE" = fixture ] || sudo apt-get install -y -qq mmdebstrap rsync fdisk gdisk u-boot-tools grub-efi-arm64-bin grub-common cpio zstd busybox-static kmod qemu-utils python3-cryptography python3-pil gcc libc6-dev pkg-config libdrm-dev libwlroots-0.18-dev libwayland-dev libwayland-bin wayland-protocols exfatprogs jq >/dev/null
+      - name: Build the card image and the OTA pieces
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/stage"
+          if [ "$MODE" = fixture ]; then
+            echo "::warning::TEST-ONLY fixture build (release-test environment): tiny stand-in files, not the product"
+            tools/ci-release fixture --out "$STAGE" --version "$V" >/dev/null
+          else
+            # quiet on purpose: the log of a public repo is public; only step markers and results are printed
+            if ! RC_WORK="$RUNNER_TEMP/rc-work" RC_STAGE="$STAGE" tools/rc-build.sh build "$V" --release --native >"$RUNNER_TEMP/build.log" 2>&1; then
+              grep -E '^(== |PASS|FAIL|rc-build:)' "$RUNNER_TEMP/build.log" | tail -30; exit 1
+            fi
+            grep -E '^== .* done in' "$RUNNER_TEMP/build.log"
+          fi
+          tools/rc-build.sh check "$V" --release --stage "$STAGE"
+      - name: Prepare the unsigned channel manifest
+        env:
+          TAG: ${{ github.ref_name }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+          CTAG: ${{ needs.plan.outputs.channel_tag }}
+          TITLE: ${{ needs.plan.outputs.title }}
+        run: |
+          set -euo pipefail
+          S="$RUNNER_TEMP/stage"
+          { echo '### Manifest to approve'; echo "tag \`$TAG\`, version \`$V\`, build \`$BUILD\`, channel \`$CHANNEL\` (release \`$CTAG\`)"; echo '```'
+            tools/ci-release prepare --stage "$S" --out "$RUNNER_TEMP/ota" --repo "$GITHUB_REPOSITORY" --tag "$TAG" --version "$V" --build "$BUILD" \
+              --channel "$CHANNEL" --channel-tag "$CTAG" --notes "$TITLE" --extra "$S/rgds-card-$V.img.xz" --extra "$S/rgds-card-$V.img.xz.sha256"
+            echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          cp "$S/eternalos-settings.manifest.json" "$RUNNER_TEMP/ota/"   # the publish job's content check needs the same applet manifest
+          mkdir -p "$RUNNER_TEMP/source-inputs"   # what the strict source bundle needs from this build: the image's dpkg status and the kernel config (full builds only)
+          [ "$MODE" = fixture ] || cp "$S/system-arm64.img.dpkg-status" "$S/kernel.config.card" "$RUNNER_TEMP/source-inputs/"
+          mkdir -p "$RUNNER_TEMP/card" && cp "$S/rgds-card-$V.img.xz" "$S/rgds-card-$V.img.xz.sha256" "$RUNNER_TEMP/card/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-manifest
+          path: ${{ runner.temp }}/ota/${{ needs.plan.outputs.channel }}/github/manifest.json
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ota-release
+          path: ${{ runner.temp }}/ota
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.plan.outputs.mode == 'full'
+        with:
+          name: source-inputs
+          path: ${{ runner.temp }}/source-inputs
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: card
+          path: ${{ runner.temp }}/card
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  source:
+    needs: [plan, build]
+    if: needs.plan.outputs.kind != 'ignore'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      V: ${{ needs.plan.outputs.version }}
+      STRICT: ${{ needs.plan.outputs.strict }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ env.SRC_REF }}
+          ssh-key: ${{ secrets.ETERNALOS_SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.strict == '1'
+        with:
+          name: source-inputs
+          path: ${{ runner.temp }}/source-inputs
+      - name: Download cache (upstream tarballs; public content, keyed by the pin files)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/source-cache
+          key: source-${{ hashFiles('devices/rgds/card/pins.txt', 'azahar/PIN', 'melonds/PIN', 'third_party/ewdb/PIN', 'licences/source-pins.toml', 'image/debian-snapshot') }}
+      - name: GPL source bundle
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >/dev/null; sudo apt-get install -y -qq xz-utils git >/dev/null
+          # beta and stable: --strict with the real image's dpkg status (pins the Debian sources) and the card's kernel config
+          FLAGS=(); if [ "$STRICT" = 1 ]; then
+            FLAGS=(--strict --image-packages "$RUNNER_TEMP/source-inputs/system-arm64.img.dpkg-status" --kernel-config "$RUNNER_TEMP/source-inputs/kernel.config.card")
+          else echo "::warning::TEST-ONLY non-strict source bundle (test tags only: their fixture build has no image to pin); every beta and stable tag builds with --strict"; fi
+          mkdir -p "$RUNNER_TEMP/source-cache" "$RUNNER_TEMP/src" "$RUNNER_TEMP/source-out"
+          if ! python3 -I tools/source-release.py build --version "$V" --out "$RUNNER_TEMP/src" --cache "$RUNNER_TEMP/source-cache" "${FLAGS[@]}" >"$RUNNER_TEMP/src.log" 2>&1; then
+            tail -n 8 "$RUNNER_TEMP/src.log" | cut -c1-200; echo "source bundle failed"; exit 1
+          fi
+          D="$RUNNER_TEMP/src/eternalos-source-$V"
+          (cd "$D" && sha256sum -c --quiet sha256sums)     # the bundle verifies itself
+          tar -C "$RUNNER_TEMP/src" -cf - "eternalos-source-$V" | xz -T0 -6 > "$RUNNER_TEMP/source-out/eternalos-source-$V.tar.xz"
+          (cd "$RUNNER_TEMP/source-out" && sha256sum "eternalos-source-$V.tar.xz" > "eternalos-source-$V.tar.xz.sha256" && ls -l | awk 'NR>1{print $5, $9}')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-bundle
+          path: ${{ runner.temp }}/source-out
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  sign:
+    # Waits for the reviewer of the `release` environment (a test tag uses `release-test`, no reviewer and the TEST key). Only this job sees OTA_SIGNING_KEY.
+    needs: [plan, build, source]
+    if: needs.plan.outputs.kind != 'ignore'
+    runs-on: ubuntu-24.04
+    environment: ${{ needs.plan.outputs.environment }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ env.SRC_REF }}
+          ssh-key: ${{ secrets.ETERNALOS_SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-manifest
+          path: ${{ runner.temp }}/manifest
+      - name: Sign the manifest
+        env:
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+          TAG: ${{ github.ref_name }}
+          KIND: ${{ needs.plan.outputs.kind }}
+          V: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+        run: tools/ci-release sign --manifest "$RUNNER_TEMP/manifest/manifest.json" --kind "$KIND" --repo "$GITHUB_REPOSITORY" --tag "$TAG" --version "$V" --build "$BUILD" --channel "$CHANNEL"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-manifest
+          path: ${{ runner.temp }}/manifest
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, build, source, sign]
+    if: needs.plan.outputs.kind != 'ignore'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      V: ${{ needs.plan.outputs.version }}
+      TAG: ${{ github.ref_name }}
+      KIND: ${{ needs.plan.outputs.kind }}
+      BUILD: ${{ needs.plan.outputs.build }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+      CTAG: ${{ needs.plan.outputs.channel_tag }}
+      PRE: ${{ needs.plan.outputs.prerelease }}
+      TITLE: ${{ needs.plan.outputs.title }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ env.SRC_REF }}
+          ssh-key: ${{ secrets.ETERNALOS_SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/in
+      - name: Publish
+        run: |
+          set -euo pipefail
+          I="$RUNNER_TEMP/in"
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "release $TAG already exists: delete it (and re-run) to rebuild"; exit 1; fi
+          PREARG=(); [ "$PRE" = true ] && PREARG=(--prerelease)
+          tools/ci-release publish --out "$I/ota-release" --channel "$CHANNEL" --repo "$GITHUB_REPOSITORY" --tag "$TAG" --channel-tag "$CTAG" \
+            --signed "$I/signed-manifest/manifest.json" --applet-manifest "$I/ota-release/eternalos-settings.manifest.json" --title "$TITLE" "${PREARG[@]}" \
+            --extra "$I/card/rgds-card-$V.img.xz" --extra "$I/card/rgds-card-$V.img.xz.sha256" \
+            --extra "$I/source-bundle/eternalos-source-$V.tar.xz" --extra "$I/source-bundle/eternalos-source-$V.tar.xz.sha256"
+      - name: Download it back and verify
+        run: tools/ci-release verify --repo "$GITHUB_REPOSITORY" --tag "$TAG" --channel-tag "$CTAG" --channel "$CHANNEL" --kind "$KIND" --version "$V" --build "$BUILD" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  cleanup:
+    # Artifacts of a public repo are downloadable by any signed-in user: drop this run's as soon as the run is over (success, failure or a rejected approval).
+    needs: [plan, build, source, sign, publish]
+    if: always() && needs.plan.outputs.kind != 'ignore'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.run_id }}
+    steps:
+      - run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[].id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" >/dev/null
+          done

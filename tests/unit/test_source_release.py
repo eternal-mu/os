@@ -331,5 +331,19 @@ class SinglePlaceAndOutputs(unittest.TestCase):
         self.assertNotIn(tag, open(os.path.join(REPO, "docs/source-release.md")).read().replace("`azahar/PIN`", ""))   # the doc names the file, not a second copy
 
 
+class FetchGit(unittest.TestCase):
+    def test_remote_origin_is_set_before_submodules_so_relative_submodule_urls_resolve(self):
+        """A pinned repo whose .gitmodules uses `../Name.git` needs remote.origin.url: without it `submodule update` fails (found by the release CI)."""
+        from unittest import mock
+        m = load(); calls = []
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(m, "git", side_effect=lambda *a, **k: calls.append(a)), \
+             mock.patch.object(m.subprocess, "run", side_effect=lambda *a, **k: mock.Mock(stdout="c0ffee\n", returncode=0)), mock.patch.object(m.os, "replace"):
+            m.fetch_git({"name": "core.tar.gz", "url": "https://example.org/o/core.git", "commit": "c0ffee", "submodules": True}, cache, False)
+        names = [c[0] if c[0] != "-c" else c[2] for c in calls]
+        self.assertIn("remote", names)
+        self.assertLess(names.index("remote"), names.index("submodule"))
+        self.assertEqual([c for c in calls if c[0] == "remote"][0][1:], ("add", "origin", "https://example.org/o/core.git"))
+
+
 if __name__ == "__main__":
     unittest.main()

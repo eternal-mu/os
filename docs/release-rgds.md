@@ -22,6 +22,7 @@ Status: `todo` / `doing (<agent or branch>)` / `done (<sha>)`.
 | 8 | GPL source release per version (kernel, U-Boot, Azahar + our patches, melonDS + patches, ewdb) published where users can get it | tooling done and `--strict` passes (12-16 rehearsal of 0.1.0-rc0: Debian sources pinned to snapshot `image/debian-snapshot`, 312 source packages, `kernel.config.card` included; `tools/source-release.py`, docs/source-release.md); publish into the public `eternal-mu/os` repo at release (Kyle 12-16) |
 | 9 | Connect site and /eternalos page with the RG DS card install guide, reviewed by Kyle, then deployed | doing (32a7944d) |
 | 10 | Rename finished: no ds-os / eternalos in anything users see | done (rename e34706e; tools/check_user_strings.py 0 hits on main) |
+| 16 | Release by tag: GitHub Actions builds the card image, signs the update manifest after one approval, publishes release + source bundle + channel (`docs/ci.md`, `ci/github/`); staged in `eternal-mu/docs`, moved to `eternal-mu/os` at release | doing (eternalos-release-ci: pipeline proven with a test tag on docs; full arm64 build on a runner and the move still to do) |
 
 ## Should have
 

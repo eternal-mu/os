@@ -1,2 +1,3 @@
-# ds-os release key 1 (generated 2026-12-15; private half: ~/.config/eternalos-release/ on the release machine only)
-ef6a092bb396fabd8defa67d4624d418f0b46231a82776846651b2ff341551cd
+# EternalOS release key 1 (generated 2026-12-16 for the CI release pipeline, docs/ci.md). The private half is the `OTA_SIGNING_KEY` secret of the `release` environment and an offline backup; never in this repo.
+# (The earlier ds-os key of 2026-12-15 never signed a shipped release and is dropped.)
+deac89bdb34d8695e007c3cd42961cbb6ce797042cd85978b79f18d89b653789
