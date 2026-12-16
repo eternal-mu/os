@@ -1,0 +1,291 @@
+#include "model.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "sbproto.h"
+
+static void setstatus(sb_model *m, const char *fmt, const char *a)
+{
+    snprintf(m->status, sizeof m->status, fmt, a ? a : "");
+}
+
+/* One request/reply. Returns 1 on ok:true; on failure sets the status line. reply (if given) always holds the reply text. */
+static int call(sb_model *m, sb_req *rq, char *reply, size_t cap)
+{
+    char err[48];
+    int n = sb_req_end(rq);
+    reply[0] = 0;
+    if (n < 0) { setstatus(m, "Request too long", NULL); return 0; }
+    if (m->tr.roundtrip(m->tr.ctx, rq->buf, (size_t)n, reply, cap) != 0) { setstatus(m, "Cannot reach the system", NULL); return 0; }
+    if (!sb_reply_ok(reply)) {
+        sb_reply_error(reply, err, sizeof err);
+        setstatus(m, "Error: %s", err[0] ? err : "failed");
+        return 0;
+    }
+    return 1;
+}
+
+static int simple(sb_model *m, const char *cmd, char *reply, size_t cap)
+{
+    char buf[160];
+    sb_req rq;
+    sb_req_begin(&rq, buf, sizeof buf, m->next_id++, cmd);
+    return call(m, &rq, reply, cap);
+}
+
+void sbm_init(sb_model *m, sb_transport tr, sb_ui ui)
+{
+    int i;
+    memset(m, 0, sizeof *m);
+    m->tr = tr;
+    m->ui = ui;
+    m->next_id = 1;
+    for (i = 0; i < SBM_CACHE; i++) m->cache[i].reply = m->cache_store[i];
+}
+
+int sbm_connect(sb_model *m)
+{
+    char *r = m->detail; /* scratch */
+    char v[40];
+    if (!simple(m, "hello", r, sizeof m->detail)) return -1;
+    if (!sb_field(r, "api", v, sizeof v) || atoi(v) != 1) { setstatus(m, "Unsupported system version", NULL); return -1; }
+    sb_field(r, "device", m->device, sizeof m->device);
+    m->detail[0] = 0;
+    m->connected = 1;
+    return 0;
+}
+
+static sbm_cache_entry *cache_find(sb_model *m, const char *cmd)
+{
+    int i;
+    for (i = 0; i < SBM_CACHE; i++) if (m->cache[i].cmd[0] && strcmp(m->cache[i].cmd, cmd) == 0) return &m->cache[i];
+    return NULL;
+}
+
+static sbm_cache_entry *cache_slot(sb_model *m, const char *cmd)
+{
+    int i;
+    sbm_cache_entry *e = cache_find(m, cmd);
+    if (e) return e;
+    for (i = 0; i < SBM_CACHE; i++) if (!m->cache[i].cmd[0]) { e = &m->cache[i]; break; }
+    if (!e) e = &m->cache[0];
+    snprintf(e->cmd, sizeof e->cmd, "%s", cmd);
+    e->reply[0] = 0;
+    return e;
+}
+
+static const char *fetch(sb_model *m, const char *cmd)
+{
+    sbm_cache_entry *e = cache_slot(m, cmd);
+    if (!simple(m, cmd, e->reply, SBM_REPLY)) e->reply[0] = 0;
+    return e->reply;
+}
+
+static int nch(const sb_model *m, const sb_row *r) { return r->dyn_choices ? m->ndyn : r->nchoices; }
+static const char *chval(const sb_model *m, const sb_row *r, int i) { return r->dyn_choices ? m->dyn_choices[i] : r->choices[i]; }
+static const char *chlabel(const sb_model *m, const sb_row *r, int i)
+{
+    return (r->dyn_choices || !r->choice_labels) ? chval(m, r, i) : r->choice_labels[i];
+}
+
+int sbm_row_interactive(const sb_row *r) { return r->kind != SB_ROW_INFO; }
+
+/* The row's current wire value (from the cached replies); "" when unknown. */
+static void row_raw(sb_model *m, const sb_row *r, char *out, size_t cap)
+{
+    const char *cmd = NULL, *field = NULL, *reply;
+    out[0] = 0;
+    if (r->kind == SB_ROW_SETTING) { cmd = "settings.all"; field = r->key; }
+    else if (r->kind == SB_ROW_CHOICE || r->kind == SB_ROW_TOGGLE) { cmd = r->read_cmd; field = r->read_field; }
+    else if (r->kind == SB_ROW_INFO) { cmd = r->cmd; field = r->field; }
+    if (!cmd) return;
+    { sbm_cache_entry *e = cache_find(m, cmd); reply = e ? e->reply : ""; }
+    if (reply[0]) sb_field(reply, field, out, cap);
+}
+
+static void first_line(char *s)
+{
+    char *nl = strchr(s, '\n');
+    if (nl) *nl = 0;
+}
+
+static void compute_values(sb_model *m)
+{
+    const sb_page *p = &sb_pages[m->page];
+    int i, k;
+    for (i = 0; i < p->nrows && i < SBM_MAX_ROWS; i++) {
+        const sb_row *r = &p->rows[i];
+        char raw[64], *v = m->values[i];
+        v[0] = 0;
+        if (r->kind == SB_ROW_ACTION) continue;
+        row_raw(m, r, raw, sizeof raw);
+        if (r->kind == SB_ROW_TOGGLE || (r->kind == SB_ROW_SETTING && r->vtype == SB_V_BOOL))
+            snprintf(v, sizeof m->values[0], "%s", raw[0] ? (strcmp(raw, "true") == 0 ? "On" : "Off") : "-");
+        else if (nch(m, r) > 0) {
+            snprintf(v, sizeof m->values[0], "%s", raw[0] ? raw : "-");
+            for (k = 0; k < nch(m, r); k++)
+                if (strcmp(chval(m, r, k), raw) == 0) { snprintf(v, sizeof m->values[0], "%s", chlabel(m, r, k)); break; }
+        } else
+            snprintf(v, sizeof m->values[0], "%s", raw[0] ? raw : "-");
+        first_line(v);
+    }
+}
+
+static void load_page(sb_model *m, int keep_lazy)
+{
+    const sb_page *p = &sb_pages[m->page];
+    int i;
+    if (!keep_lazy) {
+        for (i = 0; i < SBM_CACHE; i++) m->cache[i].cmd[0] = 0;
+    } else {
+        for (i = 0; i < SBM_CACHE; i++) {
+            int lazy = strcmp(m->cache[i].cmd, "ota.check") == 0;
+            if (!lazy) m->cache[i].cmd[0] = 0;
+        }
+    }
+    m->ndyn = 0;
+    for (i = 0; i < p->nrows; i++) {
+        const sb_row *r = &p->rows[i];
+        if (r->kind == SB_ROW_SETTING && !cache_find(m, "settings.all")) fetch(m, "settings.all");
+        if ((r->kind == SB_ROW_CHOICE || r->kind == SB_ROW_TOGGLE) && !cache_find(m, r->read_cmd)) fetch(m, r->read_cmd);
+        if (r->kind == SB_ROW_INFO && !r->lazy && !cache_find(m, r->cmd)) fetch(m, r->cmd);
+        if (r->dyn_choices && !m->ndyn) {
+            const char *rep = fetch(m, "profile.reserved_keys");
+            m->ndyn = sb_str_array(rep, "keys", m->dyn_pool, sizeof m->dyn_pool, m->dyn_choices, SBM_DYN);
+        }
+    }
+    compute_values(m);
+}
+
+void sbm_open_page(sb_model *m, int p)
+{
+    if (p < 0 || p >= sb_npages) return;
+    m->page = p;
+    m->status[0] = 0;
+    m->detail[0] = 0;
+    load_page(m, 0);
+    /* an INFO row filled by a previous check is meaningless on a fresh page */
+}
+
+const char *sbm_row_value(const sb_model *m, int row) { return row >= 0 && row < SBM_MAX_ROWS ? m->values[row] : ""; }
+const char *sbm_status(const sb_model *m) { return m->status; }
+const char *sbm_detail(const sb_model *m) { return m->detail; }
+
+/* Sends settings.set for a store key. 1 = ok. */
+static int set_setting(sb_model *m, const sb_row *r, const char *wire)
+{
+    char buf[160], reply[256];
+    sb_req rq;
+    sb_req_begin(&rq, buf, sizeof buf, m->next_id++, "settings.set");
+    sb_req_str(&rq, "key", r->key);
+    if (r->vtype == SB_V_BOOL) sb_req_bool(&rq, "value", strcmp(wire, "true") == 0);
+    else if (r->vtype == SB_V_INT) sb_req_int(&rq, "value", atol(wire));
+    else sb_req_str(&rq, "value", wire);
+    return call(m, &rq, reply, sizeof reply);
+}
+
+static int set_via_cmd(sb_model *m, const sb_row *r, const char *wire, int as_bool)
+{
+    char buf[160], reply[256];
+    sb_req rq;
+    sb_req_begin(&rq, buf, sizeof buf, m->next_id++, r->cmd);
+    if (as_bool) sb_req_bool(&rq, r->arg, strcmp(wire, "true") == 0);
+    else sb_req_str(&rq, r->arg, wire);
+    return call(m, &rq, reply, sizeof reply);
+}
+
+static int index_of(const sb_model *m, const sb_row *r, const char *raw)
+{
+    int k;
+    for (k = 0; k < nch(m, r); k++) if (strcmp(chval(m, r, k), raw) == 0) return k;
+    return -1;
+}
+
+static void run_action(sb_model *m, const sb_row *r)
+{
+    char buf[512], reply[SBM_REPLY], answers[SB_MAX_PROMPTS][128], v[256];
+    sb_req rq;
+    int i, ok;
+    if (r->confirm && m->ui.confirm && !m->ui.confirm(m->ui.ui, "Are you sure?")) { setstatus(m, "Cancelled", NULL); return; }
+    for (i = 0; i < r->nprompts; i++) {
+        answers[i][0] = 0;
+        if (!m->ui.prompt || !m->ui.prompt(m->ui.ui, r->prompts[i], strcmp(r->prompts[i], "password") == 0, answers[i], sizeof answers[i])) {
+            setstatus(m, "Cancelled", NULL);
+            memset(answers, 0, sizeof answers);
+            return;
+        }
+    }
+    sb_req_begin(&rq, buf, sizeof buf, m->next_id++, r->cmd);
+    for (i = 0; i < r->nprompts; i++) sb_req_str(&rq, r->prompts[i], answers[i]);
+    ok = call(m, &rq, reply, sizeof reply);
+    memset(buf, 0, sizeof buf);        /* the password never lingers */
+    memset(answers, 0, sizeof answers);
+    if (!ok) return;
+    { sbm_cache_entry *e = cache_slot(m, r->cmd); snprintf(e->reply, SBM_REPLY, "%s", reply); }
+    m->detail[0] = 0;
+    setstatus(m, "Done", NULL);
+    if (strcmp(r->cmd, "ota.check") == 0) {
+        if (sb_field(reply, "available", v, sizeof v) && strcmp(v, "true") == 0) {
+            char ver[64] = "";
+            sb_field(reply, "version", ver, sizeof ver);
+            sb_field(reply, "notes", m->detail, sizeof m->detail);
+            snprintf(m->status, sizeof m->status, "Update %s available", ver);
+        } else {
+            setstatus(m, "Up to date", NULL);
+        }
+    } else if (strcmp(r->cmd, "ota.apply") == 0) {
+        setstatus(m, "Update started", NULL);
+    } else if (strcmp(r->cmd, "ota.rollback") == 0) {
+        setstatus(m, "Rolled back: restart to finish", NULL);
+    } else if (r->field && sb_field(reply, r->field, m->detail, sizeof m->detail)) {
+        setstatus(m, r->field[0] ? "Saved" : "Done", NULL);
+        if (strcmp(r->field, "path") == 0) snprintf(m->status, sizeof m->status, "Report saved");
+    }
+    load_page(m, 1);
+}
+
+void sbm_adjust(sb_model *m, int row, int dir)
+{
+    const sb_page *p = &sb_pages[m->page];
+    const sb_row *r;
+    char raw[64], out[32];
+    int k;
+    if (row < 0 || row >= p->nrows) return;
+    r = &p->rows[row];
+    row_raw(m, r, raw, sizeof raw);
+    m->status[0] = 0;
+    if (r->kind == SB_ROW_SETTING && r->vtype == SB_V_INT) {
+        long x = atol(raw) + (long)dir * r->step;
+        if (x < r->min) x = r->min;
+        if (x > r->max) x = r->max;
+        snprintf(out, sizeof out, "%ld", x);
+        if (set_setting(m, r, out)) load_page(m, 1);
+    } else if (nch(m, r) > 0 && (r->kind == SB_ROW_SETTING || r->kind == SB_ROW_CHOICE)) {
+        k = index_of(m, r, raw);
+        k = (k + dir + nch(m, r)) % nch(m, r);
+        if (k < 0) k = 0;
+        if (r->kind == SB_ROW_SETTING ? set_setting(m, r, chval(m, r, k)) : set_via_cmd(m, r, chval(m, r, k), 0)) load_page(m, 1);
+    } else if (r->kind == SB_ROW_TOGGLE || (r->kind == SB_ROW_SETTING && r->vtype == SB_V_BOOL)) {
+        const char *nv = strcmp(raw, "true") == 0 ? "false" : "true";
+        if (r->kind == SB_ROW_TOGGLE ? set_via_cmd(m, r, nv, 1) : set_setting(m, r, nv)) load_page(m, 1);
+    }
+}
+
+void sbm_activate(sb_model *m, int row)
+{
+    const sb_page *p = &sb_pages[m->page];
+    const sb_row *r;
+    if (row < 0 || row >= p->nrows) return;
+    r = &p->rows[row];
+    if (r->kind == SB_ROW_ACTION) { run_action(m, r); return; }
+    if (r->kind == SB_ROW_INFO) return;
+    if (r->kind == SB_ROW_SETTING && r->vtype == SB_V_INT) { /* A on a slider steps up, wrapping to the minimum */
+        char raw[32];
+        row_raw(m, r, raw, sizeof raw);
+        sbm_adjust(m, row, atol(raw) + r->step > r->max ? -((r->max - r->min) / r->step) : 1);
+        return;
+    }
+    sbm_adjust(m, row, 1);
+}

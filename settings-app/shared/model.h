@@ -1,0 +1,57 @@
+/* ds-os settings app: the page model engine. Portable C99. Talks to sysbridge only through an sb_transport; asks the UI layer
+ * for text input and confirmation through sb_ui. The 3DS (or a future DS/DSi) code only draws what this holds and feeds it input. */
+#ifndef ETERNALOS_MODEL_H
+#define ETERNALOS_MODEL_H
+
+#include "pagemodel.h"
+#include "sbtransport.h"
+
+#define SBM_CACHE 6
+#define SBM_REPLY 8192
+#define SBM_MAX_ROWS 16
+#define SBM_DYN 8
+
+typedef struct {
+    int (*prompt)(void *ui, const char *label, int secret, char *out, size_t cap); /* 1 = text entered, 0 = cancelled */
+    int (*confirm)(void *ui, const char *message);                                  /* 1 = yes */
+    void *ui;
+} sb_ui;
+
+typedef struct {
+    char cmd[32];
+    char *reply; /* SBM_REPLY bytes, "" = empty */
+} sbm_cache_entry;
+
+typedef struct {
+    sb_transport tr;
+    sb_ui ui;
+    int next_id;
+    int connected;
+    char status[96];
+    char detail[SBM_REPLY];
+    char device[40];
+    sbm_cache_entry cache[SBM_CACHE];
+    char cache_store[SBM_CACHE][SBM_REPLY];
+    char values[SBM_MAX_ROWS][64];
+    char dyn_pool[256];
+    const char *dyn_choices[SBM_DYN]; /* the hotkey row's choices, from profile.reserved_keys */
+    int ndyn;
+    int page;
+} sb_model;
+
+void sbm_init(sb_model *m, sb_transport tr, sb_ui ui);
+/* hello: checks the API version. 0 = connected. */
+int sbm_connect(sb_model *m);
+/* Loads page `p`: refreshes every row's value. */
+void sbm_open_page(sb_model *m, int p);
+const char *sbm_row_value(const sb_model *m, int row);
+/* A / tap on a row: toggle, next choice, or run the action. */
+void sbm_activate(sb_model *m, int row);
+/* Left/right on a row: int +-step, choice prev/next, toggle. */
+void sbm_adjust(sb_model *m, int row, int dir);
+const char *sbm_status(const sb_model *m);
+const char *sbm_detail(const sb_model *m);
+/* A row is changeable by the user (not INFO). */
+int sbm_row_interactive(const sb_row *r);
+
+#endif

@@ -46,15 +46,17 @@ META = {
 CHOICE_LABELS = {"original": "Original", "fill": "Fill", "integer": "Integer", "auto": "Auto",
                  "1x": "1x", "2x": "2x", "3x": "3x", "4x": "4x"}
 
-# row kinds: setting (a KEYS key) | action (a sysbridge command; `then` = what the app does with the reply) | info (a read-only
-# field of a status command)
+# row kinds: setting (a KEYS key; its type and range come from KEYS/META) | info (a read-only field of a command's reply; `lazy` =
+# only filled by an action's reply, never fetched on its own) | choice / toggle (a command that sets `arg`, current value read from
+# `read` = [command, field]) | action (a command; `confirm` asks first, `prompt` asks for those fields, `show` = reply field to display)
 PAGES = [
     {"id": "updates", "title": "Updates", "rows": [
         {"kind": "info", "cmd": "ota.status", "field": "version", "label": "ds-os version"},
         {"kind": "info", "cmd": "ota.status", "field": "state", "label": "State"},
-        {"kind": "info", "cmd": "ota.check", "field": "notes", "label": "Changelog"},
-        {"kind": "choice", "cmd": "ota.channel", "field": "channel", "choices": ["stable", "beta"], "label": "Channel"},
-        {"kind": "toggle", "cmd": "ota.auto", "field": "enabled", "label": "Automatic updates"},
+        {"kind": "info", "cmd": "ota.check", "field": "notes", "label": "Changelog", "lazy": True},
+        {"kind": "choice", "cmd": "ota.channel", "arg": "channel", "read": ["ota.status", "channel"],
+         "choices": ["stable", "beta"], "label": "Channel"},
+        {"kind": "toggle", "cmd": "ota.auto", "arg": "enabled", "read": ["ota.status", "auto"], "label": "Automatic updates"},
         {"kind": "action", "cmd": "ota.check", "label": "Check for update"},
         {"kind": "action", "cmd": "ota.apply", "label": "Install update"},
         {"kind": "action", "cmd": "ota.rollback", "label": "Roll back", "confirm": True},

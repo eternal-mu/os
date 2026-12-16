@@ -63,6 +63,9 @@ class SettingsKeys(unittest.TestCase):
                     self.assertIn(row["key"], k)
         self.assertIn("wifi.enable", [a["id"] for a in r["actions"]])
 
+    def test_reserved_keys_command(self):
+        self.assertEqual(self.call("profile.reserved_keys")["result"]["keys"], ["default", "f12", "guide"])
+
     def test_ra_stores_token_not_password(self):
         self.assertFalse(self.call("ra.status")["result"]["signed_in"])
         r = self.call("ra.login", user="kyle", password="hunter2-secret")["result"]

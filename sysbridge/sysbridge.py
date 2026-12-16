@@ -120,6 +120,8 @@ class Bridge:
                 return {"values": dict(self.store.values)}
             if cmd == "settings.get":
                 return {"value": self.store.get(req["key"])}
+            if cmd == "profile.reserved_keys":
+                return {"keys": ["default"] + self.reserved_keys()}
             if cmd == "settings.schema":
                 return self.schema()
             if cmd.startswith("ra."):
