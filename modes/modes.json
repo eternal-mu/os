@@ -12,14 +12,15 @@
     "ds": {
       "label": "DS", "emulator": "melonds", "console_type": 0, "menu": "DS firmware menu",
       "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "firmware": "ds/firmware.bin"},
-      "home": "relaunch", "games": [".nds", ".srl"], "cart": "eternalos-games-ds.nds"
+      "home": "relaunch", "games": [".nds", ".srl"], "cart": "eternalos-games-ds.nds",
+      "fwcopy": "state/ds/firmware.bin"
     },
     "dsi": {
       "label": "DSi", "emulator": "melonds", "console_type": 1, "menu": "DSi Menu",
       "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "bios9i": "dsi/bios9i.bin", "bios7i": "dsi/bios7i.bin",
                 "firmware": "dsi/firmware.bin", "nand": "dsi/nand.bin"},
       "home": "power_button", "games": [".dsi", ".nds", ".srl"],
-      "workcopy": "state/dsi/nand.bin",
+      "workcopy": "state/dsi/nand.bin", "fwcopy": "state/dsi/firmware.bin",
       "tiles": [{"code": "ZDSA", "name": "EternalOS Settings", "nds": "eternalos-settings-dsi.nds"},
                 {"code": "ZDGC", "name": "EternalOS Games", "nds": "eternalos-games-dsi.nds"}]
     },
@@ -34,7 +35,7 @@
                 "firmware": "dsi/firmware.bin", "nand": "dsi/nand.bin"},
       "image_files": {"twilight": "/usr/share/eternalos/twilight/BOOT.NDS", "twilight_menu": "/usr/share/eternalos/twilight/_nds/TWiLightMenu/main.srldr"},
       "home": "relaunch", "games": [], "applet": "dsi",
-      "workcopy": "state/dsi/nand.bin",
+      "workcopy": "state/dsi/nand.bin", "fwcopy": "state/dsi/firmware.bin",
       "twilight": {"_note": "TWiLight Menu++ unmodified from upstream (the pack is read-only in the image). It runs from a FAT image of `work`/sd (melonDS FolderSync): the pack, our settings.ini, the card's games as symlinks (never copied; the exFAT card cannot hold links, so `work` is on the data partition) and the saves bridged to the per-game files below (modes/common/twilight.py, docs/homebrew.md).",
                    "pack": "/usr/share/eternalos/twilight", "work": "/home/kiosk/.local/share/eternalos/twilight",
                    "games": {"ds": "eternalos/games/ds", "dsi": "eternalos/games/dsi"}, "saves": {"ds": "eternalos/saves/ds", "dsi": "eternalos/saves/dsi"}}

@@ -163,14 +163,17 @@ The "3DS apps" home (`hb`) boots upstream's `boot.3dsx`; the card copy (`<card>/
 
 ## First boot (`firstboot.*`, `sysbridge/firstboot.py`, design in `docs/firstboot.md`)
 `hello` reports `"firstboot": true`. Without `/etc/eternalos/firstboot.json` the defaults apply (`/storage/eternalos`, `need_mount` true).
-`firstboot.status` -> `{phase: wizard|install|missing|home, done, installed, home_app, ready, storage, language_pending, progress, install}` ·
+`firstboot.status` -> `{phase: install|missing|home, done, installed, home_app, ready, storage, language_pending, progress, install}` ·
 `firstboot.files` -> `{ready (at least one home complete), storage, items:[{id, mode, label, required (always false), found}], modes:{id:{ok, missing}}, homes}` (ids `3ds.home 3ds.keys ds.files dsi.files dsi.nand`;
 also creates the card folder tree when the volume is mounted) · `firstboot.options` -> `{languages, zones}` · `firstboot.detect_zone` -> `{zone}`
 (one HTTP request to a public IP service; empty when offline) · `firstboot.complete {language, zone}` (`bad_value`) · `firstboot.language_take`
 -> `{language}` once, then `null` (Azahar, patch 0005) · `firstboot.install` (background; poll `firstboot.status`; `files_missing`) ·
 `firstboot.seed_start` -> `{applied, mode}` (once: saves the card's `system/setup.json` `start_home` to `session.mode`; `eternalos-mode --boot` calls it before it reads the mode) ·
 `firstboot.complete` also sets `user.language` when the wizard language is one the DS/DSi can show (ja en fr de it es) ·
-`firstboot.reset`. Errors: `firstboot_unavailable`, `bad_value`, `files_missing`.
+`firstboot.onboard` -> `{home, state: pending|armed|done|none|null}` · `firstboot.onboard_arm {home}` -> `{onboarding}` (once, the start home only: its work copy marked
+"setup not done"; true while its first-run is under way) · `firstboot.onboard_sync {home}` -> `{synced, language?, zone?}` (reads back what the home's own first-run wrote and
+pushes it to settings, the clock and Wi-Fi slot 1, once; `docs/native-onboarding.md`). `phase` is never `wizard` any more ·
+`firstboot.reset` (also starts onboarding over). Errors: `firstboot_unavailable`, `bad_value`, `files_missing`.
 
 ## Audio routing and microphone (`sysbridge/audio.py`)
 
