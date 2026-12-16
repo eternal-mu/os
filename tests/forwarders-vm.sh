@@ -35,7 +35,7 @@ echo "screenshot of HOME's bottom panel: $SHOTS/forwarders-home.png (the DS fold
 # what the tile does: the same request the app sends
 gx -t 60 "python3 - <<'PY'
 import json, socket
-s = socket.socket(socket.AF_UNIX); s.connect('/run/eternalos/sysbridge.sock')
+s = socket.socket(socket.AF_UNIX); s.connect('/run/sysbridge.sock')
 s.sendall((json.dumps({'id': 1, 'cmd': 'mode.switch', 'mode': 'ds', 'game': '$GID', 'origin': '3ds'}) + '\n').encode()); print(s.makefile().readline())
 PY" | tail -1
 sleep 30
