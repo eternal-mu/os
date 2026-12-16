@@ -121,6 +121,16 @@ its kernel exactly (libmali's out-of-tree `mali_kbase.ko` makes that matter in p
 (3) the card build needs no mount or root for the data partition and the card image holds no installed-title tree at all, so the check on the system image and on the card has nothing to exempt but one CIA.
 A refused title (hash, id or range wrong) is logged and skipped; HOME still starts. The DS/DSi applets are `.nds` files read from `/usr/share/eternalos/applets` by melonDS mode, not titles, so they need no install and no manifest.
 
+**Where HOME shows the tile: first page, put there by `eternalos-home-layout.service` (`tools/home_layout.py`).** Installing before HOME's first start is not enough: HOME (Nintendo's own code, run by Azahar) appends every title it has not
+seen to the *end* of its grid, behind the 12 system apps, so on a fresh card the tile was the 14th/15th, four pages in, as a gift box next to the user's own title (found with a VM walk of the grid; the title was in HOME's list, it was just far away).
+HOME keeps the grid in two files, each 360 title-id slots (u64 from 0x8) and one position per slot (u16 from `SaveData.dat` 0xCB0 / `Launcher.dat` 0xD9A, 0xFFFF = none): `SaveData.dat` and its `Cache.dat`/`CacheD.dat` in the SD extdata
+`extdata/00000000/0000008F` (id by region), `Launcher.dat` in NAND `sysdata/0002008F`. The positions are only a sort key (the game card slot is always drawn second). Tests showed three things: HOME honours a patched file only when its `Cache.dat` already lists the title;
+a collision with the system apps (they hold 0, 2..12) makes it move the new title to the end; and HOME writes its SD files only after its first-run notices are dismissed, but `Launcher.dat` within seconds of its first start.
+So the service waits for `Launcher.dat` (size stable), stops `kiosk`, shifts every position of `Launcher.dat` up by one, writes the SD extdata (as HOME itself makes it: `icon`, `metadata`, an empty `Cache.dat` knowing our title, a zero `CacheD.dat`, a `SaveData.dat` with our title at position 0), starts `kiosk` again, and stamps `home_layout` in `eternalos-applets.json`. HOME therefore restarts once, a few seconds after its first frame, before anyone has touched it;
+a card where HOME already wrote its own layout gets the same shift patched in place. It is done once (the stamp), so the user's own moves are never undone, and the files are built from the slot/position tables only (no captured HOME bytes).
+Why this and not the alternatives: pre-writing the whole layout before HOME's first start needs `Launcher.dat`'s default (region and system-title dependent) and HOME re-creates every file whose `Cache.dat` it does not recognise; a pad-driven "move to first page" by synthetic input would be timing-fragile (HOME is slow under llvmpipe); installing the CIA first changes nothing (it was already installed first).
+The tile is still a gift box on first sight (HOME's own "new software" wrapping; the wrapped flag lives in HOME state we do not write): D-pad left, A unwraps it to the icon, A opens the app. Unit tests: `tests/unit/test_home_layout.py`; VM check: `tests/applets-vm.sh` (tile on the first page by a purple-pixel probe against our own icon, then D-pad and A open the app).
+
 ## Sizes (arm64, this build)
 | Piece | Size |
 |---|---|
