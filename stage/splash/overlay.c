@@ -58,17 +58,21 @@ static void probe_client(struct wlr_scene_buffer *buf, int x, int y, void *data)
     struct wlr_texture *t = wlr_surface_get_texture(surface->surface);
     if (!t || t->width < 160 || t->height < 120) return;
     uint32_t row[64];
-    bool visible = false;
-    // Sample both sides of the centre too, so an empty slot, a dark
-    // icon or the divider in a combined layout doesn't hold up the fade.
-    for (int k = 1; k <= 3 && !visible; k++) {
+    // Azahar's "Now Loading" text is white on black in the middle. Look
+    // away from that strip, in both halves of a combined cage window.
+    bool visible = true;
+    for (int k = 1; k <= 3; k += 2) {
         struct wlr_texture_read_pixels_options opts = {
             .data = row, .format = DRM_FORMAT_ARGB8888, .stride = sizeof row,
-            .src_box = { t->width * k / 4 - 32, t->height * k / 4, 64, 1 },
+            .src_box = { t->width / 2 - 32, t->height * k / 4, 64, 1 },
         };
-        if (!wlr_texture_read_pixels(t, &opts)) break;
-        for (int i = 0; i < 64 && !visible; i++)
-            visible = (row[i] & 0xc0c0c0) != 0;
+        if (!wlr_texture_read_pixels(t, &opts)) return;
+        int lit = 0;
+        for (int i = 0; i < 64; i++) lit += !!(row[i] & 0xc0c0c0);
+        if (lit < 16) {
+            visible = false;
+            break;
+        }
     }
     if (visible) {
         fprintf(stderr, "splash %s client ready %.3f\n", o->panel.name, now_us() / 1e6);
