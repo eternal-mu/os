@@ -1,7 +1,7 @@
 #!/bin/bash
 # One command: arm64 ds-os image on macOS (Apple silicon).  host/mac/build.sh [--azahar-only] [--jobs N]
 # Everything Linux-y (apt, the Azahar compile, image assembly) runs in colima containers; no root, no loop devices, no mounts on the Mac.
-#   1. Azahar 2127.1.1 + azahar/patches/*.patch  -> $ETERNALOS_WORK/azahar-out/azahar       (ccache volume: rebuilds are fast)
+#   1. Azahar (azahar/PIN) + azahar/patches/*.patch  -> $ETERNALOS_WORK/azahar-out/azahar       (ccache volume: rebuilds are fast)
 #   2. firmware + game from $ETERNALOS_PRIVATE        -> $ETERNALOS_WORK/userdata/azahar-emu      (tools/userdata.sh, same step as Linux build.sh)
 #   3. arm64 Debian rootfs (stage/Dockerfile with arm64 kernel/grub + sysbridge + Wi-Fi bits) -> $ETERNALOS_WORK/out/eternalos.img
 set -euo pipefail
@@ -25,7 +25,8 @@ docker build -q -t eternalos-tools -f $HERE/Dockerfile.tools $HERE >/dev/null
 docker build -q -t eternalos-azahar-builder -f $HERE/Dockerfile.azahar $HERE >/dev/null
 
 # 1. Azahar for arm64
-[ -d $W/azahar-src/.git ] || git clone --depth 1 --branch 2127.1.1 --recurse-submodules --shallow-submodules -j8 https://github.com/azahar-emu/azahar $W/azahar-src
+. "$HERE/../../azahar/PIN"   # repo= tag= commit= (the one place the Azahar version is pinned)
+[ -d $W/azahar-src/.git ] || git clone --depth 1 --branch "$tag" --recurse-submodules --shallow-submodules -j8 "$repo" $W/azahar-src
 AZVOL=${ETERNALOS_AZ_VOLUME:-eternalos-azahar-build}; docker volume create $AZVOL >/dev/null; docker volume create eternalos-ccache >/dev/null
 docker run --rm -e CCACHE_DIR=/ccache -v $W/azahar-src:/src -v $AZVOL:/build -v eternalos-ccache:/ccache \
   -v $W/azahar-out:/out -v $S/patches:/patches:ro -v $S/overlay:/overlay:ro -v $S/host:/host:ro -w /build eternalos-azahar-builder /host/azahar-build.sh $JOBS

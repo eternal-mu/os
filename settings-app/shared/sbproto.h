@@ -25,6 +25,8 @@ int sb_req_end(sb_req *r);
 int sb_reply_ok(const char *reply);
 /* Copies the "error" code ("" when absent). */
 void sb_reply_error(const char *reply, char *out, size_t cap);
+/* Copies the plain-text "message" a failed reply may carry next to its code ("" when absent). */
+void sb_reply_message(const char *reply, char *out, size_t cap);
 /* The scalar after "key": (strings unescaped, no quotes; numbers/true/false as text). Searches the "result" object. 1 if found. */
 int sb_field(const char *reply, const char *key, char *out, size_t cap);
 /* The strings in the array after "key": copied back to back (NUL-separated) into pool; ptrs[i] point into it. Returns the count. */

@@ -156,21 +156,23 @@ def clean_spool(spool, keep=()):
 
 
 def strip_logs(data):
-    """The report zip without its logs/ entries and without the `logs` section in the manifest (the user said no logs)."""
+    """The report zip without its logs/ entries and without the `logs` section in the manifest (the user said no logs); the manifest says
+    so in `omitted` (reason user_off). Entries stay stored, as in every report."""
     src = zipfile.ZipFile(io.BytesIO(data))
     out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for n in src.namelist():
-            if n.startswith("logs/"):
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+        for i in src.infolist():
+            if i.filename.startswith("logs/"):
                 continue
-            b = src.read(n)
-            if n == "manifest.json":
+            b = src.read(i.filename)
+            if i.filename == "manifest.json":
                 m = json.loads(b)
-                m["sections"] = [s for s in m.get("sections", []) if s.get("id") != "logs"]
+                m["sections"] = [s for s in m.get("sections", []) if s.get("name") != "logs"]
+                m["omitted"] = [o for o in m.get("omitted", []) if o.get("name") != "logs"] + [{"name": "logs", "reason": "user_off"}]
                 if isinstance(m.get("consent"), dict):
                     m["consent"]["sections"] = [s for s in m["consent"].get("sections", []) if s != "logs"]
-                b = json.dumps(m).encode()
-            z.writestr(n, b)
+                b = json.dumps(m, separators=(",", ":")).encode()
+            z.writestr(zipfile.ZipInfo(i.filename, i.date_time), b, zipfile.ZIP_STORED)
     return out.getvalue()
 
 
@@ -509,6 +511,7 @@ class Crashes:
                 data = open(zp, "rb").read()
                 if not include_logs:
                     data = strip_logs(data)
+                    m = dict(m, sections=[s for s in m.get("sections", []) if s != "logs"])    # the upload says what is in the file
             except (OSError, zipfile.BadZipFile):
                 self._drop(code)
                 return {"state": "none", "code": code, "message": "Nothing to send."}

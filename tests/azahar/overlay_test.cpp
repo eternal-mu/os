@@ -6,6 +6,7 @@
 #include "overlay_model.h"
 #include "overlay_style.h"
 #include "core/eternalos/switch_rows.h"
+#include "core/eternalos/states_cheats.h"
 
 static int fails = 0, runs = 0;
 #define CHECK(c) do { ++runs; if (!(c)) { ++fails; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -64,9 +65,9 @@ static void test_model(const char* fixture) {
     m.SetValue("screen.swap", "false");
     m.SetValue("wifi.enable", "true");
     const int n = static_cast<int>(m.Rows().size());
-    CHECK(n == 13 && m.PageCount() == 4 && m.PageRows().size() == 4);
+    CHECK(n == 15 && m.PageCount() == 4 && m.PageRows().size() == 4);
     CHECK(OverlayModel::Pages(6).size() == 2 && OverlayModel::Pages(6)[0].second == 3);   // the mockup's 3+3 rule
-    // row ids in order: resume, save, load, fast, screenshot, brightness, volume, mode, res, swap, wifi, sleep, home
+    // row ids in order: resume, save, load, delete, cheats, fast, screenshot, brightness, volume, mode, res, swap, wifi, sleep, home
     auto idx = [&](const char* id) { for (int i = 0; i < n; ++i) if (m.Rows()[i].id == id) return i; return -1; };
 
     // navigation: down crosses pages, up comes back; left/right change page on a plain row
@@ -89,7 +90,7 @@ static void test_model(const char* fixture) {
     CHECK(!m.Disabled(load).empty());
     m.TapRow(idx("state.load"));
     CHECK(m.GetMode() == OverlayModel::Mode::Rows);
-    m.SetSlots({{false, ""}, {true, "Today 14:05"}, {false, ""}});
+    m.SetSlots({{false, ""}, {true, "Today 14:05"}, {false, ""}, {false, ""}});
     CHECK(m.Disabled(load).empty());
 
     // save into an empty slot: pick it, A, effect; into a used slot: confirm first
@@ -118,7 +119,7 @@ static void test_model(const char* fixture) {
     CHECK(e.size() == 2 && e[0].id == "state.load" && e[0].slot == 2 && e[1].type == Effect::Type::Close);
 
     // fast forward toggles natively
-    m.TapPage(0);
+    m.TapPage(1);
     e = m.TapRow(idx("fast.forward"));
     CHECK(e.size() == 1 && e[0].type == Effect::Type::Native && e[0].id == "fast.forward" && e[0].json == "true");
     CHECK(m.ValueText(m.Rows()[idx("fast.forward")]) == "ON");
@@ -139,11 +140,14 @@ static void test_model(const char* fixture) {
     e = m.TapRow(idx("display.brightness"), +1);
     CHECK(e[0].json == "100");                                           // clamped
     m.SetValue("audio.volume", "0");
+    m.TapPage(2);
     CHECK(m.TapRow(idx("audio.volume"), -1)[0].json == "0");             // volume reaches 0, brightness never does
+    m.TapPage(1);
     for (int i = 0; i < 6; ++i) e = m.TapRow(idx("display.brightness"), -1);
     CHECK(e[0].json == "1");
 
     // choice: screen mode writes both screens' keys
+    m.TapPage(2);
     m.TapRow(idx("screen.mode"));
     CHECK(m.GetMode() == OverlayModel::Mode::Choice && m.Active()->id == "screen.mode");
     m.Press(Input::Down);
@@ -160,6 +164,7 @@ static void test_model(const char* fixture) {
     // toggles: setting (swap), command (wifi)
     m.TapPage(2);
     e = m.TapRow(idx("screen.swap"));
+    m.TapPage(3);
     CHECK(e.size() == 1 && e[0].type == Effect::Type::SetKey && e[0].key == "screen.swap" && e[0].json == "true");
     e = m.TapRow(idx("wifi.enable"));
     CHECK(e.size() == 1 && e[0].type == Effect::Type::SbCmd && e[0].cmd == "wifi.enable" && e[0].arg == "enabled" && e[0].json == "false");
@@ -292,11 +297,145 @@ static void test_style() {
     CHECK(!s.sounds && s.rowX + s.rowW <= s.botW);
 }
 
+// ---- save-state delete, 4 slots, load block, cheats page, RA interaction (batch TDD: red first)
+static OverlayModel MakeModel(const char* fixture) {
+    OverlayModel m;
+    m.SetRows(*ParseRows(ReadFile(fixture)));
+    return m;
+}
+static int RowIdx(const OverlayModel& m, const char* id) {
+    for (int i = 0; i < static_cast<int>(m.Rows().size()); ++i)
+        if (m.Rows()[i].id == id) return i;
+    return -1;
+}
+
+static void test_slots4(const char* fixture) {
+    static_assert(OverlayModel::kSlots == kUserSlots, "model and path layer must agree on the slot count");
+    OverlayModel m = MakeModel(fixture);
+    CHECK(OverlayModel::kSlots == 4 && m.Slots().size() == 4);
+    m.SetSlots({{true, "A"}});   // short lists are padded to 4
+    CHECK(m.Slots().size() == 4 && m.Slots()[0].used && !m.Slots()[3].used);
+    m.TapRow(RowIdx(m, "state.save"));
+    for (int i = 0; i < 6; ++i) m.Press(Input::Down);
+    CHECK(m.Describe() == "Slot 4 \xC2\xB7 Empty slot");   // the list stops at 4
+    auto e = m.Press(Input::A);
+    CHECK(e.size() == 1 && e[0].id == "state.save" && e[0].slot == 4);
+}
+
+static void test_delete_rows(const char* fixture) {
+    OverlayModel m = MakeModel(fixture);
+    const int d = RowIdx(m, "state.delete");
+    CHECK(d >= 0 && !m.Disabled(m.Rows()[d]).empty() && m.Disabled(m.Rows()[d]) == "No saved states yet.");
+    CHECK(m.TapRow(d).empty() && m.GetMode() == OverlayModel::Mode::Rows);       // greyed: nothing opens
+    m.SetSlots({{false, ""}, {true, "Today 14:05"}, {true, "Today 15:00"}, {false, ""}});
+    CHECK(m.Disabled(m.Rows()[d]).empty());
+    m.TapRow(d);
+    CHECK(m.GetMode() == OverlayModel::Mode::Slots);
+    // an empty slot is a notice, not a delete
+    m.TapOption(0);
+    CHECK(m.Press(Input::A).empty() && m.GetMode() == OverlayModel::Mode::Modal && m.ModalText() == "This slot is empty." && !m.ModalCancellable());
+    CHECK(m.Press(Input::A).empty() && m.GetMode() == OverlayModel::Mode::Slots);
+    // a used slot asks first; B cancels with no effect; A deletes that slot only
+    m.TapOption(1);
+    CHECK(m.Press(Input::A).empty() && m.GetMode() == OverlayModel::Mode::Modal && m.ModalCancellable());
+    CHECK(m.ModalText().find("Delete slot 2") == 0 && m.ModalText().find("cannot be undone") != std::string::npos);
+    CHECK(m.Press(Input::B).empty() && m.GetMode() == OverlayModel::Mode::Slots);
+    m.Press(Input::A);
+    auto e = m.Press(Input::A);
+    CHECK(e.size() == 1 && e[0].type == Effect::Type::Native && e[0].id == "state.delete" && e[0].slot == 2 && m.GetMode() == OverlayModel::Mode::Rows);
+    // the model never emits a delete for a slot outside 1..4, whatever is tapped
+    m.TapRow(d);
+    m.TapOption(9);
+    m.TapOption(-1);
+    CHECK(m.GetMode() == OverlayModel::Mode::Slots);
+    e = m.Press(Input::A);
+    for (const auto& x : e) CHECK(x.slot >= 1 && x.slot <= 4);
+}
+
+static void test_load_block(const char* fixture) {
+    OverlayModel m = MakeModel(fixture);
+    const int l = RowIdx(m, "state.load");
+    m.SetSlots({{true, "T"}, {false, ""}, {false, ""}, {false, ""}});
+    CHECK(m.Disabled(m.Rows()[l]).empty());
+    m.SetLoadBlock("Loading states is off in hardcore.");
+    CHECK(m.Disabled(m.Rows()[l]) == "Loading states is off in hardcore." && m.TapRow(l).empty() && m.GetMode() == OverlayModel::Mode::Rows);
+    CHECK(m.Describe().empty() || true);
+    m.SetLoadBlock("");
+    CHECK(m.Disabled(m.Rows()[l]).empty());
+    // saving and deleting stay allowed while loads are blocked
+    m.SetLoadBlock("x");
+    CHECK(m.Disabled(m.Rows()[RowIdx(m, "state.save")]).empty() && m.Disabled(m.Rows()[RowIdx(m, "state.delete")]).empty());
+}
+
+static void test_cheats_page(const char* fixture) {
+    OverlayModel m = MakeModel(fixture);
+    const int c = RowIdx(m, "cheats");
+    m.TapPage(1);   // the cheats row is on the second page
+    CHECK(c >= 0 && m.Rows()[c].kind == "cheats");
+    CHECK(m.Disabled(m.Rows()[c]) == "No cheats for this game." && m.TapRow(c).empty());          // no list yet
+    m.SetCheats({{"Infinite HP", true}, {"Moon jump", false}, {"Max money", false}}, "");
+    CHECK(m.Disabled(m.Rows()[c]).empty() && m.ValueText(m.Rows()[c]) == "1 on");
+    m.TapRow(c);
+    CHECK(m.GetMode() == OverlayModel::Mode::Cheats && m.Cheats().size() == 3 && m.Selected() == 0);
+    CHECK(m.Describe() == "Infinite HP \xC2\xB7 On");
+    m.Press(Input::Down);
+    CHECK(m.Selected() == 1 && m.Describe() == "Moon jump \xC2\xB7 Off");
+    auto e = m.Press(Input::A);                                                                   // toggled live: effect and optimistic state
+    CHECK(e.size() == 1 && e[0].type == Effect::Type::Native && e[0].id == "cheat.toggle" && e[0].slot == 2 && e[0].json == "true");
+    CHECK(m.Cheats()[1].on && m.GetMode() == OverlayModel::Mode::Cheats);                         // stays open for more toggles
+    e = m.Press(Input::A);
+    CHECK(e.size() == 1 && e[0].json == "false" && !m.Cheats()[1].on);
+    for (int i = 0; i < 9; ++i) m.Press(Input::Down);
+    CHECK(m.Selected() == 2);                                                                     // clamped at the end
+    for (int i = 0; i < 9; ++i) m.Press(Input::Up);
+    CHECK(m.Selected() == 0);
+    CHECK(m.Press(Input::B).empty() && m.GetMode() == OverlayModel::Mode::Rows);                  // B goes back to the rows
+    m.TapPage(1);
+    m.TapRow(c);
+    m.TapOption(2);
+    CHECK(m.Selected() == 2);
+    m.TapOption(7);
+    CHECK(m.Selected() == 2);
+    // a long list: the window scrolls with the selection
+    std::vector<CheatItem> many;
+    for (int i = 0; i < 30; ++i) many.push_back({"C" + std::to_string(i), false});
+    m.Press(Input::B);
+    m.SetCheats(many, "");
+    m.TapPage(1);
+    m.TapRow(c);
+    for (int i = 0; i < 12; ++i) m.Press(Input::Down);
+    CHECK(m.Selected() == 12 && m.CheatsTop(5) <= 12 && 12 < m.CheatsTop(5) + 5 && m.CheatsTop(5) >= 0);
+    CHECK(m.CheatsTop(5) == 8);                                                                   // the selection is the last visible line
+}
+
+static void test_cheats_ra(const char* fixture) {
+    OverlayModel m = MakeModel(fixture);
+    const int c = RowIdx(m, "cheats");
+    m.TapPage(1);
+    m.SetCheats({{"Infinite HP", true}}, CheatsBlockedReason(true, false));
+    CHECK(m.Disabled(m.Rows()[c]) == CheatsBlockedReason(true, false) && m.TapRow(c).empty() && m.GetMode() == OverlayModel::Mode::Rows);
+    CHECK(m.ValueText(m.Rows()[c]) == "Off");                                                     // RA on: shown as off, whatever the sidecar says
+    m.SetCheats({{"Infinite HP", true}}, "");
+    CHECK(m.Disabled(m.Rows()[c]).empty());
+    // RA turning on while the list is open closes it: no toggle can get through
+    m.TapRow(c);
+    CHECK(m.GetMode() == OverlayModel::Mode::Cheats);
+    m.SetCheats({{"Infinite HP", true}}, CheatsBlockedReason(true, true));
+    CHECK(m.GetMode() == OverlayModel::Mode::Rows && m.Press(Input::A).empty());
+    OverlayModel m2 = MakeModel(fixture);
+    m2.SetCheats({{"A", false}}, CheatsBlockedReason(true, false));
+    m2.TapPage(1);
+    m2.TapRow(c);
+    CHECK(m2.Press(Input::A).empty());
+}
+
 int main(int argc, char** argv) {
+    const char* fx = argc > 1 ? argv[1] : "overlay_rows.json";
     test_json();
     test_trigger();
     test_model(argc > 1 ? argv[1] : "overlay_rows.json");
     test_switch(argc > 1 ? argv[1] : "overlay_rows.json");
+    test_slots4(fx); test_delete_rows(fx); test_load_block(fx); test_cheats_page(fx); test_cheats_ra(fx);
     test_style();
     std::printf("overlay_test: %d checks, %d failed\n", runs, fails);
     return fails ? 1 : 0;

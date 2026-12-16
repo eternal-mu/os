@@ -338,6 +338,21 @@ Run it: `melonds/build.sh && melonds/extra-libs.sh && tests/modes.sh` (Mac, arm6
 | Guest-visible brightness (DSi) | **Patch: works** (VM) | one value both ways, `docs/melonds-patch.md` |
 | Wi-Fi gating, mic toggle live, screen layout live | **Deferred** | not in this patch (sections 3 and 4) |
 
+### First run in the DS and DSi homes (proven 2026-12-16, melonDS built from the pin, headless in a container, the user's own files, private screenshots)
+Run: `modes/common/modelib.build_config` output as the home's `melonDS.toml`, `melonDS -b always` (the firmware menu), settings as a fresh first boot leaves them
+(`user.nickname` EternalOS, `user.language` en, `user.birthday` 1-1, `time.zone` UTC), then the wizard's French. The check is the picture; nothing of the user's files is in the repo.
+
+| Card | Home | Native first-run screen? | Values |
+|---|---|---|---|
+| DS only | DS | **No**: straight to the DS menu (a real console's firmware dump has valid user settings, both copies CRC-checked) | nickname EternalOS, language en; with the wizard's French the DS menu is French (fixed: the wizard language now also sets `user.language`). Clock follows the zone (UTC until set). Touch: melonDS' identity calibration, no screen |
+| DSi only | DSi | **No**: straight to the DSi Menu | before the fix the NAND's own nickname and language showed whatever setup collected (override was off in DSi); now nickname and language from settings reach the NAND work copy (French menu, `16/12` date, nickname Ada in the run) |
+| All homes | the first enabled (3DS), or the card's `start_home` | as above per home | `start_home` is seeded once into `session.mode` (`docs/firstboot.md`) |
+
+Where a screen does appear: a **never-configured firmware** (user settings blank, a synthetic test, both copies erased) shows the firmware's own multilingual "System settings have been lost" screen in the DS
+home even with EternalOS' overrides on; melonDS only edits fields of a valid block. Left as is (a console dump is always configured; a writer that builds a valid block into a firmware work copy is the fix if a user hits it).
+A blank DSi *firmware* flash does not matter: the DSi Menu reads the NAND's TWLCFG. A blank NAND TWLCFG was not tried (it needs the NAND decrypted offline).
+Setup itself (the wizard) does not run in these homes; see `docs/firstboot.md` ("What the first boot shows in each home").
+
 ### Wired into the image (was: TODO lines for shared code)
 - **Install:** `modes/` at `/opt/eternalos/modes` (`/usr/local/bin/eternalos-mode` and `/usr/lib/systemd/system-sleep/eternalos-modes` are overlay symlinks), melonDS at `/opt/melonds/melonDS`, its runtime packages (`melonds-out/runtime-packages.txt`) apt-installed. Mac: `host/mac/build.sh` (copies `modes/` and `$ETERNALOS_WORK/melonds-out/melonDS` when present; run `melonds/build.sh` first), Linux: `MELONDS_DIR=<dir> image/build-system.sh`. `melonds/extra-libs.sh` is no longer needed for the image (VM-only leftover).
 - **Session start:** the generated `sway.conf` runs `eternalos-boot` (`eternalos-mode --boot`, Azahar directly when the modes are not installed). The last-used system is the sysbridge setting `session.mode` (the `<storage>/eternalos/mode` file is the fallback and what the sleep path reads). The one-output `cage` path still starts Azahar only. `/run/eternalos` is created for the session user (tmpfiles), `kiosk.service` also kills a stuck melonDS on stop.

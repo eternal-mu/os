@@ -157,7 +157,7 @@ static void test_rows(const char* rows_json) {
     std::stringstream ss;
     ss << f.rdbuf();
     auto rs = ParseRows(ss.str());
-    CHECK(rs && rs->rows.size() == 13);
+    CHECK(rs && rs->rows.size() == 15);
     if (!rs) return;
     AdaptRowsForDs(*rs, true);
     std::string ids;

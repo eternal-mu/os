@@ -39,7 +39,10 @@ through it, so the open pose reproduces the SVG. Every animation moves the drawn
 panels as solids in world space: the lid turns about its bottom edge and drops onto
 the deck, and the turntable turns both about the deck's normal. No pose skews or
 scales a panel; `measure.py` prints each panel's size per frame with the camera and
-pose removed. The first command writes an animated fold.blend and home.glb, whose
+pose removed. No animation closes the lid: the world deck is the larger oblique slab,
+so a lid lying on it would leave the deck showing at the side. Boot, transition and
+HOME stay at opening `LIFTED` or above, where the panels are two slabs with a clear
+gap; `measure.py` also prints that gap per animation. The first command writes an animated fold.blend and home.glb, whose
 CGFX keys each panel's rotation and translation exactly. The
 rig samples the SVG face, deck and side gradients. The studio follows marketing
 99aadc6 (softboxes, gradient world and material). [HOME](../banner/README.md)

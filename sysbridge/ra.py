@@ -12,6 +12,25 @@ from backends import WifiError
 RA_DIR = os.environ.get("ETERNALOS_RA_DIR", "/storage/eternalos/ra")
 HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ra_login.py")
 MAX_FIELD = 64
+# Every sign-in error code the helper and this module can return -> the sentence the applets show (fits the 3DS status line). Unknown codes fall back.
+ERROR_TEXT = {
+    "bad_credentials": "Wrong user name or password.",
+    "ra_unreachable": "Couldn't reach RetroAchievements. Check Wi-Fi.",
+    "ra_rate_limited": "Too many tries. Wait a minute and try again.",
+    "ra_server": "RetroAchievements has a problem. Try again later.",
+    "ra_failed": "Sign-in failed. Try again later.",
+    "bad_value": "Enter a user name and password.",
+}
+FALLBACK_TEXT = ERROR_TEXT["ra_failed"]
+
+
+def error_text(code):
+    return ERROR_TEXT.get(code, FALLBACK_TEXT)
+
+
+def ra_error(code):
+    code = code if code in ERROR_TEXT else "ra_failed"
+    return WifiError(code, ERROR_TEXT[code])
 
 
 class Ra:
@@ -41,13 +60,13 @@ class Ra:
             except FileNotFoundError:
                 pass
             except OSError as e:
-                raise WifiError("ra_failed") from e
+                raise ra_error("ra_failed") from e
         return {"state": "signed_out"}
 
     def login(self, user, password):
         for v in (user, password):
             if not isinstance(v, str) or not v or len(v) > MAX_FIELD or "\n" in v or "\r" in v:
-                raise ValueError("bad_value")
+                raise ra_error("bad_value")
         argv = [sys.executable, "-I", self.helper, "--dir", self.dir, "--timeout", str(max(1, self.timeout - 5))]
         if self.host:
             argv += ["--host", self.host]
@@ -58,18 +77,18 @@ class Ra:
                 out, _ = p.communicate((user + "\n" + password + "\n").encode(), timeout=self.timeout)
             except subprocess.TimeoutExpired:
                 p.kill(); p.communicate()
-                raise WifiError("ra_unreachable") from None
+                raise ra_error("ra_unreachable") from None
         except OSError:
-            raise WifiError("ra_failed") from None
+            raise ra_error("ra_failed") from None
         finally:
             user = password = None   # dropped right after the pipe write
         try:
             r = json.loads(out.decode().strip().splitlines()[-1])
         except (ValueError, IndexError):
-            raise WifiError("ra_failed") from None
+            raise ra_error("ra_failed") from None
         if not (isinstance(r, dict) and r.get("ok") is True):
             err = r.get("error") if isinstance(r, dict) else None
-            raise WifiError(err if err in ("bad_credentials", "ra_unreachable") else "ra_failed")
+            raise ra_error(err)
         return {"state": "signed_in", "user": r.get("user"), "text": "Signed in as %s" % r.get("user")}
 
     def dispatch(self, cmd, req):

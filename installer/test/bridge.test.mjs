@@ -11,12 +11,12 @@ import { randomBytes } from './fixtures.mjs';
 const vectors = JSON.parse(fs.readFileSync(new URL('./wire-vectors.json', import.meta.url))).vectors;
 const hex = (u) => Buffer.from(u).toString('hex');
 
-async function rig(fn, { maxChunk = 1000, readonly = [] } = {}) {
+async function rig(fn, { maxChunk = 1000, readonly = [], manageUrls } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eternalos-bridge-'));
   const names = ['games', 'saves', 'states', 'screenshots', 'reports'];
   for (const n of names) fs.mkdirSync(path.join(dir, n));
   fs.mkdirSync(path.join(dir, 'outside')); fs.writeFileSync(path.join(dir, 'outside/victim.bin'), 'keep');
-  const t = new PipeTransport(names.map((n) => `${n}=${path.join(dir, n)}${readonly.includes(n) ? ':ro' : ''}`), { maxChunk });
+  const t = new PipeTransport(names.map((n) => `${n}=${path.join(dir, n)}${readonly.includes(n) ? ':ro' : ''}`), { maxChunk, manageUrls });
   const c = new BridgeClient(t);
   try { await c.hello(); await fn(c, dir, t); } finally { t.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 }
@@ -39,6 +39,16 @@ test('hello: protocol 2, running OS, file service; info lists the roots', () => 
   assert.deepEqual(i.roots.map((r) => r.name), ['games', 'saves', 'states', 'screenshots', 'reports']);
   assert.equal(i.proto, 2); assert.equal(i.model, 'rig');
 }));
+
+test('hello: manage_urls tell the page where to open Connect; none when the device does not serve it', async () => {
+  await rig(async (c) => { assert.deepEqual(c.info.manageUrls, []); assert.equal(c.info.caps, CAP.FILES); });
+  await rig(async (c) => {
+    assert.deepEqual(c.info.manageUrls, ['http://eternalos.local:8731/', 'http://169.254.170.2:8731/']);
+    assert.equal(c.info.version, 2); assert.equal(c.info.mode, MODE.RUNNING); assert.equal(c.info.caps, CAP.FILES);   // the fixed fields are untouched
+    assert.equal((await c.deviceInfo()).roots.length, 5);
+  }, { manageUrls: ['http://eternalos.local:8731/', 'http://169.254.170.2:8731/'] });
+  await rig(async (c) => { assert.deepEqual(c.info.manageUrls, ['http://eternalos.local:8731/']); }, { manageUrls: ['http://eternalos.local:8731/', 'javascript:alert(1)', 'https://evil.example/'] });   // only plain-http device URLs are passed on
+});
 
 test('install commands are refused by the running OS', () => rig(async (c) => {
   await refused(c.begin([]), ERR.UNSUPPORTED);

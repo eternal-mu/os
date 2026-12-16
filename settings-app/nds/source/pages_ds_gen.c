@@ -67,7 +67,8 @@ static const sb_row rows_5[] = {
     {SB_ROW_INFO, "Nearby", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "localplay.status", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_INFO, "Addresses", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.status", NULL, "addresses", NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_ACTION, "Show password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password", NULL, "password", NULL, NULL, 0, 0, {NULL}, 0, NULL},
-    {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0, NULL}
+    {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Connect over Wi-Fi", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "@page", "connect", NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL}
 };
 
 static const sb_row rows_6[] = {
@@ -96,24 +97,34 @@ static const sb_row rows_7[] = {
     {SB_ROW_ACTION, "Delete all", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.delete_all", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0, NULL}
 };
 
+static const sb_row rows_8[] = {
+    {SB_ROW_SETTING, "Connect over Wi-Fi", "connect.wifi", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "Address", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "connect.status", NULL, "address_name", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "Address by IP", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "connect.status", NULL, "address_ip", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Show password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "connect.password", NULL, "password", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "connect.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0, NULL}
+};
+
 const sb_page sb_pages[] = {
     {"display", "Display", rows_0, 5, NULL},
     {"audio", "Audio", rows_1, 2, NULL},
     {"controls", "Controls", rows_2, 8, NULL},
     {"updates", "Updates", rows_3, 5, NULL},
     {"report", "Report a problem", rows_4, 2, NULL},
-    {"developer", "Developer", rows_5, 9, NULL},
+    {"developer", "Developer", rows_5, 10, NULL},
     {"about", "About", rows_6, 10, NULL},
     {"crashes", "Crash reports", rows_7, 8, NULL},
+    {"connect", "Connect over Wi-Fi", rows_8, 5, NULL},
 };
-const int sb_npages = 8;
+const int sb_npages = 9;
 
 static const char *const help_0[] = {"How the upper screen's picture fits its panel: Original keeps 4:3, Fill stretches, Integer uses whole-number scaling.", "How the lower screen's picture fits its panel. Same choices as the upper screen.", "Draw 3D at a higher resolution than the original hardware. Auto picks 1x-4x from live frame times.", "Nearest keeps hard pixels. Smooth softens scaled pictures.", "Colour theme for Settings and the overlay, in every system."};
 static const char *const help_1[] = {"Smoothing for the original sound chip. Cubic sounds best; None is the original.", "What games hear when they use the microphone: the device's, a steady blow noise, or silence."};
 static const char *const help_2[] = {"Allow the overlay to open during games.", "Press these together to open the overlay.", "Hold to speed up. One of this device's reserved keys, not the overlay's.", "How fast the game runs while the key is held.", "Your RetroAchievements account and progress in the running game.", "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password.", "Forget this account on this card.", "Track RetroAchievements in DS and DSi games. Takes effect when the game starts."};
 static const char *const help_3[] = {"Look for a newer EternalOS on the current channel.", "Stable gets tested releases. Beta gets new features sooner and may have bugs.", "Download while charging. You are always asked before one is applied.", "What changed in the latest version. Choose Check for updates first.", "Go back to the version before the last update. Games and saves are kept."};
 static const char *const help_4[] = {"Gather the system and emulator logs into one file. No game data, saves or system files.", "Shows where the latest report file is."};
-static const char *const help_5[] = {"Listens only on the USB cable's network. On by default.", "Also listens on the Wi-Fi address. Off by default.", "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default.", "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk.", "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs.", "Other EternalOS devices on this Wi-Fi that are hosting.", "Where to connect: ssh root@<address>.", "Reveal this device's SSH password.", "Make a new random password. The old one stops working."};
+static const char *const help_5[] = {"Listens only on the USB cable's network. On by default.", "Also listens on the Wi-Fi address. Off by default.", "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default.", "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk.", "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs.", "Other EternalOS devices on this Wi-Fi that are hosting.", "Where to connect: ssh root@<address>.", "Reveal this device's SSH password.", "Make a new random password. The old one stops working.", "Manage this device from a browser on the same Wi-Fi."};
 static const char *const help_6[] = {"The installed EternalOS release.", "Name, language and the other settings of this system are in its own Settings.", "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only.", "Open-source software and its licences.", "Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept.", "Copy all your saves into a new backup.", "Put a backup's saves back. Enter its number from the list. Your current saves are kept in a backup first.", "Write all your saves to one file, transfer/saves-export.zip on the card, to copy to a computer.", "Load saves from transfer/saves-import.zip on the card. Your current saves are kept in a backup first.", "Choose whether crashes and install errors are sent to the developers, and look at the ones waiting."};
 static const char *const help_7[] = {"When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose.", "", "", "What the next report says. Names, paths and addresses are already removed.", "", "", "", ""};
-const char *const *const sb_help[] = {help_0, help_1, help_2, help_3, help_4, help_5, help_6, help_7};
+static const char *const help_8[] = {"Manage this device from a browser on the same Wi-Fi: open the address shown here and enter the password. The connection is not encrypted, so use it only on a network you trust; the password is what protects it. Off by default.", "Open this in a browser on the same Wi-Fi.", "Use this one if the name above does not open.", "Shown once after the first time you turn this on. Choose New password to get another.", "Make a new random password. The old one stops working and open sessions end."};
+const char *const *const sb_help[] = {help_0, help_1, help_2, help_3, help_4, help_5, help_6, help_7, help_8};

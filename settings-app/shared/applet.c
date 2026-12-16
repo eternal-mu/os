@@ -48,7 +48,8 @@ static const Item menus[][10] = {
         {"Addresses","Where to connect: ssh root@ the USB or Wi-Fi address.",4},
         {"Show Password","Reveal this device's SSH password. Keys in /storage/.ssh also work.",5},
         {"New Password","Make a new random password. The old one stops working.",6},
-        {"Host Key","Check this fingerprint the first time you connect.",7}},
+        {"Host Key","Check this fingerprint the first time you connect.",7},
+        {"Connect over Wi-Fi","Manage this device from a browser on the same Wi-Fi, with a password.",8}},
     [ABOUT] = {
         {"System Version","Installed system version.",0},
         {"Device","Device running EternalOS.",1},
@@ -68,7 +69,13 @@ static const Item menus[][10] = {
         {"Send It","Send the next report to the developers.",4},
         {"Delete It","Delete the next report without sending it.",5},
         {"Send All","Send every waiting report.",6},
-        {"Delete All","Delete every waiting report.",7}}
+        {"Delete All","Delete every waiting report.",7}},
+    [CONNECT] = {
+        {"Connect over Wi-Fi","Open the address below in a browser on the same Wi-Fi and enter the password.\nNot encrypted: use it only on a network you trust. Off by default.",0},
+        {"Address","Open this in a browser on the same Wi-Fi.",1},
+        {"Address by IP","Use this one if the name above does not open.",2},
+        {"Show Password","Shown once after the first time you turn this on. Choose New Password to get another.",3},
+        {"New Password","Make a new random password. The old one stops working and open sessions end.",4}}
 };
 
 /* The Switch System page lists every home but the running one, in schema order: position i is schema row switch_row(a, i). */
@@ -122,7 +129,7 @@ int app_count(const Applet *a)
             if (!a->model.home_cur[0] || !sb_pages[SWITCH].rows[r].val || strcmp(sb_pages[SWITCH].rows[r].val,a->model.home_cur)) n++;
         return n;
     }
-    if (!a->choice) return (int[]){7,6,3,1,4,8,10,8}[a->page];
+    if (!a->choice) return (int[]){7,6,3,1,4,9,10,8,0,5}[a->page];   /* Developer 9 rows (the last is the Connect link), Connect 5 */
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -158,8 +165,8 @@ Box app_box(const Applet *a, int i)
         if (a->page == UPDATES) return (Box){32,80+(i-1)*22,256,20};   /* 6 rows under the version tile, above the Back strip */
         return (Box){32,86+(i-1)*30,256,25};
     }
-    if (a->page == ABOUT) return (Box){32,6+i*21,256,19};   /* 10 rows: Saves rows, the Crash Reports and Switch System links */
-    if (a->page == DEVELOPER || a->page == CRASHES || a->page == OVERLAY) return (Box){32,10+i*26,256,23};
+    if (a->page == ABOUT || a->page == DEVELOPER) return (Box){32,6+i*21,256,19};   /* 10 rows: Saves rows, the Crash Reports and Switch System links; Developer has 9 */
+    if (a->page == CRASHES || a->page == CONNECT || a->page == OVERLAY) return (Box){32,10+i*26,256,23};
     return (Box){30,46+i*40,260,30};
 }
 
@@ -274,7 +281,7 @@ static void activate(Applet *a, int confirmed)
     if (r->cmd && !strcmp(r->cmd,"@page")) {   /* About > Crash Reports: a page that is not a home tile; B returns to About */
         a->page = sbm_page_index(r->arg); a->row = 0; a->moved = 1;
         sbm_open_page(m,a->page);
-        if (*m->status) { a->page = ABOUT; message(a,m->status,0,ERROR_CUE); } else a->play(OPEN);
+        if (*m->status) { a->page = r->arg && !strcmp(r->arg,"connect") ? DEVELOPER : ABOUT; message(a,m->status,0,ERROR_CUE); } else a->play(OPEN);
         return;
     }
     if (r->kind == SB_ROW_SETTING && r->vtype == SB_V_INT) {
@@ -291,7 +298,7 @@ static void activate(Applet *a, int confirmed)
     }
     if (!confirmed) {
         const char *prompt = NULL;
-        if (a->page == DEVELOPER && r->confirm) prompt = "Make a new password?\nThe old one stops working.";
+        if ((a->page == DEVELOPER || a->page == CONNECT) && r->confirm) prompt = "Make a new password?\nThe old one stops working.";
         if (a->page == OVERLAY && r->confirm) prompt = "Sign out of RetroAchievements?\nYou can sign in again later.";
         if (a->page == ABOUT && r->confirm) prompt = !strcmp(r->cmd,"saves.restore") ? "Restore a backup?\nYour current saves are kept\nin a backup first." :
             "Import saves from the card?\nYour current saves are kept\nin a backup first.";
@@ -371,7 +378,7 @@ void app_input(Applet *a, Input key, int x, int y)
         int run = a->confirm && key == ACCEPT;
         a->message = a->long_message = NULL;
         a->confirm = 0;
-        if (a->page == DEVELOPER) memset(a->model.detail,0,sizeof a->model.detail);  /* a shown password does not linger */
+        if (a->page == DEVELOPER || a->page == CONNECT) memset(a->model.detail,0,sizeof a->model.detail);  /* a shown password does not linger */
         if (run) activate(a,1);
         else a->play(key == CANCEL ? BACK : OK);
         return;
@@ -379,7 +386,7 @@ void app_input(Applet *a, Input key, int x, int y)
     if (key == ACCEPT) { activate(a,0); return; }
     if (key == CANCEL) {
         if (a->page == HOME) { message(a,"Close Settings and return\nto the HOME Menu?",1,BACK); return; }
-        if (!a->choice || a->page == RESOLUTION) a->page = !a->choice && (a->page == CRASHES || a->page == SWITCH) ? ABOUT : HOME;
+        if (!a->choice || a->page == RESOLUTION) a->page = !a->choice && (a->page == CRASHES || a->page == SWITCH) ? ABOUT : !a->choice && a->page == CONNECT ? DEVELOPER : HOME;
         a->choice = 0;
         a->play(BACK);
         return;

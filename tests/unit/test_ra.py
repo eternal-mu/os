@@ -1,5 +1,5 @@
 """3DS applet RetroAchievements sign-in (sysbridge/ra.py + ra_login.py). Only ever talks to a local HTTP stub: never the real RetroAchievements server."""
-import json, os, stat, sys, tempfile, threading, unittest
+import json, os, re, stat, sys, tempfile, threading, unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge"))
@@ -24,6 +24,8 @@ class Stub(BaseHTTPRequestHandler):
             out = {"Success": True, "User": "Guest", "Token": TOKEN, "Score": 1}
         elif q.get("u") == "Down":
             self.send_response(500); self.end_headers(); return
+        elif q.get("u") == "Limit":
+            self.send_response(429); self.end_headers(); return
         elif q.get("u") == "Junk":
             self.send_response(200); self.end_headers(); self.wfile.write(b"<html>not json"); return
         else:
@@ -101,7 +103,7 @@ class RaTest(unittest.TestCase):
     def test_server_down_and_junk_answers(self):
         with self.assertRaises(WifiError) as cm:
             self.ra.login("Down", "x")
-        self.assertEqual(cm.exception.code, "ra_unreachable")
+        self.assertEqual(cm.exception.code, "ra_server")
         with self.assertRaises(WifiError) as cm:
             self.ra.login("Junk", "x")
         self.assertEqual(cm.exception.code, "ra_unreachable")
@@ -113,8 +115,9 @@ class RaTest(unittest.TestCase):
 
     def test_bad_input_never_reaches_the_helper(self):
         for u, p in (("", "x"), ("x", ""), ("a\nb", "x"), ("x", "a\nb"), ("x" * 100, "x"), (None, "x"), ("x", 5)):
-            with self.assertRaises(ValueError):
+            with self.assertRaises(WifiError) as cm:
                 self.ra.login(u, p)
+            self.assertEqual((cm.exception.code, cm.exception.message), ("bad_value", ra.ERROR_TEXT["bad_value"]))
         self.assertEqual(Stub.seen, [])
 
     def test_logout_deletes_the_token_and_is_safe_when_signed_out(self):
@@ -141,6 +144,38 @@ class RaTest(unittest.TestCase):
         self.assertFalse(any("pw!" in a or "Guest" in a for a in seen["argv"]))
         self.assertFalse(any("pw!" in str(v) for v in (seen["env"] or {}).values()))
 
+    def test_every_error_has_plain_text_and_unknown_codes_fall_back(self):
+        for code, text in ra.ERROR_TEXT.items():
+            self.assertTrue(text.endswith(".") and len(text) <= 52 and "_" not in text and not re.search(r"eternalos|ds-os|eternalos", text, re.I), code)
+        self.assertEqual(ra.error_text("nonsense_code"), ra.ERROR_TEXT["ra_failed"])
+        self.assertEqual(ra.error_text(None), ra.ERROR_TEXT["ra_failed"])
+        e = ra.ra_error("weird"); self.assertEqual((e.code, e.message), ("ra_failed", ra.ERROR_TEXT["ra_failed"]))
+
+    def test_login_failures_carry_the_text(self):
+        for user, code in (("Guest", "bad_credentials"), ("Down", "ra_server")):
+            with self.assertRaises(WifiError) as cm:
+                self.ra.login(user, "wrongpassword")
+            self.assertEqual((cm.exception.code, cm.exception.message), (code, ra.ERROR_TEXT[code]))
+        with self.assertRaises(WifiError) as cm:
+            self.ra.login("Limit", "x")
+        self.assertEqual((cm.exception.code, cm.exception.message), ("ra_rate_limited", ra.ERROR_TEXT["ra_rate_limited"]))
+        with self.assertRaises(WifiError) as cm:
+            ra.Ra(self.d, host="http://127.0.0.1:1", timeout=5).login("Guest", "x")
+        self.assertEqual(cm.exception.message, ra.ERROR_TEXT["ra_unreachable"])
+
+    def test_socket_reply_carries_the_message(self):
+        import socket, sysbridge as sbmod
+        sock = os.path.join(self.d, "s.sock")
+        srv = sbmod.make_server(sock, Bridge(FakeWifi({}), ra=self.ra))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            c = socket.socket(socket.AF_UNIX); c.connect(sock)
+            c.sendall(b'{"v":1,"id":3,"cmd":"ra.login","user":"Guest","password":"nope"}\n')
+            r = json.loads(c.makefile().readline()); c.close()
+        finally:
+            srv.shutdown(); srv.server_close()
+        self.assertEqual((r["ok"], r["error"], r["message"]), (False, "bad_credentials", ra.ERROR_TEXT["bad_credentials"]))
+
     def test_bridge_dispatch_and_error_codes(self):
         b = Bridge(FakeWifi({}), ra=self.ra)
         self.assertEqual(b.handle({"cmd": "ra.status"})["state"], "signed_out")
@@ -149,8 +184,9 @@ class RaTest(unittest.TestCase):
         self.assertEqual(b.handle({"cmd": "ra.logout"})["state"], "signed_out")
         with self.assertRaises(WifiError):
             b.handle({"cmd": "ra.login", "user": "Guest", "password": "bad"})
-        with self.assertRaises(ValueError):
+        with self.assertRaises(WifiError) as cm:
             b.handle({"cmd": "ra.login", "user": "Guest"})
+        self.assertEqual(cm.exception.code, "bad_value")
         with self.assertRaises(ValueError):
             b.handle({"cmd": "ra.nope"})
         self.assertEqual(Bridge(FakeWifi({})).handle({"cmd": "ra.status"})["state"], "signed_out")   # no RA helper configured: status still answers
@@ -160,7 +196,7 @@ class RaTest(unittest.TestCase):
         self.assertEqual(cmds(schema.PAGES, "overlay"), cmds(schema.DS_PAGES, "controls"))
         self.assertEqual(cmds(schema.PAGES, "overlay"), [("ra.status", None), ("ra.login", None), ("ra.logout", None), (None, "ra.enabled")])
         self.assertNotIn("ra.hardcore", [r.get("key") for p in schema.PAGES + schema.DS_PAGES for r in p["rows"]])
-        self.assertEqual(len(schema.PAGES), 9)   # home stays 7 tiles + the Crash Reports and Switch System sub-pages
+        self.assertEqual(len(schema.PAGES), 10)   # home stays 7 tiles + the Crash Reports, Switch System and Connect over Wi-Fi sub-pages
 
 
 if __name__ == "__main__":
