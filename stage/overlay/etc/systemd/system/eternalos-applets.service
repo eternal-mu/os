@@ -1,0 +1,13 @@
+[Unit]
+Description=Install our own 3DS applets (the settings app) from the system image into the user's Azahar tree
+After=local-fs.target
+Before=kiosk.service
+
+[Service]
+Type=oneshot
+User=kiosk
+# a refused or failed install must not hold HOME back (install_applets.py exits 0 for a refused title and logs why)
+ExecStart=/usr/bin/python3 /opt/eternalos/tools/install_applets.py /usr/share/eternalos/applets/3ds /home/kiosk/.local/share/azahar-emu
+
+[Install]
+WantedBy=multi-user.target
