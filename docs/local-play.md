@@ -48,7 +48,7 @@ Nintendo file is involved anywhere. Online services (WFC, Pretendo) are `docs/on
 |---|---|---|
 | **Discovery** of other EternalOS devices on the Wi-Fi: who is nearby, which system, which emulator port | new `sysbridge/localplay.py` (one UDP beacon service) | nothing from the emulators; works for DS and 3DS. Built (section 3) |
 | **Session state machine** (idle / hosting / joining / active), refusal when Wi-Fi is off or the system has no local play | same module | built (section 3) |
-| **Settings row** "Local wireless" + "Nearby" (the Developer page, the advanced one, off by default), in the DS/DSi and 3DS applets | `sysbridge/schema.py` (`localplay.enabled`), pages regenerated | built |
+| **Settings row** "Local wireless" (the Developer page, the advanced one, off by default) in the DS/DSi and 3DS applets, plus a "Nearby" line in the DS/DSi one (the 3DS page has no room for a tenth row) | `sysbridge/schema.py` (`localplay.enabled`), pages regenerated | built |
 | **melonDS hookup**: `lan host\|join\|leave\|status` on the control line, calling `LAN::StartHost/StartClient/EndSession` + `setMPInterface` on the emulation thread | new patch `melonds/patches/0006-eternalos-lan.patch` + `eternalos/` | not built: needs an emulator build and a two-instance run (1 work step, the build wrapper) |
 | **Azahar hookup**: sysbridge-HLE command `room.host` / `room.join` / `room.leave` calling `Network::GetRoom()->Create(...)` / `GetRoomMember()->Join(...)` | `azahar/patches/0001-sysbridge-hle.patch` follow-up | not built (1 work step) |
 | **Overlay**: "Nearby" rows (who, join/leave) | `modes/common/overlay.py` + both overlays' row filters | after the hookups |

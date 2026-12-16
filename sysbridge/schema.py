@@ -183,9 +183,8 @@ PAGES = [
         {"kind": "action", "cmd": "dev.password", "label": "Show password", "show": "password"},
         {"kind": "action", "cmd": "dev.password.new", "label": "New password", "confirm": True, "show": "password"},
         {"kind": "info", "cmd": "dev.status", "field": "fingerprint", "label": "Host key"},
-        {"kind": "action", "cmd": "@page", "arg": "connect", "label": "Connect over Wi-Fi"},   # a sub-page, not a home tile
         {"kind": "setting", "key": "localplay.enabled"},
-        {"kind": "info", "cmd": "localplay.status", "field": "text", "label": "Nearby", "help": "Other EternalOS devices on this Wi-Fi that are hosting."},
+        {"kind": "action", "cmd": "@page", "arg": "connect", "label": "Connect over Wi-Fi"},   # a sub-page, not a home tile
     ]},
     {"id": "about", "title": "About", "rows": [
         {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version"},

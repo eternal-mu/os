@@ -241,8 +241,8 @@ static void walk(void)
     tap(6,OPEN); press(ACCEPT,OK); CHECK(!strcmp(ssh_pw,"n3wp4ssw0rd2")); press(ACCEPT,OK);
     tap(7,OK); press(ACCEPT,OK);
     /* Developer > Connect over Wi-Fi: a sub-page (no home tile): both addresses, the password once, a new one asks first; B returns to Developer */
-    CHECK(app_count(&app)==9);
-    tap(8,OPEN); CHECK(app.page==CONNECT && app_count(&app)==5);
+    CHECK(app_count(&app)==10);   /* the page's row limit (21 px rows above the Back strip): no more rows here */
+    tap(9,OPEN); CHECK(app.page==CONNECT && app_count(&app)==5);
     tap(1,OK); CHECK(!strcmp(app.message,"http://eternalos.local:8731")); press(ACCEPT,OK);
     tap(2,OK); CHECK(!strcmp(app.message,"http://192.168.1.23:8731")); press(ACCEPT,OK);
     tap(3,OK); CHECK(!strcmp(sbm_detail(&app.model),"hk7m2xq9")); press(ACCEPT,OK);
