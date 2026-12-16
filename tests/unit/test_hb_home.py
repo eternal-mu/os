@@ -27,7 +27,7 @@ class Base(unittest.TestCase):
 
 class Entry(unittest.TestCase):
     def test_modes_json_has_the_hb_home_last_and_standalone(self):
-        self.assertEqual(list(MODES["modes"]), ["3ds", "ds", "dsi", "hb"])
+        self.assertEqual(list(MODES["modes"]), ["3ds", "ds", "dsi", "hb", "twilight"])
         m = MODES["modes"]["hb"]
         self.assertEqual((m["label"], m["emulator"], m["process"]), ("3DS apps", "azahar", "azahar"))
         self.assertEqual(m["launch"][-1], "hb"); self.assertTrue(m["standalone"]); self.assertEqual(m["files"], {"launcher": "hbmenu/boot.3dsx"})
@@ -46,7 +46,7 @@ class Entry(unittest.TestCase):
 class Status(Base):
     def test_enabled_when_the_factory_launcher_is_there(self):
         self.factory_launcher(); h, r = self.st()
-        self.assertEqual([x["id"] for x in r["homes"]], ["3ds", "ds", "dsi", "hb"])
+        self.assertEqual([x["id"] for x in r["homes"]], ["3ds", "ds", "dsi", "hb", "twilight"])
         self.assertEqual((h["hb"]["label"], h["hb"]["enabled"], h["hb"]["missing"]), ("3DS apps", True, []))
 
     def test_off_without_a_launcher_and_names_the_role(self):
@@ -103,13 +103,13 @@ class Cli(Base):
         self.assertNotEqual(r.returncode, 0); self.assertIn("off", r.stderr); self.assertIn("launcher", r.stderr)
 
     def test_status_lists_hb(self):                 # what `eternalos-mode status` prints under "homes"
-        self.assertEqual([h["id"] for h in modelib.homes_status(self.modes, self.t)], ["3ds", "ds", "dsi", "hb"])
+        self.assertEqual([h["id"] for h in modelib.homes_status(self.modes, self.t)], ["3ds", "ds", "dsi", "hb", "twilight"])
 
 
 class Bridge(unittest.TestCase):
     def test_schema_and_report_know_the_mode(self):
         import schema, report
-        self.assertEqual(schema.MODES, ["3ds", "ds", "dsi", "hb"]); self.assertIn("hb", report.MODES)
+        self.assertEqual(schema.MODES, ["3ds", "ds", "dsi", "hb", "twilight"]); self.assertIn("hb", report.MODES)
 
     def test_azahar_launcher_script_picks_the_launcher_for_hb(self):
         s = open(os.path.join(ROOT, "stage/overlay/usr/local/bin/eternalos-azahar")).read()

@@ -73,6 +73,17 @@ class DsKeys(unittest.TestCase):
         self.assertTrue(self.call("applet.open")["ok"])
         self.assertEqual(self.ran[-1], ("dsi", self.d + "/applets/eternalos-settings-dsi.nds"))
 
+    def test_twilight_mode_uses_the_dsi_applet_and_is_a_switch_target(self):
+        open(self.mf, "w").write("twilight\n")
+        self.assertEqual(self.call("applet.open")["error"], "bad_value")   # no DSi applet installed yet
+        open(self.d + "/applets/eternalos-settings-dsi.nds", "w").close()
+        self.assertTrue(self.call("applet.open")["ok"])
+        self.assertEqual(self.ran[-1], ("twilight", self.d + "/applets/eternalos-settings-dsi.nds"))
+        self.assertEqual(self.call("mode.current")["result"]["mode"], "twilight")
+        self.assertIn("twilight", self.call("mode.current")["result"]["modes"])
+        self.assertTrue(self.call("mode.switch", mode="twilight", origin="twilight")["ok"]); self.assertEqual(self.ran[-1], ("twilight", None, "twilight"))
+        self.assertEqual(self.call("about.get")["result"]["system"], "TWiLight Menu++")
+
     def test_applet_close_is_a_switch_to_the_same_mode(self):
         open(self.mf, "w").write("ds\n")
         self.assertTrue(self.call("mode.switch", mode="ds")["ok"])

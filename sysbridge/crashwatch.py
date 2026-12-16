@@ -77,6 +77,7 @@ def _uptime():
 def _mode():
     try:
         m = open(MODE_FILE).read().strip()
+        if m == "twilight": return "dsi"     # reports know three systems; TWiLight Menu++ runs as DSi mode
         return m if m in ("3ds", "ds", "dsi") else "3ds"
     except OSError:
         return "3ds"
