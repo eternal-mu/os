@@ -12,7 +12,7 @@ namespace Fb {
 
 struct Net { std::string ssid, security; int signal = 0; };
 struct FileItem { std::string id, mode, label; bool required = false, found = false; };
-struct Files { bool ready = false, storage = true; std::vector<FileItem> items; };  // storage: the card's ETERNALOS volume is mounted
+struct Files { bool ready = false, storage = true, three = true; std::vector<FileItem> items; std::vector<std::string> off; };  // ready: at least one home is complete; three: the 3DS files are; off: labels of the homes without files  // storage: the card's ETERNALOS volume is mounted
 struct Lang { int id = 0; std::string name, english; };
 struct Zone { std::string zone, city, label; };
 struct InstallState { bool running = false; int pct = 0; std::string label, state, error; };  // state: "" | done | failed
@@ -44,7 +44,7 @@ struct Button {
     std::string text, value, icon, sub; bool dim = false, chosen = false;
 };
 struct Tab { char pos = 'l'; std::string label; char key = 'B'; };  // pos l, r, or f (full width)
-struct Row { bool header = false; std::string text, status; int state = 0; };  // state: 0 found, 1 missing (needed), 2 not added (optional)
+struct Row { bool header = false; std::string text, status; int state = 0; };  // state: 0 found, 2 not added (optional: no home needs any one set, only one complete home is needed)
 
 struct View {
     enum Top { Hero, Panel, Files, How, Warn } top = Panel;
@@ -190,10 +190,12 @@ private:
         else if (id == "files" && i == 3) {
             files_ = b_.files();
             if (!files_.storage) { say("The card storage isn't ready.\nPower off, check the card,\nthen start again."); return; }
-            if (!files_.ready) { say("The 3DS system files aren't here yet.\nAdd them, then check again.\n\nDS and DSi files are optional."); return; }
+            if (!files_.ready) { say("No system files yet.\nAdd the files for any one system\n(3DS, DS or DSi), then check again."); return; }
             const std::string err = b_.complete(lang_, zone_);
             if (!err.empty()) { say("Couldn't save your choices.\n(" + err + ")"); return; }
-            if (b_.installed()) { installed_ = true; swapTo("done"); } else { startInstall(); push("setup"); }
+            if (b_.installed()) { installed_ = true; swapTo("done"); }
+            else if (!files_.three) swapTo("done");          // a DS or DSi only card: nothing to install, that home starts
+            else { startInstall(); push("setup"); }
         } else if (id == "missing" && i == 2) { files_ = b_.files(); if (files_.ready) say("Files found.\nStarting…", false, [this] { finished_ = true; }); }
         else if (id == "missing" && i == 3) say("Turn the system off?", true, [this] { b_.powerOff(); });
     }
@@ -252,8 +254,8 @@ private:
         else if (id == "tz" || id == "tzlist") { v.icon = id == "tz" ? "clock" : "pin"; v.title = id == "tz" ? "Time Zone" : "Choose Time Zone"; const Zone& z = zones_[std::min<size_t>(f.sel, zones_.size() - 1)]; v.body = id == "tz" ? "No network time zone here. Pick the zone you are in." : z.city; v.body2 = z.city + " · " + z.label; v.aside = "Current: " + cityFor(zone_); v.tabs = id == "tz" ? std::vector<Tab>{{'l', "Back", 'B'}, {'r', "Next", 'X'}} : std::vector<Tab>{{'l', "Back", 'B'}}; }
         else if (id == "files") { v.top = View::Files; v.icon = "load"; v.title = "Your System Files"; v.label = "Add your files"; v.rows = rows(); v.tabs = {{'l', "Back", 'B'}}; if (!files_.storage) noStorage(v); }
         else if (id == "setup") { v.icon = "clock"; v.title = "Setting Up"; v.body = "Preparing your system files…"; v.body2 = "This takes a few minutes the first time.\nKeep the system on."; v.label = label_.empty() ? "Installing 3DS system files" : label_; v.pct = pct_; }
-        else if (id == "done") { v.top = View::Hero; v.title = "You're all set"; v.body = files_.ready || installed_ ? "3DS is ready · add DS or DSi files any time in Settings" : "Ready"; }
-        else if (id == "missing") { v.top = View::Warn; v.title = "System files missing"; v.body = "The HOME Menu data isn't on the card.\nIt may have been removed or the card was swapped."; if (!files_.storage) noStorage(v); }
+        else if (id == "done") { v.top = View::Hero; v.title = "You're all set"; v.body = doneBody(); }
+        else if (id == "missing") { v.top = View::Warn; v.title = "System files missing"; v.body = "No system has its files on the card.\nAdd the files for any one system (3DS, DS or DSi). The card may have been swapped."; if (!files_.storage) noStorage(v); }
         if (modal_.open) {
             v.msg = modal_.top ? "Press OK to go back." : modal_.text; v.btns.clear(); v.tabs = modal_.cancel ? std::vector<Tab>{{'l', "Cancel", 'B'}, {'r', "OK", 'A'}} : std::vector<Tab>{{'r', "OK", 'A'}};
             if (modal_.top) { v.top = View::How; v.icon = modal_.top == 1 ? "usb" : "card"; v.title = modal_.text; v.how = howto(modal_.top); }
@@ -262,11 +264,17 @@ private:
     }
     /// The ETERNALOS volume isn't mounted (new card not grown yet, or unformatted): say so instead of listing files that can't be there.
     static void noStorage(View& v) { v.top = View::Warn; v.rows.clear(); v.title = "Card storage not ready"; v.body = "The ETERNALOS storage on the card can't be used yet.\nA new card finishes preparing on its first start.\nIf this stays, check or re-flash the card."; }
+    /// The summary: which homes are off, and how to turn them on.
+    std::string doneBody() const {
+        if (files_.off.empty()) return "Every system is ready";
+        std::string o; for (size_t k = 0; k < files_.off.size(); ++k) o += (k ? (k + 1 == files_.off.size() ? " and " : ", ") : "") + files_.off[k];
+        return o + (files_.off.size() > 1 ? " are off." : " is off.") + "\nAdd the files from EternalOS Connect to turn them on.";
+    }
     std::vector<Row> rows() const {
         std::vector<Row> r; std::string last;
         for (auto& it : files_.items) {
-            if (it.mode != last) { last = it.mode; std::string m = last == "3ds" ? "3DS" : last == "ds" ? "DS" : "DSi"; r.push_back({true, m, it.required ? "needed" : "optional", 0}); }
-            r.push_back({false, it.label, it.found ? "Found" : it.required ? "Missing" : "Not added", it.found ? 0 : it.required ? 1 : 2});
+            if (it.mode != last) { last = it.mode; std::string m = last == "3ds" ? "3DS" : last == "ds" ? "DS" : "DSi"; r.push_back({true, m, "", 0}); }
+            r.push_back({false, it.label, it.found ? "Found" : "Not added (optional)", it.found ? 0 : 2});
         }
         return r;
     }

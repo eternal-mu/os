@@ -26,11 +26,12 @@ class Cart(unittest.TestCase):
         os.makedirs(self.d + "/reports")
         self.ran = []
         self.games = {}
-        self.srv = make_server(self.d + "/s", Bridge(
+        self.bridge = Bridge(
             FakeWifi({}), store=Store(self.d + "/st.json"), mode_file=self.d + "/mode", applet_dir=self.d + "/ap",
             mode_runner=lambda m, game=None, origin=None: self.ran.append((m, game, origin)),
             files_probe=lambda: "x", report={"dir": self.d + "/reports", "units": [], "files": []},
-            profile={"name": "t", "games": {"storage": self.storage, "azahar": self.d + "/az"}}))
+            profile={"name": "t", "games": {"storage": self.storage, "azahar": self.d + "/az"}})
+        self.srv = make_server(self.d + "/s", self.bridge)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.c = Client(self.d + "/s")
 
@@ -127,6 +128,16 @@ class Cart(unittest.TestCase):
         self.assertGreater(X.load(os.path.join(self.storage, "state", "games.json"))[gid(1)]["played"], 0)   # stamped played
         self.assertTrue(self.call("mode.switch", mode="dsi", game=gid(2), origin="dsicart")["ok"])
         self.assertEqual(self.ran[-1][2], "dsicart")
+
+    def test_a_game_for_a_home_that_is_off_is_refused_and_not_stamped(self):
+        class Fb:  # homes.status of a card without the DS files
+            def homes(self): return {"homes": [{"id": m, "enabled": m != "ds"} for m in ("3ds", "ds", "dsi")]}
+        self.bridge.fb = Fb()
+        self.add(1, "A", "ds"); self.add(2, "B", "dsi")
+        r = self.call("mode.switch", mode="ds", game=gid(1), origin="dscart")
+        self.assertEqual((r["ok"], r["error"]), (False, "home_off")); self.assertEqual(self.ran, [])
+        self.assertEqual(X.load(os.path.join(self.storage, "state", "games.json"))[gid(1)]["played"], 0)
+        self.assertTrue(self.call("mode.switch", mode="dsi", game=gid(2), origin="dsicart")["ok"])   # a home that is on still starts
 
     def test_mode_switch_refusals_start_nothing(self):
         self.add(1, "A", "ds"); self.add(2, "B", "dsi"); self.add(3, "C", "3ds"); self.add(4, "Gone", file=False)

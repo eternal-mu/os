@@ -119,10 +119,14 @@ Errors: `no_space`, `damaged`, `bad_archive`, `not_found`, `busy`, `bad_request`
 and restarts `kiosk.service` after `--watchdog` seconds (default 45) of silence, so a hung emulator is recovered while a crashed one
 is restarted by systemd (`Restart=always`). Beats from a client that never sent one do not arm anything.
 
+## Homes (`homes.status`, `modes/common/homes.py`)
+No home is required on its own: a home is **enabled** when every file `modes/modes.json` lists for it is on the card (a plain file, plausible size; 3DS: HOME data + keys, checked by `firstboot.py`). Setup needs at least one enabled home (`ready`). DSi shares the DS BIOS, so a missing DS BIOS turns both off. Read from disk on every call: files that just arrived (a USB bridge copy) turn a home on with no reboot.
+`homes.status` -> `{"ready": true, "homes": [{"id": "3ds", "label": "3DS", "enabled": false, "missing": ["home", "keys"]}, {"id": "ds", "label": "DS", "enabled": true, "missing": []}, {"id": "dsi", "label": "DSi", "enabled": false, "missing": ["bios9i", "bios7i", "firmware", "nand"]}]}` (modes.json order; `missing` are the roles in modes.json `files`). `mode.switch` on a home that is off -> error `home_off`, and `session.mode` is not changed. `eternalos-mode ds|dsi` refuses the same way (exit 2, "DS is off: it needs your own files first (...). Add them from EternalOS Connect."); `--boot` starts the stored last home if it is on, else the first enabled home (3DS, DS, DSi), else exits 4 (no home has files: the missing-files screen).
+
 ## First boot (`firstboot.*`, `sysbridge/firstboot.py`, design in `docs/firstboot.md`)
 `hello` reports `"firstboot": true`. Without `/etc/eternalos/firstboot.json` the defaults apply (`/storage/eternalos`, `need_mount` true).
 `firstboot.status` -> `{phase: wizard|install|missing|home, done, installed, home_app, ready, storage, language_pending, progress, install}` ·
-`firstboot.files` -> `{ready, storage, items:[{id, mode, label, required, found}], modes}` (ids `3ds.home 3ds.keys ds.files dsi.files dsi.nand`;
+`firstboot.files` -> `{ready (at least one home complete), storage, items:[{id, mode, label, required (always false), found}], modes:{id:{ok, missing}}, homes}` (ids `3ds.home 3ds.keys ds.files dsi.files dsi.nand`;
 also creates the card folder tree when the volume is mounted) · `firstboot.options` -> `{languages, zones}` · `firstboot.detect_zone` -> `{zone}`
 (one HTTP request to a public IP service; empty when offline) · `firstboot.complete {language, zone}` (`bad_value`) · `firstboot.language_take`
 -> `{language}` once, then `null` (Azahar, patch 0005) · `firstboot.install` (background; poll `firstboot.status`; `files_missing`) ·

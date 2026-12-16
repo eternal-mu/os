@@ -61,10 +61,9 @@ echo "== dsi -> 3ds"; switch dsi-3ds 3ds; after dsi-3ds azahar
 check "sysbridge's mode file says 3ds" '[ "$(gx "cat /run/eternalos/mode" | tail -1 | tr -d "\r")" = 3ds ]'
 
 echo "== origin (homes D5): a homebrew .nds launched from 3DS HOME (origin 3ds) goes back to 3DS HOME on HOME, from DS and from DSi"
-bridge() { gx "printf '%s\\n' '$1' | python3 -c \"import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect('/run/sysbridge.sock'); s.send(sys.stdin.read().encode()); print(s.makefile().readline().strip())\""; }
 GAME=/storage/games/loop.nds
 for m in ds dsi; do
-  gx "rm -f $LOG"; bridge "{\"id\":20,\"cmd\":\"mode.switch\",\"mode\":\"$m\",\"game\":\"$GAME\",\"origin\":\"3ds\"}" | tail -1 | grep -q '"ok": true' || { echo "FAIL  mode.switch $m with a game and origin refused"; FAILED=1; }
+  gx "rm -f $LOG"; gx -t 120 "$DM $m --game $GAME --origin 3ds" | tail -1 | grep -q "^mode: $m" || { echo "FAIL  eternalos-mode $m --game --origin refused"; FAILED=1; }   # mode.switch takes a game ID from the index; a homebrew at a known path is a direct call
   for i in $(seq $MENU_WAIT); do gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q '^[0-9]' && break; sleep 1; done; sleep 8
   check "$m: the game runs with origin 3ds recorded (storage copy, /run copy, overlay plan)" 'gx "cat /storage/eternalos/origin /run/eternalos/origin; cat /run/eternalos/home.json" | tr -d "\r" | tr "\n" " " | grep -q "^3ds 3ds .*Return to HOME Menu"'
   [ $m = dsi ] && check "dsi: the power-button hotkey is not bound while HOME leaves for 3DS" '! gx "grep -c HK_PowerButton /storage/eternalos/run/dsi/xdg/melonDS/melonDS.toml" | tail -1 | grep -qv "^0"'

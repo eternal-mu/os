@@ -177,11 +177,19 @@ class Script(unittest.TestCase):
             def set_mode(s, mode): open(f"{test.st}/eternalos/mode", "w").write(mode + "\n"); test.log.append(("mode", mode))
             def agent(s, on): pass
             def arrange(s, wait=20): pass
+        self.saved = {(m, n): getattr(m, n) for m, n in ((self.dm.modelib, "load_modes"), (self.dm.modelib, "home_missing"), (self.dm.modelib, "first_enabled"),
+                                                       (self.dm.runtime, "Real"), (self.dm.sbclient, "settings"), (self.dm, "switch_with_transition"))}
         self.dm.runtime.Real = Fake
+        self.off = set()                                                 # homes that are off (their files are missing)
+        self.dm.modelib.home_missing = lambda m, modes, storage: ["bios9"] if m in test.off else []
+        self.dm.modelib.first_enabled = lambda modes, storage: next((m for m in ("3ds", "ds", "dsi") if m not in test.off), None)
         self.dm.sbclient.settings = lambda: {}
         self.dm.switch_with_transition = lambda mode, game, modes, real, storage, missing, origin=None: (
             ml.switch(mode, modes, real, game=game, missing=missing), 0)[1]
         self.io, self.contextlib = io, contextlib
+
+    def tearDown(self):
+        for k, v in self.saved.items(): setattr(*k, v)
 
     def run_dm(self, *argv):
         err = self.io.StringIO()
@@ -241,6 +249,30 @@ class Script(unittest.TestCase):
         g = self.d + "/g.nds"; open(g, "w").close()
         rc, err = self.run_dm("ds", "--game", g, "--origin", "a b; rm")
         self.assertEqual(rc, 2); self.assertIn("bad origin", err); self.assertEqual(self.log, []); self.assertIsNone(runtime.read_origin(self.st))
+
+    def test_a_home_that_is_off_is_never_started_by_return_launch_or_cart(self):
+        g = self.d + "/g.nds"; open(g, "w").close()
+        self.run_dm("ds", "--game", g, "--origin", "3ds"); n = len(self.log)
+        self.off = {"ds"}
+        rc, err = self.run_dm("ds", "--game", g, "--origin", "dscart"); self.assertEqual((rc, len(self.log)), (2, n))
+        rc, err = self.run_dm("ds"); self.assertEqual((rc, len(self.log)), (2, n))             # the cart / firmware menu of an off home
+
+    def test_return_to_an_origin_that_is_off_falls_back_to_the_first_enabled_home(self):
+        g = self.d + "/g.nds"; open(g, "w").close()
+        self.run_dm("ds", "--game", g, "--origin", "3ds")
+        self.off = {"3ds"}                                                       # the origin's files went away
+        self.assertEqual(self.run_dm("return")[0], 0); self.assertEqual(self.starts()[-1], ("ds", None)); self.assertIsNone(runtime.read_origin(self.st))
+        self.run_dm("ds", "--game", g, "--origin", "3ds"); self.off = {"3ds", "ds", "dsi"}; n = len(self.log)
+        rc, err = self.run_dm("return"); self.assertEqual((rc, len(self.log)), (4, n))     # nothing is on: nothing starts
+        self.assertEqual(runtime.read_origin(self.st), "3ds")
+
+    def test_a_crash_whose_origin_home_is_off_boots_the_first_enabled_home(self):
+        g = self.d + "/g.nds"; open(g, "w").close()
+        self.run_dm("ds", "--game", g, "--origin", "3ds")
+        self.off = {"3ds"}
+        self.assertEqual(self.run_dm("--boot")[0], 0); self.assertEqual(self.starts()[-1], ("ds", None))
+        self.off = {"3ds", "ds", "dsi"}; n = len(self.log)
+        rc, err = self.run_dm("--boot"); self.assertEqual((rc, len(self.log)), (4, n))
 
     def test_a_refused_switch_leaves_the_recorded_origin_alone(self):
         g = self.d + "/g.nds"; open(g, "w").close(); self.run_dm("ds", "--game", g, "--origin", "3ds")

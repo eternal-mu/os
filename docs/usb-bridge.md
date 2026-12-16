@@ -7,6 +7,7 @@ the easy path there. No game, BIOS, firmware or key ships or is hosted by any of
 
 ## Parts
 - `usbbridge/files.py` file service (roots, path refusal, `.part` uploads, delete). Tests: `tests/unit/test_usbbridge_files.py` (written before the code).
+- `HOMES` verb (0x1A, read-only, request `{}`): `{ready, homes:[{id, label, enabled, missing:[role...]}]}`, the same JSON as sysbridge `homes.status` (docs/sysbridge-api.md), recomputed on every request. Copy a missing file with PUT into the `system` root (`/storage/eternalos/system`, paths from `modes/modes.json` `files`, e.g. `ds/bios9.bin`), then ask again: a home whose files are complete is on with no reboot. Tested in `tests/unit/test_homes.py`.
 - `SAVES` verb (0x19): `service.py` hands `saves.*` to `saves/api.py` (`docs/saves.md`); tested in `tests/unit/test_saves_api.py` and, through the JS client, `installer/test/saves.test.mjs`.
 - `usbbridge/wire.py`, `service.py` framing and command dispatch (bytes in, bytes out; no USB inside). `rig.py` is the same service on a pipe for tests.
 - `usbbridge/gadget.py` configfs composite gadget + FunctionFS descriptors; `usbd.py` the daemon (`stage/overlay/etc/systemd/system/eternalos-usbd.service`, only where `/sys/class/udc` exists).

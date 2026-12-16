@@ -20,16 +20,16 @@ class CartBoot(unittest.TestCase):
         self.cli, self.switched = load_cli(), []
         real = modelib.load_modes()
         self.modes = dict(real, applets=self.apps)
-        self.saved = (modelib.load_modes, modelib.switch, modelib.missing_files, runtime.Real, sbclient.settings)
+        self.saved = (modelib.load_modes, modelib.switch, modelib.home_missing, runtime.Real, sbclient.settings)
         modelib.load_modes = lambda *a, **k: self.modes
         modelib.switch = lambda mode, modes, ctl, game=None, missing=None: self.switched.append((mode, game))
-        modelib.missing_files = lambda *a, **k: []
+        modelib.home_missing = lambda *a, **k: []   # every home is on (the eternalos-mode refusal of a home that is off: test_homes)
         runtime.Real = lambda *a, **k: type("R", (), {"arrange": lambda s: None, "current_running": lambda s: None})()
         sbclient.settings = lambda: {"session.mode": "ds"}
         os.environ["ETERNALOS_NO_TRANSITION"] = "1"
 
     def tearDown(self):
-        modelib.load_modes, modelib.switch, modelib.missing_files, runtime.Real, sbclient.settings = self.saved
+        modelib.load_modes, modelib.switch, modelib.home_missing, runtime.Real, sbclient.settings = self.saved
         os.environ.pop("ETERNALOS_NO_TRANSITION", None)
         shutil.rmtree(self.d)
 

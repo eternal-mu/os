@@ -25,13 +25,13 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if not a.mode and not a.boot: ap.error("mode required")
     modes = modelib.load_modes(); storage = a.storage or os.environ.get("ETERNALOS_STORAGE") or modes.get("storage", "/storage")
-    missing = lambda m: modelib.missing_files(m, modes, storage)
+    missing = lambda m: modelib.home_missing(m, modes, storage)
     if a.mode == "status":
         last = ""
         try: last = open(f"{storage}/eternalos/mode").read().strip()
         except OSError: pass
         print(json.dumps({"mode": last or modes["default"], "running": runtime.Real(modes, storage).current_running(),
-                          "missing": {m: missing(m) for m in modes["modes"]}})); return 0
+                          "missing": {m: missing(m) for m in modes["modes"]}, "homes": modelib.homes_status(modes, storage)})); return 0
     if a.mode == "azahar-ff":      # qt-config.ini fragment (turbo_limit + hold hotkey) that eternalos-azahar merges into its per-boot config
         frag = modelib.azahar_ff_ini(sbclient.settings(), modelib.load_profile())
         if a.arg and a.game:       # eternalos-mode azahar-ff IN --game OUT: merge into IN, write OUT
@@ -67,7 +67,9 @@ def main(argv=None):
         if mode not in modes["modes"]:
             try: mode = open(f"{storage}/eternalos/mode").read().strip() or modes["default"]
             except OSError: mode = modes["default"]
-        if mode not in modes["modes"] or missing(mode): mode = modes["default"]
+        if mode not in modes["modes"] or missing(mode):      # a home that is off is never started: the first enabled one (3DS, DS, DSi), else the missing-files screen
+            mode = modelib.first_enabled(modes, storage)
+            if not mode: print("eternalos-mode: no home has its files yet", file=sys.stderr); return 4
     try:
         real = runtime.Real(modes, storage)
         cur = ""
@@ -75,7 +77,9 @@ def main(argv=None):
         except OSError: pass
         if cur not in modes["modes"]: cur = modes["default"]
         mode, game, origin = modelib.next_switch(mode, a.game, a.origin, runtime.read_origin(storage), cur, modes, boot=a.boot)
-        if a.boot and missing(mode): mode, game, origin = modes["default"], None, None
+        if (a.boot or a.mode == "return") and missing(mode):   # the origin's home is off now (HOME, Close, a crash restart): the first enabled home
+            mode, game, origin = modelib.first_enabled(modes, storage), None, None
+            if not mode: print("eternalos-mode: no home has its files yet", file=sys.stderr); return 4
         if game is None and not a.no_cart:     # no game asked for: DS mode's one cart tile is the Games cart (when it is installed)
             cart = modelib.cart_path(modes, mode)
             if cart and os.path.isfile(cart): game = cart
@@ -107,7 +111,7 @@ def switch_with_transition(mode, game, modes, real, storage, missing, origin=Non
             if modes["modes"][m]["emulator"] == "melonds": real.arrange()
             return lambda: overlay.first_frame(m, since)
         return attempt
-    default = modes["default"]
+    default = modes["default"] if not missing(modes["default"]) else (modelib.first_enabled(modes, storage) or modes["default"])
     t = transition.Transition(overlay, cfg=cfg)
     res = t.run(go(mode, game), go(default, None) if mode != default else None)
     try:

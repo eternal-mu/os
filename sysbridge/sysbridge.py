@@ -122,7 +122,7 @@ class Bridge:
         if cmd == "firstboot.language_take":  # Azahar, once at start-up: the wizard's language as a system-language id
             return {"language": fb.take_language()}
         if cmd == "firstboot.install":
-            if not fb.files()["ready"]:
+            if not fb.files()["modes"]["3ds"]["ok"]:
                 raise WifiError("files_missing")
             return {"started": fb.start_install()}
         if cmd == "firstboot.reset":
@@ -273,6 +273,10 @@ class Bridge:
                 return ota_hook.dispatch(self.ota, cmd, req)
             if cmd.startswith("firstboot."):
                 return self._firstboot(cmd, req)
+            if cmd == "homes.status":
+                if self.fb is None:
+                    raise WifiError("firstboot_unavailable")
+                return self.fb.homes()
             if cmd.startswith("update."):
                 return update_bridge.dispatch(self.update, cmd, req)
             if cmd.startswith("saves."):
@@ -322,6 +326,8 @@ class Bridge:
                     if not isinstance(req["origin"], str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", req["origin"]):
                         raise ValueError("bad_value")
                     extra["origin"] = req["origin"]
+                if self.fb is not None and not any(h["enabled"] for h in self.fb.homes()["homes"] if h["id"] == req["mode"]):
+                    raise WifiError("home_off")  # a home without its files is never started (and never becomes the stored last system)
                 played = None
                 if req.get("game") not in (None, ""):  # a game id from the index: boot that file (checked against what this mode can run), no raw paths
                     extra["game"] = self._games().launch_path(req["game"], req["mode"])
