@@ -25,6 +25,7 @@ LAUNCHER_SIZE, LAUNCHER_POS = 9560, 0xD9A
 NONE = 0xFFFF
 EMPTY = 2 ** 64 - 1
 CACHE_SIZE, CACHEDAT_SIZE = 5768, 5045760
+SMDH_SIZE = 0x36C0                      # one slot of CacheD.dat: the SMDH HOME cached for the title in the same slot of Cache.dat
 STAMP = "eternalos-applets.json"
 KEY = "home_layout"
 # Folders (3dbrew "Home Menu": Launcher.dat holds the folder table, both files hold each title's folder id). One table for the NAND and SD titles.
@@ -258,6 +259,34 @@ def apply(user, tid):
     for path, data in ((s, ns), (l, nl)):
         _replace(path, data)
     return "placed"
+
+
+def refresh_icons(user, tids):
+    """An updated applet keeps its old tile: HOME shows the SMDH it cached for the title (CacheD.dat, one SMDH_SIZE slot per slot of Cache.dat) and does not
+    look at the installed title again. Empty those slots for `tids` only (HOME refills an empty slot from the title, the state `prime` leaves a new one in);
+    every other slot, the title list and the layout files stay as they are. Run with HOME stopped.
+    -> refreshed | nothing | waiting (HOME has not written its files yet) | unknown format (a size is not HOME's: nothing written)"""
+    s, _ = find(user)
+    if not s:
+        return "waiting"
+    d = os.path.dirname(s)
+    cache, cached = os.path.join(d, "Cache.dat"), os.path.join(d, "CacheD.dat")
+    if not (os.path.isfile(cache) and os.path.isfile(cached)):
+        return "waiting"
+    c, data = open(cache, "rb").read(), open(cached, "rb").read()
+    if len(c) != CACHE_SIZE or len(data) != CACHEDAT_SIZE:
+        return "unknown format"
+    want = {int(t, 16) if isinstance(t, str) else t for t in tids} - {EMPTY}
+    hit = [i for i in range(SLOTS) if struct.unpack_from("<Q", c, 8 + 16 * i)[0] in want]
+    if not hit:
+        return "nothing"
+    new = bytearray(data)
+    for i in hit:
+        new[i * SMDH_SIZE:(i + 1) * SMDH_SIZE] = bytes(SMDH_SIZE)
+    if bytes(new) != data:
+        _replace(cached, bytes(new))
+        return "refreshed"
+    return "nothing"
 
 
 def _own(path, ref):
