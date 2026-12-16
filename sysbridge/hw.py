@@ -76,10 +76,12 @@ class FakeBattery:
 
 
 class SysfsBacklight:
-    """percent <-> raw brightness of /sys/class/backlight/<x>. path None: remember only."""
+    """percent <-> raw brightness of /sys/class/backlight/<x>. path None (or an empty list): remember only. A list of paths drives several panels
+    (the RG DS has one backlight per screen): set and panel power go to every one, get reads the first."""
 
     def __init__(self, path):
-        self.path, self.mem = path, 100
+        self.paths = [p for p in ([path] if isinstance(path, str) else (path or [])) if p]
+        self.path, self.mem = (self.paths[0] if self.paths else None), 100
 
     def get(self):
         if not self.path:
@@ -89,20 +91,22 @@ class SysfsBacklight:
 
     def set(self, percent):
         percent = max(1, min(100, int(percent)))  # never fully dark: the screen would look dead
-        if not self.path:
+        if not self.paths:
             self.mem = percent
             return
-        mx = int(open(os.path.join(self.path, "max_brightness")).read())
-        open(os.path.join(self.path, "brightness"), "w").write(str(max(1, round(mx * percent / 100))))
+        for p in self.paths:
+            mx = int(open(os.path.join(p, "max_brightness")).read())
+            open(os.path.join(p, "brightness"), "w").write(str(max(1, round(mx * percent / 100))))
 
     def panel(self, on):
         """Panel power through bl_power (FB_BLANK: 0 on, 4 off) so a quiet wake keeps the screen dark. No-op without the file."""
         self.panel_on = bool(on)
-        if self.path and os.path.exists(os.path.join(self.path, "bl_power")):
-            try:
-                open(os.path.join(self.path, "bl_power"), "w").write("0" if on else "4")
-            except OSError:
-                pass
+        for p in self.paths:
+            if os.path.exists(os.path.join(p, "bl_power")):
+                try:
+                    open(os.path.join(p, "bl_power"), "w").write("0" if on else "4")
+                except OSError:
+                    pass
 
 
 class Mixer:
