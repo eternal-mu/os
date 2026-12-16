@@ -24,6 +24,8 @@ System actions never use a key the 3DS game sees; they hang off HOME, which the 
 A device with a dedicated key for overlay or screenshot lists it under `[keys]` instead (the Duo's screenshot key). R held *before*
 HOME stays with the game (it already saw the press), HOME + R after HOME is released is plain R. There are no L+R or START/SELECT chords.
 
+A key released after its hold time counts as the hold even when the daemon only wakes at the release (a loaded host): a long power press never sleeps, a held HOME is the overlay, not HOME.
+
 Sleep policy is not here: a short power press just calls `power.sleep`.
 
 ## Profile format

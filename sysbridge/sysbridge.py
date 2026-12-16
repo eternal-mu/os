@@ -111,8 +111,7 @@ class Bridge:
             fb.complete(language=req.get("language"), zone=req.get("zone"))
             return {}
         if cmd == "firstboot.language_take":  # Azahar, once at start-up: the wizard's language as a system-language id
-            lang, region = fb.take_language_region()
-            return {"language": lang, "region": region}
+            return {"language": fb.take_language()}
         if cmd == "firstboot.install":
             if not fb.files()["ready"]:
                 raise WifiError("files_missing")

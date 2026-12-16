@@ -250,37 +250,6 @@ class State(T):
         self.assertEqual(f.status()["phase"], "wizard")
 
 
-class Region(unittest.TestCase):
-    """The image pins region_value=1 (USA), which only offers English, French, Spanish and Portuguese: the other languages need
-    the region that carries them (cfg.cpp's region_languages table), handed over with the language."""
-    JPN, USA, EUR, CHN, KOR, TWN = 0, 1, 2, 4, 5, 6
-
-    def test_every_language_has_a_region_that_carries_it(self):
-        # id -> language name per Azahar's SystemLanguage
-        want = {0: self.JPN, 1: None, 2: None, 3: self.EUR, 4: self.EUR, 5: None, 6: self.CHN, 7: self.KOR, 8: self.EUR, 9: None,
-                10: self.EUR, 11: self.TWN}
-        self.assertEqual({l["id"] for l in fb.LANGUAGES}, set(want))
-        for lid, region in want.items():
-            self.assertEqual(fb.region_for(lid), region, "language id %d" % lid)
-
-    def test_no_language_or_unknown_id_keeps_the_pinned_region(self):
-        self.assertIsNone(fb.region_for(None)); self.assertIsNone(fb.region_for(99)); self.assertIsNone(fb.region_for(-1))
-
-    def test_region_config_rewrites_only_the_region_line(self):
-        d = tempfile.mkdtemp(); p = d + "/qt-config.ini"
-        open(p, "w").write("[System]\nregion_value\\default=false\nregion_value=1\nis_new_3ds=true\n")
-        self.assertTrue(fb.set_region_config(p, self.EUR))
-        self.assertEqual(open(p).read(), "[System]\nregion_value\\default=false\nregion_value=2\nis_new_3ds=true\n")
-
-    def test_region_config_leaves_an_automatic_or_missing_region_alone(self):
-        d = tempfile.mkdtemp(); p = d + "/qt-config.ini"
-        auto = "[System]\nregion_value\\default=true\nregion_value=-1\n"
-        open(p, "w").write(auto)
-        self.assertFalse(fb.set_region_config(p, self.EUR)); self.assertEqual(open(p).read(), auto)
-        self.assertFalse(fb.set_region_config(d + "/nope.ini", self.EUR)); self.assertFalse(os.path.exists(d + "/nope.ini"))
-        self.assertFalse(fb.set_region_config(p, None)); self.assertEqual(open(p).read(), auto)
-
-
 class Zone(unittest.TestCase):
     def test_detect_validates_and_never_raises(self):
         self.assertEqual(fb.detect_zone(lambda u: "America/Chicago\n"), "America/Chicago")
@@ -477,7 +446,6 @@ class Socket(T):
         super().setUp()
         self.store = Store(self.tmp + "/st.json")
         self.fb = fb.FirstBoot(self.tmp + "/fb.json", self.store, roots=[self.root], nand=self.tmp + "/az/nand")
-        self.fb.qt_config = self.tmp + "/qt-config.ini"  # never the real one
         self.zones = []
         self.fb.on_zone = self.zones.append
         path = self.tmp + "/s.sock"
@@ -502,8 +470,8 @@ class Socket(T):
     def test_complete_sets_zone_through_the_store_and_applies_it(self):
         self.assertTrue(self.call("firstboot.complete", language="Deutsch", zone="Europe/Berlin")["ok"])
         self.assertEqual(self.store.get("time.zone"), "Europe/Berlin"); self.assertEqual(self.zones, ["Europe/Berlin"])
-        self.assertEqual(self.call("firstboot.language_take")["result"], {"language": 3, "region": 2})
-        self.assertEqual(self.call("firstboot.language_take")["result"], {"language": None, "region": None})
+        self.assertEqual(self.call("firstboot.language_take")["result"], {"language": 3})
+        self.assertEqual(self.call("firstboot.language_take")["result"], {"language": None})
 
     def test_bad_input_is_bad_value(self):
         r = self.call("firstboot.complete", language="Klingon", zone="UTC")
