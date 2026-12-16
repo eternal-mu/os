@@ -204,6 +204,16 @@ class Home(T):
         self.assertIn("00008202", fb.home_app(self.tmp + "/n2"))  # first region wins deterministically
 
 
+class StorageScript(unittest.TestCase):
+    def test_the_boot_script_makes_the_same_folder_set_as_firstboot(self):
+        """devices/rgds/card/overlay/etc/eternalos/storage.sh makes the folders on every boot (it is what a grown or fresh card gets); it must not lag behind firstboot.TREE."""
+        import re
+        sh = open(os.path.join(os.path.dirname(__file__), "..", "..", "devices", "rgds", "card", "overlay", "etc", "eternalos", "storage.sh")).read()
+        m = re.search(r"^for d in ([^;]+); do mkdir -p", sh, re.M)
+        self.assertIsNotNone(m)
+        self.assertEqual(sorted(m.group(1).split()), sorted(fb.TREE))
+
+
 class Storage(T):
     """The card's exFAT volume (/storage/eternalos): its folder tree is the contract with the Connect site (docs/firstboot.md)."""
     def test_ok_needs_an_existing_writable_dir_and_optionally_a_mount(self):
