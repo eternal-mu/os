@@ -29,5 +29,9 @@ void sb_reply_error(const char *reply, char *out, size_t cap);
 int sb_field(const char *reply, const char *key, char *out, size_t cap);
 /* The strings in the array after "key": copied back to back (NUL-separated) into pool; ptrs[i] point into it. Returns the count. */
 int sb_str_array(const char *reply, const char *key, char *pool, size_t pool_cap, const char **ptrs, int max_ptrs);
+/* An array of objects (the games.list reply): sb_obj_array() points inside the array after "key": (NULL if absent); sb_obj_next(cur, out, cap) copies the
+ * next {...} into out (NUL-terminated; read it with sb_field) and returns the cursor after it, or NULL when there is no more. */
+const char *sb_obj_array(const char *reply, const char *key);
+const char *sb_obj_next(const char *cur, char *out, size_t cap);
 
 #endif
