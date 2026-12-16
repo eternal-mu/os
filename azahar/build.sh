@@ -10,6 +10,8 @@ for p in $HERE/patches/*.patch; do [ -f "$p" ] || continue
   if git -C $SRC apply --reverse --check "$p" 2>/dev/null; then echo "patch already applied: $(basename $p)"
   else git -C $SRC apply --index "$p" && echo "applied: $(basename $p)"; fi
 done
+# 1b. ds-os overlay: our own source files, copied into the tree (the patches only hook them in)
+cp -R $HERE/overlay/. $SRC/
 # 2. build
 mkdir -p $B $R/ccache
 docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -e CCACHE_DIR=/ccache -v $SRC:/src -v $B:/build -v $R/ccache:/ccache \

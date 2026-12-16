@@ -1,0 +1,83 @@
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 7db992b..ea8cc13 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -195,6 +195,15 @@ add_library(citra_core STATIC EXCLUDE_FROM_ALL
+     hle/result.h
+     hle/romfs.cpp
+     hle/romfs.h
++    eternalos/autores.h
++    eternalos/display.cpp
++    eternalos/display.h
++    eternalos/layout_fit.h
++    eternalos/mini_json.h
++    eternalos/sb_client.cpp
++    eternalos/sb_client.h
++    hle/service/eternalos/eternalos_sb.cpp
++    hle/service/eternalos/eternalos_sb.h
+     hle/service/ac/ac.cpp
+     hle/service/ac/ac.h
+     hle/service/ac/ac_i.cpp
+diff --git a/src/core/frontend/emu_window.cpp b/src/core/frontend/emu_window.cpp
+index 52b6c67..7d3e7ad 100644
+--- a/src/core/frontend/emu_window.cpp
++++ b/src/core/frontend/emu_window.cpp
+@@ -6,6 +6,7 @@
+ #include <mutex>
+ #include "common/settings.h"
+ #include "core/3ds.h"
++#include "core/eternalos/display.h"
+ #include "core/frontend/emu_window.h"
+ #include "core/frontend/input.h"
+ 
+@@ -281,6 +282,8 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
+     }
+ #endif
+ 
++    EternalOS::AdjustLayout(layout, is_secondary); // ds-os: per-screen Original/Fill/Integer from sysbridge
++
+     if (render_full_stereo) {
+         layout.width = width * 2;
+     }
+diff --git a/src/core/hle/service/service.cpp b/src/core/hle/service/service.cpp
+index 44258df..dad4980 100644
+--- a/src/core/hle/service/service.cpp
++++ b/src/core/hle/service/service.cpp
+@@ -15,6 +15,7 @@
+ #include "core/hle/kernel/server_port.h"
+ #include "core/hle/kernel/server_session.h"
+ #include "core/hle/service/ac/ac.h"
++#include "core/hle/service/eternalos/eternalos_sb.h"
+ #include "core/hle/service/act/act.h"
+ #include "core/hle/service/am/am.h"
+ #include "core/hle/service/apt/apt.h"
+@@ -59,7 +60,7 @@
+ 
+ namespace Service {
+ 
+-const std::array<ServiceModuleInfo, 41> service_module_map{
++const std::array<ServiceModuleInfo, 42> service_module_map{
+     {{"FS", 0x00040130'00001102, FS::InstallInterfaces, false},
+      {"PM", 0x00040130'00001202, PM::InstallInterfaces, false},
+      {"LDR", 0x00040130'00003702, LDR::InstallInterfaces, false},
+@@ -67,6 +68,7 @@ const std::array<ServiceModuleInfo, 41> service_module_map{
+ 
+      {"ERR", 0x00040030'00008A02, ERR::InstallInterfaces, false},
+      {"AC", 0x00040130'00002402, AC::InstallInterfaces, false},
++     {"ETERNALOS", 0x00040130'0000D5B0, ETERNALOS::InstallInterfaces, false}, // ds-os: eos:sb (sysbridge door)
+      {"ACT", 0x00040130'00003802, ACT::InstallInterfaces, true},
+      {"AM", 0x00040130'00001502, AM::InstallInterfaces, false},
+      {"BOSS", 0x00040130'00003402, BOSS::InstallInterfaces, true},
+diff --git a/src/core/hle/service/service.h b/src/core/hle/service/service.h
+index 64df4ea..92f7e50 100644
+--- a/src/core/hle/service/service.h
++++ b/src/core/hle/service/service.h
+@@ -206,7 +206,7 @@ struct ServiceModuleInfo {
+     bool is_online_recommended;
+ };
+ 
+-extern const std::array<ServiceModuleInfo, 41> service_module_map;
++extern const std::array<ServiceModuleInfo, 42> service_module_map;
+ 
+ } // namespace Service
+ 

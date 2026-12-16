@@ -14,7 +14,7 @@ W=$ETERNALOS_WORK; mkdir -p $W/out $W/azahar-out $W/userdata $W/primed $W/shots
 S=$W/repo; mkdir -p $S; find $S -mindepth 1 -delete
 export ETERNALOS_BRAND=${ETERNALOS_BRAND:-$HOME/eternalos/brand/favicon.svg}   # the mark, rendered into the boot splash at build time
 cp $ETERNALOS_BRAND $S/brand.svg; cp -R $REPO/devices $S/devices; cp -R $REPO/stage $S/stage
-cp -R $REPO/tools $S/tools; cp -R $REPO/azahar/patches $S/patches; cp -R $HERE $S/host
+cp -R $REPO/tools $S/tools; cp -R $REPO/azahar/patches $S/patches; cp -R $REPO/azahar/overlay $S/overlay; cp -R $HERE $S/host
 
 # 0. container runtime
 if ! colima status >/dev/null 2>&1; then
@@ -27,9 +27,9 @@ docker build -q -t eternalos-azahar-builder -f $HERE/Dockerfile.azahar $HERE >/d
 
 # 1. Azahar for arm64
 [ -d $W/azahar-src/.git ] || git clone --depth 1 --branch 2127.1.1 --recurse-submodules --shallow-submodules -j8 https://github.com/azahar-emu/azahar $W/azahar-src
-docker volume create eternalos-azahar-build >/dev/null; docker volume create eternalos-ccache >/dev/null
-docker run --rm -e CCACHE_DIR=/ccache -v $W/azahar-src:/src -v eternalos-azahar-build:/build -v eternalos-ccache:/ccache \
-  -v $W/azahar-out:/out -v $S/patches:/patches:ro -v $S/host:/host:ro -w /build eternalos-azahar-builder /host/azahar-build.sh $JOBS
+AZVOL=${ETERNALOS_AZ_VOLUME:-eternalos-azahar-build}; docker volume create $AZVOL >/dev/null; docker volume create eternalos-ccache >/dev/null
+docker run --rm -e CCACHE_DIR=/ccache -v $W/azahar-src:/src -v $AZVOL:/build -v eternalos-ccache:/ccache \
+  -v $W/azahar-out:/out -v $S/patches:/patches:ro -v $S/overlay:/overlay:ro -v $S/host:/host:ro -w /build eternalos-azahar-builder /host/azahar-build.sh $JOBS
 [ $ONLY = 1 ] && exit 0
 
 # 2. the user's own files -> Azahar user dir (inside a container: needs python3-cryptography, keeps the Mac clean)

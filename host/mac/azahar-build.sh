@@ -1,12 +1,14 @@
 #!/bin/bash
 # runs INSIDE the Dockerfile.azahar container. /src = azahar source (bind), /build = build dir (docker volume), /out = output dir (bind),
-# /patches = azahar/patches (ro). Applies our patches idempotently, builds, strips, and lists the runtime apt packages the binary needs.
+# /patches = azahar/patches (ro), /overlay = azahar/overlay (ro). Applies our patches idempotently, builds, strips, and lists the runtime apt packages the binary needs.
 set -euo pipefail
 J=${1:-8}
 for p in /patches/*.patch; do [ -f "$p" ] || continue
   if git -C /src apply --reverse --check "$p" 2>/dev/null; then echo "patch already applied: $(basename $p)"
   else git -C /src apply "$p" && echo "applied: $(basename $p)"; fi
 done
+# ds-os overlay: our own source files (azahar/overlay/**) are copied into the tree; the patches only hook them in
+[ -d /overlay ] && cp -R /overlay/. /src/
 cd /build
 [ -f build.ninja ] || cmake /src -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
     -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_LINKER_TYPE=LLD \
