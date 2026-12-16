@@ -62,7 +62,8 @@ const FILES = { // roles by mode; what is "found" follows the preset (none | 3ds
   "DS": { need: false, items: [["DS BIOS and firmware", "all"]] },
   "DSi": { need: false, items: [["DSi BIOS and firmware", "all"], ["DSi NAND image", "all"]] },
 };
-const S = { lang: "English", net: null, pw: "", tz: "Chicago", auto: true, files: "none", shift: false, wifi: true };
+const WARN = `<div class="hero warn">${ic("warn", "big")}<span class="name">Card storage not ready</span><span class="tag" style="max-width:300px;text-align:center;line-height:1.35">The ETERNALOS storage on the card can't be used yet.<br>A new card finishes preparing on its first start.<br>If this stays, check or re-flash the card.</span></div>`;
+const S = { storage: true, lang: "English", net: null, pw: "", tz: "Chicago", auto: true, files: "none", shift: false, wifi: true };
 const have = lvl => S.files === "all" || (S.files === "3ds" && lvl === "3ds");
 const STEPS = ["language", "wifi", "tz", "files", "setup"];
 const KB = [["1234567890"], ["qwertyuiop"], ["asdfghjkl"], ["^zxcvbnm<"], [" _ ", "OK"]];
@@ -117,7 +118,7 @@ const SCREENS = {
   files: f => { const ok3 = have("3ds");
     const grp = (m, g) => `<div class="grp">${m}<small>${g.need ? "needed" : "optional"}</small></div>` + g.items.map(([n, lvl]) => { const h = have(lvl);
       return `<div class="it ${h ? "ok" : g.need ? "need" : "miss"}">${ic(h ? "ok" : g.need ? "no" : "dash")}<span>${esc(n)}</span><span class="st">${h ? "Found" : g.need ? "Missing" : "Not added"}</span></div>`; }).join("");
-    return { top: title(ic("load"), "Your System Files") + panel(Object.entries(FILES).map(([m, g]) => grp(m, g)).join(""), "files") + stepDots("files"),
+    return { top: !S.storage ? WARN + stepDots("files") : title(ic("load"), "Your System Files") + panel(Object.entries(FILES).map(([m, g]) => grp(m, g)).join(""), "files") + stepDots("files"),
       area: `<div class="label" style="top:4px;font-size:14px">Add your files</div>`,
       btns: [btn(0, "tile lg", 22, 28, 136, 58, ic("usb") + "<span>Connect over USB</span>", () => say("Connect over USB", { top: "usb" })),
         btn(1, "tile lg", 162, 28, 136, 58, ic("card") + "<span>Copy to the card</span>", () => say("Copy to the card", { top: "card" })),
@@ -130,7 +131,7 @@ const SCREENS = {
   done: f => ({ top: `<div class="hero">${MARK}<span class="name">You're all set</span><span class="tag">${S.files === "all" ? "3DS, DS and DSi are ready" : S.files === "3ds" ? "3DS is ready · add DS or DSi files any time in Settings" : "Ready"}</span></div>`,
     btns: [btn(0, "primary", 21, 72, 278, 62, "Start", () => say("Starting…", { ok: true }))], tabs: [], B: () => {} }),
   missing: f => { const ok3 = have("3ds");
-    return { top: `<div class="hero warn">${ic("warn", "big")}<span class="name">System files missing</span><span class="tag" style="max-width:300px;text-align:center;line-height:1.35">The HOME Menu data isn't on the card.<br>It may have been removed or the card was swapped.</span></div>`,
+    return { top: !S.storage ? WARN : `<div class="hero warn">${ic("warn", "big")}<span class="name">System files missing</span><span class="tag" style="max-width:300px;text-align:center;line-height:1.35">The HOME Menu data isn't on the card.<br>It may have been removed or the card was swapped.</span></div>`,
       btns: [btn(0, "tile lg", 22, 18, 136, 58, ic("usb") + "<span>Connect over USB</span>", () => say("Connect over USB", { top: "usb" })),
         btn(1, "tile lg", 162, 18, 136, 58, ic("card") + "<span>Copy to the card</span>", () => say("Copy to the card", { top: "card" })),
         btn(2, "primary" + (ok3 ? "" : " dim"), 21, 92, 278, 50, ic("again") + "Check Again", () => { S.files = S.files === "none" ? "3ds" : "none"; if (S.files === "3ds") say("Files found.\nStarting…", { ok: true }); }),
@@ -139,7 +140,7 @@ const SCREENS = {
 };
 const HOWTO = {
   usb: `<b>Connect over USB</b><ol><li>Plug the system into a computer.</li><li>In Chrome or Edge open <span class="url">eternal.mu/os/connect</span></li><li>Pick your system files folder.</li></ol><span class="path">Files copy straight onto the card. Nothing leaves your computer.</span>`,
-  card: `<b>Copy to the card</b><ol><li>Power off and take out the card.</li><li>On a computer open the <span class="url">eternalos/system</span> folder on it.</li><li>Copy your files in, put the card back and power on.</li></ol><span class="path">3DS: sysdata, firmware · DS: ds · DSi: dsi</span>`,
+  card: `<b>Copy to the card</b><ol><li>Power off and take out the card.</li><li>On a computer open the <span class="url">ETERNALOS</span> drive, then the system folder.</li><li>Copy your files into 3ds, ds or dsi, put the card back and power on.</li></ol><span class="path">3DS: system/3ds · DS: system/ds · DSi: system/dsi</span>`,
 };
 
 // ---- Wi-Fi flow ----
@@ -210,7 +211,7 @@ addEventListener("keydown", e => { const m = { Enter: () => A(), Backspace: () =
 
 // ?go=<screen>[,sel] & files=none|3ds|all & pw=... & net=<n> & wifi=off & auto=0 & modal=usb|card|fail|ok & theme=light
 { const q = new URLSearchParams(location.search), g = q.get("go");
-  if (q.get("files")) S.files = q.get("files"); if (q.get("wifi") === "off") { S.wifi = false; } if (q.get("auto") === "0") S.auto = false; if (q.get("lang")) S.lang = q.get("lang");
+  if (q.get("storage") === "off") S.storage = false; if (q.get("files")) S.files = q.get("files"); if (q.get("wifi") === "off") { S.wifi = false; } if (q.get("auto") === "0") S.auto = false; if (q.get("lang")) S.lang = q.get("lang");
   if (q.get("net") !== null) S.net = NETS[+q.get("net")]; if (q.get("pw")) S.pw = q.get("pw");
   if (g) { const [id, sel] = g.split(","); stack = [{ id, sel: +sel || 0, pct: +q.get("pct") || undefined }];
     const m = q.get("modal"); if (m === "usb" || m === "card") say(m === "usb" ? "Connect over USB" : "Copy to the card", { top: m });

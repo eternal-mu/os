@@ -11,6 +11,7 @@ export const STATES = {
   "files-none": ["files&files=none", "System files: none"], "files-3ds": ["files,3&files=3ds", "System files: 3DS found"], "files-all": ["files,3&files=all", "System files: all found"],
   "files-usb": ["files&files=none&modal=usb", "How: USB"], "files-card": ["files&files=none&modal=card", "How: card"],
   "setup": ["setup&files=3ds", "Setting up"], "done": ["done&files=3ds", "Done"], "done-light": ["done&files=all&theme=light", "Done, light"],
+  "files-nostorage": ["files&files=none&storage=off", "Files step, card storage not mounted"], "missing-nostorage": ["missing&files=none&storage=off", "Missing screen, card storage not mounted"],
   "missing": ["missing&files=none", "Missing-files screen (any later boot)"], "missing-light": ["missing&files=none&theme=light", "Missing-files screen, light"],
 };
 if (import.meta.url === `file://${process.argv[1]}`) {

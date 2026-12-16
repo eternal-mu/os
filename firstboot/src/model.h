@@ -12,7 +12,7 @@ namespace Fb {
 
 struct Net { std::string ssid, security; int signal = 0; };
 struct FileItem { std::string id, mode, label; bool required = false, found = false; };
-struct Files { bool ready = false; std::vector<FileItem> items; };
+struct Files { bool ready = false, storage = true; std::vector<FileItem> items; };  // storage: the card's ETERNALOS volume is mounted
 struct Lang { int id = 0; std::string name, english; };
 struct Zone { std::string zone, city, label; };
 struct InstallState { bool running = false; int pct = 0; std::string label, state, error; };  // state: "" | done | failed
@@ -103,6 +103,7 @@ public:
     // ---- the view ----
     View view() const { return build(); }
 
+    static std::vector<std::string> howtoFor(int which) { return howto(which); }  ///< the two how-to pages (for tests)
 private:
     struct Frame { std::string id; int sel = 0; };
     struct Modal { bool open = false, cancel = false; int top = 0; std::string text; std::function<void()> ok; } modal_;
@@ -188,6 +189,7 @@ private:
         else if (id == "files" && i == 2) files_ = b_.files();
         else if (id == "files" && i == 3) {
             files_ = b_.files();
+            if (!files_.storage) { say("The card storage isn't ready.\nPower off, check the card,\nthen start again."); return; }
             if (!files_.ready) { say("The 3DS system files aren't here yet.\nAdd them, then check again.\n\nDS and DSi files are optional."); return; }
             const std::string err = b_.complete(lang_, zone_);
             if (!err.empty()) { say("Couldn't save your choices.\n(" + err + ")"); return; }
@@ -248,16 +250,18 @@ private:
         else if (id == "wifipw") { v.icon = "lock"; v.title = "Password"; v.body = "Enter the password for"; v.body2 = net_.ssid; v.aside = net_.security + " · signal " + std::to_string(net_.signal) + "%"; v.keyboard = true; v.fieldEmpty = pw_.empty(); v.field = pw_.empty() ? "Password" : std::string(std::min<size_t>(pw_.size(), 20), '*'); v.tabs = {{'l', "Cancel", 'B'}}; }
         else if (id == "tz" && autoZone_) { v.icon = "clock"; v.title = "Time Zone"; v.body = "Detected from your network"; v.body2 = cityFor(zone_); v.aside = labelFor(zone_); v.tabs = {{'l', "Back", 'B'}}; }
         else if (id == "tz" || id == "tzlist") { v.icon = id == "tz" ? "clock" : "pin"; v.title = id == "tz" ? "Time Zone" : "Choose Time Zone"; const Zone& z = zones_[std::min<size_t>(f.sel, zones_.size() - 1)]; v.body = id == "tz" ? "No network time zone here. Pick the zone you are in." : z.city; v.body2 = z.city + " · " + z.label; v.aside = "Current: " + cityFor(zone_); v.tabs = id == "tz" ? std::vector<Tab>{{'l', "Back", 'B'}, {'r', "Next", 'X'}} : std::vector<Tab>{{'l', "Back", 'B'}}; }
-        else if (id == "files") { v.top = View::Files; v.icon = "load"; v.title = "Your System Files"; v.label = "Add your files"; v.rows = rows(); v.tabs = {{'l', "Back", 'B'}}; }
+        else if (id == "files") { v.top = View::Files; v.icon = "load"; v.title = "Your System Files"; v.label = "Add your files"; v.rows = rows(); v.tabs = {{'l', "Back", 'B'}}; if (!files_.storage) noStorage(v); }
         else if (id == "setup") { v.icon = "clock"; v.title = "Setting Up"; v.body = "Preparing your system files…"; v.body2 = "This takes a few minutes the first time.\nKeep the system on."; v.label = label_.empty() ? "Installing 3DS system files" : label_; v.pct = pct_; }
         else if (id == "done") { v.top = View::Hero; v.title = "You're all set"; v.body = files_.ready || installed_ ? "3DS is ready · add DS or DSi files any time in Settings" : "Ready"; }
-        else if (id == "missing") { v.top = View::Warn; v.title = "System files missing"; v.body = "The HOME Menu data isn't on the card.\nIt may have been removed or the card was swapped."; }
+        else if (id == "missing") { v.top = View::Warn; v.title = "System files missing"; v.body = "The HOME Menu data isn't on the card.\nIt may have been removed or the card was swapped."; if (!files_.storage) noStorage(v); }
         if (modal_.open) {
             v.msg = modal_.top ? "Press OK to go back." : modal_.text; v.btns.clear(); v.tabs = modal_.cancel ? std::vector<Tab>{{'l', "Cancel", 'B'}, {'r', "OK", 'A'}} : std::vector<Tab>{{'r', "OK", 'A'}};
             if (modal_.top) { v.top = View::How; v.icon = modal_.top == 1 ? "usb" : "card"; v.title = modal_.text; v.how = howto(modal_.top); }
         }
         return v;
     }
+    /// The ETERNALOS volume isn't mounted (new card not grown yet, or unformatted): say so instead of listing files that can't be there.
+    static void noStorage(View& v) { v.top = View::Warn; v.rows.clear(); v.title = "Card storage not ready"; v.body = "The ETERNALOS storage on the card can't be used yet.\nA new card finishes preparing on its first start.\nIf this stays, check or re-flash the card."; }
     std::vector<Row> rows() const {
         std::vector<Row> r; std::string last;
         for (auto& it : files_.items) {
@@ -268,7 +272,7 @@ private:
     }
     static std::vector<std::string> howto(int which) {
         if (which == 1) return {"Connect over USB", "1. Plug the system into a computer.", "2. In Chrome or Edge open eternal.mu/os/connect", "3. Pick your system files folder.", "Files copy straight onto the card. Nothing leaves your computer."};
-        return {"Copy to the card", "1. Power off and take out the card.", "2. On a computer open the eternalos/system folder on it.", "3. Copy your files in, put the card back and power on.", "3DS: sysdata, firmware · DS: ds · DSi: dsi"};
+        return {"Copy to the card", "1. Power off and take out the card.", "2. On a computer open the ETERNALOS drive, then the system folder.", "3. Copy your files into 3ds, ds or dsi, put the card back and power on.", "3DS: system/3ds · DS: system/ds · DSi: system/dsi"};
     }
 };
 

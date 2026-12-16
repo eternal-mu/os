@@ -29,7 +29,7 @@ def blob(path, size):
 
 
 def put_3ds(root):
-    keys(root + "/sysdata/aes_keys.txt"); cia(root + "/firmware/a.cia"); cia(root + "/firmware/b.cia")
+    keys(root + "/3ds/sysdata/aes_keys.txt"); cia(root + "/3ds/firmware/a.cia"); cia(root + "/3ds/firmware/b.cia")
 
 
 def put_ds(root):
@@ -74,22 +74,22 @@ class Scan(T):
         self.assertTrue(r["modes"]["3ds"]["required"] and not r["modes"]["ds"]["required"])
 
     def test_one_part_is_not_enough(self):
-        keys(self.root + "/sysdata/aes_keys.txt")
+        keys(self.root + "/3ds/sysdata/aes_keys.txt")
         self.assertFalse(fb.scan([self.root])["ready"])
-        os.remove(self.root + "/sysdata/aes_keys.txt"); cia(self.root + "/firmware/a.cia")
+        os.remove(self.root + "/3ds/sysdata/aes_keys.txt"); cia(self.root + "/3ds/firmware/a.cia")
         self.assertFalse(fb.scan([self.root])["ready"])
 
     def test_bad_key_file_and_bad_or_cut_off_packages_do_not_count(self):
         put_3ds(self.root)
-        open(self.root + "/sysdata/aes_keys.txt", "w").write("hello\nworld\n")
+        open(self.root + "/3ds/sysdata/aes_keys.txt", "w").write("hello\nworld\n")
         self.assertFalse(self.found(fb.scan([self.root]))["3ds.keys"])
-        keys(self.root + "/sysdata/aes_keys.txt")
-        for f in os.listdir(self.root + "/firmware"):
-            os.remove(self.root + "/firmware/" + f)
-        cia(self.root + "/firmware/bad.cia", header=0x1234)
-        cia(self.root + "/firmware/short.cia", size=100)
+        keys(self.root + "/3ds/sysdata/aes_keys.txt")
+        for f in os.listdir(self.root + "/3ds/firmware"):
+            os.remove(self.root + "/3ds/firmware/" + f)
+        cia(self.root + "/3ds/firmware/bad.cia", header=0x1234)
+        cia(self.root + "/3ds/firmware/short.cia", size=100)
         self.assertFalse(self.found(fb.scan([self.root]))["3ds.home"])
-        cia(self.root + "/firmware/good.CIA")
+        cia(self.root + "/3ds/firmware/good.CIA")
         self.assertTrue(self.found(fb.scan([self.root]))["3ds.home"])
 
     def test_ds_and_dsi_need_every_part_at_a_plausible_size(self):
@@ -104,14 +104,14 @@ class Scan(T):
 
     def test_symlinks_are_ignored(self):
         outside = self.tmp + "/outside"; keys(outside + "/aes_keys.txt"); cia(outside + "/x.cia")
-        os.makedirs(self.root + "/sysdata"); os.makedirs(self.root + "/firmware")
-        os.symlink(outside + "/aes_keys.txt", self.root + "/sysdata/aes_keys.txt")
-        os.symlink(outside + "/x.cia", self.root + "/firmware/x.cia")
+        os.makedirs(self.root + "/3ds/sysdata"); os.makedirs(self.root + "/3ds/firmware")
+        os.symlink(outside + "/aes_keys.txt", self.root + "/3ds/sysdata/aes_keys.txt")
+        os.symlink(outside + "/x.cia", self.root + "/3ds/firmware/x.cia")
         self.assertFalse(fb.scan([self.root])["ready"])
 
     def test_roots_are_merged(self):
         a, b = self.tmp + "/a", self.tmp + "/b"
-        keys(a + "/sysdata/aes_keys.txt"); cia(b + "/firmware/x.cia")
+        keys(a + "/3ds/sysdata/aes_keys.txt"); cia(b + "/3ds/firmware/x.cia")
         self.assertTrue(fb.scan([a, b])["ready"])
 
 
@@ -140,6 +140,43 @@ class Home(T):
         self.assertIsNone(fb.home_app(self.tmp + "/none")); self.assertIsNone(fb.home_app(None))
         os.makedirs(self.tmp + "/n/0/title/00040030/00008F02/content"); open(self.tmp + "/n/0/title/00040030/00008F02/content/a.app", "w").close()
         self.assertIsNotNone(fb.home_app(self.tmp + "/n"))
+
+
+class Storage(T):
+    """The card's exFAT volume (/storage/eternalos): its folder tree is the contract with the Connect site (docs/firstboot.md)."""
+    def test_ok_needs_an_existing_writable_dir_and_optionally_a_mount(self):
+        self.assertTrue(fb.storage_ok(self.tmp, False))
+        self.assertFalse(fb.storage_ok(self.tmp + "/nope", False)); self.assertFalse(fb.storage_ok(None, False)); self.assertFalse(fb.storage_ok(__file__, False))
+        self.assertFalse(fb.storage_ok(self.tmp, True))  # a plain directory is not the grown games partition
+
+    def test_ensure_tree_creates_the_user_folders_and_is_idempotent(self):
+        st = self.tmp + "/st"; os.makedirs(st)
+        self.assertTrue(fb.ensure_tree(st, False)); self.assertTrue(fb.ensure_tree(st, False))
+        for d in ("system/3ds", "system/ds", "system/dsi", "games/3ds", "games/ds", "games/dsi", "saves", "updates", "screenshots", "reports"):
+            self.assertTrue(os.path.isdir(st + "/" + d), d)
+
+    def test_ensure_tree_never_creates_the_storage_dir_itself(self):
+        # an unmounted volume would otherwise be filled on the system partition
+        self.assertFalse(fb.ensure_tree(self.tmp + "/gone", False)); self.assertFalse(os.path.exists(self.tmp + "/gone"))
+        os.makedirs(self.tmp + "/plain"); self.assertFalse(fb.ensure_tree(self.tmp + "/plain", True)); self.assertEqual(os.listdir(self.tmp + "/plain"), [])
+
+    def test_ensure_tree_leaves_the_users_files_alone(self):
+        st = self.tmp + "/st"; blob(st + "/system/3ds/keep.bin", 10)
+        fb.ensure_tree(st, False); self.assertTrue(os.path.isfile(st + "/system/3ds/keep.bin"))
+
+    def test_status_and_files_report_storage_and_prepare_builds_the_tree(self):
+        st = self.tmp + "/st"; os.makedirs(st)
+        f = fb.FirstBoot(self.tmp + "/fb.json", None, roots=[st + "/system"], nand=self.tmp + "/nand", storage=st, need_mount=False)
+        self.assertTrue(f.status()["storage"]); self.assertTrue(f.files()["storage"])
+        f.prepare(); self.assertTrue(os.path.isdir(st + "/system/3ds"))
+        put_3ds(st + "/system"); self.assertTrue(f.files()["ready"])
+        g = fb.FirstBoot(self.tmp + "/fb2.json", None, roots=[self.tmp + "/gone/system"], nand=self.tmp + "/nand", storage=self.tmp + "/gone", need_mount=True)
+        self.assertFalse(g.status()["storage"]); self.assertFalse(g.files()["storage"]); self.assertFalse(g.prepare())
+
+    def test_config_carries_the_storage_path(self):
+        json.dump({"storage": {"path": self.tmp, "need_mount": False}}, open(self.tmp + "/c.json", "w"))
+        f, _ = fb.default(config=self.tmp + "/c.json")
+        self.assertEqual(f.roots, [self.tmp + "/system"]); self.assertTrue(f.status()["storage"])
 
 
 class State(T):
@@ -245,8 +282,8 @@ class Install(T):
 
     def test_copies_trees_decrypts_then_installs_with_progress(self):
         put_3ds(self.root)
-        os.makedirs(self.root + "/nand/data"); open(self.root + "/nand/data/f", "w").write("n")
-        os.makedirs(self.root + "/sdmc"); open(self.root + "/sdmc/g", "w").write("s")
+        os.makedirs(self.root + "/3ds/nand/data"); open(self.root + "/3ds/nand/data/f", "w").write("n")
+        os.makedirs(self.root + "/3ds/sdmc"); open(self.root + "/3ds/sdmc/g", "w").write("s")
         seen = []
         r = fb.install([self.root], self.dest, run=self.run_ok, tools="/t", progress=lambda p, label: seen.append(p))
         self.assertEqual(r["state"], "done")
@@ -256,7 +293,7 @@ class Install(T):
         self.assertEqual(kinds, ["decrypt", "decrypt", "install"])
         self.assertEqual(seen, sorted(seen)); self.assertEqual(seen[-1], 100)
         # the user's own source files are never modified or removed
-        self.assertTrue(os.path.exists(self.root + "/firmware/a.cia"))
+        self.assertTrue(os.path.exists(self.root + "/3ds/firmware/a.cia"))
 
     def test_a_failing_step_stops_and_reports(self):
         put_3ds(self.root)
@@ -273,7 +310,7 @@ class Install(T):
         put_3ds(self.root)
         fb.install([self.root], self.dest, run=self.run_ok, tools="/t")
         self.assertFalse(os.path.exists(self.dest + "/.firstboot-tmp"))
-        self.assertTrue(os.path.exists(self.root + "/firmware"))
+        self.assertTrue(os.path.exists(self.root + "/3ds/firmware"))
 
 
 class Health(unittest.TestCase):

@@ -8,7 +8,7 @@ static int fails = 0, checks = 0;
 
 struct Fake : Backend {
     std::vector<Net> nets{{"HomeNet", "wpa2", 88}, {"CafeGuest", "open", 61}, {"Far", "wpa2", 20}, {"A", "wpa2", 10}, {"B", "wpa2", 9}};
-    bool ready = false, wifiOn = true, isInstalled = false, powered = false, enabledCalled = false; std::string detect = "America/Chicago", connectErr, password, completedLang, completedZone, completeErr;
+    bool ready = false, storage = true, wifiOn = true, isInstalled = false, powered = false, enabledCalled = false; std::string detect = "America/Chicago", connectErr, password, completedLang, completedZone, completeErr;
     InstallState inst; int startCalls = 0;
     std::vector<Lang> languages() override { std::vector<Lang> l; const char* n[] = {"English", "Français", "Deutsch", "Español", "Italiano", "Nederlands", "Português"}; for (int i = 0; i < 7; ++i) l.push_back({i, n[i], n[i]}); return l; }
     std::vector<Zone> zones() override { return {{"America/Chicago", "Chicago", "UTC-6 · Central Time"}, {"Europe/Paris", "Paris", "UTC+1 · Central Europe"}}; }
@@ -17,7 +17,7 @@ struct Fake : Backend {
     std::vector<Net> scan() override { return wifiOn ? nets : std::vector<Net>{}; }
     std::string connect(const Net&, const std::string& pw) override { password = pw; return connectErr; }
     std::string detectZone() override { return detect; }
-    Files files() override { Files f; f.ready = ready; f.items = {{"3ds.home", "3ds", "HOME Menu data", true, ready}, {"3ds.keys", "3ds", "Console keys", true, ready}, {"ds.files", "ds", "DS BIOS and firmware", false, false}}; return f; }
+    Files files() override { Files f; f.ready = ready; f.storage = storage; f.items = {{"3ds.home", "3ds", "HOME Menu data", true, ready}, {"3ds.keys", "3ds", "Console keys", true, ready}, {"ds.files", "ds", "DS BIOS and firmware", false, false}}; return f; }
     bool installed() override { return isInstalled; }
     bool startInstall() override { ++startCalls; return true; }
     InstallState install() override { return inst; }
@@ -103,6 +103,15 @@ int main() {
     { // every screen of the wizard produces a view with a title and at least one tab or button (no blank screen)
         Fake f; f.ready = true; Wizard w(f, Mode::Wizard);
         for (const char* id : {"welcome", "language", "wifi", "tz", "files"}) { auto v = w.view(); CHECK(!v.title.empty()); CHECK(!v.btns.empty()); w.key(Key::A); if (w.screen() == "welcome") w.key(Key::A); (void)id; w.key(Key::X); }
+    }
+    { // the card's ETERNALOS volume isn't mounted: a clear warning on the files step and the missing screen, never a file list; Continue explains
+        Fake f; f.storage = false; Wizard w(f, Mode::Missing);
+        CHECK(w.view().top == View::Warn); CHECK(w.view().title == "Card storage not ready"); CHECK(w.view().rows.empty());
+        Fake g; g.storage = false; g.ready = true; Wizard x(g, Mode::Wizard); x.key(Key::A); x.key(Key::X); x.key(Key::X); x.key(Key::X); CHECK(x.screen() == "files");
+        CHECK(x.view().title == "Card storage not ready");
+        x.key(Key::Down); x.key(Key::Down); x.key(Key::Down); x.key(Key::A); CHECK(x.modalOpen()); CHECK(g.completedLang.empty());
+        Fake h; Wizard y(h, Mode::Missing); CHECK(y.view().title == "System files missing");   // mounted: the normal screen
+        auto how = Wizard::howtoFor(2); CHECK(how.size() == 5); CHECK(how[2].find("ETERNALOS") != std::string::npos); CHECK(how[4].find("system/3ds") != std::string::npos);
     }
     std::printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

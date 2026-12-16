@@ -8,7 +8,7 @@ User files live in a folder tree ("roots", default /data/eternalos/system, the c
   sysdata/aes_keys.txt  firmware/*.cia  [nand/ sdmc/]        3DS mode (required)
   ds/bios7.bin bios9.bin firmware.bin                         DS mode (optional)
   dsi/bios7.bin bios9.bin firmware.bin nand.bin               DSi mode (optional)
-CLI (for the session script): `firstboot.py phase|home-app|install`."""
+CLI (for the session script): `firstboot.py phase|home-app|prepare|install`."""
 import json
 import os
 import re
@@ -20,7 +20,8 @@ import threading
 import time
 
 STATE_SCHEMA = 1
-DEFAULT_ROOTS = ["/data/eternalos/system", "/data/private"]
+STORAGE = "/storage/eternalos"  # the exFAT games partition (label ETERNALOS): the folders below are the contract with the Connect site
+DEFAULT_ROOTS = [STORAGE + "/system"]  # <root>/3ds, <root>/ds, <root>/dsi
 DEFAULT_NAND = "/home/kiosk/.local/share/azahar-emu/nand"
 DEFAULT_DEST = "/home/kiosk/.local/share/azahar-emu"
 DEFAULT_STATE = "/var/lib/eternalos/firstboot.json"
@@ -41,6 +42,7 @@ ZONES = [{"zone": z, "city": c, "label": l} for z, c, l in [
     ("Asia/Tokyo", "Tokyo", "UTC+9 · Japan"), ("Asia/Seoul", "Seoul", "UTC+9 · Korea"), ("Australia/Sydney", "Sydney", "UTC+10 · Eastern Australia"),
     ("Pacific/Auckland", "Auckland", "UTC+12 · New Zealand")]]
 
+TREE = ["system/3ds", "system/ds", "system/dsi", "games/3ds", "games/ds", "games/dsi", "saves", "updates", "screenshots", "reports"]
 ZONE_URLS = ["https://ipapi.co/timezone", "https://worldtimeapi.org/api/ip"]
 _ZONE_RE = re.compile(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,2}$")
 _KEY_LINE = re.compile(r"^[A-Za-z0-9_\-]+\s*=\s*[0-9A-Fa-f]{16,}\s*$")
@@ -50,6 +52,27 @@ MIB = 1024 * 1024
 ITEMS = [("3ds.home", "3ds", "HOME Menu data", True), ("3ds.keys", "3ds", "Console keys", True), ("ds.files", "ds", "DS BIOS and firmware", False),
          ("dsi.files", "dsi", "DSi BIOS and firmware", False), ("dsi.nand", "dsi", "DSi NAND image", False)]
 MODES = {"3ds": ["3ds.home", "3ds.keys"], "ds": ["ds.files"], "dsi": ["dsi.files", "dsi.nand"]}
+
+
+# ---- the card volume ----
+def storage_ok(path, need_mount=True):
+    """The user-facing volume is usable: an existing, writable directory that (by default) is a mount point. A new card whose
+    games partition is not grown or formatted yet is not: nothing may be written to the system partition in its place."""
+    if not isinstance(path, str) or not path or not os.path.isdir(path):
+        return False
+    return os.access(path, os.W_OK) and (not need_mount or os.path.ismount(path))
+
+
+def ensure_tree(path, need_mount=True):
+    """Create the user folders (TREE) on the volume if missing. Never creates the volume's own directory; True when the tree is there."""
+    if not storage_ok(path, need_mount):
+        return False
+    try:
+        for d in TREE:
+            os.makedirs(os.path.join(path, d), exist_ok=True)
+    except OSError:
+        return False
+    return True
 
 
 # ---- the files check ----
@@ -77,11 +100,11 @@ def valid_cias(roots):
     """Package files in firmware/: a regular file whose header word is 0x2020 and that is not cut off."""
     out = []
     for r in roots:
-        d = os.path.join(r, "firmware") if isinstance(r, str) and r else None
+        d = os.path.join(r, "3ds", "firmware") if isinstance(r, str) and r else None
         if not d or os.path.islink(d) or not os.path.isdir(d):
             continue
         for n in sorted(os.listdir(d)):
-            p = _plain(r, "firmware/" + n)
+            p = _plain(r, "3ds/firmware/" + n)
             if p and n.lower().endswith(".cia") and os.path.getsize(p) >= 64 * 1024:
                 try:
                     with open(p, "rb") as f:
@@ -93,7 +116,7 @@ def valid_cias(roots):
 
 
 def _keys_ok(root):
-    p = _plain(root, "sysdata/aes_keys.txt")
+    p = _plain(root, "3ds/sysdata/aes_keys.txt")
     if p is None or not 64 <= os.path.getsize(p) <= 256 * 1024:
         return False
     try:
@@ -211,7 +234,7 @@ def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3")
     P(2, "Copying")
     for r in roots:
         for d in ("sysdata", "nand", "sdmc"):
-            s = os.path.join(r, d)
+            s = os.path.join(r, "3ds", d)
             if os.path.isdir(s) and not os.path.islink(s):
                 _walk_copy(s, os.path.join(dest, d))
     keys, nand = os.path.join(dest, "sysdata", "aes_keys.txt"), os.path.join(dest, "nand")
@@ -240,8 +263,9 @@ def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3")
 
 # ---- state ----
 class FirstBoot:
-    def __init__(self, state_path, store=None, roots=None, nand=DEFAULT_NAND, on_zone=None):
+    def __init__(self, state_path, store=None, roots=None, nand=DEFAULT_NAND, on_zone=None, storage=STORAGE, need_mount=True):
         self.path, self.store, self.roots, self.nand, self.on_zone = state_path, store, list(roots or DEFAULT_ROOTS), nand, on_zone
+        self.storage, self.need_mount = storage, need_mount
         self.progress, self.result = None, None  # install(): {"pct","label"} while running, then its result, for firstboot.status
         self._lock = threading.Lock()
 
@@ -262,8 +286,19 @@ class FirstBoot:
             json.dump(d, f)
         os.replace(tmp, self.path)
 
+    def storage_ready(self):
+        return storage_ok(self.storage, self.need_mount)
+
+    def prepare(self):
+        """First boot: make the card folders the user copies into (a card reader, or Connect)."""
+        return ensure_tree(self.storage, self.need_mount)
+
     def files(self):
-        return scan(self.roots)
+        r = scan(self.roots)
+        r["storage"] = self.storage_ready()
+        if r["storage"]:
+            self.prepare()  # the card folders exist whenever the volume does (a card grown after first power-on gets them too)
+        return r
 
     def detect(self):
         return detect_zone()
@@ -272,7 +307,7 @@ class FirstBoot:
         d, sc = self._load(), self.files()
         app = home_app(self.nand)
         return {"phase": phase(bool(d.get("done")), app is not None, sc["ready"]), "done": bool(d.get("done")), "installed": app is not None,
-                "home_app": app, "ready": sc["ready"], "language_pending": d.get("language_pending") is not None, "progress": self.progress, "install": self.result}
+                "home_app": app, "ready": sc["ready"], "storage": sc["storage"], "language_pending": d.get("language_pending") is not None, "progress": self.progress, "install": self.result}
 
     def complete(self, language=None, zone=None):
         lang = None
@@ -366,7 +401,10 @@ def load_config(path="/etc/eternalos/firstboot.json"):
 
 def default(store=None, on_zone=None, config="/etc/eternalos/firstboot.json"):
     c = load_config(config)
-    return FirstBoot(c.get("state", DEFAULT_STATE), store, c.get("roots") or DEFAULT_ROOTS, c.get("nand", DEFAULT_NAND), on_zone), c
+    st = c.get("storage") if isinstance(c.get("storage"), dict) else {}
+    path = st.get("path", STORAGE)
+    return FirstBoot(c.get("state", DEFAULT_STATE), store, c.get("roots") or [path + "/system"], c.get("nand", DEFAULT_NAND), on_zone,
+                     storage=path, need_mount=bool(st.get("need_mount", True))), c
 
 
 def main(argv):
@@ -374,6 +412,8 @@ def main(argv):
     cmd = argv[1] if len(argv) > 1 else "phase"
     if cmd == "phase":
         print(fb.status()["phase"])
+    elif cmd == "prepare":
+        return 0 if fb.prepare() else 1
     elif cmd == "home-app":
         print(fb.status()["home_app"] or "")
     elif cmd == "install":
@@ -381,7 +421,7 @@ def main(argv):
         print(r["state"] + (" " + r["error"] if r.get("error") else ""))
         return 0 if r["state"] == "done" else 1
     else:
-        print("usage: firstboot.py phase|home-app|install", file=sys.stderr)
+        print("usage: firstboot.py phase|home-app|prepare|install", file=sys.stderr)
         return 2
     return 0
 

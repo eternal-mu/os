@@ -297,6 +297,7 @@ def main():
     threading.Thread(target=audio.loop, daemon=True).start()
     threading.Thread(target=sup.loop, daemon=True).start()
     fbk, _ = firstboot_mod.default(store=store)
+    fbk.prepare()  # the card's user folders (system/3ds ..., games/..., updates/) when the ETERNALOS volume is mounted
     bridge = Bridge(wifi, scan_every=6, firstboot=fbk, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
                                  mixer=mixer, store=store, audio=audio, dev=dev, adb=adb,
                                  profile=prof, report=report,

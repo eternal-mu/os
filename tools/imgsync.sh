@@ -1,11 +1,11 @@
 #!/bin/bash
 # Layer the hookups onto the already-primed image IN PLACE (a fresh build.sh would lose the hand-primed HOME state).
-#   imgsync.sh [--pkgs] [--azahar BIN] [--ewdbd BIN]    --pkgs: apt-install runtime packages once (needs host network); BIN: replace /opt/azahar/usr/bin/azahar
+#   imgsync.sh [--pkgs] [--azahar BIN] [--ewdbd BIN] [--firstboot BIN]    --pkgs: apt-install runtime packages once (needs host network); BIN: replace /opt/azahar/usr/bin/azahar
 # Always: copies stage/overlay, sysbridge/, usbbridge/, tests/guest/ into the image. Backup of the pre-hookups image: out/eternalos.base.img.
 set -euo pipefail
 R=${R:-/mnt/build/eternalos}; HERE=$(cd "$(dirname "$0")/.." && pwd); IMG=$R/out/eternalos.img; MNT=$R/mnt
-PKGS=0; AZ=; EW=
-while [ $# -gt 0 ]; do case $1 in --pkgs) PKGS=1;; --azahar) AZ=$2; shift;; --ewdbd) EW=$2; shift;; esac; shift; done
+PKGS=0; AZ=; EW=; FBIN=
+while [ $# -gt 0 ]; do case $1 in --pkgs) PKGS=1;; --azahar) AZ=$2; shift;; --ewdbd) EW=$2; shift;; --firstboot) FBIN=$2; shift;; esac; shift; done
 mkdir -p $MNT
 LOOP=$(sudo losetup -fP --show $IMG)
 cleanup() { for d in dev proc sys; do mountpoint -q $MNT/$d && sudo umount $MNT/$d || true; done  # never -l, never recursive on host paths
@@ -15,7 +15,7 @@ sudo mount ${LOOP}p2 $MNT
 if [ $PKGS = 1 ]; then
   for d in dev proc sys; do sudo mount --bind /$d $MNT/$d; sudo mount --make-rslave $MNT/$d; done
   sudo rm -f $MNT/etc/resolv.conf; sudo cp -L /etc/resolv.conf $MNT/etc/resolv.conf
-  sudo chroot $MNT bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y --no-install-recommends python3 network-manager wpasupplicant iw rfkill hostapd dnsmasq-base dropbear-bin >/dev/null && apt-get clean && find /var/lib/apt/lists -mindepth 1 -delete'
+  sudo chroot $MNT bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y --no-install-recommends python3 network-manager wpasupplicant iw rfkill hostapd dnsmasq-base dropbear-bin python3-cryptography alsa-utils >/dev/null && apt-get clean && find /var/lib/apt/lists -mindepth 1 -delete'
   sudo chroot $MNT bash -c 'systemctl enable NetworkManager.service; systemctl mask ModemManager.service NetworkManager-wait-online.service hostapd.service'
   sudo bash -c ": > $MNT/etc/resolv.conf"
 fi
@@ -31,6 +31,9 @@ sudo find $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos
 sudo cp -a $HERE/sysbridge/. $MNT/opt/eternalos/sysbridge/ && sudo cp -a $HERE/tests/guest/. $MNT/opt/eternalos/tests/ && sudo cp -a $HERE/ota/. $MNT/opt/eternalos/ota/ && sudo cp -a $HERE/usbbridge/. $MNT/opt/eternalos/usbbridge/
 sudo chmod +x $MNT/opt/eternalos/sysbridge/sysbridge.py; sudo chmod +x $MNT/opt/eternalos/tests/*.sh 2>/dev/null || true
 sudo chroot $MNT systemctl enable sysbridge.service eternalos-usbd.service >/dev/null 2>&1 || true
+# the install step of first boot (docs/firstboot.md) runs the CIA tools on the user's own files
+sudo mkdir -p $MNT/opt/eternalos/tools && sudo install -m755 $HERE/tools/decrypt_cia.py $HERE/tools/install_cias.py $MNT/opt/eternalos/tools/
+[ -z "$FBIN" ] || sudo install -m755 "$FBIN" $MNT/opt/azahar/usr/bin/eternalos-firstboot   # firstboot/build.sh builds it
 [ -z "$AZ" ] || { sudo install -m755 "$AZ" $MNT/opt/azahar/usr/bin/azahar; }
 [ -z "$EW" ] || sudo $HERE/third_party/ewdb/install.sh $MNT "$EW"   # third_party/ewdb/build.sh OUT arm64|amd64 builds it
 sync; echo imgsync done; df -h $MNT | tail -1

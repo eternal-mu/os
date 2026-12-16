@@ -64,7 +64,7 @@ public:
     }
     std::string detectZone() override { return res(call("firstboot.detect_zone", {}, 15000))["zone"].toString().toStdString(); }
     Files files() override {
-        Files f; auto r = res(call("firstboot.files")); f.ready = r["ready"].toBool();
+        Files f; auto r = res(call("firstboot.files")); f.ready = r["ready"].toBool(); f.storage = r["storage"].toBool(true);
         for (auto v : r["items"].toArray()) { auto i = v.toObject(); f.items.push_back({i["id"].toString().toStdString(), i["mode"].toString().toStdString(), i["label"].toString().toStdString(), i["required"].toBool(), i["found"].toBool()}); }
         return f;
     }
