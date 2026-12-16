@@ -12,6 +12,7 @@
 --test-key signs with the PUBLIC test key (ota/testkey.py): only for tests. A real key file must live outside this repo;
 the tool refuses a --key / keygen path inside it."""
 import argparse
+import json
 import os
 import sys
 import time
@@ -37,6 +38,7 @@ def main():
     b.add_argument("--out", required=True); b.add_argument("--channel", default="stable", choices=["stable", "beta"])
     b.add_argument("--version", required=True); b.add_argument("--build", type=int, required=True)
     b.add_argument("--min-build", type=int, default=0); b.add_argument("--notes", default="")
+    b.add_argument("--components", metavar="FILE", help="JSON {name: {version, url, size, sha256}} signed into the manifest (hbmenu: the line tests/homebrew/verify-hbmenu.sh prints after a PASS)")
     b.add_argument("--system", required=True); b.add_argument("--boot", action="append", default=[], metavar="DEV=FILE[:KIND[:REV]]")
     k = b.add_mutually_exclusive_group(required=True)
     k.add_argument("--test-key", action="store_true"); k.add_argument("--key", help="file holding the 32-byte seed as 64 hex digits")
@@ -82,8 +84,9 @@ def main():
     seed = TEST_SEED if a.test_key else bytes.fromhex(open(outside_repo(a.key)).read().strip())
     try:
         m = release.build_release(a.out, a.channel, a.version, a.build, a.system, boots, seed, a.min_build, a.notes,
-                                  time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-    except (OtaError, OSError) as e:
+                                  time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                  components=json.load(open(a.components)) if a.components else None)
+    except (OtaError, OSError, ValueError) as e:
         sys.exit(f"error: {e}")
     print(f"wrote {a.out}/{a.channel}/manifest.json  version {m['version']} build {m['build']}  boot: {', '.join(m['boot'])}")
 

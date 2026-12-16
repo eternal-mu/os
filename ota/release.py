@@ -33,7 +33,7 @@ def _blob(src, out_dir, ext, url_prefix=None):
     return {"url": (url_prefix + rel) if url_prefix else rel, "size": os.path.getsize(src), "sha256": sha}
 
 
-def build_release(out, channel, version, build, system, boots, seed=TEST_SEED, min_build=0, notes="", released="", url_prefix=None):
+def build_release(out, channel, version, build, system, boots, seed=TEST_SEED, min_build=0, notes="", released="", url_prefix=None, components=None):
     """boots: {device: (path, kind, rev)}. Writes <out>/<channel>/{manifest.json,manifest.json.sig,blobs/}; returns the manifest.
     url_prefix: blob urls become url_prefix + 'blobs/<sha256>.<ext>' (absolute, e.g. a release host) instead of relative paths."""
     d = os.path.join(out, channel)
@@ -46,6 +46,8 @@ def build_release(out, channel, version, build, system, boots, seed=TEST_SEED, m
         if os.path.getsize(path) == 0:
             raise OtaError("empty_image", path)
         m["boot"][dev] = dict(_blob(path, d, "boot", url_prefix), kind=kind, rev=rev)
+    if components:
+        m["components"] = components  # {name: {version, url, size, sha256}}: side files such as the Homebrew Launcher (tests/homebrew/verify-hbmenu.sh prints the entry)
     raw = json.dumps(m, indent=1, sort_keys=True).encode()
     with open(os.path.join(d, "manifest.json"), "wb") as f:
         f.write(raw)
