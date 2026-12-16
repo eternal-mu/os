@@ -61,7 +61,8 @@ use the same route later.
   the hook looks. The NAND edits run as `melonDS --eternalos-dsi-nand <list|import|remove>` (melonDS' own NAND code, in our
   build). Re-running is idempotent. Codes outside `ZD??`, a missing or empty NAND, and the user's own NAND are refused
   before anything is written (`tests/unit/test_dsi_import.py`, 13 tests). The applet's code is `ZDSA`.
-- **Proof (headless, Mac, 2026-12-16; screenshots private):** (a) EternalOS Settings tile -> the applet runs: pass;
+- **Proof (headless, Mac, 2026-12-16; screenshots private):** (a) EternalOS Settings tile -> the applet runs: pass, on screen
+  0.8-1.7 s after START (screenshots every 0.5 s: black at 0.8 s, applet at 1.7 s);
   (c) a non-EternalOS unsigned title on the same NAND, hook armed -> stock error: pass; (d) `EternalOS.DsiLaunchHook=false` ->
   the Settings tile gets the stock error again: pass. (b) a homebrew test game as a tile: not run. `tests/guest/mkhomebrew.py`
   writes a DS-mode `.nds` (512-byte header, no DSi header or banner), and a Menu tile needs a DSi-mode one.
