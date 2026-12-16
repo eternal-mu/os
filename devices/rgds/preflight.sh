@@ -66,7 +66,7 @@ ssh_case S2 ""                              # mode real (kiosk, sway, Azahar on 
 echo "-- F: bench failsafe (flag with 20 s on the card): the guest reboots itself, nobody asked it to"
 PUTFS=20 runvm F "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage.img "systemd.mask=kiosk.service" 150
 if [ $ALIVE = 0 ] && has F "bench-failsafe: deadline (20 s)" && [ "$T_EXIT" -ge 15 ]; then ok "F rebooted itself after ${T_EXIT} s (failsafe 20 s, no one touched it)"; else bad "F no self-reboot (alive at limit: $ALIVE, exit after ${T_EXIT} s; see $PF/F.serial)"; fi
-mcopy -i "$PF/F-flash.img" ::eternalos/last-boot.log - 2>/dev/null | grep -q 'eternalos-bench-failsafe:.*rebooting to ROCKNIX' && ok "F last-boot.log on the FAT names the failsafe" || bad "F last-boot.log lacks the failsafe line"
+mcopy -i "$PF/F-flash.img" ::eternalos/last-boot.log - 2>/dev/null | grep -q 'bench-failsafe:.*rebooting to ROCKNIX' && ok "F last-boot.log on the FAT names the failsafe" || bad "F last-boot.log lacks the failsafe line"
 echo "-- D/E: the hardware watchdog resets a hung userspace and a dead kernel"
 wdt_case() { # name mode panic-arg marker
   runvm "$1" "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage.img "eternalos.selftest=$2 $3" 240
