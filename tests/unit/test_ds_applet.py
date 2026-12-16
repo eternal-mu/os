@@ -107,14 +107,14 @@ class Report(unittest.TestCase):
 class DsPages(unittest.TestCase):
     def test_pages_cover_section_2_and_use_real_keys_and_commands(self):
         ids = [p["id"] for p in schema.DS_PAGES]
-        self.assertEqual(ids, ["display", "audio", "controls", "updates", "report", "developer", "about"])   # Switch System is native UI
+        self.assertEqual(ids, ["display", "audio", "controls", "achievements", "updates", "report", "developer", "about"])   # Switch System is native UI
         for p in schema.DS_PAGES:
             for r in p["rows"]:
                 if r["kind"] == "setting":
                     self.assertIn(r["key"], schema.KEYS)
         keys = [r["key"] for p in schema.DS_PAGES for r in p["rows"] if r["kind"] == "setting"]
         for k in ("screen.top.mode", "screen.bottom.mode", "gfx.resolution", "gfx.filter", "ui.appearance", "audio.interp", "audio.mic.input",
-                  "overlay.enabled", "overlay.hotkey", "ff.key", "ff.speed", "dev.ssh.usb", "dev.ssh.wifi", "dev.adb.usb"):
+                  "overlay.enabled", "overlay.hotkey", "ra.enabled", "ra.hardcore", "ff.key", "ff.speed", "dev.ssh.usb", "dev.ssh.wifi", "dev.adb.usb"):
             self.assertIn(k, keys)
 
     def test_generated_ds_table_is_current(self):

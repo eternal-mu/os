@@ -12,3 +12,4 @@ _Static_assert(offsetof(eternalos_mailbox, req_seq) == 20 && offsetof(eternalos_
 C
 echo "guest header: ok"
 python3 -m unittest discover -s "$H/tests/melonds" 2>&1 | tail -3
+bash "$H/tests/melonds/run-ra.sh" | tail -2

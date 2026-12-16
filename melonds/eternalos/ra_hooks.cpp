@@ -272,13 +272,20 @@ struct RaHooks::Impl {
         next_pub = now + 0.5;
         const Ra::Status s = c->GetStatus();
         const char* st[] = {"signed_out", "pending", "signed_in", "failed"};
+        std::string text = !s.enabled ? "Achievements are off" : s.login == Ra::Status::Login::SignedOut ? "Not signed in"
+                           : s.login == Ra::Status::Login::Pending ? "Signing in..." : s.login == Ra::Status::Login::Failed ? "Sign-in failed: " + s.error : s.user;
+        if (s.enabled && s.login == Ra::Status::Login::SignedIn) {
+            if (s.game_known) text += ", " + std::to_string(s.unlocked) + "/" + std::to_string(s.achievements) + " achievements";
+            text += s.hardcore_active ? ", hardcore" : s.hardcore_wanted ? ", softcore (" + (s.softcore_reason.empty() ? std::string("no points game") : s.softcore_reason) + ")" : "";
+            if (s.offline) text += ", offline";
+        }
         std::string j = std::string("{\"enabled\":") + (s.enabled ? "true" : "false") + ",\"state\":\"" + st[static_cast<int>(s.login)] + "\",\"user\":\"" + Esc(s.user) +
                         "\",\"error\":\"" + Esc(s.error) + "\",\"hardcore_wanted\":" + (s.hardcore_wanted ? "true" : "false") +
                         ",\"hardcore\":" + (s.hardcore_active ? "true" : "false") + ",\"softcore_reason\":\"" + Esc(s.softcore_reason) +
                         "\",\"offline\":" + (s.offline ? "true" : "false") + ",\"game\":\"" + Esc(s.game_title) + "\",\"game_known\":" + (s.game_known ? "true" : "false") +
                         ",\"achievements\":" + std::to_string(s.achievements) + ",\"unlocked\":" + std::to_string(s.unlocked) +
                         ",\"points\":" + std::to_string(s.points) + ",\"points_unlocked\":" + std::to_string(s.points_unlocked) +
-                        ",\"frames\":" + std::to_string(c->Frames()) + ",\"toasts\":" + std::to_string(toasts_shown.load()) + "}";
+                        ",\"frames\":" + std::to_string(c->Frames()) + ",\"toasts\":" + std::to_string(toasts_shown.load()) + ",\"text\":\"" + Esc(text) + "\"}";
         std::scoped_lock l{m};
         json = std::move(j), summary = c->Summary();
     }

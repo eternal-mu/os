@@ -44,6 +44,7 @@ echo "ra status: $(st)"
 [ -n "${DEBUG_STATUS:-}" ] && cat "$W/ra.log"
 check "frame hook ran (frames > 60)" '[ "$(field frames)" -gt 60 ] 2>/dev/null'
 check "signed in from the stored token" '[ "$(field user)" = "Tester" ]'
+check "status text for the applet names the account and progress" '[ "$(field text | grep -c "Tester, 1/1 achievements")" = 1 ]'
 check "game identified (known game, 1 achievement)" '[ "$(field game_known)" = "True" ] && [ "$(field achievements)" = "1" ]'
 check "achievement unlocked from guest RAM" '[ "$(field unlocked)" = "1" ]'
 check "unlock posted once, softcore (h=0)" '[ "$(grep -c awardachievement "$W/ra.log")" = "1" ] && grep awardachievement "$W/ra.log" | grep -q "\"h\": \"0\""'

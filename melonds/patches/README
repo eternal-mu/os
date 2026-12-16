@@ -4,4 +4,6 @@ src/frontend/qt_sdl/eternalos/ first (plus Azahar's portable overlay headers fro
 pin rebases by fixing a few lines.
   0001-eternalos-hooks-wiring  EmuInstance owns a EternalOS::Hooks, EmuThread::run ticks it each pass; two small public accessors (key mask, state path)
   0002-eternalos-build         qt_sdl/CMakeLists.txt: the new sources, the include dir, Qt::Svg
+  0003-eternalos-retroachievements  four hardcore gates (state load, undo load, cheats, slow-mo, frame step) and one reset call into EternalOS::Hooks; CMake: rcheevos
+                          static lib (fetched by melonds/fetch-rcheevos.sh, not committed) + the two RA sources
 Design, wire formats and the test: docs/melonds-patch.md.
