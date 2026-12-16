@@ -64,11 +64,31 @@ use the same route later.
 - **Proof (headless, Mac, 2026-12-16; screenshots private):** (a) EternalOS Settings tile -> the applet runs: pass, on screen
   0.8-1.7 s after START (screenshots every 0.5 s: black at 0.8 s, applet at 1.7 s);
   (c) a non-EternalOS unsigned title on the same NAND, hook armed -> stock error: pass; (d) `EternalOS.DsiLaunchHook=false` ->
-  the Settings tile gets the stock error again: pass. (b) a homebrew test game as a tile: not run. `tests/guest/mkhomebrew.py`
-  writes a DS-mode `.nds` (512-byte header, no DSi header or banner), and a Menu tile needs a DSi-mode one.
-- **Limits:** the tile opens the applet, and the applet's Close goes back to the Menu by relaunching melonDS on the NAND, as
-  for direct boot. `eternalos-mode` still points melonDS at `system/dsi/nand.bin`; switching DSi mode to the working copy (and
-  running `dsi-import add` for the applet on first use) is the follow-up in `modes/`. If a Menu version read another
+  the Settings tile gets the stock error again: pass. (b) a homebrew test game as a tile: not run. `tests/guest/mkhomebrew.py` now has a `dsi`
+  option (unit code 3, 4 KiB header, banner), which a Menu tile needs; the run is what is left.
+- **Working copy in DSi mode (built 2026-12-16, `eternalos-dsi-workcopy`):** `eternalos-mode dsi` (and every switch into DSi, HOME,
+  Close) points melonDS's `DSi.NANDPath` at `/storage/eternalos/state/dsi/nand.bin`, never at `system/dsi/nand.bin`
+  (`modes/common/workcopy.py`, `modes.json` `dsi.workcopy` and `dsi.tiles`). It runs after the old system stops and before the config is
+  written (`Controller.prepare`):
+  - missing or empty user NAND: refused before anything is written, DSi stays off (`homes.status` still decides on `system/dsi/nand.bin`);
+  - first start: copy the user's NAND to the working copy, then `dsi-import add` for each tile whose `.nds` is installed: the Settings
+    applet (`ZDSA`) and the Games cart (`ZDGC`, the DSi build's tile; skipped when the image has no cart);
+  - later starts: nothing runs. `state/dsi/eternalos-import.json` records the SHA-1 of each imported `.nds` and the user NAND's size and
+    mtime at copy time. A tile whose `.nds` changed (an OTA) is imported again alone; an importer failure is logged and retried at the next
+    start, and the copy is still used;
+  - the user's NAND changed since the copy (replaced from Connect): the copy is made again and the old one kept once as `nand.bin.prev`
+    (what melonDS saved inside it, such as DSiWare saves, is in the `.prev` only). The check compares the recorded size and mtime, not the
+    copy's mtime against the file's, because the RG DS has no RTC and its clock can be behind a file made on a PC. With no record yet
+    (a copy made by `dsi-import` by hand), a copy older than the user's file by mtime counts as stale;
+  - the user's NAND is only read (unit tests hash it and compare its mtime before and after each case: `modes/tests/test_workcopy.py`).
+- **Limits:** the tile opens the applet, and the applet's Close goes back to the Menu by relaunching melonDS on the working copy, as
+  for direct boot. Not run on a device: the whole path above is unit-tested with a fake importer; the copy-then-import chain with the
+  real melonDS NAND code is the Mac headless run of section 1 (cases a, c, d) done by hand before this change, not re-run with `eternalos-mode`
+  driving it. The image installs `tools/dsi_import.py` to `/opt/eternalos/tools/` (`image/build-system.sh`), unbuilt. The copy is 240 MB on
+  the card (a second one while `.prev` exists). Case (b), a homebrew test title as a tile (`tests/guest/mkhomebrew.py out.nds dsi`):
+  the title is built and unit-tested to be accepted by the importer, but the headless Menu run was not done (no melonDS build with
+  patch 0004 on the Mac that built this: its build outputs had been cleared, and the Docker rebuild plus the screenshot driver were outside the time limit).
+  If a Menu version read another
   title's TMD during a launch, the tile would get the stock error. Not tested: whether System Settings' Data
   Management, when it shows this one title, reads its TMD and `.app` header with no other title's TMD. If it does, that
   view would boot the applet. Title count: the 16 DSiWare titles on this NAND plus our two are all listed. No limit was
