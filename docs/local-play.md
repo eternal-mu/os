@@ -48,7 +48,7 @@ Nintendo file is involved anywhere. Online services (WFC, Pretendo) are `docs/on
 |---|---|---|
 | **Discovery** of other EternalOS devices on the Wi-Fi: who is nearby, which system, which emulator port | new `sysbridge/localplay.py` (one UDP beacon service) | nothing from the emulators; works for DS and 3DS. Built (section 3) |
 | **Session state machine** (idle / hosting / joining / active), refusal when Wi-Fi is off or the system has no local play | same module | built (section 3) |
-| **Settings row** "Local wireless" (advanced page, off by default), per DS and 3DS pages | `sysbridge/schema.py` (`localplay.enabled`), applets regenerate from it | built |
+| **Settings row** "Local wireless" + "Nearby" (the Developer page, the advanced one, off by default), in the DS/DSi and 3DS applets | `sysbridge/schema.py` (`localplay.enabled`), pages regenerated | built |
 | **melonDS hookup**: `lan host\|join\|leave\|status` on the control line, calling `LAN::StartHost/StartClient/EndSession` + `setMPInterface` on the emulation thread | new patch `melonds/patches/0006-eternalos-lan.patch` + `eternalos/` | not built: needs an emulator build and a two-instance run (1 work step, the build wrapper) |
 | **Azahar hookup**: sysbridge-HLE command `room.host` / `room.join` / `room.leave` calling `Network::GetRoom()->Create(...)` / `GetRoomMember()->Join(...)` | `azahar/patches/0001-sysbridge-hle.patch` follow-up | not built (1 work step) |
 | **Overlay**: "Nearby" rows (who, join/leave) | `modes/common/overlay.py` + both overlays' row filters | after the hookups |
@@ -64,13 +64,15 @@ Order (survey result): **DS + 3DS local play first, StreetPass after.** StreetPa
   not the MAC), `name` (the user nickname, <=10 chars), `sys` (`ds`/`dsi`/`3ds`), `emu` (`melonds`/`azahar`), `port` (the emulator's own port), `slots`, `free`. No game name, no title id,
   nothing that identifies a person beyond the nickname the user chose. Datagrams over 512 bytes, bad JSON, wrong magic or version, own `id`, and a different `emu` are dropped.
 - **Nearby table**: entries expire after 6 s without a beacon; capped at 32 entries.
-- **State machine**: `off` -> `idle` -> `hosting` | `joining` -> `active` -> `idle`, plus `refused:<reason>`. Refusals (tests first): setting off, Wi-Fi off or not linked, system without local play
-  (`hb`, `twilight` can run it only through the DS pages' own melonDS, so they follow `ds`), already in a session, joining a host of another system.
+- **State machine**: `off` (setting off) / `idle` / `hosting` / `joining` / `active`. Refusals are results `{ok:false,error}` that start nothing: `disabled`, `wifi_off` (Wi-Fi off or not linked), `unsupported_system`
+  (`hb` has no local play; `twilight` plays as `ds`), `not_wired` (no emulator hookup yet), `busy`, `not_found` (host's beacons stopped), `different_system` (DS/DSi meet each other, never a 3DS),
+  `full`, `start_failed`. The setting going off or the Wi-Fi link dropping ends a session (`ended: disabled|wifi_lost`). Commands: `localplay.status|nearby|host|join|leave` (`docs/sysbridge-api.md`).
+- **Service**: `localplay.Service` opens the UDP socket only while the setting is on, sends a `who` probe when idle (every 10 s) so hosts answer at once, and runs from `sysbridge.main()`.
 - The emulator hookup is a callback pair `(start, stop)` the sysbridge wires to the control line / HLE command; here a fake. That seam is the next slice.
 
 ## 4. Proof
 
-- **Transport**: `tests/unit/test_localplay.py::LoopbackTest` runs two `LocalPlay` instances over real UDP sockets on 127.0.0.1 (two ports standing in for two devices) and shows B listing A
+- **Transport**: `tests/unit/test_localplay.py::Loopback` runs two `LocalPlay` instances over real UDP sockets on 127.0.0.1 (two ports standing in for two devices) and shows B listing A
   within one beacon interval and dropping it after expiry. This proves discovery and the state machine only.
 - **Not proven**: an actual DS or 3DS session. No homebrew test ROM exists in the repo that exercises local wireless (`tests/guest/mkhomebrew.py` builds stubs for the mailbox and boot, not
   Wi-Fi), and the spec forbids commercial games. The two-instance run needs (a) the melonDS control-line patch, (b) a libnds homebrew that opens a local wireless session
@@ -83,7 +85,6 @@ Order (survey result): **DS + 3DS local play first, StreetPass after.** StreetPa
 2. libnds local-wireless homebrew (host + client, prints a counter over the session) and a libctru UDS one, built from our own source (1 run each).
 3. Azahar room host/join HLE command (1 run).
 4. Overlay "Nearby" rows and the firewall rule (1 run).
-5. Wire `sysbridge/localplay.py` into `sysbridge.py` `handle` (`localplay.*` commands) and run it from the unit (done here as a module with tests; the dispatch lines are in the same commit).
 
 ## 6. Risks
 - melonDS LAN is lockstep: Wi-Fi jitter shows as stutter on both sides; `MP.RecvTimeout` may need raising per device.
