@@ -85,7 +85,22 @@ def make_bridge(profile, ota_path="/etc/eternalos/ota.json"):
         hook = GamesSync(Library(g.get("storage") or os.path.dirname(os.path.realpath(roots["games"]["path"])),
                                  g.get("azahar") or "/home/kiosk/.local/share/azahar-emu"), lambda m: print("eternalos-usbd: " + m, flush=True))
     saves = saves_from_profile(profile, lambda: device_info(profile, ota_path)["os_version"])
-    return Bridge(FileService(roots, checks=GAME_CHECKS, on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK, saves=saves)
+    return Bridge(FileService(roots, checks=GAME_CHECKS, on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK, saves=saves,
+                  homes_fn=homes_from_profile(roots))
+
+
+def homes_from_profile(roots):
+    """HOMES: {ready, homes:[...]} from the `system` root (the same scan sysbridge's homes.status runs); None without that root."""
+    if "system" not in roots:
+        return None
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sysbridge"))
+    import firstboot  # noqa: E402
+    path = roots["system"]["path"]
+
+    def fn():
+        r = firstboot.scan([path])
+        return {"ready": r["ready"], "homes": r["homes"]}
+    return fn
 
 
 def serve(read, write, bridge, lock, stop):

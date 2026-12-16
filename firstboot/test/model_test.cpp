@@ -45,7 +45,7 @@ int main() {
         w.key(Key::Down); w.key(Key::Down); w.key(Key::Down); CHECK(w.view().focus == 3); CHECK(w.view().btns[3].dim);
         w.key(Key::A); CHECK(w.modalOpen()); CHECK(f.completedLang.empty()); w.key(Key::A); CHECK(!w.modalOpen());
         f.ready = true; w.tick(); CHECK(!w.view().btns[3].dim);         // live: found without leaving the screen
-        auto rows = w.view().rows; CHECK(rows.size() == 5); CHECK(rows[0].header && rows[0].text == "3DS" && rows[0].status == "needed"); CHECK(rows[1].state == 0 && rows[4].state == 2);
+        auto rows = w.view().rows; CHECK(rows.size() == 5); CHECK(rows[0].header && rows[0].text == "3DS" && rows[0].status == ""); CHECK(rows[1].state == 0 && rows[4].state == 2 && rows[4].status == "Not added (optional)");
         w.key(Key::A);
         CHECK(f.completedLang == "Français" && f.completedZone == "Europe/Paris"); CHECK(w.screen() == "setup"); CHECK(f.startCalls == 1);
         f.inst = {true, 40, "Preparing 1 of 2", "", ""}; w.tick(); CHECK(w.view().pct == 40); CHECK(w.screen() == "setup");

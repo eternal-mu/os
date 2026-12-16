@@ -89,7 +89,33 @@ static int others(const UI *u, const char **out)
     for (i = 0; i < 3; i++) if (strcmp(all[i], u->dsi ? "dsi" : "ds") != 0) out[n++] = all[i];
     return n;
 }
+static const char *others_at(const UI *u, int i) { const char *o[3]; others(u, o); return o[i]; }
+static int home_idx(const char *m) { return strcmp(m, "3ds") == 0 ? 0 : strcmp(m, "ds") == 0 ? 1 : 2; }
+static int home_is_on(const UI *u, const char *m) { return u->home_on[home_idx(m)]; }
+/* "Needs DS files. Add them from EternalOS Connect." */
+static void home_needs(const char *m, char *out, size_t cap)
+{
+    snprintf(out, cap, "Needs %s files. Add them from EternalOS Connect.", strcmp(m, "3ds") == 0 ? "3DS" : strcmp(m, "ds") == 0 ? "DS" : "DSi");
+}
 static const char *mode_label(const char *m) { return strcmp(m, "3ds") == 0 ? "3DS" : strcmp(m, "ds") == 0 ? "DS" : "DSi"; }
+
+/* homes.status: {"ready":..,"homes":[{"id":"3ds",..,"enabled":true,..},..]}. A reply that can't be read leaves every home on (the switch still refuses). */
+static void refresh_homes(UI *u)
+{
+    static const char *const id[3] = {"3ds", "ds", "dsi"};
+    char r[1024], key[16];
+    int i;
+    for (i = 0; i < 3; i++) u->home_on[i] = 1;
+    if (!call(u, "homes.status", NULL, NULL, r, sizeof r)) return;
+    for (i = 0; i < 3; i++) {
+        const char *p, *e;
+        snprintf(key, sizeof key, "\"id\":\"%s\"", id[i]);
+        p = strstr(r, key);
+        if (!p) continue;
+        e = strstr(p, "\"enabled\":");
+        if (e) u->home_on[i] = strncmp(e + 10, "true", 4) == 0;
+    }
+}
 
 static int nrows(const UI *u, const UiFrame *f)
 {
@@ -117,6 +143,7 @@ static void open_page(UI *u, int page)
     memset(f, 0, sizeof *f);
     f->page = page, f->row = -1;
     if (page >= 0) sbm_open_page(&u->model, page);
+    if (page == PG_SWITCH) refresh_homes(u);
 }
 
 static void open_choice(UI *u, int row)
@@ -225,6 +252,7 @@ static void press_a(UI *u, int i)
         const char *o[3];
         char t[80];
         others(u, o);
+        if (!home_is_on(u, o[f->sel])) { char n[64]; home_needs(o[f->sel], n, sizeof n); ui_modal(u, n, 0, 0, M_INFO, 0); return; }
         snprintf(t, sizeof t, "Switch to %s?\nSave your game first.", mode_label(o[f->sel]));
         ui_modal(u, t, 0, 1, M_SWITCH, f->sel);
         return;
@@ -438,6 +466,7 @@ void ui_draw_top(const UI *u, uint16_t *fb)
         if (u->modal.on && u->modal.top) body = u->modal.text;
         else if (u->modal.on) body = title;
         else if (kind == FR_HOME) body = home_items[f->sel].desc;
+        else if (f->page == PG_SWITCH && !home_is_on(u, others_at(u, f->sel))) { static char need[64]; home_needs(others_at(u, f->sel), need, sizeof need); body = need; }
         else if (f->page == PG_SWITCH) body = "Restart as another system. Save your game first:\nan open game closes without saving.";
         else if (kind == FR_CHOICE) body = sb_help[f->page][f->row];
         else body = sb_help[f->page][f->sel];
@@ -506,6 +535,7 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
         others(u, o);
         snprintf(tmp, sizeof tmp, "Switch to %s", mode_label(o[c->i]));
         label = tmp;
+        dim = !home_is_on(u, o[c->i]);
         icon = dsi ? NULL : "swap";
         goto row;
     }

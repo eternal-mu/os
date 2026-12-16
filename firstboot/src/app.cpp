@@ -66,6 +66,8 @@ public:
     Files files() override {
         Files f; auto r = res(call("firstboot.files")); f.ready = r["ready"].toBool(); f.storage = r["storage"].toBool(true);
         for (auto v : r["items"].toArray()) { auto i = v.toObject(); f.items.push_back({i["id"].toString().toStdString(), i["mode"].toString().toStdString(), i["label"].toString().toStdString(), i["required"].toBool(), i["found"].toBool()}); }
+        f.three = r["modes"].toObject()["3ds"].toObject()["ok"].toBool(true);
+        for (auto v : r["homes"].toArray()) { auto h = v.toObject(); if (!h["enabled"].toBool(true)) f.off.push_back(h["label"].toString().toStdString()); }
         return f;
     }
     bool installed() override { return res(call("firstboot.status"))["installed"].toBool(); }
