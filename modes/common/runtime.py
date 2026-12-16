@@ -166,7 +166,9 @@ class Real(modelib.Controller):
 
     def set_mode(self, mode):
         os.makedirs(f"{self.storage}/eternalos", exist_ok=True)
-        with open(f"{self.storage}/eternalos/mode", "w") as f: f.write(mode + "\n")
+        f = f"{self.storage}/eternalos/mode"; tmp = f + ".tmp"           # replace, never rewrite in place: root (sysbridge) and the session user both switch
+        with open(tmp, "w") as fh: fh.write(mode + "\n")
+        self._own(tmp); os.replace(tmp, f)
         write_run_mode(mode)
         sbclient.call("settings.set", key="session.mode", value=mode)   # best effort: the stored last-used system
 
