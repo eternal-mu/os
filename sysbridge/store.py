@@ -2,16 +2,13 @@
 writes through the sysbridge socket; nothing else owns these values."""
 import json
 import os
+import sys
 import threading
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from schema import KEYS, META  # noqa: E402  (the key table lives in schema.py)
+
 SCHEMA = 1
-# key -> (type, lo, hi, default)   ranges inclusive; types: int | bool | str
-KEYS = {
-    "display.brightness": (int, 1, 100, 100),
-    "audio.volume": (int, 0, 100, 50),
-    "audio.mute": (bool, None, None, False),
-    "time.zone": (str, None, None, "UTC"),
-}
 
 
 def migrate(doc):
@@ -45,7 +42,8 @@ class Store:
             return isinstance(v, bool)
         if t is int:
             return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
-        return isinstance(v, str) and 0 < len(v) < 64
+        ch = META.get(key, {}).get("choices")
+        return isinstance(v, str) and 0 < len(v) < 64 and (ch is None or v in ch)
 
     def get(self, key):
         if key not in KEYS:

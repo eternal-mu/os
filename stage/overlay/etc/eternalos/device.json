@@ -2,6 +2,7 @@
   "profile": 1,
   "name": "qemu-vm",
   "screens": [{"id": "main", "w": 1280, "h": 800, "note": "one window; Azahar draws both 3DS screens"}],
+  "reserved_keys": ["f12"],
   "inputs": {"keyboard": "virtio", "pointer": "virtio-tablet (absolute)"},
   "battery": {"path": "/sys/class/power_supply/test_battery"},
   "backlight": {"path": null, "note": "no backlight in the VM: sysbridge keeps the value and applies nothing"},

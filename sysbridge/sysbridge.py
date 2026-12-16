@@ -17,6 +17,8 @@ from backends import FakeWifi, NMWifi, WifiError  # noqa: E402
 from hw import PowerCtl, Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
+import extras  # noqa: E402
+from schema import ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
 
 API = 1  # socket protocol version; bump only on breaking changes. Additive commands/fields do not bump it.
 
@@ -25,10 +27,13 @@ class Bridge:
     """Dispatches commands. wifi.scan answers from a cache refreshed in the background (a live nmcli rescan takes seconds
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
-    def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None):
+    def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
+                 ra=None, report=None, release=None):
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
+        self.ra, self.release = ra or extras.RA(), release or {}
+        self.report = report or {"dir": "/var/lib/eternalos/reports", "files": [], "units": []}
         self.clock, self.store, self.profile = clock or Clock(), store or Store(), profile or {"profile": 1, "name": "none"}
         self.ota = ota  # ota.OtaApi or None (docs/ota.md)
         self._apply_all()
@@ -47,6 +52,45 @@ class Bridge:
             self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
         elif key == "time.zone":
             self.clock.set_zone(v)
+
+    def reserved_keys(self):
+        return list(self.profile.get("reserved_keys") or [])
+
+    def schema(self):
+        """The settings table for clients (the settings app's page model is generated from the same source, schema.py)."""
+        keys = []
+        for k in sorted(_K):
+            t, lo, hi, d = _K[k]
+            m = META.get(k, {})
+            e = {"key": k, "type": {int: "int", bool: "bool", str: "str"}[t], "default": d, "label": m.get("label", k),
+                 "page": m.get("page"), "quick": bool(m.get("quick"))}
+            if t is int:
+                e["min"], e["max"] = lo, hi
+            ch = m.get("choices") or (["default"] + self.reserved_keys() if m.get("choices_from") else None)
+            if ch:
+                e["choices"] = ch
+            if m.get("help"):
+                e["help"] = m["help"]
+            keys.append(e)
+        return {"version": 1, "keys": keys, "pages": PAGES, "actions": ACTIONS, "choice_labels": CHOICE_LABELS}
+
+    def ra_cmd(self, cmd, req):
+        if cmd == "ra.status":
+            return {**self.ra.status(), "hardcore": self.store.get("ra.hardcore")}
+        if cmd == "ra.login":
+            return self.ra.login(req["user"], req["password"])
+        if cmd == "ra.logout":
+            return self.ra.logout()
+        raise ValueError("unknown_cmd")
+
+    def collect_report(self):
+        r, ex = self.report, {}
+        for u in r["units"]:
+            ex["journal-%s.txt" % u] = extras.journal(u)
+        ex["settings.json"] = json.dumps({k: v for k, v in self.store.values.items()}, indent=1)
+        ex["device-profile.json"] = json.dumps(self.profile, indent=1)
+        ex["version.json"] = json.dumps(self.release)
+        return extras.collect_report(r["dir"], r["files"], extra=ex)
 
     def _scan_loop(self, every):
         while True:
@@ -76,7 +120,21 @@ class Bridge:
                 return {"values": dict(self.store.values)}
             if cmd == "settings.get":
                 return {"value": self.store.get(req["key"])}
+            if cmd == "settings.schema":
+                return self.schema()
+            if cmd.startswith("ra."):
+                return self.ra_cmd(cmd, req)
+            if cmd == "report.collect":
+                return self.collect_report()
+            if cmd == "about.get":
+                return {"version": self.release.get("version", "dev"), "build": self.release.get("build", 0),
+                        "device": self.profile.get("name"), "api": API}
+            if cmd == "about.licences":
+                return {"licences": extras.LICENCES, "text": "\n".join(
+                    "%s - %s%s" % (e["name"], e["licence"], " (" + e["note"] + ")" if e.get("note") else "") for e in extras.LICENCES)}
             if cmd == "settings.set":
+                if req["key"] == "overlay.hotkey" and req["value"] != "default" and req["value"] not in self.reserved_keys():
+                    raise ValueError("bad_value")
                 self.store.set(req["key"], req["value"])
                 self._apply(req["key"], req["value"])
                 return {}
@@ -162,9 +220,14 @@ def main():
     wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi()
     prof = load_profile(a.profile)
     bat, bl = prof.get("battery") or {}, prof.get("backlight") or {}
+    release = extras.read_version(a.ota)
+    home = "/home/kiosk/.local/share/azahar-emu"
+    report = {"dir": os.path.join(os.path.dirname(a.state), "reports"), "units": ["sysbridge", "kiosk"],
+              "files": [(home + "/log/azahar_log.txt", "azahar_log.txt"), (home + "/log/azahar_log.txt.old", "azahar_log.old.txt")]}
     make_server(a.socket, Bridge(wifi, scan_every=6, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
                                  mixer=Mixer((prof.get("audio") or {}).get("backend", "none")), store=Store(a.state),
-                                 profile=prof,
+                                 profile=prof, ra=extras.RA(os.path.join(os.path.dirname(a.state), "ra.json")), report=report,
+                                 release=release,
                                  ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))).serve_forever()
 
 
