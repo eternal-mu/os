@@ -174,3 +174,40 @@ class SwitchHook(unittest.TestCase):
 
 
 if __name__ == "__main__": unittest.main()
+
+
+class FirmwareCopy(unittest.TestCase):
+    """melonDS writes firmware changes (the DS settings screen, the DSi Internet settings) back to its firmware path: DS and DSi run on a copy."""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(); self.s = self.tmp + "/storage"; self.addCleanup(shutil.rmtree, self.tmp)
+        for m in ("ds", "dsi"):
+            os.makedirs(f"{self.s}/eternalos/system/{m}")
+            with open(f"{self.s}/eternalos/system/{m}/firmware.bin", "wb") as f: f.write(m.encode() * 100); f.truncate(262144)
+            os.utime(f"{self.s}/eternalos/system/{m}/firmware.bin", (1000, 1000))
+
+    def test_ds_firmware_is_copied_once_and_the_users_file_stays(self):
+        user = self.s + "/eternalos/system/ds/firmware.bin"; before = (sha(user), os.stat(user).st_mtime_ns)
+        r = workcopy.prepare_firmware("ds", MODES, self.s)
+        work = self.s + "/eternalos/state/ds/firmware.bin"
+        self.assertEqual(r, work); self.assertEqual(sha(work), sha(user))
+        with open(work, "r+b") as f: f.write(b"CHANGED")                # the guest's settings screen wrote it
+        workcopy.prepare_firmware("ds", MODES, self.s)
+        self.assertEqual(open(work, "rb").read(7), b"CHANGED")           # kept: it holds the user's answers
+        self.assertEqual((sha(user), os.stat(user).st_mtime_ns), before)
+
+    def test_a_replaced_user_firmware_is_copied_again(self):
+        workcopy.prepare_firmware("ds", MODES, self.s)
+        user = self.s + "/eternalos/system/ds/firmware.bin"
+        with open(user, "wb") as f: f.write(b"N" * 10); f.truncate(262144)
+        os.utime(user, (5000, 5000))
+        workcopy.prepare_firmware("ds", MODES, self.s)
+        self.assertEqual(open(self.s + "/eternalos/state/ds/firmware.bin", "rb").read(1), b"N")
+
+    def test_dsi_and_twilight_share_one_copy_and_3ds_has_none(self):
+        self.assertEqual(workcopy.prepare_firmware("dsi", MODES, self.s), self.s + "/eternalos/state/dsi/firmware.bin")
+        self.assertEqual(workcopy.prepare_firmware("twilight", MODES, self.s), self.s + "/eternalos/state/dsi/firmware.bin")
+        self.assertIsNone(workcopy.prepare_firmware("3ds", MODES, self.s))
+
+    def test_missing_user_firmware_is_refused(self):
+        os.remove(self.s + "/eternalos/system/ds/firmware.bin")
+        with self.assertRaises(workcopy.WorkcopyError): workcopy.prepare_firmware("ds", MODES, self.s)

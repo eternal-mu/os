@@ -19,6 +19,10 @@ Clients call `hello` first and check `api`.
 | `sleep.deep_now` | | diagnostic: save a state and power off without suspending; `{powering_off}` |
 | `app.poll` / `app.ack` | `session,title_id,boot_file` / `seq,ok,title_id?,boot_file?,state?,error?,dirty?` | emulator side of hybrid sleep: poll returns `{want:{op:save\|load,seq,slot,...}}` when sysbridge needs something; ack answers it |
 | `settings.schema` | | `keys` (`key,type,min?,max?,default,label,page,quick,choices?,help?`), `pages` (the settings app's page model), `actions` (quick-overlay commands), `choice_labels`. Same source as the store (`sysbridge/schema.py`) |
+| `localplay.status` | | local wireless (docs/local-play.md): `state` (off/idle/hosting/joining/active), `text` (one line for the Settings row), `nearby` (`id,name,sys,emu,port,slots,free,addr`), `ended?` (`disabled`/`wifi_lost`) |
+| `localplay.nearby` | | `nearby` only (empty while the `localplay.enabled` setting is off) |
+| `localplay.host` / `localplay.leave` | | `{ok,state}`; refusals are results, not protocol errors: `{ok:false,error}` with `disabled`, `wifi_off`, `unsupported_system`, `busy`, `start_failed`, `not_wired` (no emulator hookup yet) |
+| `localplay.join` | `id` (a nearby host's id) | `{ok,state}` or `{ok:false,error}` (`not_found`, `different_system`, `full`, plus the host refusals); `bad_request` without `id` |
 | `overlay.rows` | | `rows` (the quick overlay's rows in order, built from the schema's `quick` flags and actions: `sysbridge/overlay.py`), `reserved_keys` |
 | `profile.reserved_keys` | | `keys`: `["default", <the profile's reserved keys>]` (choices for `overlay.hotkey`) |
 | `report.collect` | | `path`, `bytes`, `files`: a tar.gz of the sysbridge/kiosk journals, Azahar log, melonDS log (`/storage/eternalos/log/melonds.log`), settings, profile, version. Never NAND, keys or games |
@@ -163,20 +167,23 @@ The "3DS apps" home (`hb`) boots upstream's `boot.3dsx`; the card copy (`<card>/
 
 ## First boot (`firstboot.*`, `sysbridge/firstboot.py`, design in `docs/firstboot.md`)
 `hello` reports `"firstboot": true`. Without `/etc/eternalos/firstboot.json` the defaults apply (`/storage/eternalos`, `need_mount` true).
-`firstboot.status` -> `{phase: wizard|install|missing|home, done, installed, home_app, ready, storage, language_pending, progress, install}` ·
+`firstboot.status` -> `{phase: install|missing|home, done, installed, home_app, ready, storage, language_pending, progress, install}` ·
 `firstboot.files` -> `{ready (at least one home complete), storage, items:[{id, mode, label, required (always false), found}], modes:{id:{ok, missing}}, homes}` (ids `3ds.home 3ds.keys ds.files dsi.files dsi.nand`;
 also creates the card folder tree when the volume is mounted) · `firstboot.options` -> `{languages, zones}` · `firstboot.detect_zone` -> `{zone}`
 (one HTTP request to a public IP service; empty when offline) · `firstboot.complete {language, zone}` (`bad_value`) · `firstboot.language_take`
 -> `{language}` once, then `null` (Azahar, patch 0005) · `firstboot.install` (background; poll `firstboot.status`; `files_missing`) ·
 `firstboot.seed_start` -> `{applied, mode}` (once: saves the card's `system/setup.json` `start_home` to `session.mode`; `eternalos-mode --boot` calls it before it reads the mode) ·
 `firstboot.complete` also sets `user.language` when the wizard language is one the DS/DSi can show (ja en fr de it es) ·
-`firstboot.reset`. Errors: `firstboot_unavailable`, `bad_value`, `files_missing`.
+`firstboot.onboard` -> `{home, state: pending|armed|done|none|null}` · `firstboot.onboard_arm {home}` -> `{onboarding}` (once, the start home only: its work copy marked
+"setup not done"; true while its first-run is under way) · `firstboot.onboard_sync {home}` -> `{synced, language?, zone?}` (reads back what the home's own first-run wrote and
+pushes it to settings, the clock and Wi-Fi slot 1, once; `docs/native-onboarding.md`). `phase` is never `wizard` any more ·
+`firstboot.reset` (also starts onboarding over). Errors: `firstboot_unavailable`, `bad_value`, `files_missing`.
 
 ## Audio routing and microphone (`sysbridge/audio.py`)
 
 | cmd | args | result |
 |---|---|---|
-| `audio.status` | | `jack` (headphones plugged), `output` (`speaker`\|`headphones`), `volume` `{speaker,headphones}`, `mic` `{present,enabled,active,source}`, `seq` |
+| `audio.status` | | `jack` (headphones plugged), `output` (`speaker`\|`headphones`), `volume` `{speaker,headphones}`, `mic` `{present,enabled,active,source,input,mode}`, `seq` |
 | `audio.events` | `since?` (seq) | `seq`, `events`: `[{seq,type: jack\|output\|mic,value}]` (last 64; poll with the last seq) |
 
 - Jack: input switch `SW_HEADPHONE_INSERT` found by `audio.jack.name` / `.path` in the profile, polled every 0.3 s. Plugged → the profile's `audio.route.headphones`
@@ -186,5 +193,7 @@ also creates the card folder tree when the volume is mounted) · `firstboot.opti
 - Mic: `audio.mic` (bool, default true) in the store. `mic.present` comes from the profile (`audio.mic.source` null = no mic); `mic.source` is the capture
   source name for the emulator ("" = system default). `active` = present and enabled. An emulator with `active=false` gives the game silence, not an error.
   The mic is opened by the emulator only when a game starts sampling.
+- `audio.mic.input` (`device`|`blow`|`off`, default `device`): what a game hears. `mic.mode` is the result: `device`, `blow` (steady noise, works with no mic) or `off`; the master `audio.mic` off or a missing mic (for `device`) gives `off`. `mic.input` is the stored choice. `audio.events` emits `mic` with the new mode.
 - 3DS side: Azahar polls `settings.all` / `audio.status`, sets `simulate_headphones_plugged` (DSP `GetHeadphoneStatus`) from `jack`, and picks the
-  null or the real (cubeb) mic input from `mic.active` / `mic.source`.
+  real (cubeb), static noise or null mic input from `mic.mode` / `mic.source` (`docs/input.md`).
+- `motion.status` -> `{available, enabled, port, rotate}`: the profile has an IMU (`motion.iio`), `input.motion` is on, the local DSU UDP port Azahar reads (26760) and the picture rotation. The IMU is served by `sysbridge/motion.py`, not over this socket.

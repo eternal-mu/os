@@ -27,10 +27,12 @@ from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
 from ra import Ra as RaAccount  # noqa: E402
 import extras  # noqa: E402
+import localplay as localplay_mod  # noqa: E402
 import crashes  # noqa: E402
 import crashwatch  # noqa: E402
 import report  # noqa: E402
 import overlay  # noqa: E402
+import motion as motion_mod  # noqa: E402
 import firstboot as firstboot_mod  # noqa: E402
 from schema import MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
 import hbmenu as hbmenu_mod  # noqa: E402
@@ -68,11 +70,12 @@ class Bridge:
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, connect=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
                  mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, themes=None, games=None,
-                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None):
+                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None, localplay=None):
         self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
         self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
         self.licences_dir = licences_dir
+        self.localplay = localplay  # localplay.LocalPlay (built from the store and Wi-Fi below when not given; docs/local-play.md)
         self.ra = ra or RaAccount()  # ra.py: the 3DS applet's RetroAchievements rows (the DS applets' go to melonDS)
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
@@ -89,10 +92,17 @@ class Bridge:
         self.fb = firstboot  # firstboot.FirstBoot or None (docs/firstboot.md)
         if self.fb is not None and self.fb.on_zone is None:
             self.fb.on_zone = lambda z: self._apply("time.zone", z)  # the wizard's zone reaches the system clock like a settings.set would
+        if self.fb is not None:  # native onboarding (docs/native-onboarding.md): the time and the access point the user entered in the home's own setup
+            if getattr(self.fb, "on_clock", None) is None:
+                self.fb.on_clock = lambda epoch: self.clock.set(int(epoch))
+            if getattr(self.fb, "on_wifi", None) is None:
+                self.fb.on_wifi = self._onboard_wifi
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self.connect = connect or Connect(self.store, self.profile)  # no state_dir: in-memory, no systemd (docs/connect-wifi.md)
         self.adb = adb or Adb(self.store, self.profile)  # no state_dir: in-memory, no configfs or systemd (docs/dev.md, adb)
+        if self.localplay is None:
+            self.localplay = localplay_mod.LocalPlay.for_bridge(self.store, self.wifi)   # no emulator hookup yet: host/join answer not_wired
         self.sleeper = sleeper  # sleep.Sleeper or None: without it power.sleep is a plain suspend (docs/sleep.md)
         self.saves = saves  # saves.SavesApi or None (docs/saves.md)
         self.themes = themes  # themes.api.ThemesApi or None (docs/themes.md)
@@ -100,6 +110,13 @@ class Bridge:
         self._apply_all()
         if scan_every:
             threading.Thread(target=self._scan_loop, args=(scan_every,), daemon=True).start()
+
+    def _onboard_wifi(self, ssid, security, passphrase):
+        """The access point the home's own Internet settings saved -> Wi-Fi slot 1, then connect in the background (never blocks the sync)."""
+        if security not in ("open", "wep", "wpa", "wpa2"):
+            return
+        self.wifi.slot_set(1, ssid, security, passphrase)
+        threading.Thread(target=lambda: self.wifi.connect(1), daemon=True).start()
 
     def _apply_all(self):
         """Push stored settings to the hardware at start-up (the store is the source of truth)."""
@@ -112,7 +129,7 @@ class Bridge:
     def _apply(self, key, v):
         if key == "display.brightness":
             self.backlight.set(v)
-        elif key in ("audio.volume", "audio.mute", "audio.mic"):
+        elif key in ("audio.volume", "audio.mute", "audio.mic", "audio.mic.input"):
             self.audio.on_setting(key)
         if key in ("audio.volume", "audio.mute"):
             self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
@@ -149,6 +166,12 @@ class Bridge:
             return {"started": fb.start_install()}
         if cmd == "firstboot.seed_start":
             return fb.seed_start_home()
+        if cmd == "firstboot.onboard":
+            return fb.onboard_status()
+        if cmd == "firstboot.onboard_arm":  # eternalos-mode / eternalos-azahar, before the start home starts
+            return fb.onboard_arm(req.get("home"))
+        if cmd == "firstboot.onboard_sync":  # after the start home stopped (and polled for 3DS and DS): read back what its first-run wrote
+            return fb.onboard_sync(req.get("home"))
         if cmd == "firstboot.reset":
             fb.reset()
             return {}
@@ -339,6 +362,25 @@ class Bridge:
             crashes.note_failure("saves", cmd.split(".", 1)[-1], e.code)  # only damaged / write failures; a missing backup or a busy engine is an answer
             raise WifiError(e.code)
 
+    def _localplay(self, cmd, req):
+        """Local wireless between EternalOS devices (docs/local-play.md). Refusals are results ({"ok": false, "error": code}), not protocol errors."""
+        lp = self.localplay
+        lp.tick()
+        if cmd == "localplay.status":
+            return lp.status()
+        if cmd == "localplay.nearby":
+            return {"nearby": lp.nearby()}
+        if cmd == "localplay.host":
+            return lp.host()
+        if cmd == "localplay.join":
+            hid = req.get("id")
+            if not isinstance(hid, str) or not hid:
+                raise ValueError("bad_request")
+            return lp.join(hid)
+        if cmd == "localplay.leave":
+            return lp.leave()
+        raise ValueError("unknown_cmd")
+
     def _themes(self, cmd, req):
         if self.themes is None:
             raise WifiError("themes_unavailable")
@@ -357,6 +399,8 @@ class Bridge:
                         "settings": sorted(KEYS), "ota": self.ota is not None, "firstboot": self.fb is not None}
             if cmd.startswith("ra."):
                 return self.ra.dispatch(cmd, req)
+            if cmd.startswith("localplay."):
+                return self._localplay(cmd, req)
             if cmd.startswith("ota."):
                 return ota_hook.dispatch(self.ota, cmd, req)
             if cmd.startswith("firstboot."):
@@ -439,6 +483,10 @@ class Bridge:
                 self.store.set(req["key"], req["value"])
                 self._apply(req["key"], req["value"])
                 return {}
+            if cmd == "motion.status":  # whether this device has an IMU, the motion setting, and the local DSU port Azahar reads it from (docs/input.md)
+                m = motion_mod.from_profile(self.profile)
+                return {"available": m is not None, "enabled": m is not None and bool(self.store.get("input.motion")),
+                        "port": motion_mod.DSU_PORT, "rotate": (m or {}).get("rotate", 0)}
             if cmd == "audio.status":  # jack, active output, per-output volume, mic (docs/sysbridge-api.md)
                 return self.audio.status()
             if cmd == "audio.events":
@@ -609,6 +657,13 @@ def main():
               devices_dir=((prof.get("dev") or {}).get("adb") or {}).get("devices_dir", "/opt/eternalos/devices"))
     threading.Thread(target=adb.loop, daemon=True).start()
     threading.Thread(target=audio.loop, daemon=True).start()
+    mo = motion_mod.from_profile(prof)
+    if mo is not None:  # the IMU is read only while Azahar is asking (docs/input.md); a port that is taken just means no motion
+        try:
+            motion_mod.MotionService(motion_mod.IioImu(name=mo["name"], matrix=mo["matrix"]), enabled=lambda: store.get("input.motion"),
+                                     rotate=mo["rotate"]).start()
+        except OSError as e:
+            print("motion: no DSU server:", e, file=sys.stderr)
     threading.Thread(target=sup.loop, daemon=True).start()
     battery, backlight, ota = SysfsBattery(bat.get("path")), SysfsBacklight(bl.get("path")), ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA)
     sleeper = Sleeper(store, battery, PowerCtl(), EmuLink(), Marker(a.resume_marker), backlight=backlight)
@@ -626,11 +681,13 @@ def main():
                     profile=prof, report=report_src,
                     screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),
                     release=release, supervisor=sup, ota=ota,
-                    saves=saves_from_profile(prof, lambda: release_version(a.ota)), themes=themes_from_profile(prof),
-                    games_storage=(prof.get("games") or {}).get("storage") or "/storage/eternalos")
+                    saves=saves_from_profile(prof, lambda: release_version(a.ota)), themes=themes_from_profile(prof))  # games storage: Bridge._games reads profile games.storage
+    if bridge.fb is not None:  # native onboarding: the 3DS/DS home's first-run answers sync while it runs (docs/native-onboarding.md)
+        threading.Thread(target=firstboot_mod.run_onboard_poll, args=(bridge.fb,), daemon=True).start()
     if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back
         health = firstboot_mod.BootHealth(["/run/eternalos/home-frame", "/run/eternalos/firstboot-frame"], lambda: ota_hook.dispatch(bridge.ota, "ota.mark_good", {}), timeout=a.health_timeout)
         threading.Thread(target=firstboot_mod.run_health, args=(health,), daemon=True).start()
+    localplay_mod.Service(bridge.localplay).start()  # beacons and listens only while the "Local wireless" setting is on (docs/local-play.md)
     make_server(a.socket, bridge).serve_forever()
 
 

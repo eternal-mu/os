@@ -65,6 +65,28 @@ def _copy(user, work):
         raise WorkcopyError(f"could not make the DSi NAND working copy: {e}")
 
 
+def prepare_firmware(mode, modes, storage):
+    """DS/DSi/TWiLight: the firmware copy melonDS runs on and writes back to (the guest's settings screen, Internet settings; modes.json "fwcopy").
+    Made from the user's firmware on first use, or again when that file changed (size and mtime recorded, as for the NAND). -> path, or None."""
+    m = modes["modes"].get(mode, {})
+    work = modelib.fwcopy_path(storage, m)
+    if not work: return None
+    user = modelib.file_path(storage, m, "firmware")
+    if not os.path.isfile(user) or os.path.getsize(user) == 0: raise WorkcopyError(f"no firmware at {user}: {mode} stays off")
+    if os.path.realpath(work) == os.path.realpath(user): raise WorkcopyError("the firmware work copy is the user's own file: refusing to run on it")
+    ust = os.stat(user); sig = [ust.st_size, ust.st_mtime_ns]
+    stamp_p = work + ".json"
+    try:
+        with open(stamp_p) as f: old = json.load(f).get("user")
+    except (OSError, ValueError, AttributeError): old = None
+    if not os.path.isfile(work) or old != sig:
+        _copy(user, work)
+        tmp = stamp_p + ".tmp"
+        with open(tmp, "w") as f: json.dump({"user": sig}, f)
+        os.replace(tmp, stamp_p)
+    return work
+
+
 def prepare(mode, modes, storage, run=subprocess_run, log=print):
     """-> {"path": working copy or None, "ran": [codes imported now], "copied": bool}. Raises WorkcopyError (nothing written) when the user's NAND is missing/empty."""
     m = modes["modes"].get(mode, {})

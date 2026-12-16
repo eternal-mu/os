@@ -49,7 +49,8 @@ static const Item menus[][10] = {
         {"Show Password","Reveal this device's SSH password. Keys in /storage/.ssh also work.",5},
         {"New Password","Make a new random password. The old one stops working.",6},
         {"Host Key","Check this fingerprint the first time you connect.",7},
-        {"Connect over Wi-Fi","Manage this device from a browser on the same Wi-Fi, with a password.",8}},
+        {"Local Wireless","Find other EternalOS devices on this Wi-Fi to play DS or 3DS games together. Off by default.",8},
+        {"Connect over Wi-Fi","Manage this device from a browser on the same Wi-Fi, with a password.",9}},
     [ABOUT] = {
         {"System Version","Installed system version.",0},
         {"Device","Device running EternalOS.",1},
@@ -129,7 +130,7 @@ int app_count(const Applet *a)
             if (!a->model.home_cur[0] || !sb_pages[SWITCH].rows[r].val || strcmp(sb_pages[SWITCH].rows[r].val,a->model.home_cur)) n++;
         return n;
     }
-    if (!a->choice) return (int[]){7,6,3,1,4,9,10,8,0,5}[a->page];   /* Developer 9 rows (the last is the Connect link), Connect 5 */
+    if (!a->choice) return (int[]){7,6,3,1,4,10,10,8,0,5}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }

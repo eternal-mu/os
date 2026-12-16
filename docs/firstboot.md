@@ -1,7 +1,8 @@
 # First boot
 
-What a user sees the first time the card boots, and every boot after: a setup wizard (language, Wi-Fi, time zone, system
-files), then HOME. Never a black screen and never a crash: whatever is wrong, the client says what and what to do.
+What a user sees the first time the card boots, and every boot after: the start home's **own** first-run (3DS initial setup, the DS
+firmware's settings screen, the DSi's initial setup; `docs/native-onboarding.md`), then that home. There is no EternalOS setup screen. EternalOS' own
+client shows only the 3DS install progress and the files-missing screen. Never a black screen and never a crash: whatever is wrong, the client says what and what to do.
 Mockups: `mockups/firstboot/` (`node mockups/firstboot/shots.mjs` regenerates `shots/`). Checklist row 2 of `docs/release-rgds.md`.
 
 ## Pieces
@@ -10,10 +11,11 @@ Mockups: `mockups/firstboot/` (`node mockups/firstboot/shots.mjs` regenerates `s
 |---|---|---|
 | Logic | `sysbridge/firstboot.py` | the files check, the phase, the wizard's settings writes, the install of the user's files, boot health. No UI |
 | Commands | `firstboot.*` in sysbridge (`docs/sysbridge-api.md`) | the one interface the client and the settings app use |
-| Wizard model | `firstboot/src/model.h` | pure C++: screens, focus, keys, modals. Headless test `firstboot/test/model_test.cpp` |
+| Onboarding | `modes/common/guestcfg.py`, `FirstBoot.onboard_*` | the homes' own first-runs: mark the start home's work copy, read back and sync the answers (`docs/native-onboarding.md`) |
+| Client model | `firstboot/src/model.h` | pure C++: screens, focus, keys, modals. Headless test `firstboot/test/model_test.cpp`. Its wizard screens are no longer launched |
 | Client | `firstboot/src/app.cpp` | Qt Widgets, one window per panel (or one stacked window), touch, keys and a gamepad (`evdev_pad.h`). Built by `firstboot/build.sh` in the Azahar build environment |
 | Session | `stage/overlay/usr/local/bin/eternalos-azahar` | runs the client before Azahar while the phase is not `home` |
-| Language hand-off | `azahar/patches/0005-firstboot-language.patch` | Azahar takes the wizard's language once at game start |
+| Language hand-off | `azahar/patches/0005-firstboot-language.patch` | Azahar takes a pending language once at start (now: the DS or DSi first-run's, when the card started there) |
 
 ## The card
 
@@ -40,16 +42,21 @@ never a crash or an empty list.
 {"start_home": "ds"}
 ```
 
-`start_home` is a home id: `3ds`, `ds`, `dsi`, `hb` (3DS apps) or `twilight`. Connect's install flow writes it when the user picks a home; the manual
+`"time_zone"` (optional, a tz name such as `"Europe/Paris"`) is the zone the native first-runs cannot ask for; read once, when the start home's
+answers are synced (`docs/native-onboarding.md`). `start_home` is a home id: `3ds`, `ds`, `dsi`, `hb` (3DS apps) or `twilight`. Connect's install flow writes it when the user picks a home; the manual
 install steps tell the user to create or edit it. Absent, unreadable, not a JSON object, over 64 KB, a symlink, or naming a home that is off: ignored, and the
-default stands, **the first enabled home** (3DS, DS, DSi order). Nothing else in the file is read yet (unknown keys are kept for later).
+default stands, **the first enabled home** (3DS, DS, DSi order). Other keys are ignored.
 
 Read once, at the first boot decision: `eternalos-mode --boot` asks sysbridge (`firstboot.seed_start`) before it reads `session.mode`; sysbridge saves the
 value to `session.mode` (the settings apps' System row, one source of truth) and records `start_home_applied` in `firstboot.json`. After that the file is never read
 again (the user's own changes in Settings, files arriving later and a re-edit all leave the choice alone); a key naming a home whose files are not there yet waits
 until that home is on. `firstboot.reset` lets it apply once more. So the first boot goes straight to that home, with no step asked in setup.
 
-### What the first boot shows in each home (VM-less run, 2026-12-16)
+### What the first boot shows in each home
+
+**Since native onboarding (2026-12-16):** the start home's own first-run, in every home (`docs/native-onboarding.md`). The rest of this section is the
+earlier state, kept for its test notes.
+
 
 The setup wizard (Welcome, Language, Wi-Fi, Time zone, Crash Reports) is a 3DS-look Qt client that `eternalos-azahar` runs, so it only appears when the 3DS home
 starts (or no home is ready yet). **A first boot that goes straight to the DS or DSi home does not run it**: the home's own first-run is all there is, and the
@@ -63,12 +70,12 @@ the time zone is `time.zone` (a DS/DSi default of UTC until the wizard or Settin
 
 | Phase | When | Client |
 |---|---|---|
-| `wizard` | the wizard has not been completed | `eternalos-firstboot wizard`: Welcome, Language, Wi-Fi, Time zone, Crash Reports ("Send crash reports automatically?": Yes / Ask each time / Never, focus on Ask each time; writes `reports.auto`, `docs/crash-reports.md`), System files, then Done (or Setting Up) |
-| `install` | done, HOME not installed, the files are there | `eternalos-firstboot install`: Setting Up with progress |
-| `missing` | done, HOME not installed, no files (removed, card swapped) | `eternalos-firstboot missing`: the missing-files screen; it starts the install by itself once the files are back |
+| `install` | HOME not installed, the 3DS files are there | `eternalos-firstboot install`: Setting Up with progress |
+| `missing` | HOME not installed, no home has its files (removed, card swapped, a new card) | `eternalos-firstboot missing`: the missing-files screen; it starts the install by itself once the files are back |
 | `home` | HOME Menu is installed | no client; Azahar starts |
 
-A client that crashes three times, or a phase that never moves on (8 loops), falls through to Azahar: a fault in setup is never a
+There is no `wizard` phase any more (`phase()` ignores `done`): the 3DS onboarding is HOME's own initial setup, which starts with Azahar
+(`eternalos-azahar` arms it first). Crash-report consent is not asked at first boot (`reports.auto` stays "ask"). A client that crashes three times, or a phase that never moves on (8 loops), falls through to Azahar: a fault in setup is never a
 black screen. The HOME Menu is found by title (`00040030/<region id>`, HOME ids only), whatever its region.
 
 No home's files are required on their own: setup needs at least one complete home (3DS, DS or DSi, any one; `homes.status`, docs/sysbridge-api.md). Homes without files show "Not added (optional)" and are off until the files arrive (EternalOS Connect); the summary names them. A DS or DSi only card skips the 3DS install (phase `home`); the 3DS install runs once its files arrive. With no complete home the boot shows the missing-files screen.

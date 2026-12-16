@@ -36,7 +36,7 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "settings.all"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"values\": {\"overlay.enabled\": %s, \"overlay.hotkey\": \"%s\", \"screen.top.mode\": \"%s\", "
                  "\"screen.bottom.mode\": \"original\", \"ui.appearance\": \"%s\", \"gfx.resolution\": \"%s\", "
-                 "\"dev.ssh.usb\": %s, \"dev.ssh.wifi\": %s, \"dev.adb.usb\": %s}}}", overlay ? "true" : "false", hot, top, appearance, res,
+                 "\"dev.ssh.usb\": %s, \"dev.ssh.wifi\": %s, \"dev.adb.usb\": %s, \"localplay.enabled\": false}}}", overlay ? "true" : "false", hot, top, appearance, res,
                  ssh_usb ? "true" : "false", ssh_wifi ? "true" : "false", adb_usb ? "true" : "false");
     else if (!strcmp(cmd, "settings.set")) {
         sb_field(req, "key", k, sizeof k); sb_field(req, "value", v, sizeof v);
@@ -95,6 +95,8 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "dev.status"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"addresses\": \"169.254.170.2, 192.168.100.100\", "
                  "\"fingerprint\": \"SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG\"}}");
+    else if (!strcmp(cmd, "localplay.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"off\", \"text\": \"Off\", \"nearby\": []}}");
     else if (!strcmp(cmd, "dev.adb"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"%s\"}}", adb_usb ? "on, no sign-in" : "off");
     else if (!strcmp(cmd, "connect.status"))
@@ -239,8 +241,8 @@ static void walk(void)
     tap(6,OPEN); press(ACCEPT,OK); CHECK(!strcmp(ssh_pw,"n3wp4ssw0rd2")); press(ACCEPT,OK);
     tap(7,OK); press(ACCEPT,OK);
     /* Developer > Connect over Wi-Fi: a sub-page (no home tile): both addresses, the password once, a new one asks first; B returns to Developer */
-    CHECK(app_count(&app)==9);
-    tap(8,OPEN); CHECK(app.page==CONNECT && app_count(&app)==5);
+    CHECK(app_count(&app)==10);   /* the page's row limit (21 px rows above the Back strip): no more rows here */
+    tap(9,OPEN); CHECK(app.page==CONNECT && app_count(&app)==5);
     tap(1,OK); CHECK(!strcmp(app.message,"http://eternalos.local:8731")); press(ACCEPT,OK);
     tap(2,OK); CHECK(!strcmp(app.message,"http://192.168.1.23:8731")); press(ACCEPT,OK);
     tap(3,OK); CHECK(!strcmp(sbm_detail(&app.model),"hk7m2xq9")); press(ACCEPT,OK);
@@ -376,10 +378,10 @@ int main(void)
     { sb_ui none = { NULL, confirm, NULL }; sbm_init(&m, tr, none); sbm_connect(&m); sbm_open_page(&m, p);
       sbm_activate(&m, row_index(p, "Send report")); CHECK(!strcmp(sbm_status(&m), "Cancelled")); } /* cancelling the keyboard sends nothing */
 
-    /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, at the end of the Overlay page; no hardcore row anywhere */
+    /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, after the overlay rows on the Overlay page (then Microphone and Motion controls); no hardcore row anywhere */
     sbm_init(&m, tr, ui); sbm_connect(&m);
     p = page_index("overlay"); sbm_open_page(&m, p);
-    CHECK(sb_pages[p].nrows == 6);
+    CHECK(sb_pages[p].nrows == 8);
     { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements" }; int k;
       for (k = 0; k < 4; k++) CHECK(row_index(p, want[k]) == 2 + k); }
     for (r = 0; r < sb_npages; r++) { int q; for (q = 0; q < sb_pages[r].nrows; q++) CHECK(!sb_pages[r].rows[q].key || strcmp(sb_pages[r].rows[q].key, "ra.hardcore")); }
