@@ -24,6 +24,18 @@ EMPTY = 2 ** 64 - 1
 CACHE_SIZE, CACHEDAT_SIZE = 5768, 5045760
 STAMP = "eternalos-applets.json"
 KEY = "home_layout"
+# Folders (3dbrew "Home Menu": Launcher.dat holds the folder table, both files hold each title's folder id). One table for the NAND and SD titles.
+FOLDERS = 60
+SAVE_FOLDER_ID = 0xF80                  # SaveData.dat: 360 x s8, the folder a title is in (-1 = none), parallel to the slots and SAVE_POS
+L_FOLDER_ID = 0x106A                    # Launcher.dat: the same array for the system apps
+L_FOLDER_NEXT = 0xD80                   # u16: the number the next folder created gets (starts at 1)
+L_FOLDER_POS = 0x11DC                   # 60 x s16: the folder's own tile position, -1 = unused slot. Same sort key as the icons' positions
+L_FOLDER_ROWS = 0x1434                  # 60 x u8 (default 2)
+L_FOLDER_CURSOR, L_FOLDER_SCROLL = 0x1470, 0x14E8   # 60 x u16 each (default 0)
+L_FOLDER_NAME = 0x1560                  # 60 x 0x22 bytes UTF-16LE, not terminated: at most 17 characters
+L_FOLDER_NUMBER = 0x1D58                # 60 x u32: each folder's number
+FOLDER_NAME_MAX = 17
+FOLDER_STAMP = "eternalos-folders.json"    # {"placed": {title id: folder name}} in the Azahar user dir: tiles we filed once are never filed again
 
 
 class NotReady(Exception):
@@ -79,12 +91,152 @@ def place_first(save, launcher, tid):
     return bytes(s), bytes(l)
 
 
+def _s8(d, off):
+    return struct.unpack_from("<b", d, off)[0]
+
+
+def _check_folders(save, launcher):
+    _check(save, SAVE_SIZE, SAVE_POS); _check(launcher, LAUNCHER_SIZE, LAUNCHER_POS)
+    for d, off in ((save, SAVE_FOLDER_ID), (launcher, L_FOLDER_ID)):
+        for i in range(SLOTS):
+            if not -1 <= _s8(d, off + i) < FOLDERS:
+                raise Unknown("folder id out of range")
+    for i in range(FOLDERS):
+        p = struct.unpack_from("<h", launcher, L_FOLDER_POS + 2 * i)[0]
+        if p < -1:
+            raise Unknown("folder position out of range")
+
+
+def folders(launcher):
+    """{folder id: (name, position, number)} for the folders HOME has (position != -1)."""
+    out = {}
+    for i in range(FOLDERS):
+        pos = struct.unpack_from("<h", launcher, L_FOLDER_POS + 2 * i)[0]
+        if pos != -1:
+            raw = launcher[L_FOLDER_NAME + 0x22 * i:L_FOLDER_NAME + 0x22 * (i + 1)].decode("utf-16-le", "ignore").split("\0")[0]
+            out[i] = (raw, pos, struct.unpack_from("<I", launcher, L_FOLDER_NUMBER + 4 * i)[0])
+    return out
+
+
+def fill_folders(save, launcher, tiles, placed):
+    """File the titles in `tiles` ({title id: folder name}) into HOME folders, creating a folder that is not there. `placed`: titles filed before (never touched again,
+    so a tile the user dragged out stays out). -> (SaveData.dat, Launcher.dat, placed', report) with report {created, moved, waiting, folder_limit, full}.
+    A title HOME has not listed yet waits; a title already in some folder is left there (and counts as filed). Only folder ids, positions and the folder table change."""
+    _check_folders(save, launcher)
+    s, l = bytearray(save), bytearray(launcher)
+    placed = set(placed)
+    rep = {"created": [], "moved": [], "waiting": [], "folder_limit": [], "full": []}
+    slots = _slots(save)
+
+    def top_positions():
+        out = []
+        for d, pos_off, fid_off in ((s, SAVE_POS, SAVE_FOLDER_ID), (l, LAUNCHER_POS, L_FOLDER_ID)):
+            for i, t in enumerate(_slots(bytes(d))):
+                p = struct.unpack_from("<H", d, pos_off + 2 * i)[0]
+                if t != EMPTY and p != NONE and _s8(d, fid_off + i) == -1:
+                    out.append(p)
+        out += [v[1] for v in folders(bytes(l)).values()]
+        return out
+
+    def members(fid):
+        out = []
+        for d, pos_off, fid_off in ((s, SAVE_POS, SAVE_FOLDER_ID), (l, LAUNCHER_POS, L_FOLDER_ID)):
+            for i, t in enumerate(_slots(bytes(d))):
+                if t != EMPTY and _s8(d, fid_off + i) == fid:
+                    out.append(struct.unpack_from("<H", d, pos_off + 2 * i)[0])
+        return out
+
+    for tid in sorted(tiles):
+        if tid in placed:
+            continue
+        if tid not in slots:
+            rep["waiting"].append(tid)
+            continue
+        i = slots.index(tid)
+        if _s8(s, SAVE_FOLDER_ID + i) != -1:                      # already in a folder (the user's choice)
+            placed.add(tid)
+            continue
+        name = tiles[tid][:FOLDER_NAME_MAX]
+        found = [f for f, v in folders(bytes(l)).items() if v[0] == name]
+        if found:
+            fid = found[0]
+        else:
+            free = [f for f in range(FOLDERS) if struct.unpack_from("<h", l, L_FOLDER_POS + 2 * f)[0] == -1]
+            if not free:
+                rep["folder_limit"].append(tid)
+                continue
+            fid = free[0]
+            nums = [v[2] for v in folders(bytes(l)).values()]
+            num = max(nums + [struct.unpack_from("<H", l, L_FOLDER_NEXT)[0] - 1, 0]) + 1
+            pos = max(top_positions(), default=-1) + 1
+            struct.pack_into("<h", l, L_FOLDER_POS + 2 * fid, pos)
+            l[L_FOLDER_ROWS + fid] = 2
+            struct.pack_into("<H", l, L_FOLDER_CURSOR + 2 * fid, 0)
+            struct.pack_into("<H", l, L_FOLDER_SCROLL + 2 * fid, 0)
+            l[L_FOLDER_NAME + 0x22 * fid:L_FOLDER_NAME + 0x22 * (fid + 1)] = name.encode("utf-16-le").ljust(0x22, b"\0")
+            struct.pack_into("<I", l, L_FOLDER_NUMBER + 4 * fid, num)
+            struct.pack_into("<H", l, L_FOLDER_NEXT, num + 1)
+            rep["created"].append(name)
+        inside = members(fid)
+        if len(inside) >= SLOTS // 6:                             # a folder holds 60 icons
+            rep["full"].append(tid)
+            continue
+        struct.pack_into("<b", s, SAVE_FOLDER_ID + i, fid)
+        struct.pack_into("<H", s, SAVE_POS + 2 * i, max(inside, default=-1) + 1)
+        rep["moved"].append(tid)
+        placed.add(tid)
+    return bytes(s), bytes(l), placed, rep
+
+
 def find(user):
     """(SaveData.dat, Launcher.dat) paths under the Azahar user dir, None where HOME has not made them. HOME's extdata id and the id0/id1 dirs vary."""
     s = glob.glob(os.path.join(user, "sdmc", "Nintendo 3DS", "*", "*", "extdata", "00000000", "*", "user", "SaveData.dat"))
     l = glob.glob(os.path.join(user, "nand", "data", "*", "sysdata", "0002008F", "00000000", "Launcher.dat"))
     l = l or glob.glob(os.path.join(user, "nand", "data", "*", "sysdata", "000200*", "00000000", "Launcher.dat"))
     return (sorted(s)[0] if s else None), (sorted(l)[0] if l else None)
+
+
+def _replace(path, data):
+    """Atomic: a power cut never leaves HOME a torn layout file."""
+    tmp = path + ".new"
+    open(tmp, "wb").write(data)
+    os.chmod(tmp, os.stat(path).st_mode & 0o777)
+    os.replace(tmp, path)
+    st = os.stat(os.path.dirname(path))
+    os.chown(path, st.st_uid, st.st_gid)
+
+
+def apply_folders(user, tiles):
+    """Run fill_folders on HOME's files in `user` (the Azahar user dir); the stamp records what was filed. -> placed | nothing | waiting | unknown format.
+    `waiting`: nothing changed and some wanted title is not in HOME's list yet (its first start after the install writes it)."""
+    s, l = find(user)
+    if not s or not l:
+        return "waiting"
+    stamp_path = os.path.join(user, FOLDER_STAMP)
+    try:
+        old = json.load(open(stamp_path))["placed"]
+        placed = {int(k, 16) for k in old}
+    except (OSError, ValueError, KeyError, TypeError):
+        old, placed = {}, set()
+    sd, ld = open(s, "rb").read(), open(l, "rb").read()
+    try:
+        ns, nl, placed2, rep = fill_folders(sd, ld, tiles, placed)
+    except Unknown:
+        return "unknown format"
+    placed2 = {t for t in placed2 if t in tiles}                   # forget tiles that left: a reinstalled game is filed again
+    new = {"%016X" % t: tiles[t] for t in sorted(placed2)}
+    changed = (ns, nl) != (sd, ld)
+    if changed:
+        _replace(l, nl)                                            # the folder table first: a title never points at a folder that is not there
+        _replace(s, ns)
+    if new != old:
+        tmp = stamp_path + ".new"
+        json.dump({"placed": new}, open(tmp, "w"), indent=1, sort_keys=True)
+        os.replace(tmp, stamp_path)
+        _own(stamp_path, user)
+    if changed:
+        return "placed"
+    return "waiting" if rep["waiting"] else "nothing"
 
 
 def apply(user, tid):
@@ -101,12 +253,7 @@ def apply(user, tid):
     except Unknown:
         return "unknown format"
     for path, data in ((s, ns), (l, nl)):
-        tmp = path + ".new"
-        open(tmp, "wb").write(data)
-        os.chmod(tmp, os.stat(path).st_mode & 0o777)
-        os.replace(tmp, path)
-        st = os.stat(os.path.dirname(path))
-        os.chown(path, st.st_uid, st.st_gid)
+        _replace(path, data)
     return "placed"
 
 

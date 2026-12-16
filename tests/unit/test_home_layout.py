@@ -74,7 +74,7 @@ class Place(unittest.TestCase):
         with self.assertRaises(hl.Unknown): hl.place_first(bytes(bad), self.l, OURS)
 
 
-class OnDisk(unittest.TestCase):
+class DiskBase(unittest.TestCase):
     def setUp(self):
         self.u = tempfile.mkdtemp(prefix="homelayout-"); self.addCleanup(shutil.rmtree, self.u, True)
         z = "0" * 32
@@ -82,6 +82,9 @@ class OnDisk(unittest.TestCase):
         self.lp = os.path.join(self.u, "nand", "data", z, "sysdata", "0002008F", "00000000")
         os.makedirs(self.sp); os.makedirs(self.lp)
 
+
+
+class OnDisk(DiskBase):
     def write(self):
         open(os.path.join(self.sp, "SaveData.dat"), "wb").write(save([GAME, OURS], [6, 7]))
         open(os.path.join(self.lp, "Launcher.dat"), "wb").write(launcher(SYS, [0, 2, 3, 4, 5]))
@@ -237,7 +240,7 @@ class Folders(unittest.TestCase):
         self.assertEqual(len(next(iter(info(s, l)[1].values()))[0]), 17)
 
 
-class FoldersOnDisk(OnDisk):
+class FoldersOnDisk(DiskBase):
     def write(self):
         open(os.path.join(self.sp, "SaveData.dat"), "wb").write(fsave([GAME, F1, F2], [6, 7, 8]))
         open(os.path.join(self.lp, "Launcher.dat"), "wb").write(flauncher(SYS, [0, 2, 3, 4, 5]))
