@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """eternalos-mode <3ds|ds|dsi> [--game FILE]   stop the running emulator cleanly, write the next mode's config, start it.
+   eternalos-mode applet                       open the running DS/DSi mode's Settings applet (a direct-booted cart; closing it returns to the menu)
    eternalos-mode status                       JSON: last mode, what runs, missing user files per mode
    eternalos-mode config <ds|dsi> [--out DIR]  print (or write) the generated melonDS.toml and environment, start nothing
    eternalos-mode state save|load              the reserved sleep slot of the running melonDS mode (same path the sleep hook uses)
@@ -42,6 +43,11 @@ def main(argv=None):
         if a.arg == "load": e = ag.load_state(); print(e or "ok"); return 1 if e else 0
         ap.error("state save|load")
     mode = a.mode
+    if mode == "applet":
+        try: mode = open(f"{storage}/eternalos/mode").read().strip()
+        except OSError: mode = ""
+        try: a.game = modelib.applet_path(modes, mode)
+        except modelib.SwitchError as e: print(f"eternalos-mode: {e}", file=sys.stderr); return 2
     if a.boot:
         mode = sbclient.settings().get("session.mode")          # sysbridge's stored last-used system; the file is the fallback
         if mode not in modes["modes"]:

@@ -33,4 +33,8 @@ void ui_draw_top(const UI *u, uint16_t *fb);
 void ui_draw_bottom(const UI *u, uint16_t *fb);
 /* Test hooks: how many pages the home has, and a jump straight to a page (for screenshots). */
 void ui_goto(UI *u, int home_item, int sel);
+int ui_item_for_page(int page);              /* the home tile that opens sb_pages[page] */
+/* Self-test (the -DSELFTEST build, VM test): on every page, sets each store key to a different value through the UI the way a user would.
+ * Returns the number of keys that did not take (0 = all did). */
+int ui_selftest(UI *u);
 #endif

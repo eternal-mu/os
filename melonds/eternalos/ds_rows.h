@@ -15,6 +15,12 @@ inline void AdaptRowsForDs(RowSet& rs, bool dsi) {
                                                "audio.volume", "screen.swap", "wifi.enable", "power.sleep", "home.return"};
     auto& r = rs.rows;
     r.erase(std::remove_if(r.begin(), r.end(), [&](const Row& x) { return !keep.count(x.id); }), r.end());
+    // "Settings": direct-boots this system's settings applet (sysbridge applet.open; docs/ds-dsi-applets.md 1). It replaces the running game, so it asks.
+    Row settings;
+    settings.id = "settings.open", settings.kind = "action", settings.label = "Settings", settings.icon = "settings", settings.src = "cmd";
+    settings.cmd = "applet.open", settings.help = "Open the Settings for this system.";
+    settings.confirm = "Open Settings?\nThe game closes: save it first.";
+    r.insert(std::find_if(r.begin(), r.end(), [](const Row& x) { return x.id == "home.return"; }), settings);
     for (auto& x : r)
         if (x.id == "home.return") {
             x.label = dsi ? "Return to DSi Menu" : "Return to menu";

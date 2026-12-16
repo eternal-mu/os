@@ -2,6 +2,7 @@
   "version": 1,
   "default": "3ds",
   "storage": "/storage",
+  "applets": "/usr/share/eternalos/applets",
   "modes": {
     "3ds": {
       "label": "3DS", "emulator": "azahar", "process": "azahar", "app_id": "org.azahar_emu.Azahar",

@@ -17,3 +17,7 @@ __pycache__/
 results/*
 !results/baseline-*.json
 !results/.gitkeep
+
+# DS/DSi applet build
+settings-app/nds/.stage.*
+settings-app/nds/out/

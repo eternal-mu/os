@@ -195,5 +195,42 @@ class RunMode(unittest.TestCase):
                 self.assertEqual(open(os.path.join(d, "mode")).read(), m + "\n")
 
 
+
+
+class AppletSettings(unittest.TestCase):
+    """The settings the DS/DSi applets write reach melonDS's config (key names checked against the pinned melonDS, Config.cpp / Screen.h)."""
+    def test_defaults_match_the_schema_defaults(self):
+        c, _ = cfg("ds", {})
+        self.assertFalse(c["Screen"]["Filter"]); self.assertEqual(c["Audio"]["Interpolation"], 3); self.assertEqual(c["Mic"]["InputType"], 1)
+        w0 = c["Instance0"]["Window0"]
+        self.assertEqual((w0["ScreenAspectTop"], w0["IntegerScaling"]), (0, False))
+
+    def test_filter_and_sound_quality(self):
+        c, _ = cfg("ds", dict(SET, **{"gfx.filter": "smooth", "audio.interp": "none"}))
+        self.assertTrue(c["Screen"]["Filter"]); self.assertEqual(c["Audio"]["Interpolation"], 0)
+        for name, n in (("linear", 1), ("cosine", 2), ("cubic", 3)):
+            self.assertEqual(cfg("dsi", {"audio.interp": name})[0]["Audio"]["Interpolation"], n)
+
+    def test_microphone_input(self):
+        for v, n in (("device", 1), ("blow", 2), ("off", 0)):
+            self.assertEqual(cfg("ds", {"audio.mic": True, "audio.mic.input": v})[0]["Mic"]["InputType"], n, v)
+        self.assertEqual(cfg("ds", {"audio.mic": False, "audio.mic.input": "blow"})[0]["Mic"]["InputType"], 0)   # the master switch wins
+
+    def test_screen_modes_per_window(self):
+        c, _ = cfg("ds", {"screen.top.mode": "fill", "screen.bottom.mode": "integer"})
+        i = c["Instance0"]
+        self.assertEqual((i["Window0"]["ScreenAspectTop"], i["Window0"]["IntegerScaling"]), (3, False))   # melonDS aspect id 3 = window size
+        self.assertEqual((i["Window1"]["ScreenAspectBot"], i["Window1"]["IntegerScaling"]), (0, True))
+
+    def test_applet_is_a_direct_boot(self):
+        for m in ("ds", "dsi"):
+            c, _ = cfg(m, game="/usr/share/eternalos/applets/eternalos-settings-%s.nds" % m)
+            self.assertTrue(c["Emu"]["DirectBoot"], m)
+        self.assertEqual(ml.applet_path(MODES, "dsi"), "/usr/share/eternalos/applets/eternalos-settings-dsi.nds")
+        self.assertEqual(ml.applet_path(MODES, "ds", "/x"), "/x/eternalos-settings-ds.nds")
+        with self.assertRaises(ml.SwitchError): ml.applet_path(MODES, "3ds")
+        for m in ("ds", "dsi"): ml.check_game(m, MODES, ml.applet_path(MODES, m))   # a game file the mode accepts
+
+
 if __name__ == "__main__":
     unittest.main()

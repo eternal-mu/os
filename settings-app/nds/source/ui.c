@@ -345,6 +345,13 @@ void ui_key(UI *u, UiKey k, int x, int y)
     }
 }
 
+int ui_item_for_page(int page)
+{
+    int i;
+    for (i = 0; i < NHOME; i++) if (home_items[i].page == page) return i;
+    return 0;
+}
+
 void ui_goto(UI *u, int item, int sel)
 {
     u->sp = 0, u->modal.on = 0;
