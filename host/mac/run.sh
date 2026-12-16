@@ -21,7 +21,7 @@ qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host -smp 4 -m 4096
   -drive if=pflash,format=raw,readonly=on,file=$FW/edk2-aarch64-code.fd \
   -drive if=pflash,format=raw,file=$R/out/vars.fd \
   -drive file=$R/out/eternalos.img,if=none,id=hd0,format=raw,snapshot=$SNAP -device virtio-blk-pci,drive=hd0 \
-  "${DISP[@]}" -display none -nic none \
+  "${DISP[@]}" ${QEMU_EXTRA:-} -display none -nic none \
   -serial unix:$R/ser.sock,server=on,wait=off -qmp unix:$SOCK,server=on,wait=off -daemonize -pidfile $R/qemu.pid
 T0=$(python3 -c 'import time; print(f"{time.time():.3f}")'); echo $T0 > $R/t0
 read BT GUESTUP < <(python3 $TOOLS/boottime.py $R/ser.sock $T0 ${BOOT_TIMEOUT:-180}) || { echo "no HOME frame"; [ $KEEP = 1 ] || kill $(cat $R/qemu.pid); exit 1; }
