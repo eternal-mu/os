@@ -12,5 +12,8 @@ ls $U/shaders/vulkan/pipeline/ 2>/dev/null | grep -q -- '-loading.flag' && echo 
 [ -f $U/shaders/vulkan/pipeline/0004003000008f02-ABCD.bin ] && echo "ETERNALOS-SELFTEST cache-kept" > /dev/kmsg || echo "ETERNALOS-SELFTEST cache-absent" > /dev/kmsg
 cp /bin/sleep /tmp/azahar && su -s /bin/sh kiosk -c 'ulimit -c unlimited; /tmp/azahar 60 & p=$!; sleep 1; kill -SEGV $p; wait $p' >/dev/null 2>&1; sleep 3
 ls /data/crash/*-azahar-*.maps >/dev/null 2>&1 && ls /data/crash/*-azahar-*.core.gz >/dev/null 2>&1 && echo "ETERNALOS-SELFTEST corehook-saved" > /dev/kmsg || echo "ETERNALOS-SELFTEST corehook-MISSING ($(cat /proc/sys/kernel/core_pattern) $(ls /data/crash 2>&1 | tr '\n' ' '))" > /dev/kmsg
+# the kiosk drop-in took effect (start limit off; ExecStopPost = our root pkill only)
+echo "ETERNALOS-SELFTEST kiosk-startlimit=$(systemctl show -p StartLimitIntervalUSec --value kiosk.service 2>&1)" > /dev/kmsg
+echo "ETERNALOS-SELFTEST kiosk-stoppost=$(systemctl show -p ExecStopPost --value kiosk.service 2>&1 | tr '\n' ' ' | cut -c1-300)" > /dev/kmsg
 echo "ETERNALOS-SELFTEST rebooting" > /dev/kmsg
 systemctl reboot

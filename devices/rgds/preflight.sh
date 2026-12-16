@@ -37,6 +37,8 @@ has A "ETERNALOS-SELFTEST rebooting" && [ $ALIVE = 0 ] && ok "A clean 'systemctl
 has A "ETERNALOS-SELFTEST runtime-dir" && ok "A /run/eternalos exists and the kiosk user can write in it (fade script, splash-done)" || bad "A /run/eternalos missing or not writable by kiosk"
 has A "ETERNALOS-SELFTEST corehook-saved" && ok "A a crashing azahar leaves maps + core under /data/crash (core hook)" || bad "A core hook: $(grep -a 'corehook-MISSING' "$PF/A.serial" | head -1 | cut -c1-200)"
 has A "watchdog armed on" && ok "A initramfs armed the watchdog (eternalos.wdt=1)" || bad "A initramfs did not arm a watchdog"
+has A "ETERNALOS-SELFTEST kiosk-startlimit=0" && ok "A kiosk.service start limit is off (drop-in; the base unit's commented line does not parse)" || bad "A kiosk.service start limit not off"
+[ "$(grep -a 'ETERNALOS-SELFTEST kiosk-stoppost' "$PF/A.serial" | grep -o 'path=/usr/bin/pkill' | wc -l | tr -d ' ')" = 1 ] && ok "A kiosk.service has exactly one ExecStopPost (our root pkill)" || bad "A kiosk.service ExecStopPost not as the drop-in sets it"
 echo "-- A2: a card that crashed before (stale shader marker, cache file)"
 runvm A2 "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage-stale.img "eternalos.selftest=1" $(( BOOT_MAX + 60 ))
 has A2 "ETERNALOS-SELFTEST stale-marker-cleared" && ok "A2 stale shader-cache marker cleared at boot" || bad "A2 stale marker still there"
