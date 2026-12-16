@@ -14,7 +14,8 @@ SD=/home/kiosk/.local/share/azahar-emu/sdmc
 export DISK; BOOTLINE=$(tools/run-arm64.sh --headless --keep --two-screens | tail -1); echo "$BOOTLINE"
 trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
 check "boot marker printed (splash ran, firstframe saw the first frame)" 'echo "$BOOTLINE" | grep -q "power-on to first HOME frame"'
-check "splash handed over to sway on both panels (adopted, no modeset)" '[ "$(gx "journalctl -b -o cat | grep -c \"splash handoff .* adopted\"" | tail -1 | tr -d "\r")" = 2 ]'
+# one line per output per compositor start: a kiosk restart (this script does one) logs each output again, so count the distinct outputs, and any modeset fails
+check "splash handed over to sway on both panels (adopted, no modeset)" '[ "$(gx "journalctl -b -o cat | grep \"splash handoff\" | grep -vc \" adopted\"" | tail -1 | tr -d "\r")" = 0 ] && [ "$(gx "journalctl -b -o cat | grep \"splash handoff .* adopted\" | cut -d\" \" -f3 | sort -u | wc -l" | tail -1 | tr -d "\r")" = 2 ]'
 check "eternalos-applets.service installed the settings app on first boot" 'gx "systemctl is-failed eternalos-applets.service; ls $SD/Nintendo*/*/*/title/00040000/00d5b100/content/*.tmd" | tail -2 | grep -q tmd'
 check "install stamp records the build the image ships" '[ "$(gx "python3 -c \"import json; print(list(json.load(open(\\\"/home/kiosk/.local/share/azahar-emu/eternalos-applets.json\\\")).values())[0] == json.load(open(\\\"/usr/share/eternalos/applets/3ds/manifest.json\\\"))[\\\"titles\\\"][0][\\\"sha256\\\"])\"" | tail -1 | tr -d "\r")" = True ]'
 gx -t 60 'python3 -c "import sys,json; sys.path.insert(0,\"/opt/eternalos/sysbridge\"); import firstboot as f; json.dump({\"schema\": f.STATE_SCHEMA, \"done\": True, \"language_pending\": None}, open(f.DEFAULT_STATE, \"w\"))" && systemctl restart kiosk && echo marked' | tail -1
