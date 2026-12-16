@@ -58,7 +58,9 @@ ExecStart=/bin/sh -c 'sleep 20; /usr/bin/python3 $F health'
 WantedBy=multi-user.target
 U
 systemctl daemon-reload; systemctl enable ota-vm-server ota-fakeboot ota-health >/dev/null 2>&1
-systemctl restart ota-vm-server sysbridge; sleep 3; echo ready" | tail -1
+systemctl restart ota-vm-server sysbridge; sleep 3
+${TRACE:+printf '[Service]\\nExecStart=/bin/sh /opt/eternalos/tests/console-trace.sh\\n[Install]\\nWantedBy=multi-user.target\\n' > /etc/systemd/system/ctrace.service; systemctl daemon-reload; systemctl enable --now ctrace >/dev/null 2>&1}
+echo ready" | tail -1
 }
 battery() { gx "mkdir -p /var/lib/fakebat; echo $1 > /var/lib/fakebat/capacity; echo $2 > /var/lib/fakebat/status; sleep 1" >/dev/null; }   # percent Charging|Discharging
 
@@ -171,13 +173,21 @@ check "6. ota.status reports rolled_back (0.3.0 refused)" 'bridge "{\"id\":7,\"c
 check "6. back on 0.2.0" 'bridge "{\"id\":8,\"cmd\":\"ota.status\"}" | grep -q "\"version\": \"0.2.0\""'
 tp su-14-after-rollback
 
-# 7. low battery refuses the update, through the UI ----------------------------------------------------------------------------------------------
+# 7. low battery refuses the update, through the UI --------------------------------------------------------------------------------------------
+# Two layers. Nintendo's own applet checks the battery first: at level 1 (Azahar maps the percentage linearly, level = pct*4+1, so 12 % is 1) it shows
+# "Battery power is running low ... the update will begin automatically" and never calls the NIM service, so sysbridge sees nothing (7a). At level 2
+# (25 %) the applet goes on and calls StartNetworkUpdate; sysbridge's own pre-check (below 30 % and not charging) then refuses with 052-0930 and the
+# applet shows its generic error (7b).
 echo "== 7. low battery"
 fx publish 0.4.0 40 --sys-mib 24 --notes "Next." >/dev/null; gx 'systemctl restart ota-vm-server sysbridge' >/dev/null; battery 12 Discharging; sleep 3
 S0=$(fx slots)
-open_system_update su-15-prompt; accept_prompts; must_start 'low battery'; wait_for 30 '[ "$(phase)" = error ]'; sleep 3; tp su-16-error-battery
-check "7. low battery: error 052-0930 (low_battery) from the UI route" 'upd | grep -q "052-0930"'
-check "7. low battery: nothing written (slots unchanged, still 0.2.0)" '[ "$(fx slots)" = "$S0" ] && bridge "{\"id\":8,\"cmd\":\"ota.status\"}" | grep -q "\"version\": \"0.2.0\""'
+undone; open_system_update su-15-prompt; accept_prompts; sleep 8; tp su-16-applet-battery
+check "7a. 12 %: Nintendo's applet holds the update itself (sysbridge never asked: idle)" '[ "$(phase)" = idle ]'
+check "7a. 12 %: nothing written (slots unchanged)" '[ "$(fx slots)" = "$S0" ]'
+battery 25 Discharging; sleep 3
+open_system_update su-17-prompt; accept_prompts; must_start 'low battery'; wait_for 30 '[ "$(phase)" = error ]'; sleep 3; tp su-18-error-battery
+check "7b. 25 %: error 052-0930 (low_battery) recorded by sysbridge for the UI route" 'upd | grep -q "052-0930"'
+check "7b. 25 %: nothing written (slots unchanged, still 0.2.0)" '[ "$(fx slots)" = "$S0" ] && bridge "{\"id\":8,\"cmd\":\"ota.status\"}" | grep -q "\"version\": \"0.2.0\""'
 W=4 tp ok7 tap 640 740; wait_guest; battery 100 Discharging
 
 echo "shots: $S/su-*.png"
