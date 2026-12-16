@@ -175,7 +175,7 @@ class Real(modelib.Controller):
     def start(self, mode, game):
         m = self.modes["modes"][mode]
         if m["emulator"] == "azahar":
-            cmd = " ".join(shlex.quote(x) for x in m["launch"])
+            cmd = " ".join(shlex.quote(x) for x in m["launch"] + ([game] if game else []))   # a .3dsx homebrew file: eternalos-azahar boots it instead of HOME
         else:
             self._rules()
             e = " ".join(f"{k}={shlex.quote(v)}" for k, v in self.env.items())

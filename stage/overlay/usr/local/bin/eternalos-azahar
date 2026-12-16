@@ -1,5 +1,5 @@
 #!/bin/bash
-# Launch Azahar on the HOME Menu. $1 = "dual": separate-windows layout (top screen in the primary window, bottom in the
+# Launch Azahar on the HOME Menu (or on $2, a .3dsx file). $1 = "dual": separate-windows layout (top screen in the primary window, bottom in the
 # secondary one; single-window mode stays on: the main window then carries the top screen) from a per-boot copy of the config, so the image's own qt-config.ini stays the single-window default.
 # First boot (docs/firstboot.md): the setup client runs first while the wizard is not done, the user's files need installing, or the
 # HOME Menu is missing. It exits 0 when its step is finished and the phase is asked again; a client that crashes three times, or a phase
@@ -36,6 +36,8 @@ if [ ! -e /run/eternalos/splash-done ]; then
   touch /run/eternalos/azahar-start
   /usr/local/bin/eternalos-splash-fade &
 fi
+# a homebrew .3dsx from a forwarder tile (eternalos-mode 3ds --game FILE, games/forwarder.py): boot it instead of HOME
+case "$2" in *.3dsx|*.3DSX) [ -r "$2" ] && APP=$2;; esac
 # test-only (tests/system-update.sh): boot this file instead of HOME. /run is tmpfs, so it is never there on a real device and is gone after a reboot.
 [ -r /run/eternalos-test/boot-file ] && APP=$(cat /run/eternalos-test/boot-file)
 exec /opt/azahar/usr/bin/azahar -f "$APP"

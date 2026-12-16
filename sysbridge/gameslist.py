@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from games import index as X  # noqa: E402
 from games.library import Library  # noqa: E402
 
-RUNS = {"ds": ("ds",), "dsi": ("ds", "dsi")}          # which index systems a melonDS mode can run (modes/modes.json "games": .nds/.srl, .dsi)
+RUNS = {"ds": ("ds",), "dsi": ("ds", "dsi"), "3ds": ("3ds",)}  # which index systems a mode can run (modes/modes.json "games": .nds/.srl, .dsi; 3ds: only a .3dsx, below)
 SYSTEMS = ("3ds", "ds", "dsi")
 MAX_PAGE = 40
 REPLY_BUDGET = 6500                                    # bytes of games[] per reply; the DS mailbox reply holds 8192 (melonds/eternalos/mailbox_guest.h)
@@ -159,6 +159,8 @@ class GamesView:
         """The file `mode` should boot for game `gid`: ValueError("bad_value") for an unknown id, a game this mode cannot run or a missing file."""
         e = self.lib.games().get(gid) if isinstance(gid, str) and _ID.match(gid) else None
         if not e or e.get("system") not in RUNS.get(mode, ()) or not e.get("path"):
+            raise ValueError("bad_value")
+        if mode == "3ds" and not e["path"].lower().endswith(".3dsx"):   # an installed 3DS game has its own HOME tile: only homebrew files boot this way (docs/forwarders.md)
             raise ValueError("bad_value")
         root = os.path.realpath(os.path.join(self.storage, "games"))
         p = os.path.realpath(os.path.join(root, e["path"]))
