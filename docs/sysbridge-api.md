@@ -77,7 +77,7 @@ Device files: `/etc/eternalos/ota.json` `{base_url, pubkeys, release, state_dir?
 `python3 -m ota status|check|apply|rollback|good|channel X|auto on|off` is the same engine for scripts and the boot-health timer.
 
 ## Buttons commands (see docs/buttons.md)
-`screenshot.take` -> `{path,width,height,cue}`: grim PNG of the whole layout (both 3DS screens) in `screenshots.dir` (device profile, default `/storage/screenshots`), shutter cue played if a player exists; error `screenshot_failed`.
+`screenshot.take` -> `{path,width,height,cue}`: grim PNG of the whole layout (both 3DS screens) in `screenshots.dir` (device profile, default `/storage/eternalos/screenshots`), shutter cue played if a player exists; error `screenshot_failed`.
 `overlay.toggle` -> `{toggles}` and `overlay.state` -> `{toggles}`: the overlay key bumps a counter; the overlay UI watches it. Device profile `buttons` names the `devices/<id>/buttons.toml` the key daemon uses.
 
 ## app.beat (liveness)

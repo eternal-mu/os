@@ -1,7 +1,7 @@
 import os, struct, sys, tempfile, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import buttons as B  # noqa: E402
-from hw import Screenshot, shutter_wav  # noqa: E402
+from hw import Screenshot, SCREENSHOT_DIR, shutter_wav  # noqa: E402
 from sysbridge import Bridge  # noqa: E402
 from backends import FakeWifi  # noqa: E402
 
@@ -13,6 +13,16 @@ def toml_profile(text):
     d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "x"))
     open(os.path.join(d, "x", "buttons.toml"), "w").write(text)
     return B.load_profiles(d)["x"]
+
+
+class ScreenshotDefaultDir(unittest.TestCase):
+    def test_default_is_games_volume(self):
+        self.assertEqual(SCREENSHOT_DIR, "/storage/eternalos/screenshots")
+        self.assertEqual(Screenshot().dir, "/storage/eternalos/screenshots")
+
+    def test_sysbridge_uses_it(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "sysbridge.py")).read()
+        self.assertNotIn("/storage/screenshots", src)
 
 
 class ProfileTest(unittest.TestCase):

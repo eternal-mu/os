@@ -170,11 +170,14 @@ def shutter_wav(rate=22050):
     return b.getvalue()
 
 
+SCREENSHOT_DIR = "/storage/eternalos/screenshots"  # the user-visible exFAT games volume, so a PC reader can copy them off
+
+
 class Screenshot:
     """Both 3DS screens (the whole compositor layout: one window in the VM, two outputs on a dual-screen device) as a PNG in
     `dir` through grim, run as the kiosk user against its Wayland session, plus a shutter cue through the first player found."""
 
-    def __init__(self, dir="/storage/screenshots", runner=None, user="kiosk", player=None, now=None, cue_path="/run/eternalos/shutter.wav"):
+    def __init__(self, dir=SCREENSHOT_DIR, runner=None, user="kiosk", player=None, now=None, cue_path="/run/eternalos/shutter.wav"):
         self.dir, self.run, self.user = dir, runner or subprocess.run, user
         self.now, self.cue_path, self.player = now or time.time, cue_path, player
 
