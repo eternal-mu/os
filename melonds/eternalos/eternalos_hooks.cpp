@@ -472,7 +472,7 @@ struct Hooks::Impl {
         std::snprintf(a.sun_path, sizeof(a.sun_path), "%s", path.c_str());
         const int srv = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
         if (srv < 0 || ::bind(srv, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0 || ::listen(srv, 4) != 0) {
-            std::fprintf(stderr, "ds-os: control socket %s unavailable\n", path.c_str());
+            std::fprintf(stderr, "EternalOS: control socket %s unavailable\n", path.c_str());
             if (srv >= 0) ::close(srv);
             return;
         }

@@ -1,7 +1,7 @@
 BasicInfo:
-  Title: EternalosSettings
+  Title: EternalOS
   CompanyCode: "00"
-  ProductCode: CTR-P-ETERNALOS
+  ProductCode: CTR-P-ETOS
   ContentType: Application
   Logo: Homebrew
 

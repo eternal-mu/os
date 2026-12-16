@@ -236,7 +236,7 @@ int main(void)
     sbm_activate(&m, 1); CHECK(!strcmp(hot, "default"));
 
     p = page_index("updates"); sbm_open_page(&m, p);
-    r = row_index(p, "ds-os version"); CHECK(!strcmp(sbm_row_value(&m, r), "0.3.0"));
+    r = row_index(p, "EternalOS version"); CHECK(!strcmp(sbm_row_value(&m, r), "0.3.0"));
     r = row_index(p, "Channel"); CHECK(!strcmp(sbm_row_value(&m, r), "Stable"));
     sbm_activate(&m, r); CHECK(!strcmp(channel, "beta") && !strcmp(sbm_row_value(&m, r), "Beta"));
     r = row_index(p, "Automatic updates"); CHECK(!strcmp(sbm_row_value(&m, r), "On"));

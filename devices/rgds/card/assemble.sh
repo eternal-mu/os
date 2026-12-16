@@ -47,10 +47,10 @@ mkdir -p "$A/kroot/usr/lib"; cp -a "$K/modroot/lib/modules" "$A/kroot/usr/lib/"
 "$REPO/image/mkinitramfs.sh" "$A/kroot" "$KVER" "$BOOT_D/modules.txt" "$P/initrd.img" | sed 's/^/[assemble.sh] /'
 cp "$K/Image" "$P/Image"; cp "$K/dtb/rk3568-anbernic-rg-ds.dtb" "$P/dtb/"; cp "$BOOT_D/extlinux.conf" "$P/extlinux/"; cp "$LIC"/* "$P/licences/"; echo "$KVER" > "$P/kver"
 printf 'device=rgds\nformat=fat\nbootloader=u-boot 2026.01 built from source (quartz64-a-rk3566 + ROCKNIX boot-order patches), idbloader at LBA 64, u-boot.itb at LBA 16384\nkernel=%s built from kernel.org + ROCKNIX RK3566 patch set\n' "$KVER" > "$P/eternalos-boot.conf"
-make_fat "$A/boot.img" "$BOOT_M" ETERNALOSBOOT "$P"
+make_fat "$A/boot.img" "$BOOT_M" ETERNALBOOT "$P"
 # ---- esp (partition 1): boot.scr + slot env + licences (readable in a card reader)
 E=$A/esp; mkdir -p "$E/eternalos"; mkimage -A arm64 -O linux -T script -C none -n eternalos-boot -d "$BOOT_D/boot.cmd" "$E/boot.scr" >/dev/null
-printf 'boot_slot=a\nboot_try=3\nboot_ok=1\n' > "$E/eternalos/env.txt"; cp -a "$LIC" "$E/licences"; make_fat "$A/esp.img" "$ESP_M" ETERNALOSESP "$E"
+printf 'boot_slot=a\nboot_try=3\nboot_ok=1\n' > "$E/eternalos/env.txt"; cp -a "$LIC" "$E/licences"; make_fat "$A/esp.img" "$ESP_M" ETERNALESP "$E"
 # ---- data (2 GiB ext4 eternalos-data, fixed) and games (exFAT ETERNALOS, empty: the first boot grows it and creates the folders; exFAT cannot be filled without root)
 truncate -s ${DATA_M}M "$A/data.img"; mkfs.ext4 -q -F -L eternalos-data -E lazy_itable_init=1,lazy_journal_init=1 "$A/data.img"
 truncate -s ${GAMES_M}M "$A/games.img"; mkfs.exfat -L ETERNALOS "$A/games.img" >/dev/null

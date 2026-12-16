@@ -9,7 +9,7 @@ mib() { echo $(( $1 * 2048 )); }
 # boot.scr, env, licences
 mkdir -p esp/eternalos esp/licences; echo 'echo hi' > cmd; [ "$SCR" = 1 ] && mkimage -A arm64 -O linux -T script -C none -n eternalos-boot -d cmd esp/boot.scr >/dev/null
 printf 'boot_slot=a\nboot_try=3\nboot_ok=1\n' > esp/eternalos/env.txt; echo licences > esp/licences/README.txt
-truncate -s 40M esp.img; mkfs.vfat -F 32 -n ETERNALOSESP esp.img >/dev/null; mcopy -i esp.img -s esp/* ::/
+truncate -s 40M esp.img; mkfs.vfat -F 32 -n ETERNALESP esp.img >/dev/null; mcopy -i esp.img -s esp/* ::/
 # kernel Image: ARM64 magic + embedded gzip config
 cfg='CONFIG_BLK_DEV_INITRD=y\nCONFIG_RD_ZSTD=y\nCONFIG_DEVTMPFS=y\nCONFIG_BLK_DEV_LOOP=y\nCONFIG_SQUASHFS=y\nCONFIG_SQUASHFS_ZSTD=y\nCONFIG_OVERLAY_FS=y\nCONFIG_VFAT_FS=y\nCONFIG_EXFAT_FS=y\nCONFIG_EXT4_FS=y\nCONFIG_MMC_BLOCK=y\nCONFIG_MMC_DW_ROCKCHIP=y\nCONFIG_DRM_ROCKCHIP=y\nCONFIG_ROCKCHIP_VOP2=y\nCONFIG_DRM_MIPI_DSI=y\nCONFIG_DRM_DW_MIPI_DSI=y\nCONFIG_TOUCHSCREEN_GOODIX=y\nCONFIG_RTW88_8821CS=m\n'
 printf "$cfg" | { [ -n "$KCFG_DROP" ] && grep -v "$KCFG_DROP" || cat; } | gzip -9 > cfg.gz
@@ -32,7 +32,7 @@ touch dp/usr/lib/modules/$KVER/modules.dep dp/etc/eternalos/storage.sh dp/etc/sy
 echo rgds > dp/etc/eternalos/device; for f in README.txt Arm-Mali-EULA-LES-PRE-20769.txt Rockchip-DDR-blob.txt U-Boot-GPL-2.0.txt TF-A-BSD-3-Clause.rst Linux-COPYING.txt Realtek-firmware-LICENCE.rtlwifi-firmware.txt; do echo x > dp/etc/eternalos/licences/$f; done
 mksquashfs dp devpack.sqfs -noappend -quiet -all-root >/dev/null
 mkdir -p boot/dtb boot/extlinux boot/licences; cp Image initrd.img devpack.sqfs boot/; cp rg.dtb boot/dtb/rk3568-anbernic-rg-ds.dtb; cp extlinux.conf boot/extlinux/; echo $KVER > boot/kver; echo l > boot/licences/README.txt
-truncate -s 40M boot.img; mkfs.vfat -F 32 -n ETERNALOSBOOT boot.img >/dev/null; mcopy -i boot.img -s boot/* ::/
+truncate -s 40M boot.img; mkfs.vfat -F 32 -n ETERNALBOOT boot.img >/dev/null; mcopy -i boot.img -s boot/* ::/
 # system, data, games
 mkdir -p sys/opt/azahar/usr/bin; echo x > sys/opt/azahar/usr/bin/azahar; mksquashfs sys system.sqfs -noappend -quiet >/dev/null
 truncate -s 4M data.img; mkfs.ext4 -q -F -L "$DATA_LABEL" data.img

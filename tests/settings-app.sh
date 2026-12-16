@@ -47,7 +47,7 @@ key a 4; key g 4; key a 8                            # Upper Screen: Original ->
 tapseq ui-fill >/dev/null; W1=$(topw ui-fill)
 check "sysbridge screen.top.mode == fill" "[ \"\$(getv screen.top.mode)\" = fill ]"
 check "picture changed (top width $W0 -> $W1)" "[ $W1 -gt $W0 ]"
-check "azahar log shows the display service ticking" "gx \"grep -a 'ds-os:' /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt | tail -50\" | grep -q resolution"
+check "azahar log shows the display service ticking" "gx \"grep -a 'EternalOS:' /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt | tail -50\" | grep -q resolution"
 br '{"v":1,"cmd":"settings.set","key":"screen.top.mode","value":"original"}' >/dev/null
 back_home; tapseq ui-home >/dev/null
 echo "screenshots: $S/ui-pages.png $S/ui-fill.png $S/ui-home.png"

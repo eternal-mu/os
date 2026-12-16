@@ -8,18 +8,18 @@ import time
 
 # short notices; the full texts ship with each package under /usr/share/doc
 LICENCES = [
-    {"name": "Azahar", "licence": "GPL-2.0-or-later", "note": "3DS emulator, with ds-os patches (source offered)"},
+    {"name": "Azahar", "licence": "GPL-2.0-or-later", "note": "3DS emulator, with EternalOS patches (source offered)"},
     {"name": "Linux kernel", "licence": "GPL-2.0-only"},
     {"name": "Debian userland", "licence": "various, see /usr/share/doc/*/copyright"},
     {"name": "NetworkManager", "licence": "GPL-2.0-or-later"},
     {"name": "cage / sway / wlroots", "licence": "MIT"},
     {"name": "Python", "licence": "PSF-2.0"},
-    {"name": "melonDS", "licence": "GPL-3.0-only", "note": "DS and DSi emulator, with ds-os patches (source offered)"},
+    {"name": "melonDS", "licence": "GPL-3.0-only", "note": "DS and DSi emulator, with EternalOS patches (source offered)"},
     {"name": "BlocksDS, libnds", "licence": "zlib and others", "note": "used by the DS and DSi settings applets"},
     {"name": "Lucide icons", "licence": "ISC and MIT"},
     {"name": "Inter and Outfit", "licence": "OFL-1.1"},
     {"name": "libctru, citro2d, citro3d", "licence": "zlib", "note": "used by the settings app"},
-    {"name": "ds-os (sysbridge, OTA, settings app)", "licence": "see the project's LICENSE"},
+    {"name": "EternalOS (sysbridge, OTA, settings app)", "licence": "see the project's LICENSE"},
 ]
 
 

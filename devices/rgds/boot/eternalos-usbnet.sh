@@ -21,7 +21,7 @@ mkdir -p /run/eternalos/ssh /data/ssh; chmod 700 /run/eternalos/ssh; cp $ST/.ssh
 [ -f /data/ssh/host_ed25519 ] || dropbearkey -t ed25519 -f /data/ssh/host_ed25519 >/dev/null
 # boot_ok: marker on the ROCKNIX /storage side (the one-shot flag itself was consumed by U-Boot before the kernel started)
 echo "boot_ok $(date -u +%FT%TZ) uptime $(cut -d. -f1 /proc/uptime)s kernel $(uname -r)" > $ST/eternalos/boot_ok; sync
-echo "ETERNALOS boot_ok" > /dev/kmsg
+echo "EternalOS boot_ok" > /dev/kmsg
 case " $(cat /proc/cmdline) " in *" eternalos.selftest=1 "*) /etc/eternalos/selftest.sh;; *" eternalos.selftest=wdt-hang "*|*" eternalos.selftest=wdt-panic "*) /etc/eternalos/selftest-wdt.sh;; esac
 # main's eternalos-ssh.service (docs/dev.md) owns port 22 when present
 [ -e /etc/systemd/system/eternalos-ssh.service ] || [ -e /usr/lib/systemd/system/eternalos-ssh.service ] && exit 0

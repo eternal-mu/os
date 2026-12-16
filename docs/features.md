@@ -48,7 +48,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 - One updater, in sysbridge. It replaces only the ds-os system; it never carries or touches 3DS firmware or keys.
 - Nintendo's **System Settings > System Update** triggers it through a NIM HLE in our Azahar fork: Nintendo's own
   check, progress and reboot screens.
-- Our settings app shows what Nintendo's screen can't: ds-os version, update notes, channel (stable/beta),
+- Our settings app shows what Nintendo's screen can't: EternalOS version, update notes, channel (stable/beta),
   automatic updates on or off, roll back to the previous version.
 - Optional: "update available" through the 3DS notifications applet.
 - Built (2026-12-15, no device): the engine underneath, our own small Python one (RAUC and the rest compared in

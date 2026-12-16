@@ -57,4 +57,4 @@ b, a = load("/store-before.json"), load("/store-after.json")
 for k in sorted(set(a) | set(b)):
     if a.get(k) != b.get(k): print("  %s: %s -> %s" % (k, b.get(k), a.get(k)))
 P
-grep -iE 'ds-os|mailbox' "$OUT/melon.log" | head -5 || true
+grep -iE 'EternalOS|mailbox' "$OUT/melon.log" | head -5 || true

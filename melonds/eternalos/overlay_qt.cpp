@@ -1,4 +1,4 @@
-// ds-os quick overlay, Qt frontend (see eternalos_overlay.h).
+// EternalOS quick overlay, Qt frontend (see eternalos_overlay.h).
 #include "overlay_qt.h"
 
 #include <condition_variable>
@@ -391,7 +391,7 @@ OverlayWindow::OverlayWindow(Overlay& o, QWidget* parent_top_level, Role role)
     : QWidget(parent_top_level, Qt::ToolTip | Qt::FramelessWindowHint), o_(o), role_(role) {
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_ShowWithoutActivating, true);
-    setWindowTitle(QStringLiteral("ds-os quick overlay"));
+    setWindowTitle(QStringLiteral("EternalOS quick overlay"));
 }
 
 void OverlayWindow::Place(QWidget* over) {

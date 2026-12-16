@@ -1,0 +1,7 @@
+PRETTY_NAME="EternalOS"
+NAME="EternalOS"
+ID=eternalos
+ID_LIKE=debian
+HOME_URL="https://eternal.mu"
+SUPPORT_URL="https://eternal.mu"
+BUG_REPORT_URL="https://eternal.mu"

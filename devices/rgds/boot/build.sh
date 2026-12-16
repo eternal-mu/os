@@ -71,14 +71,14 @@ mkdir -p "$L/etc/systemd/system.conf.d"; printf '[Manager]\nRuntimeWatchdogSec=3
 # so the bench lease and `ssh rgds-rocknix` reach our image the same way. Root login by key only; keys = ROCKNIX's /storage/.ssh/authorized_keys.
 mkdir -p "$L/etc/eternalos" "$L/etc/systemd/system/multi-user.target.wants"
 cp "$D/eternalos-usbnet.sh" "$L/etc/eternalos/usbnet.sh"; chmod 755 "$L/etc/eternalos/usbnet.sh"
-printf '[Unit]\nDescription=eternalos USB network gadget, ssh, boot_ok mark\nAfter=local-fs.target\n[Service]\nType=simple\nExecStart=/etc/eternalos/usbnet.sh\nRestart=no\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-usbnet.service"
+printf '[Unit]\nDescription=EternalOS USB network gadget, ssh, boot_ok mark\nAfter=local-fs.target\n[Service]\nType=simple\nExecStart=/etc/eternalos/usbnet.sh\nRestart=no\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-usbnet.service"
 cp "$D/eternalos-state.sh" "$L/etc/eternalos/state.sh"; cp "$D/eternalos-selftest.sh" "$L/etc/eternalos/selftest.sh"; chmod 755 "$L/etc/eternalos/state.sh" "$L/etc/eternalos/selftest.sh"
 cp "$D/eternalos-clear-shader-flag.sh" "$L/etc/eternalos/clear-shader-flag.sh"; cp "$D/eternalos-azahar-run.sh" "$L/etc/eternalos/azahar-run.sh"; cp "$D/eternalos-corehook.sh" "$L/etc/eternalos/corehook.sh"
 cp "$D/eternalos-selftest-wdt.sh" "$L/etc/eternalos/selftest-wdt.sh"; chmod 755 "$L/etc/eternalos/selftest-wdt.sh"
 chmod 755 "$L/etc/eternalos/clear-shader-flag.sh" "$L/etc/eternalos/azahar-run.sh" "$L/etc/eternalos/corehook.sh"
 # sway starts Azahar through the relaunch wrapper (stale marker cleared, relaunch within 20 s of a death); the splash-path sed below keeps working on the same file
 sed -i 's#^exec /usr/local/bin/eternalos-azahar dual#exec /etc/eternalos/azahar-run.sh dual#' "$L/etc/eternalos/sway.conf"
-printf '[Unit]\nDescription=eternalos: ROCKNIX Azahar state under the kiosk user (own writable copy, ROCKNIX tree untouched)\nAfter=local-fs.target\nBefore=kiosk.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/etc/eternalos/state.sh\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-state.service"
+printf '[Unit]\nDescription=EternalOS: ROCKNIX Azahar state under the kiosk user (own writable copy, ROCKNIX tree untouched)\nAfter=local-fs.target\nBefore=kiosk.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/etc/eternalos/state.sh\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-state.service"
 ln -sf /etc/systemd/system/eternalos-state.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-state.service"
 ln -sf /dev/null "$L/etc/systemd/system/eternalos-splash.service"   # masked on purpose: the shared image now carries stage/splash (qemu two-head splash.conf), but nobody has driven it on this panel pair's DRM yet; remove this line, add rgds' own /etc/eternalos/splash.conf (tools/splash_render.py devices/rgds.screens.toml) and test on the device
 ln -sf /etc/systemd/system/eternalos-usbnet.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-usbnet.service"
@@ -89,10 +89,10 @@ make_devpack "$P/piece/devpack.sqfs" "$L"
 mkdir -p "$P/kroot/usr/lib"; cp -a "$L/usr/lib/modules" "$P/kroot/usr/lib/"
 INITRD_COMP=none "$HERE/image/mkinitramfs.sh" "$P/kroot" "$KVER" "$D/modules.txt" "$P/piece/initrd.img"
 mkdir -p "$P/piece/extlinux"; cp "$D/extlinux.conf" "$P/piece/extlinux/extlinux.conf"; cp "$D/eternalos-boot.conf" "$P/piece/"; echo "$KVER" > "$P/piece/kver"
-BOOT_MIB=${BOOT_MIB:-256}; make_fat "$OUT/boot-rgds.img" "$BOOT_MIB" ETERNALOSBOOT "$P/piece"
+BOOT_MIB=${BOOT_MIB:-256}; make_fat "$OUT/boot-rgds.img" "$BOOT_MIB" ETERNALBOOT "$P/piece"
 # 6. partition 1: boot.scr (slot logic) + the slot env file
 mkimage -A arm64 -O linux -T script -C none -n eternalos-boot -d "$D/boot.cmd" "$P/esp/boot.scr" >/dev/null
-printf 'boot_slot=a\nboot_try=3\nboot_ok=1\n' > "$P/esp/eternalos/env.txt"; make_fat "$OUT/esp-rgds.img" 64 ETERNALOSESP "$P/esp"
+printf 'boot_slot=a\nboot_try=3\nboot_ok=1\n' > "$P/esp/eternalos/env.txt"; make_fat "$OUT/esp-rgds.img" 64 ETERNALESP "$P/esp"
 # 7. file layout for a card that already runs ROCKNIX (devices/rgds.md "Own image next to ROCKNIX"): $OUT/rgds-card/flash/eternalos/ goes into the
 #    FAT partition (label ROCKNIX, /flash), $OUT/rgds-card/storage/eternalos/ into /storage (system-arm64.img is copied there by tools/rgds-card.sh).
 #    eternalos/boot.scr + eternalos/tryboot.sh: the one-shot (devices/rgds.md). Nothing here changes ROCKNIX's own files; tryboot.sh does, on the device, later.

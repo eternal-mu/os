@@ -29,7 +29,7 @@ grub-mkimage -O arm64-efi -o /tmp/esp/EFI/BOOT/BOOTAA64.EFI -p /boot/grub -c /tm
   part_gpt part_msdos fat ext2 search search_label configfile normal linux echo gzio boot
 # partitions
 ESP_MB=200; ROOT_MB=$((SIZE_MB - ESP_MB - 2))
-mkfs.vfat -C -n ETERNALOSESP /tmp/esp.img $((ESP_MB * 1024)) >/dev/null
+mkfs.vfat -C -n ETERNALESP /tmp/esp.img $((ESP_MB * 1024)) >/dev/null
 mcopy -s -i /tmp/esp.img /tmp/esp/EFI ::/
 mke2fs -q -t ext4 -L eternalos-root -O ^has_journal -d $ROOT /tmp/root.img ${ROOT_MB}M
 rm -f $IMG; truncate -s ${SIZE_MB}M $IMG

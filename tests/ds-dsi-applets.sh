@@ -23,5 +23,5 @@ export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on
 host/mac/run.sh --headless --keep --two-screens | tail -1
 gx() { python3 tools/gx.py "$@"; }
 gx 'mkdir -p /mnt/dsdata /opt/eternalos/tests /opt/melonds /storage/games && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && cp -R /mnt/dsdata/melonds/. /opt/melonds/ && cp -R /mnt/dsdata/modes/. /opt/eternalos/modes/ && cp /mnt/dsdata/games/*.nds /storage/games/ && chown -R kiosk:kiosk /storage/games && cp /mnt/dsdata/tests/* /opt/eternalos/tests/' | tail -1
-gx -t 900 'python3 /opt/eternalos/tests/ds-dsi-applets-guest.py; echo "exit=$?"; grep -iE "ds-os" /storage/eternalos/log/melonds.log | head -5' | tee $V/run.log | grep -vE '^\s*$'
+gx -t 900 'python3 /opt/eternalos/tests/ds-dsi-applets-guest.py; echo "exit=$?"; grep -iE "EternalOS" /storage/eternalos/log/melonds.log | head -5' | tee $V/run.log | grep -vE '^\s*$'
 grep -q '^exit=0' $V/run.log && echo "ds-dsi-applets: ALL PASS" || { echo "ds-dsi-applets: FAILURES"; cp $V/run.log /tmp/ds-dsi-applets-last.log; exit 1; }

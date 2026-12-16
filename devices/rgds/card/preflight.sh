@@ -56,7 +56,7 @@ fi
 FAT() { echo "$D@@$(pbyte "$1")"; }
 # ---- esp
 if want esp; then
-  e=$(FAT esp); chk "esp: FAT, label ETERNALOSESP" bash -c "mlabel -s -i '$e' :: | grep -q ETERNALOSESP"
+  e=$(FAT esp); chk "esp: FAT, label ETERNALESP" bash -c "mlabel -s -i '$e' :: | grep -q ETERNALESP"
   mcopy -i "$e" ::boot.scr "$W/boot.scr" 2>/dev/null || bad "esp: boot.scr missing"; mkimage -l "$W/boot.scr" > "$W/mk" 2>&1; grep -q 'Script' "$W/mk" && grep -q 'eternalos-boot' "$W/mk" && ok "esp: boot.scr is a U-Boot script named eternalos-boot" || bad "esp: boot.scr is not a script named eternalos-boot"
   mcopy -i "$e" ::eternalos/env.txt "$W/env" 2>/dev/null || bad "esp: eternalos/env.txt missing"; grep -q '^boot_slot=a' "$W/env" && grep -q '^boot_try=' "$W/env" && grep -q '^boot_ok=' "$W/env" && ok "esp: eternalos/env.txt has boot_slot=a boot_try boot_ok" || bad "esp: eternalos/env.txt lacks boot_slot=a/boot_try/boot_ok"
   mdir -b -i "$e" ::licences 2>/dev/null | grep -qi README && ok "esp: licences/ folder (readable in a card reader)" || bad "esp: no licences/ folder"
@@ -65,7 +65,7 @@ fi
 # ---- boot_a
 if want boot || want kcfg || want modules || want devpack; then b=$(FAT boot_a); mcopy -i "$b" ::Image "$W/Image" 2>/dev/null; fi
 if want boot; then
-  chk "boot_a: FAT, label ETERNALOSBOOT" bash -c "mlabel -s -i '$b' :: | grep -q ETERNALOSBOOT"
+  chk "boot_a: FAT, label ETERNALBOOT" bash -c "mlabel -s -i '$b' :: | grep -q ETERNALBOOT"
   [ -s "$W/Image" ] || bad "boot_a: Image missing"; [ "$(dd if="$W/Image" bs=1 skip=56 count=4 status=none)" = ARMd ] && ok "boot_a: Image is an ARM64 kernel (ARMd magic at 0x38)" || bad "boot_a: Image has no ARM64 magic"
   mcopy -i "$b" ::dtb/rk3568-anbernic-rg-ds.dtb "$W/rg.dtb" 2>/dev/null || bad "boot_a: dtb/rk3568-anbernic-rg-ds.dtb missing"; dtc -I dtb -O dts "$W/rg.dtb" > "$W/rg.dts" 2>/dev/null
   grep -q '"anbernic,rg-ds"' "$W/rg.dts" && ok "boot_a: dtb compatible anbernic,rg-ds" || bad "boot_a: dtb is not an RG DS tree"

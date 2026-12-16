@@ -286,7 +286,7 @@ static int setup_configfs(void) {
   snprintf(v, sizeof v, "0x%04x", vid); wf(G, "idVendor", v); snprintf(v, sizeof v, "0x%04x", pid); wf(G, "idProduct", v);
   wf(G, "bcdUSB", "0x0210"); wf(G, "bcdDevice", "0x0100");
   mk(G "/strings"); mk(G "/strings/0x409");
-  wf(G "/strings/0x409", "manufacturer", "ds-os"); wf(G "/strings/0x409", "product", "ds-os installer"); wf(G "/strings/0x409", "serialnumber", "eternalos-loader-1");
+  wf(G "/strings/0x409", "manufacturer", "EternalOS"); wf(G "/strings/0x409", "product", "EternalOS installer"); wf(G "/strings/0x409", "serialnumber", "eternalos-loader-1");
   mk(G "/configs"); mk(G "/configs/c.1"); mk(G "/configs/c.1/strings"); mk(G "/configs/c.1/strings/0x409");
   wf(G "/configs/c.1/strings/0x409", "configuration", "installer"); wf(G "/configs/c.1", "MaxPower", "250");
   if (mk(G "/functions") < 0 || mk(G "/functions/ffs.eternalos") < 0) return -1;
@@ -326,7 +326,7 @@ static int write_descriptors(int ep0) {
   if (write(ep0, &d, sizeof d) != (ssize_t)sizeof d) { logf_("write descriptors: %s", strerror(errno)); return -1; }
   struct __attribute__((packed)) { struct usb_functionfs_strings_head head; __le16 lang; char s[16]; } st;
   memset(&st, 0, sizeof st); st.head.magic = htole32(FUNCTIONFS_STRINGS_MAGIC); st.head.length = htole32(sizeof st); st.head.str_count = htole32(1); st.head.lang_count = htole32(1);
-  st.lang = htole16(0x409); memcpy(st.s, "ds-os loader", 13);
+  st.lang = htole16(0x409); memcpy(st.s, "EternalOS loader", 13);
   size_t slen = sizeof st.head + 2 + 13;
   st.head.length = htole32((uint32_t)slen);
   if (write(ep0, &st, slen) != (ssize_t)slen) { logf_("write strings: %s", strerror(errno)); return -1; }

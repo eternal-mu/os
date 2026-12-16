@@ -127,7 +127,7 @@ void Tick(Core::System& system) {
         want = s.res == "2x" ? 2 : s.res == "3x" ? 3 : s.res == "4x" ? 4 : 1;
     }
     if (Settings::values.resolution_factor.GetValue() != want) {
-        LOG_INFO(Service, "ds-os: internal resolution {}x ({})", want, s.res);
+        LOG_INFO(Service, "EternalOS: internal resolution {}x ({})", want, s.res);
         Settings::values.resolution_factor.SetValue(want);
     }
     if (relayout && system.IsPoweredOn()) {

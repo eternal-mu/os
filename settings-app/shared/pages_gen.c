@@ -4,7 +4,7 @@
 static const char *const ch_0_3[] = {"stable", "beta"};
 static const char *const cl_0_3[] = {"Stable", "Beta"};
 static const sb_row rows_0[] = {
-    {SB_ROW_INFO, "ds-os version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.status", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "EternalOS version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.status", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "State", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.status", NULL, "state", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "Changelog", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.check", NULL, "notes", NULL, NULL, 1, 0, {NULL}, 0},
     {SB_ROW_CHOICE, "Channel", NULL, SB_V_BOOL, 0, 0, 1, ch_0_3, cl_0_3, 2, 0, "ota.channel", "channel", NULL, "ota.status", "channel", 0, 0, {NULL}, 0},
@@ -58,7 +58,7 @@ static const sb_row rows_5[] = {
 };
 
 static const sb_row rows_6[] = {
-    {SB_ROW_INFO, "ds-os version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "EternalOS version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "Device", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "device", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "Open-source licences", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.licences", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0}
 };

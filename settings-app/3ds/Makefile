@@ -29,7 +29,7 @@ $(OUT)/$(TARGET).elf: Makefile $(SRC) $(OUT)/upstream.t3x $(wildcard assets/sfx/
 # icon from the rendered mark (tools/render-icon.sh)
 $(OUT)/icon.icn: assets/icon48.png
 	@mkdir -p $(OUT)
-	bannertool makesmdh -s "ds-os Settings" -l "ds-os system settings" -p "ds-os" -i assets/icon48.png -o $@
+	bannertool makesmdh -s "EternalOS Settings" -l "EternalOS system settings" -p "upstream" -i assets/icon48.png -o $@
 
 # banner.bnr is the animated banner, installed by build.sh from assets/banner/upstream.bnr (no generated fallback)
 

@@ -128,7 +128,7 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
         blit(wash,b,0);
         blit(icons[IC_MARK],(Box){140,26,120,120},0);
         center(HERO,"Settings",17,140,366,p.ink);
-        center(SMALL,"eternalos-os \x7f upstream",17,167,366,p.soft);
+        center(SMALL,"EternalOS \x7f upstream",17,167,366,p.soft);
         snprintf(text,sizeof text,"Version %s",a->version);
         line(SMALL,text,18,223,364,p.soft,1,1);
         return;
@@ -147,7 +147,7 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
     int detail = a->long_message != NULL;
     if (detail) d=a->message;
     else if (a->page==ABOUT && a->row<2) {
-        snprintf(text,sizeof text,"%s %s",a->row ? "Device:" : "eternalos-os",a->model.values[a->row]);
+        snprintf(text,sizeof text,"%s %s",a->row ? "Device:" : "EternalOS",a->model.values[a->row]);
         d=text;
     }
     else if (a->page==HOME && a->message) d=a->offline ? a->message : "Close Settings?";

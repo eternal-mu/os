@@ -29,7 +29,7 @@ echo "-- A: boot to the marker, state binds, clean reboot"
 runvm A "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage.img "eternalos.selftest=1" $(( BOOT_MAX + 60 ))
 has A "eternalos-init: file mode" && ok "A init ran in file mode (findfs, loop squashfs from /storage, data bind)" || bad "A init did not reach file mode (see $PF/A.serial)"
 has A "eternalos-init: switch_root" && ok "A switch_root" || bad "A no switch_root"
-has A "ETERNALOS boot_ok" && ok "A boot_ok marker at $(t_of A 'ETERNALOS boot_ok') s kernel time (limit ${BOOT_MAX} s)" || bad "A no boot_ok marker within ${BOOT_MAX} s"
+has A "EternalOS boot_ok" && ok "A boot_ok marker at $(t_of A 'EternalOS boot_ok') s kernel time (limit ${BOOT_MAX} s)" || bad "A no boot_ok marker within ${BOOT_MAX} s"
 has A "ETERNALOS-SELFTEST state-visible" && ok "A Azahar state visible under the kiosk home (via /storage symlinks)" || bad "A Azahar state not visible"
 has A "ETERNALOS-SELFTEST state-writable" && ok "A kiosk user can write the state (own copy under /storage/eternalos/data/azahar)" || bad "A state not writable by kiosk"
 has A "ETERNALOS-SELFTEST rocknix-owner-untouched" && ok "A ROCKNIX Azahar state keeps its root ownership (copy, no chown)" || bad "A ROCKNIX state ownership changed"

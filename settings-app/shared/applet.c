@@ -45,7 +45,7 @@ static const Item menus[][8] = {
         {"Host Key","Check this fingerprint the first time you connect.",7}},
     [ABOUT] = {
         {"System Version","Installed system version.",0},
-        {"Device","Device running eternalos-os.",1},
+        {"Device","Device running EternalOS.",1},
         {"Software Licences","Open-source software in this system and its licences.",2}}
 };
 

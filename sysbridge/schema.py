@@ -100,7 +100,7 @@ CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "C
 # `read` = [command, field]) | action (a command; `confirm` asks first, `prompt` asks for those fields, `show` = reply field to display)
 PAGES = [
     {"id": "updates", "title": "Updates", "rows": [
-        {"kind": "info", "cmd": "ota.status", "field": "version", "label": "ds-os version"},
+        {"kind": "info", "cmd": "ota.status", "field": "version", "label": "EternalOS version"},
         {"kind": "info", "cmd": "ota.status", "field": "state", "label": "State"},
         {"kind": "info", "cmd": "ota.check", "field": "notes", "label": "Changelog", "lazy": True},
         {"kind": "choice", "cmd": "ota.channel", "arg": "channel", "read": ["ota.status", "channel"],
@@ -140,7 +140,7 @@ PAGES = [
         {"kind": "info", "cmd": "dev.status", "field": "fingerprint", "label": "Host key"},
     ]},
     {"id": "about", "title": "About", "rows": [
-        {"kind": "info", "cmd": "about.get", "field": "version", "label": "ds-os version"},
+        {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version"},
         {"kind": "info", "cmd": "about.get", "field": "device", "label": "Device"},
         {"kind": "action", "cmd": "about.licences", "label": "Open-source licences", "show": "text"},
     ]},
