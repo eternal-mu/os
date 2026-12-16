@@ -18,7 +18,7 @@ say() { echo "== $*"; }
 
 valid_rc() { [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]] || die "rc must look like 0.1.0-rc0, got '${1:-}'"; }
 # safe_dir <dir>: an absolute path at least 3 levels deep and not the home dir itself; guards every find -delete
-safe_dir() { local d=${1:?safe_dir needs a directory}; [[ "$d" == /* ]] || die "not absolute: $d"; [ "$(echo "$d" | tr -cd / | wc -c)" -ge 3 ] || die "refusing a shallow path: $d"; [ "$d" != "${HOME:-/nonexistent}" ] || die "refusing \$HOME"; }
+safe_dir() { local d=${1:?safe_dir needs a directory} min=${2:-3}; [[ "$d" == /* ]] || die "not absolute: $d"; [ "$(echo "$d" | tr -cd / | wc -c)" -ge "$min" ] || die "refusing a shallow path: $d"; [ "$d" != "${HOME:-/nonexistent}" ] || die "refusing \$HOME"; }
 wipe_dir() { local d=${1:?}; safe_dir "$d"; mkdir -p "$d"; find "${d:?}" -mindepth 1 -delete; }
 
 # ---------------------------------------------------------------------------------------------------------------- build
@@ -113,7 +113,7 @@ cmd_publish() {
   [ -n "$stage" ] || [ -n "$from" ] || die "need --stage DIR or --from HOST:DIR"
   local TAG=eternalos-rgds-$RC N=${RC##*rc} CARD=rgds-card-$RC.img.xz
   local BUILD=$(( ${RC_BUILD_BASE:-100} + N )) TITLE="EternalOS RG DS ${RC%-rc*} rc$N"
-  T=$(mktemp -d "${TMPDIR:-/tmp}/rc-publish.XXXXXX"); safe_dir "$T"; trap 'find "${T:?}" -mindepth 1 -delete; rmdir "${T:?}"' EXIT
+  T=$(mktemp -d "${TMPDIR:-/tmp}/rc-publish.XXXXXX"); safe_dir "$T" 2; trap 'find "${T:?}" -mindepth 1 -delete; rmdir "${T:?}"' EXIT
   if [ -n "$from" ]; then stage=$T/stage; mkdir -p "$stage"; say "fetch $from"; rsync -a "$from/" "$stage/"; fi
   for f in "$CARD" "$CARD.sha256" system-arm64.img boot-rgds.img eternalos-settings.manifest.json pieces.sha256; do [ -f "$stage/$f" ] || die "missing $stage/$f"; done
 

@@ -56,6 +56,9 @@ echo "$out" | grep -q -- "--clobber" && ok "plan uploads the manifest" || bad "n
 [ ! -s "$W/gh.log" ] && ok "dry run made no gh call" || bad "dry run called gh: $(cat "$W/gh.log")"
 echo "$out" | grep -qiE "nintendo|3ds" && bad "plan names a console or game" || ok "plan names no console or game"
 
+# --- the real default TMPDIR is /tmp: the scratch dir under it is fine (a shallow work dir is only refused for build)
+: > "$W/gh.log"; TMPDIR=/tmp "$RC" publish 0.1.0-rc0 --stage "$S" --dry-run >/dev/null 2>&1 && ok "publish works with TMPDIR=/tmp" || bad "publish refused a /tmp scratch dir"
+
 # --- publish for real against the fake gh
 : > "$W/gh.log"
 out=$("$RC" publish 0.1.0-rc0 --stage "$S" 2>&1); r=$?
