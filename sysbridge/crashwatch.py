@@ -177,10 +177,12 @@ def run(name, argv, ok=(0,), spool=None):
         signal.signal(s, fwd)
     rc = p.wait()
     if rc not in ok and not state["stopping"]:
-        # systemd signals the whole cgroup at once: the child can lose its display and exit before our own stop signal is handled; give it a moment
-        time.sleep(STOP_GRACE)
-        if not state["stopping"] and name in SESSION_PROCS and _unit_state("kiosk") == "deactivating":
-            state["stopping"] = True    # the emulator lives in the login session scope: kiosk.service's stop never signals us, only the unit state tells
+        # The emulator lives in the login session scope, so kiosk.service's stop never signals us: its unit state says it is a stop. Ask at once (a restart is
+        # back to "active" within a second), then give a stop signal that is still on its way a moment (systemd signals the cgroup at once).
+        if name in SESSION_PROCS and _unit_state("kiosk") == "deactivating":
+            state["stopping"] = True
+        else:
+            time.sleep(STOP_GRACE)
     record_end(name, rc, state["stopping"], ok, pid=p.pid, spool=spool)
     return 128 - rc if rc < 0 else rc
 
