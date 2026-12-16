@@ -52,6 +52,11 @@ Run time writable state: `/tmp` tmpfs; `/var` and `/home` are bind mounts of `/d
 image on first boot; later boots only add files that are missing from `/data/home`, so a changed image default does not
 overwrite the user's copy: settings migration belongs to sysbridge); `/etc` is an overlay with a tmpfs upper (changes do not
 survive a reboot; machine-id is regenerated each boot, persist it later if a service needs it).
+Also in the image (2026-12-16): sysbridge, OTA engine and USB bridge under `/opt/eternalos`, the first-boot client (`firstboot/build.sh`), `modes/` under
+`/opt/eternalos` (`eternalos-mode` and the sleep hook linked), melonDS (`melonds/build.sh`) at `/opt/melonds/melonDS` with its runtime packages, the adb
+daemon (`ewdbd`), and `python3`, NetworkManager, Wi-Fi tools. The settings app CIA is **not** in it: `tools/release check` forbids `*.cia` and installed-title
+paths, so it is installed from data (`image/build-data.sh` for the test disk). Inputs by env (`tools/build-vm.sh`): `AZAHAR_OUT`, `MELONDS_OUT`, `EWDB_OUT`, `FIRSTBOOT_BIN`, `APP_CIA`.
+The test disk (`image/assemble-disk.sh`) has the same 7 partitions as the card (`games` last, exFAT `ETERNALOS`, 128 MiB); `tests/storage-grow.sh` proves the first-boot grow in the VM.
 amd64 keeps working for the old x86 VM tests through `build.sh`; this pipeline takes `ARCH=amd64`, unrun.
 
 ## What a boot piece must provide (`devices/<dev>/boot/build.sh` writes `$OUT/boot-<dev>.img`)
