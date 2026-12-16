@@ -19,12 +19,12 @@ import struct
 import zlib
 
 from . import index as X
-from . import install as I
+from . import consoles, install as I
 
 HI = "00040000"
 LOW_FIRST, LOW_LAST = 0x00D5C000, 0x00D5FFFF
 MAGIC = b"DSFWD001"
-MODES = ("ds", "dsi", "3ds")
+MODES = ("ds", "dsi", "3ds", "retro")
 MARK_LEN = len(MAGIC) + 16 + 8
 HOME_SLOTS, SYSTEM_SLOTS = 360, 20            # HOME's icon limit and what its own apps use (a reserve, not a measurement)
 SCHEMA = 1
@@ -221,6 +221,8 @@ def wanted(games):
             out[gid] = {"mode": e["system"], "folder": FOLDER_DS}
         elif e.get("system") == "3ds" and I.ext_of(e["path"]) == "3dsx":
             out[gid] = {"mode": "3ds", "folder": FOLDER_HOMEBREW}
+        elif e.get("system") in consoles.SYSTEMS:
+            out[gid] = {"mode": "retro", "folder": consoles.folder(e["system"])}
         else:
             continue
         out[gid].update(title=e.get("title") or gid, icon=e.get("icon"))

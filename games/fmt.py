@@ -131,6 +131,9 @@ def inspect(path, system):
     """-> {"title": str, "icon": png bytes | None, "homebrew": bool}. title falls back to the file name without its extension."""
     stem = os.path.splitext(os.path.basename(path))[0]
     title, icon, hb = "", None, False
+    if system not in ("3ds", "ds", "dsi"):                 # older consoles: the file name and our own per-console icon (games/consoles.py)
+        from . import consoles
+        return {"title": consoles.title_of(path), "icon": consoles.icon(system), "homebrew": False}
     try:
         with open(path, "rb") as f:
             fsize = os.fstat(f.fileno()).st_size

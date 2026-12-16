@@ -1,6 +1,6 @@
 /* EternalOS forwarder: the tile of one DS/DSi/.3dsx game on 3DS HOME. Opened, it asks sysbridge to start that game and waits to be stopped by the switch.
  * One template, many tiles: games/forwarder.py patches the 32-byte marker below (game id, mode), the title id and the SMDH per game; docs/forwarders.md.
- * Request: {"cmd":"mode.switch","mode":"ds|dsi|3ds","game":"<index id>","origin":"3ds"}. The origin makes the game's HOME/Close come back to 3DS HOME (docs D5). */
+ * Request: {"cmd":"mode.switch","mode":"ds|dsi|3ds|retro","game":"<index id>","origin":"3ds"}. The origin makes the game's HOME/Close come back to 3DS HOME (docs D5). */
 #include <3ds.h>
 #include <stdio.h>
 #include <string.h>
@@ -49,7 +49,7 @@ int main(void)
     id[16] = 0;
     for (int i = 0; i < 8; i++) mode[i] = slot[24 + i];
     mode[8] = 0;
-    if (!hex16(id) || (strcmp(mode, "ds") && strcmp(mode, "dsi") && strcmp(mode, "3ds"))) {
+    if (!hex16(id) || (strcmp(mode, "ds") && strcmp(mode, "dsi") && strcmp(mode, "3ds") && strcmp(mode, "retro"))) {
         hold("This EternalOS tile is not set up.");
         gfxExit();
         return 0;
@@ -68,7 +68,10 @@ int main(void)
             sb_req_str(&r, "origin", "3ds");
             len = sb_req_end(&r);
             if (len < 0 || tr.roundtrip(tr.ctx, req, (size_t)len, reply, sizeof reply) || !sb_reply_ok(reply)) {
-                hold("Could not start this game.\nIt may have been removed from the card.");
+                char err[32] = "";
+                if (len >= 0) sb_reply_error(reply, err, sizeof err);
+                if (!strcmp(err, "bios_missing")) hold("This console needs its BIOS file.\nAdd it with EternalOS Connect.");
+                else hold("Could not start this game.\nIt may have been removed from the card.");
                 break;
             }
             sent = 1;

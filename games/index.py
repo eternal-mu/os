@@ -9,7 +9,7 @@ game wherever it sits or whatever it is called. Sampling means two different fil
 a source is deleted only after install.verify() proved the installed bytes (full sha256) from disk. Each file's id, title and icon are cached by
 (path, size, mtime_ns) in the previous index, so only new or changed files are read.
 
-Entry: {id, system: 3ds|ds|dsi, path: "3ds/x.3ds" | null (3DS game installed and its file removed), size, mtime_ns, title, icon: "games-icons/<id>.png" | null,
+Entry: {id, system: 3ds|ds|dsi|nes|snes|gb|gbc|gba|md|pce|n64|ps1|psp|saturn|dc (older consoles: games/consoles.py; also needs_bios), path: "3ds/x.3ds" | null (3DS game installed and its file removed), size, mtime_ns, title, icon: "games-icons/<id>.png" | null,
         homebrew: bool (header heuristic, rule in games/fmt.py; .3dsx always: indexed, never installed),
         added, played (epoch seconds | null), install: {state: installed|error|unsupported, ...} (3ds only)}
         install.installed also carries title_id, contents, ticket (games.install's record: what uninstall may remove)."""
@@ -19,7 +19,7 @@ import os
 import struct
 import tempfile
 
-from . import fmt
+from . import consoles, fmt
 
 SCHEMA = 1
 SYSTEMS = {"3ds": {"3ds", "cci", "cxi", "app", "cia", "3dsx"}, "ds": {"nds", "dsi", "srl"}, "dsi": {"nds", "dsi", "srl"}}
@@ -45,7 +45,8 @@ def game_id(path, size=None):
 
 
 def list_files(games_root):
-    """[(system, rel path, abs path, lstat)] for regular, non-symlink, non-hidden files with a known extension under games/<system>/ (recursive)."""
+    """[(system, rel path, abs path, lstat)] for regular, non-symlink, non-hidden files with a known extension under games/<system>/ (recursive).
+    Older-console candidates (system None: their system comes from consoles.detect) are the files with a classic extension anywhere else under games/."""
     out = []
     for system, exts in SYSTEMS.items():
         base = os.path.join(games_root, system)
@@ -62,6 +63,19 @@ def list_files(games_root):
                 if os.path.islink(p) or not os.path.isfile(p):
                     continue
                 out.append((system, os.path.relpath(p, games_root).replace(os.sep, "/"), p, st))
+    for dirpath, dirs, files in os.walk(games_root, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (dirpath == games_root and d in SYSTEMS))
+        for n in sorted(files):
+            p = os.path.join(dirpath, n)
+            if n.startswith(".") or "." not in n or n.rsplit(".", 1)[1].lower() not in consoles.ALL_EXTS:
+                continue
+            try:
+                st = os.lstat(p)
+            except OSError:
+                continue
+            if os.path.islink(p) or not os.path.isfile(p):
+                continue
+            out.append((None, os.path.relpath(p, games_root).replace(os.sep, "/"), p, st))
     return out
 
 
@@ -70,8 +84,24 @@ def scan(games_root, old, now, settle=0.0, icon_sink=None):
     New files modified within `settle` seconds are left for the next scan (still being copied). icon_sink(id, png) stores a new icon."""
     cache = {e["path"]: e for e in old.values() if e.get("path")}
     games = {}
-    for system, rel, p, st in list_files(games_root):
+    found = list_files(games_root)
+    parts = set()                                   # images and tracks a .cue / .gdi sheet pulls in: part of that game, not games of their own
+    for system, rel, p, st in found:
+        if system is None and rel.rsplit(".", 1)[1].lower() in ("cue", "gdi"):
+            parts |= consoles.companions(p)
+    for system, rel, p, st in found:
         c = cache.get(rel)
+        if system is None:
+            if p in parts:
+                continue
+            if c and c.get("size") == st.st_size and c.get("mtime_ns") == st.st_mtime_ns and c.get("system") in consoles.SYSTEMS:
+                system = c["system"]
+            else:
+                if settle and now - st.st_mtime < settle:
+                    continue
+                system = consoles.detect(p)         # unsupported or unrecognised files are ignored, silently
+                if system is None:
+                    continue
         if c and c.get("size") == st.st_size and c.get("mtime_ns") == st.st_mtime_ns and c.get("system") == system:
             e = dict(c)
         else:
@@ -84,6 +114,8 @@ def scan(games_root, old, now, settle=0.0, icon_sink=None):
             info = fmt.inspect(p, system)
             e = {"id": gid, "system": system, "path": rel, "size": st.st_size, "mtime_ns": st.st_mtime_ns, "title": info["title"], "icon": None,
                  "homebrew": info["homebrew"], "added": None, "played": None}
+            if system in consoles.SYSTEMS:
+                e["needs_bios"] = consoles.needs_bios(system)
             if info["icon"] and icon_sink:
                 e["icon"] = icon_sink(gid, info["icon"])
         prev = old.get(e["id"])
