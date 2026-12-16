@@ -27,8 +27,8 @@ check "source file is gone after the install" '[ "$(gx "ls /home/kiosk/games/3ds
 check "title content and ticket installed" 'gx "ls $TITLE/content/00000000.app $TITLE/content/00000000.tmd; ls $AZ/nand/dbs/ticket.db | grep -c 0004000000DD0001" | tail -3 | tr -d "\r" | grep -q "^1$"'
 check "index lists it as installed homebrew" 'gx "python3 -c \"import json; g=json.load(open(\\\"/home/kiosk/state/games.json\\\"))[\\\"games\\\"]; print([(e[\\\"title\\\"], e[\\\"install\\\"][\\\"state\\\"], e[\\\"homebrew\\\"]) for e in g.values()])\"" | tail -1 | grep -q "Tiny Hello.*installed.*True"'
 # a save, uninstall, copy again: the save survives (D6)
-gx 'mkdir -p $(echo '"$TITLE"')/data && echo save > $(echo '"$TITLE"')/data/s.sav' >/dev/null
-gx -t 60 'cd /opt/eternalos && python3 -m games --storage /home/kiosk --azahar '$AZ' remove $(python3 -c "import json; print(next(iter(json.load(open(\"/home/kiosk/state/games.json\"))[\"games\"]))))" && echo removed' | tail -1
+gx 'for d in '"$TITLE"'; do mkdir -p "$d/data" && echo save > "$d/data/s.sav"; done' >/dev/null   # the glob matches "Nintendo 3DS" (a space): loop, quote
+gx -t 60 'cd /opt/eternalos && python3 -m games --storage /home/kiosk --azahar '$AZ' remove $(python3 -c "import json; print(next(iter(json.load(open(\"/home/kiosk/state/games.json\"))[\"games\"])))") && echo removed' | tail -1
 gx -t 120 "python3 -c '$PUT'" | tail -1
 check "save survived uninstall and reinstall" '[ "$(gx "cat $TITLE/data/s.sav" | tail -1 | tr -d "\r ")" = save ]'
 # HOME shows the tile: restart HOME, wait, red (the cart's icon colour) on the bottom panel

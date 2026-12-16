@@ -114,7 +114,7 @@ class Allowed(Base):
             self.assertIsNone(self.put("s%x.cia" % sig, cia([0], sig=sig)), hex(sig))
 
     def test_ds_and_dsi_files_into_their_folders(self):
-        for name in ("ds/a.nds", "dsi/a.dsi", "ds/a.srl", "DS/A.NDS", "ds/sub/b.nds"):
+        for name in ("ds/a.nds", "dsi/a.dsi", "ds/a.srl", "DS/C.NDS", "ds/sub/b.nds"):
             self.assertIsNone(self.put(name, nds()), name)
             self.assertTrue(self.stored(name), name)
         for unit in (0, 2, 3):

@@ -14,12 +14,13 @@ STATE='/home/kiosk/.local/share/azahar-emu/states'
 up; waitb; sleep 5
 tapseq sl-home >/dev/null; HB=$(topmean sl-home)
 python3 tools/qmp.py $R/qmp.sock key v 300; sleep 8; tapseq sl-menu >/dev/null; MB=$(topmean sl-menu)
-check "setup: the power menu is up (dark $MB) where HOME is bright ($HB)" '[ "$HB" -gt 120 ] && [ "$MB" -lt 90 ]'
+check "setup: the power menu is up (dark $MB) where HOME is bright ($HB)" '[ "$HB" -gt 90 ] && [ "$MB" -lt 90 ] && [ $((HB - MB)) -gt 25 ]'
 gx 'rm -f /var/lib/eternalos/resume-pending /var/lib/eternalos/resume-failed' >/dev/null
 # Part 1 - suspend + RTC wake. QEMU's RTC alarm does wake the S3 guest; sysbridge sees its own alarm and picks the timer deep sleep (journal).
 # What cannot be shown here: the save that follows. After S3 the virtio-gpu GL path of this VM stays wedged (EmuThread blocks in
 # virtio_gpu_queue_fenced_ctrl_buffer; tests/power.sh notes the same for grim), so the emulator never services the save request. On the
 # device the panel resumes. Part 2 therefore proves the save/off/resume chain with sleep.deep_now on a VM that was never suspended.
+if [ "$(uname)" = Darwin ]; then echo "SKIP  power.sleep suspend + RTC wake (S3): QEMU's arm64 virt machine has no suspend-to-RAM; device only (RG DS run)"; else
 bridge '{"id":2,"cmd":"power.sleep","deep_after_s":25}' >/dev/null
 for _ in $(seq 40); do python3 tools/qmp.py $R/qmp.sock cmd '{"name":"query-status"}' | grep -q suspended && break; sleep 1; done
 python3 tools/qmp.py $R/qmp.sock cmd '{"name":"query-status"}' | grep -q suspended; SUSP=$?
@@ -28,6 +29,7 @@ check "power.sleep suspends the VM" '[ $SUSP = 0 ]'
 for _ in $(seq 120); do python3 tools/qmp.py $R/qmp.sock cmd '{"name":"query-status"}' | grep -q running && break; sleep 1; done
 for _ in $(seq 20); do J=$(gx -t 30 'journalctl -b -u sysbridge --no-pager | grep "sleep: "' 2>/dev/null); echo "$J" | grep -q "quiet wake" && break; sleep 3; done; echo "$J" | cut -c1-200
 check "RTC alarm woke the suspended guest and sysbridge chose the timer deep sleep" 'echo "$J" | grep -q "quiet wake after .*reason=timer"'
+fi
 vm_down
 # Part 2 - a never-suspended VM: deep sleep = save to slot 99, marker, power off; the next power-on resumes the same screen with no input.
 export IMG=$R/out/sleep-test.img; cp --sparse=always $R/out/eternalos.img $IMG

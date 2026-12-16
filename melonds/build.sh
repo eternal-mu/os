@@ -19,6 +19,6 @@ docker build -q -t eternalos-melonds-builder -f "$HERE/Dockerfile" "$HERE" >/dev
 if [ ! -d $W/melonds-src/.git ]; then git init -q $W/melonds-src; git -C $W/melonds-src remote add origin "$repo"; fi
 git -C $W/melonds-src cat-file -e "$commit" 2>/dev/null || git -C $W/melonds-src fetch -q --depth 1 origin "$commit"
 git -C $W/melonds-src checkout -q -f "$commit"
-docker volume create eternalos-melonds-build >/dev/null; docker volume create eternalos-ccache >/dev/null
-docker run --rm -e CCACHE_DIR=/ccache -v $W/melonds-src:/src -v eternalos-melonds-build:/build -v eternalos-ccache:/ccache -v $W/melonds-out:/out \
+MDVOL=${ETERNALOS_MELONDS_VOLUME:-eternalos-melonds-build}; docker volume create $MDVOL >/dev/null; docker volume create eternalos-ccache >/dev/null
+docker run --rm -e CCACHE_DIR=/ccache -v $W/melonds-src:/src -v $MDVOL:/build -v eternalos-ccache:/ccache -v $W/melonds-out:/out \
   -v $S:/ctx:ro -w /build eternalos-melonds-builder /ctx/container-build.sh $JOBS

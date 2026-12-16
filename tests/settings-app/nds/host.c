@@ -178,6 +178,9 @@ int main(int argc, char **argv)
     CHECK(strcmp(sbm_row_value(&ui.model, 2), "built-in") == 0, "About System files row (%s)", sbm_row_value(&ui.model, 2));
     shot(&ui, "about-values");
     /* Saves is the last five rows of About (after the licences row) (no home tile of its own); the d-pad reaches the last one, which asks before importing */
+    { int k, ok = 1; /* ui.c's home rows and PG_ABOUT index sb_pages: a page inserted in the generated table must move them (crash reports once shifted Developer and About) */
+      for (k = 0; k < NHOMEPAGES; k++) if (k >= sb_npages || strcmp(sb_pages[k].id, page_name[k])) ok = 0;
+      CHECK(ok, "the home pages are sb_pages[0..%d] in order", NHOMEPAGES - 1); }
     CHECK(sb_npages == 10, "10 pages: no Saves, Achievements, Crash reports or Connect tile (%d)", sb_npages);
     CHECK(strcmp(sb_pages[6].rows[4].label, "Backups") == 0 && strcmp(sb_pages[6].rows[8].label, "Import from card") == 0, "About ends with the Saves rows");
     press(&ui, K_DOWN, 8); CHECK(ui.st[ui.sp].sel == 8, "d-pad reaches the last Saves row (%d)", ui.st[ui.sp].sel);
