@@ -32,6 +32,7 @@ import report  # noqa: E402
 import overlay  # noqa: E402
 import firstboot as firstboot_mod  # noqa: E402
 from schema import MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
+import hbmenu as hbmenu_mod  # noqa: E402
 import update_bridge  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from saves.api import from_profile as saves_from_profile, release_version  # noqa: E402
@@ -50,6 +51,13 @@ def run_mode_switch(mode, game=None, origin=None):
     subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+class _NoSource:
+    """A build without OTA has no signed manifest to follow: no hbmenu updates (the image's launcher is used)."""
+    def refresh(self): raise hbmenu_mod.OtaError("ota_unavailable")
+    def component(self, name): return None
+    def fetch(self, entry, limit): raise hbmenu_mod.OtaError("ota_unavailable")
+
+
 class Bridge:
     """Dispatches commands. wifi.scan answers from a cache refreshed in the background (a live nmcli rescan takes seconds
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
@@ -57,7 +65,7 @@ class Bridge:
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
                  mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, games=None,
-                 licences_dir="/usr/share/eternalos/licences", ra=None):
+                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None):
         self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
         self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
@@ -74,6 +82,7 @@ class Bridge:
         self.screenshot, self.overlay_toggles = screenshot or Screenshot(), 0  # overlay.toggle is counted until the overlay UI consumes it
         self.clock, self.store, self.profile = clock or Clock(), store or Store(), profile or {"profile": 1, "name": "none"}
         self.ota = ota  # ota.OtaApi or None (docs/ota.md)
+        self.hbmenu = hbmenu  # hbmenu.Hbmenu or None: the Homebrew Launcher's verified updater (docs/homebrew.md)
         self.fb = firstboot  # firstboot.FirstBoot or None (docs/firstboot.md)
         if self.fb is not None and self.fb.on_zone is None:
             self.fb.on_zone = lambda z: self._apply("time.zone", z)  # the wizard's zone reaches the system clock like a settings.set would
@@ -289,6 +298,28 @@ class Bridge:
             self.cache = nets
         return nets
 
+    def _hbmenu(self, cmd, req):
+        """hbmenu.status {refresh?} -> {installed, source, available, update, previous, running}; hbmenu.update / hbmenu.rollback -> {installed}.
+        Errors are hbmenu.py's codes (home_running, no_update, bad_hash, ...)."""
+        if self.hbmenu is None:
+            raise WifiError("hbmenu_unavailable")
+        try:
+            if cmd == "hbmenu.status":
+                return self.hbmenu.status(refresh=bool(req.get("refresh")))
+            if cmd == "hbmenu.update":
+                try:
+                    r = self.hbmenu.update()
+                    return dict(r, message="Homebrew Launcher is now %s." % r["installed"])
+                except hbmenu_mod.HbmenuError as e:
+                    if e.code != "no_update":
+                        raise
+                    return {"installed": self.hbmenu.status()["installed"], "message": "The Homebrew Launcher is up to date."}
+            if cmd == "hbmenu.rollback":
+                return self.hbmenu.rollback()
+        except hbmenu_mod.HbmenuError as e:
+            raise WifiError(e.code)
+        raise ValueError("unknown_cmd")
+
     def _saves(self, cmd, req):
         if self.saves is None:
             raise WifiError("saves_unavailable")
@@ -316,6 +347,8 @@ class Bridge:
                 if self.fb is None:
                     raise WifiError("firstboot_unavailable")
                 return self.fb.homes()
+            if cmd.startswith("hbmenu."):  # the Homebrew Launcher's verified updater (sysbridge/hbmenu.py)
+                return self._hbmenu(cmd, req)
             if cmd.startswith("update."):
                 return update_bridge.dispatch(self.update, cmd, req)
             if cmd.startswith("saves."):
@@ -339,7 +372,7 @@ class Bridge:
             if cmd == "about.get":
                 return {"version": self.release.get("version", "dev"), "build": self.release.get("build", 0),
                         "device": self.profile.get("name"), "api": API, "files": self.files_probe(),
-                        "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi"}[self._running_mode()]}
+                        "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi", "hb": "3DS apps"}[self._running_mode()]}
             if cmd == "about.licences":  # the generated folder (tools/gen-licences): index.json for the list, index.txt as the text page
                 return self.licences()
             if cmd == "mode.current":  # the running system (what eternalos-mode wrote to /run/eternalos/mode), else the stored last-used one
@@ -556,7 +589,9 @@ def main():
     threading.Thread(target=sleeper.monitor_loop, daemon=True).start()
     fbk, _ = firstboot_mod.default(store=store)
     fbk.prepare()  # the card's user folders (system/3ds ..., games/..., updates/) when the ETERNALOS volume is mounted
-    bridge = Bridge(wifi, scan_every=6, firstboot=fbk, sleeper=sleeper, battery=battery, backlight=backlight,
+    hbm = hbmenu_mod.Hbmenu(os.path.join(firstboot_mod.STORAGE, "system", "hbmenu"), "/usr/share/eternalos/system/hbmenu",
+                            hbmenu_mod.EngineSource(ota.e) if ota is not None else _NoSource(), running=lambda: bridge._running_mode() == "hb")
+    bridge = Bridge(wifi, scan_every=6, firstboot=fbk, hbmenu=hbm, sleeper=sleeper, battery=battery, backlight=backlight,
                     mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, reports=reports, crash=crash,
                     profile=prof, report=report_src,
                     screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),

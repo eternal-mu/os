@@ -80,6 +80,31 @@ def _piece(p, what, need_rev=False):
     return {"url": url, "size": size, "sha256": sha, "kind": kind, "rev": p.get("rev")}
 
 
+MAX_COMPONENT = 16 * 1024 * 1024
+_COMPONENT_NAME = re.compile(r"^[a-z0-9_-]{1,32}$")
+
+
+def _components(c):
+    """Optional signed `components`: {name: {version, url, size, sha256}}, files that are not part of the system image (the Homebrew Launcher,
+    docs/homebrew.md). Hosts and hashes are enforced when one is fetched. A malformed entry is dropped: it can never fail an OS update, and an
+    older device that does not know the key ignores it."""
+    out = {}
+    for name, p in (c.items() if isinstance(c, dict) else ()):
+        try:
+            if not isinstance(name, str) or not _COMPONENT_NAME.match(name) or not isinstance(p, dict):
+                continue
+            v = p.get("version")
+            if not isinstance(v, str) or not v or len(v) > 40:
+                continue
+            piece = _piece(p, f"components.{name}")
+            if piece["size"] > MAX_COMPONENT:
+                continue
+            out[name] = {"version": v, "url": piece["url"], "size": piece["size"], "sha256": piece["sha256"].lower()}
+        except OtaError:
+            continue
+    return out
+
+
 def parse(raw, sig_b64, pubkeys, channel, device):
     """Verify, then validate against the channel asked for and this device. Returns a normalised dict."""
     verify_signature(raw, sig_b64, pubkeys)
@@ -107,4 +132,4 @@ def parse(raw, sig_b64, pubkeys, channel, device):
     return {"channel": channel, "version": m["version"], "build": build, "min_build": minb,
             "released": str(m.get("released", "")), "notes": str(m.get("notes", ""))[:4000],
             "system": _piece(m.get("system"), "system"),
-            "boot": _piece(boots[device], f"boot.{device}", need_rev=True)}
+            "boot": _piece(boots[device], f"boot.{device}", need_rev=True), "components": _components(m.get("components"))}

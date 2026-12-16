@@ -22,6 +22,11 @@
       "workcopy": "state/dsi/nand.bin",
       "tiles": [{"code": "ZDSA", "name": "EternalOS Settings", "nds": "eternalos-settings-dsi.nds"},
                 {"code": "ZDGC", "name": "EternalOS Games", "nds": "eternalos-games-dsi.nds"}]
+    },
+    "hb": {
+      "label": "3DS apps", "emulator": "azahar", "process": "azahar", "app_id": "org.azahar_emu.Azahar",
+      "launch": ["/usr/local/bin/eternalos-azahar", "dual", "hb"],
+      "standalone": true, "files": {"launcher": "hbmenu/boot.3dsx"}, "factory_root": "/usr/share/eternalos/system"
     }
   },
   "origins": {
@@ -29,7 +34,8 @@
     "3ds": {"mode": "3ds", "label": "Return to HOME Menu"},
     "dsimenu": {"mode": "dsi", "label": "Return to DSi Menu"},
     "dscart": {"mode": "ds", "label": "Return to Games", "cart": "eternalos-games-ds.nds"},
-    "dsicart": {"mode": "dsi", "label": "Return to Games", "cart": "eternalos-games-dsi.nds"}
+    "dsicart": {"mode": "dsi", "label": "Return to Games", "cart": "eternalos-games-dsi.nds"},
+    "hb": {"mode": "hb", "label": "Return to 3DS apps"}
   },
   "transition": {
     "_note": "eternalos-mode's switch overlay (modes/common/transition.py): fade out, the Fold logo while the next system starts (at least min_hold_ms), fade into it once it drew a real frame; timeout_s then falls back to 3DS under the logo.",

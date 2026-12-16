@@ -5,8 +5,9 @@
 set -euo pipefail
 R=${R:-/mnt/build/eternalos}; HERE=$(cd "$(dirname "$0")" && pwd); SRC=$R/azahar-src; B=$R/azahar-build; J=${1:-6}
 IMGNAME=$($HERE/image.sh)   # Azahar's environment + libqt6svg6-dev (azahar/Dockerfile), built on demand; IMGNAME overrides it
-# 1. patches (idempotent; applied in order)
-for p in $HERE/patches/*.patch; do [ -f "$p" ] || continue
+# 1. patches (applied in order; a patch counts as applied when it reverses cleanly, which only holds for the newest of overlapping ones:
+#    SKIP_PATCHES=1 builds a tree that already carries the whole series, e.g. a private copy a patch is being developed in)
+for p in $HERE/patches/*.patch; do [ -f "$p" ] && [ -z "${SKIP_PATCHES:-}" ] || continue
   if git -C $SRC apply --reverse --check "$p" 2>/dev/null; then echo "patch already applied: $(basename $p)"
   else git -C $SRC apply --index "$p" && echo "applied: $(basename $p)"; fi
 done
