@@ -140,6 +140,40 @@ FF_MULT = {"2x": 2, "3x": 3}   # "unlimited" = no cap
 MELON_BASE_FPS, MELON_UNLIMITED_FPS = 60.0, 1000.0
 
 
+def _screenfit():
+    """sysbridge/screenfit.py (the Matched scale math, shared with sysbridge): found beside the modes dir in the repo and in /opt/eternalos on the device."""
+    for d in ("/opt/eternalos/sysbridge", os.path.join(HERE, "..", "..", "sysbridge")):
+        if os.path.isdir(d) and d not in sys.path: sys.path.append(d)
+    import screenfit
+    return screenfit
+
+
+def load_panels(path="/etc/eternalos/screens.json"):
+    """Both panels' pixel and physical sizes from the device's screen map; {} when unknown (Matched then behaves as Fit)."""
+    try:
+        with open(path) as f: return _screenfit().panels_from_screens(json.load(f))
+    except (OSError, ValueError): return {}
+
+
+DS_SCREEN = (256, 192)
+
+
+def window_screen_cfg(settings, window, panels=None, dual=True):
+    """The melonDS per-window screen keys for one window ("Window0" = top). Fit = native 4:3; Fill = the window; Integer scale only on a window
+    that is not Fill; Matched (both windows, two panels known) = the picture at the shared physical scale, as fractions of the window."""
+    top = window == "Window0"
+    mode = settings.get("screen.top.mode" if top else "screen.bottom.mode", "fit")
+    integer = settings.get("screen.integer", False) is True
+    out = {"ScreenAspect" + ("Top" if top else "Bot"): 3 if mode == "fill" else 0, "IntegerScaling": integer and mode != "fill",
+           "EternalosScaleW": 0.0, "EternalosScaleH": 0.0}
+    if mode == "matched" and dual and panels and "top" in panels and "bottom" in panels:
+        sf = _screenfit()
+        p = panels["top" if top else "bottom"]
+        w, h = sf.picture_px(p, DS_SCREEN, sf.matched_scale(panels["top"], DS_SCREEN, panels["bottom"], DS_SCREEN, integer))
+        out.update(IntegerScaling=False, EternalosScaleW=round(min(1.0, w / p["w_px"]), 4), EternalosScaleH=round(min(1.0, h / p["h_px"]), 4))
+    return out
+
+
 def load_profile(path="/etc/eternalos/device.json"):
     try:
         with open(path) as f: return json.load(f)
@@ -225,7 +259,7 @@ def merge_ini(base, frag):
     return "".join((f"[{k}]\n" if k else "") + "".join(l + "\n" for l in v) + ("\n" if k else "") for k, v in b.items())
 
 
-def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True, onboarding=False, firmware=None):
+def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True, onboarding=False, firmware=None, panels=None):
     """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values.
     home_native=False: HOME leaves for another home (return_plan), so the DSi power-button hotkey stays unbound and the keeper handles the key.
     onboarding=True: this home is running its own first-run (docs/native-onboarding.md): melonDS leaves the guest's settings alone.
@@ -288,10 +322,9 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     for w, sz in (("Window0", SIZING["top"] if dual else 0), ("Window1", SIZING["bottom"])):
         c[f"{I}{w}.ScreenSizing"] = sz
         c[f"{I}{w}.ScreenLayout"] = 0
-        # original = native 4:3 (aspect id 0), fill = "window" (id 3), integer = native 4:3 on whole-number scaling (melonDS applies it per window)
-        sm = settings.get("screen.top.mode" if w == "Window0" else "screen.bottom.mode", "original")
-        c[f"{I}{w}.ScreenAspect{'Top' if w == 'Window0' else 'Bot'}"] = 3 if sm == "fill" else 0
-        c[f"{I}{w}.IntegerScaling"] = sm == "integer"
+        # fit = native 4:3 (aspect id 0), fill = "window" (id 3), Integer scale = whole-number scaling (melonDS applies it per window), matched = a
+        # custom picture size (our patch 0006, EternalosScaleW/H); docs/settings-app.md "Screen modes"
+        for k, v in window_screen_cfg(settings, w, panels, dual).items(): c[f"{I}{w}.{k}"] = v
         c[f"{I}{w}.ShowOSD"] = True
     c[I + "Window0.Enabled"], c[I + "Window1.Enabled"] = True, dual  # single output: one window with both screens
     # input from the device profile

@@ -237,7 +237,7 @@ class Real(modelib.Controller):
         settings = sbclient.settings()
         dual = outputs() >= 2
         text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual,
-                                        profile=modelib.load_profile(), home_native=self.native_home, onboarding=self.onboarding, firmware=self.firmware)
+                                        profile=modelib.load_profile(), panels=modelib.load_panels(), home_native=self.native_home, onboarding=self.onboarding, firmware=self.firmware)
         d = f"{env['XDG_CONFIG_HOME']}/melonDS"
         for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log", *([f"{self.storage}/eternalos/dsi-sd"] if mode == "dsi" else [])): self._mkdir(p)
         with open(f"{d}/melonDS.toml", "w") as f: f.write(text)

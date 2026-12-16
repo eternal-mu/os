@@ -24,6 +24,7 @@ Clients call `hello` first and check `api`.
 | `localplay.host` / `localplay.leave` | | `{ok,state}`; refusals are results, not protocol errors: `{ok:false,error}` with `disabled`, `wifi_off`, `unsupported_system`, `busy`, `start_failed`, `not_wired` (no emulator hookup yet) |
 | `localplay.join` | `id` (a nearby host's id) | `{ok,state}` or `{ok:false,error}` (`not_found`, `different_system`, `full`, plus the host refusals); `bad_request` without `id` |
 | `overlay.rows` | | `rows` (the quick overlay's rows in order, built from the schema's `quick` flags and actions: `sysbridge/overlay.py`), `reserved_keys` |
+| `display.panels` | | `panels`: `{top: {w_px, h_px, w_mm, h_mm}, bottom: {...}}` from `/etc/eternalos/screens.json` (`size_mm` in `devices/*.screens.toml`); `{}` when the device's sizes are unknown. Matched needs it |
 | `profile.reserved_keys` | | `keys`: `["default", <the profile's reserved keys>]` (choices for `overlay.hotkey`) |
 | `report.collect` | | `path`, `bytes`, `files`: a tar.gz of the sysbridge/kiosk journals, Azahar log, melonDS log (`/storage/eternalos/log/melonds.log`), settings, profile, version. Never NAND, keys or games |
 | `report.begin` / `report.status` / `report.category{category}` / `report.screenshots{enabled}` / `report.send{note?, mode?}` / `report.flush` | | Bug reports (docs/bug-reports.md): `begin` captures both screens, `send` -> `state` (`sent`/`queued`/`refused`), `code`, `message` |

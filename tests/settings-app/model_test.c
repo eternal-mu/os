@@ -9,7 +9,7 @@ static int fails, runs;
 #define CHECK(c) do { runs++; if (!(c)) { fails++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 static char appearance[16]="dark";
-static char top[16] = "original", res[8] = "auto", hot[16] = "default", channel[8] = "stable";
+static char top[16] = "fit", bot[16] = "fit", integer_scale[8] = "false", res[8] = "auto", hot[16] = "default", channel[8] = "stable";
 static int overlay = 0, auto_upd = 1;
 static int calls;
 static int answer_confirm = 1;
@@ -35,12 +35,14 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     if (!strcmp(cmd, "hello")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"api\": 1, \"device\": \"qemu-vm\"}}");
     else if (!strcmp(cmd, "settings.all"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"values\": {\"overlay.enabled\": %s, \"overlay.hotkey\": \"%s\", \"screen.top.mode\": \"%s\", "
-                 "\"screen.bottom.mode\": \"original\", \"ui.appearance\": \"%s\", \"gfx.resolution\": \"%s\", "
-                 "\"dev.ssh.usb\": %s, \"dev.ssh.wifi\": %s, \"dev.adb.usb\": %s, \"localplay.enabled\": false}}}", overlay ? "true" : "false", hot, top, appearance, res,
+                 "\"screen.bottom.mode\": \"%s\", \"screen.integer\": %s, \"ui.appearance\": \"%s\", \"gfx.resolution\": \"%s\", "
+                 "\"dev.ssh.usb\": %s, \"dev.ssh.wifi\": %s, \"dev.adb.usb\": %s, \"localplay.enabled\": false}}}", overlay ? "true" : "false", hot, top, bot, integer_scale, appearance, res,
                  ssh_usb ? "true" : "false", ssh_wifi ? "true" : "false", adb_usb ? "true" : "false");
     else if (!strcmp(cmd, "settings.set")) {
         sb_field(req, "key", k, sizeof k); sb_field(req, "value", v, sizeof v);
-        if (!strcmp(k, "screen.top.mode")) { if (strcmp(v, "original") && strcmp(v, "fill") && strcmp(v, "integer")) goto bad; strcpy(top, v); }
+        if (!strcmp(k, "screen.top.mode")) { if (strcmp(v, "fit") && strcmp(v, "fill") && strcmp(v, "matched")) goto bad; strcpy(top, v); }
+        else if (!strcmp(k, "screen.bottom.mode")) strcpy(bot, v);
+        else if (!strcmp(k, "screen.integer")) strcpy(integer_scale, v);
         else if (!strcmp(k,"ui.appearance")) strcpy(appearance,v);
         else if (!strcmp(k, "gfx.resolution")) strcpy(res, v);
         else if (!strcmp(k, "overlay.enabled")) overlay = !strcmp(v, "true");
@@ -330,11 +332,22 @@ int main(void)
     answer_confirm = 1; sbm_activate(&m, 6); CHECK(!strcmp(sbm_detail(&m), "n3wp4ssw0rd2")); strcpy(ssh_pw, "k7m3q9xt4pwd");
     p = page_index("screen"); CHECK(p >= 0);
     sbm_open_page(&m, p);
-    CHECK(!strcmp(sbm_row_value(&m, 0), "Original"));
+    CHECK(!strcmp(sbm_row_value(&m, 0), "Fit") && !strcmp(sbm_row_value(&m, 2), "Off"));
     sbm_activate(&m, 0); CHECK(!strcmp(top, "fill") && !strcmp(sbm_row_value(&m, 0), "Fill"));
-    sbm_activate(&m, 0); CHECK(!strcmp(top, "integer"));
-    sbm_activate(&m, 0); CHECK(!strcmp(top, "original"));
-    sbm_adjust(&m, 0, -1); CHECK(!strcmp(top, "integer"));
+    sbm_activate(&m, 0); CHECK(!strcmp(top, "matched"));
+    sbm_activate(&m, 0); CHECK(!strcmp(top, "fit"));
+    sbm_adjust(&m, 0, -1); CHECK(!strcmp(top, "matched"));
+    sbm_activate(&m, 0);
+    /* Integer scale: a plain toggle, but locked when both screens are Fill (the row says why, nothing is written) */
+    CHECK(sbm_choice_count(&m, 2) == 2);
+    sbm_activate(&m, 2); CHECK(!strcmp(integer_scale, "true") && !strcmp(sbm_row_value(&m, 2), "On"));
+    strcpy(top, "fill"); strcpy(bot, "fill"); sbm_open_page(&m, p);
+    CHECK(!strcmp(sbm_row_value(&m, 2), "Not with Fill") && sbm_choice_count(&m, 2) == 0);
+    sbm_activate(&m, 2); sbm_adjust(&m, 2, 1); CHECK(sbm_choose(&m, 2, 1) == 0 && !strcmp(integer_scale, "true"));
+    strcpy(bot, "fit"); sbm_open_page(&m, p);                     /* one screen still Fit: the toggle applies to it */
+    CHECK(!strcmp(sbm_row_value(&m, 2), "On") && sbm_choice_count(&m, 2) == 2);
+    sbm_activate(&m, 2); CHECK(!strcmp(integer_scale, "false"));
+    strcpy(top, "fit"); strcpy(bot, "fit");
 
     p = page_index("resolution"); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 0), "Auto"));

@@ -15,6 +15,7 @@ struct DisplayState {
     std::atomic<bool> active{false}; ///< true once sysbridge has answered; until then Azahar's own layout is untouched
     std::atomic<int> top{0};         ///< ScreenMode of the 3DS top screen
     std::atomic<int> bottom{0};      ///< ScreenMode of the 3DS bottom screen
+    std::atomic<bool> integer{false}; ///< Integer scale (screen.integer): one switch for both screens
 };
 DisplayState& Display();
 

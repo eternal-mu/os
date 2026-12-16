@@ -7,11 +7,30 @@ META   key -> {label, page, quick?, choices?, choices_from?, help?}   `quick` = 
 PAGES  the v1 settings-app pages, in order; rows are setting keys or actions (a sysbridge command the app calls).
 ACTIONS quick-overlay actions that are commands, not stored values."""
 
-SCREEN_MODES = ["original", "fill", "integer"]
+SCREEN_MODES = ["fit", "fill", "matched"]
+
+def screen_coupling(values, key, v):
+    """Matched is one choice for both screens: setting either row to Matched sets both; moving one row off Matched sets the other to Fit.
+    Returns the extra {key: value} changes `key = v` brings with it (applied by the store, so every frontend gets them)."""
+    pair = ("screen.top.mode", "screen.bottom.mode")
+    if key not in pair:
+        return {}
+    other = pair[1 - pair.index(key)]
+    if v == "matched":
+        return {other: "matched"}
+    if values.get(key) == "matched" and values.get(other) == "matched":
+        return {other: "fit"}
+    return {}
+
+
 MODES = ["3ds", "ds", "dsi", "hb", "twilight"]
 USER_LANGUAGES = ["ja", "en", "fr", "de", "it", "es"]
 RESOLUTIONS = ["auto", "1x", "2x", "3x", "4x"]
 GFX_FILTERS = ["nearest", "smooth"]
+SCREEN_MODE_HELP = ("Fit keeps the system's shape with bars around it. Fill stretches to the panel. Matched shows both screens at the same "
+                    "physical size, as on the original console; choosing it on one screen sets both.")
+INTEGER_HELP = ("Rounds the size down to a whole number of pixels per game pixel, for sharp edges. With Fill on one screen it applies to the "
+                "other screen only.")
 AUDIO_INTERPS = ["none", "linear", "cosine", "cubic"]
 MIC_INPUTS = ["device", "blow", "off"]
 FF_SPEEDS = ["2x", "3x", "unlimited"]
@@ -34,8 +53,9 @@ KEYS = {
     "overlay.hotkey": (str, None, None, "default"),  # "default" = the device profile's first reserved key
     "ui.appearance": (str, None, None, "dark"),
     # screen layout and render resolution, applied live by the emulator
-    "screen.top.mode": (str, None, None, "original"),
-    "screen.bottom.mode": (str, None, None, "original"),
+    "screen.top.mode": (str, None, None, "fit"),
+    "screen.bottom.mode": (str, None, None, "fit"),
+    "screen.integer": (bool, None, None, False),     # Integer scale: round the chosen scale down to a whole number, one switch for both screens
     "screen.swap": (bool, None, None, False),
     "gfx.resolution": (str, None, None, "auto"),
     # DS/DSi applets (docs/ds-dsi-applets.md 2); ff.* apply to every system (one shared setting)
@@ -87,9 +107,10 @@ META = {
     "overlay.enabled": {"label": "Quick overlay", "page": "overlay", "help": "On by default."},
     "overlay.hotkey": {"label": "Hotkey", "page": "overlay", "choices_from": "profile.reserved_keys",
                        "help": "One of this device's reserved keys."},
-    "screen.top.mode": {"label": "Top screen", "page": "screen", "choices": SCREEN_MODES,
-                        "help": "Original keeps the 3DS aspect (letterboxed), Fill stretches, Integer uses whole-number scaling."},
-    "screen.bottom.mode": {"label": "Bottom screen", "page": "screen", "choices": SCREEN_MODES},
+    "screen.top.mode": {"label": "Top screen", "page": "screen", "choices": SCREEN_MODES, "help": SCREEN_MODE_HELP},
+    "screen.bottom.mode": {"label": "Bottom screen", "page": "screen", "choices": SCREEN_MODES, "help": SCREEN_MODE_HELP},
+    "screen.integer": {"label": "Integer scale", "page": "screen", "help": INTEGER_HELP,
+                       "gate": {"keys": ["screen.top.mode", "screen.bottom.mode"], "value": "fill", "text": "Not with Fill"}},
     "ui.appearance": {"label": "Appearance", "page": "screen", "choices": ["dark", "light"]},
     "screen.swap": {"label": "Swap screens", "page": None, "quick": True},
     "gfx.resolution": {"label": "Internal resolution", "page": "resolution", "choices": RESOLUTIONS,
@@ -123,7 +144,7 @@ META = {
 }
 CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "Controller", "wont_start": "Game won't start",
                  "crash": "Crash", "other": "Something else",
-                 "original": "Original", "fill": "Fill", "integer": "Integer", "auto": "Auto",
+                 "fit": "Fit", "fill": "Fill", "matched": "Matched", "auto": "Auto",
                  "1x": "1x", "2x": "2x", "3x": "3x", "4x": "4x",
                  "nearest": "Nearest", "smooth": "Smooth", "none": "None", "linear": "Linear", "cosine": "Cosine", "cubic": "Cubic",
                  "automatic": "Automatically", "ask": "Ask each time", "never": "Never",
@@ -169,6 +190,7 @@ PAGES = [
     {"id": "screen", "title": "Screen", "rows": [
         {"kind": "setting", "key": "screen.top.mode"},
         {"kind": "setting", "key": "screen.bottom.mode"},
+        {"kind": "setting", "key": "screen.integer"},
         {"kind": "setting", "key": "ui.appearance"},
     ]},
     {"id": "resolution", "title": "Internal resolution", "rows": [
@@ -236,9 +258,9 @@ PAGES = [
 DS_PAGES = [
     {"id": "display", "title": "Display", "rows": [
         {"kind": "setting", "key": "screen.top.mode", "label": "Upper Screen",
-         "help": "How the upper screen's picture fits its panel: Original keeps 4:3, Fill stretches, Integer uses whole-number scaling."},
-        {"kind": "setting", "key": "screen.bottom.mode", "label": "Lower Screen",
-         "help": "How the lower screen's picture fits its panel. Same choices as the upper screen."},
+         "help": SCREEN_MODE_HELP},
+        {"kind": "setting", "key": "screen.bottom.mode", "label": "Lower Screen", "help": SCREEN_MODE_HELP},
+        {"kind": "setting", "key": "screen.integer"},
         {"kind": "setting", "key": "gfx.resolution", "label": "3D Resolution",
          "help": "Draw 3D at a higher resolution than the original hardware. Auto picks 1x-4x from live frame times."},
         {"kind": "setting", "key": "gfx.filter"},

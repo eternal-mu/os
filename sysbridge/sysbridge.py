@@ -17,6 +17,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backends import FakeWifi, NMWifi, WifiError  # noqa: E402
 from supervisor import Supervisor  # noqa: E402
+import screenfit  # noqa: E402
 from audio import Audio  # noqa: E402
 from dev import Dev  # noqa: E402
 from adb import Adb  # noqa: E402
@@ -70,7 +71,8 @@ class Bridge:
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, connect=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
                  mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, themes=None, games=None,
-                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None, localplay=None):
+                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None, localplay=None, screens=None):
+        self.panels = screenfit.panels_from_screens(screens)  # /etc/eternalos/screens.json: both panels' pixel and physical sizes, {} when unknown
         self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
         self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
@@ -421,6 +423,8 @@ class Bridge:
                 return {"values": dict(self.store.values)}
             if cmd == "settings.get":
                 return {"value": self.store.get(req["key"])}
+            if cmd == "display.panels":  # for Matched: {top: {w_px, h_px, w_mm, h_mm}, bottom: {...}}; empty when the device's sizes are unknown
+                return {"panels": self.panels}
             if cmd == "profile.reserved_keys":
                 return {"keys": ["default"] + self.reserved_keys()}
             if cmd == "settings.schema":
@@ -622,6 +626,10 @@ def main():
     a = ap.parse_args()
     wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi()
     prof = load_profile(a.profile)
+    try:
+        screens = json.load(open("/etc/eternalos/screens.json"))
+    except (OSError, ValueError):
+        screens = None
     bat, bl = prof.get("battery") or {}, prof.get("backlight") or {}
     release = extras.read_version(a.ota)
     home = "/home/kiosk/.local/share/azahar-emu"
@@ -678,7 +686,7 @@ def main():
                             hbmenu_mod.EngineSource(ota.e) if ota is not None else _NoSource(), running=lambda: bridge._running_mode() == "hb")
     bridge = Bridge(wifi, scan_every=6, firstboot=fbk, hbmenu=hbm, sleeper=sleeper, battery=battery, backlight=backlight,
                     mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, connect=connect, reports=reports, crash=crash,
-                    profile=prof, report=report_src,
+                    profile=prof, screens=screens, report=report_src,
                     screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),
                     release=release, supervisor=sup, ota=ota,
                     saves=saves_from_profile(prof, lambda: release_version(a.ota)), themes=themes_from_profile(prof))  # games storage: Bridge._games reads profile games.storage
