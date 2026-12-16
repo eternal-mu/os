@@ -1,0 +1,14 @@
+[Unit]
+Description=Copy the card's music into 3DS Sound's and DSi Sound's folders (docs/music.md)
+After=local-fs.target eternalos-storage.service eternalos-games-sync.service
+Before=kiosk.service
+RequiresMountsFor=/storage/eternalos
+
+[Service]
+Type=oneshot
+# melonDS is not running this early, so the DSi folder is written too. A failed sync must not hold HOME back.
+WorkingDirectory=/opt/eternalos
+ExecStart=-/usr/bin/python3 -m music sync
+
+[Install]
+WantedBy=multi-user.target

@@ -7,7 +7,7 @@ export const HEADER = 16;
 export const VERSION = 2;
 export const CMD = {
   HELLO: 1, BEGIN: 2, CHUNK: 3, END_ENTRY: 4, DONE: 5, ABORT: 6,
-  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18, SAVES: 0x19, HOMES: 0x1A, CRASHES: 0x1C, LOGS: 0x1D,
+  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18, SAVES: 0x19, HOMES: 0x1A, MUSIC: 0x1B, CRASHES: 0x1C, LOGS: 0x1D,
 };
 export const MODE = { INSTALL: 1, RUNNING: 2 };
 export const CAP = { INSTALL: 1, FILES: 2 };
@@ -291,6 +291,7 @@ export class BridgeClient extends InstallerClient {
 
   /** One saves.* command (device `saves/api.py`): saves.list | saves.backup | saves.restore {number|id} | saves.export {id?} | saves.import {path}. */
   saves(cmd, args = {}) { return this.json(CMD.SAVES, { ...args, cmd }); }
+  musicStatus() { return this.json(CMD.MUSIC, { cmd: 'music.status' }); }
 
   /**
    * Export the saves (or backup `opts.backup`) as a zip. The device writes it to its `transfer` root; this reads it
