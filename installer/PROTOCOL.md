@@ -17,7 +17,7 @@ Replies echo `seq`; reply cmd is `request | 0x80`, or `0xFF` for an error: `code
 
 | cmd | request payload | ok reply payload |
 |---|---|---|
-| 1 HELLO | none | `version u32 (2), max_chunk u32, target_bytes u64, files_free_bytes u64` (max u64 = unknown), `mode u32` (1 installer loader, 2 running OS), `caps u32` (bit 0 install commands, bit 1 file service) |
+| 1 HELLO | none | `version u32 (2), max_chunk u32, target_bytes u64, files_free_bytes u64` (max u64 = unknown), `mode u32` (1 installer loader, 2 running OS), `caps u32` (bit 0 install commands, bit 1 file service, bit 2 WebSocket transport); the running OS may append a JSON object `{"manage_urls":[...]}` after these 32 bytes (see Network transport) |
 | 2 BEGIN | plan: `count u32`, then per entry `kind u8 (1 raw, 2 file), 0, pathlen u16, size u64, offset u64, crc32 u32, path` | `count u32`, per entry `committed u64, complete u8, 7 pad` |
 | 3 CHUNK | `entry u32, offset u64, data` (data <= max_chunk) | `committed u64` |
 | 4 END_ENTRY | `entry u32` | none |
@@ -120,14 +120,14 @@ page `https://eternal.mu/os/connect/` (`LANDING_URL`; Chrome shows its "go to si
 (string `0xEE` `MSFT100`, vendor code `0xCD`, extended compat ID `WINUSB`); no MS OS 2.0 BOS capability, see
 `docs/usb-bridge.md` for why and the `bcdUSB` rule.
 
-## Wi-Fi transport (running OS, `usbbridge/wifi.py`, unit `eternalos-connect.service`)
+## Network transport: Wi-Fi and the USB network (running OS, `usbbridge/wifi.py`, unit `eternalos-connect.service`)
 
-The same protocol v2 over a WebSocket, so Connect's manage app works with no cable. **Install stays USB-only.** The page is not served from
+The same protocol v2 over a WebSocket, so Connect's manage app works over Wi-Fi, and over the USB cable's network without WebUSB. One server, two links: the Wi-Fi interface (only while the "Connect over Wi-Fi" setting is on) and the USB network gadget `usb0` (on by default, profile `connect.usb:false` turns it off), at one name. Below, "Wi-Fi" means either link unless the USB link is named. **Install stays USB-only.** The page is not served from
 eternal.mu: a browser will not open `ws://` from an `https://` page (mixed content) or reach a LAN address from a public site (Private
 Network Access), so the device serves the manage app itself, and the user opens the address the device shows (Settings > Developer >
 Connect over Wi-Fi) in any browser on the same Wi-Fi. eternal.mu only links to that help text. Design, setting and security notes: `docs/connect-wifi.md`.
 
-**Where.** `http://<name>.local:8731/` (default name `eternalos`, mDNS; profile `connect.hostname`) or `http://<wifi ip>:8731/` (port `connect.port`, default
+**Where.** `http://<name>.local:8731/` (default name `eternalos`; mDNS is answered on both links, each with that link's own address; profile `connect.hostname`) or, as the fallback, `http://<that link's ip>:8731/` (Wi-Fi ip, or the usb0 address, `169.254.170.2` on the RG DS) (port `connect.port`, default
 **8731**). Plain HTTP, never TLS. Static files come from `/usr/share/eternalos/connect/` (`index.html` at `/`; GET and HEAD only; no `..`, no symlinks out).
 The bridge is the WebSocket at **`ws://<host>:8731/bridge`** (RFC 6455, version 13). Requests whose `Host` is not the device's name or address
 (DNS rebinding) are refused with 400; a `/bridge` upgrade whose `Origin` is present and is not `http://<Host>` is refused with 403, so only the page the
@@ -139,8 +139,8 @@ exact, send without it and ignore it on receive. A message is at most `max_chunk
 with 1009). The device pings every 30 s of silence and drops the connection after 3 unanswered pings; browsers answer pings by themselves.
 Messages may be fragmented. One request is outstanding at a time (as over USB); reply order is request order.
 
-**Detecting the transport.** `HELLO` (allowed before login) returns `caps` with **bit 2 (`4`) set** = Wi-Fi transport (bit 1, file service, is set too; bit 0, install, never).
-`INFO` (after login) adds `"transport": "wifi"` (`"usb"` on the cable). A page served over `http:` by the device always talks Wi-Fi; the USB build of the page
+**Detecting the transport.** `HELLO` (allowed before login) returns `caps` with **bit 2 (`4`) set** = WebSocket transport, either link (bit 1, file service, is set too; bit 0, install, never).
+`INFO` (after login) adds `"transport"`: `"wifi"`, `"usbnet"` (the USB network) or `"usb"` (WebUSB, the cable's vendor interface). A page served over `http:` by the device always talks Wi-Fi; the USB build of the page
 never sees bit 2.
 
 **Login.** Before login only `HELLO`, `AUTH_BEGIN` and `AUTH` are answered; everything else is error 18 `AUTH_REQUIRED`.
@@ -166,7 +166,19 @@ behave as over USB. `BEGIN`, `CHUNK`, `END_ENTRY`, `DONE` and `ABORT` (install) 
 20 `LOCKED_OUT`, 21 `USB_ONLY`. Turning the setting off, or a new password, stops the server and closes every socket (close code 1006 on the page: show "Connect over Wi-Fi was turned off"). Uploads that were open keep
 their `.part` files; reconnect and `PUT_BEGIN` with `resume`.
 
+**USB link (no password, and the rule).** A connection to the usb0 listener is logged in from its first message, with no password, **only when both hold**: the listening
+socket is bound to the usb0 device (`SO_BINDTODEVICE`, so a packet that did not arrive on usb0, even one addressed to usb0's IP, never reaches it), and the peer's address lies inside the network usb0 is configured with
+(`169.254.0.0/16` on the RG DS). If the device bind is refused by the system, nobody is trusted and the USB link also needs the password (which exists only once the Wi-Fi setting was turned on once).
+A trusted session answers `AUTH_BEGIN` with `{"authenticated": true, "link": "usb"}` instead of a challenge (a page can call it first and skip its password prompt) and `AUTH` with ok.
+The reasoning: whoever holds the cable already has the WebUSB bridge, which has never had a password; the Origin/Host checks still keep other web pages out. The lockout does not apply to it.
+
+**`manage_urls`: where Connect is served (for the WebUSB page).** HELLO's payload is the 32 fixed bytes above, and, when the device serves the manage app on that link, **followed by a UTF-8 JSON object
+`{"manage_urls": ["http://eternalos.local:8731/", "http://169.254.170.2:8731/"]}`** (name first, then that link's IP; older clients read 32 bytes and ignore the rest). `INFO` carries the same
+`manage_urls` array (`[]` when none). Over WebUSB the list holds the name and the usb0 address; over a Wi-Fi socket, the name and the Wi-Fi address; it is empty while the cable's network has no address or the
+listener is off. `installer/site/lib/protocol.mjs` exposes it as `client.info.manageUrls` (plain `http://` strings only). The page, after HELLO on a running OS (`mode` 2), shows **Open EternalOS Connect**
+when the list is not empty and opens `manageUrls[0]` (the name) in a new tab (a top-level navigation to http from https is allowed); if that tab does not load within a few seconds, the page offers `manageUrls[1]` (the IP).
+
 **What the site must build** (the manage app the device serves at `/`): an address + password form is *not* needed on the device-served page (the user already typed
-the address into the browser), only a password prompt; on `http:` pages use `ws://` on `location.host`; the bridge client is `BridgeClient` over a WebSocket transport instead of
+the address into the browser; over the USB link `AUTH_BEGIN` says `authenticated` and there is no prompt at all), only a password prompt; on `http:` pages use `ws://` on `location.host`; the bridge client is `BridgeClient` over a WebSocket transport instead of
 `transport-webusb.mjs` (same messages); pure-JS SHA-256/HMAC/PBKDF2; handle `AUTH_FAILED` / `LOCKED_OUT` (countdown from `aux`) and a closed socket (reconnect, log in again, resume uploads);
 hide install. eternal.mu/os/connect's help text links to the "Connect over Wi-Fi" steps and can offer an address box that navigates to `http://<typed address>:8731/`.
