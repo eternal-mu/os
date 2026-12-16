@@ -148,13 +148,14 @@ def make_bridge(profile, ota_path="/etc/eternalos/ota.json"):
                   homes_fn=homes_from_profile(roots), crash_fn=sysbridge_call, music=music)
 
 
-def sysbridge_call(cmd, path="/run/sysbridge.sock", timeout=15):
-    """One read-only request to sysbridge (crashes.list, logs.bundle): the bridge never builds or scrubs a report itself. Raises OSError / ValueError."""
+def sysbridge_call(cmd, args=None, path="/run/sysbridge.sock", timeout=15):
+    """One request to sysbridge (crashes.list, logs.bundle read-only; crashes.send_one{code, include_logs}): the bridge never builds or scrubs a report
+    itself. Raises OSError / ValueError."""
     import socket
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
         c.settimeout(timeout)
         c.connect(path)
-        c.sendall((json.dumps({"id": 1, "cmd": cmd}) + "\n").encode())
+        c.sendall((json.dumps(dict(args or {}, id=1, cmd=cmd)) + "\n").encode())
         buf = b""
         while not buf.endswith(b"\n"):
             d = c.recv(65536)

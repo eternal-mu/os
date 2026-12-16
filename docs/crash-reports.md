@@ -61,6 +61,9 @@ Record JSON (`KR-XXXX-XXXX.json`):
  "signature": "azahar:SIGSEGV:GetPixel>Draw>main", "source": "device", "title": "Azahar stopped (SIGSEGV)"}
 ```
 
+Connect (USB bridge verb `CRASH_SEND` 0x1E, `crashes.send_one{code, include_logs}`) sends one named record the same way as the applet's **Send**,
+also when the choice is **Never** (the user asked); `include_logs` false uploads it without the `logs/` files.
+
 Once sent, `state` (`sent` / `queued` / `refused`) is added; a waiting record has none.
 
 ## Kernel panics and hangs (RG DS)

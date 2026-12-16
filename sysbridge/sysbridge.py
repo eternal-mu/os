@@ -220,7 +220,7 @@ class Bridge:
 
     def crashes_cmd(self, cmd, req):
         """Crash and error reports (crashes.py): crashes.status, crashes.show{code?}, crashes.send{code?}, crashes.send_all, crashes.delete{code?},
-        crashes.delete_all; the USB bridge's read-only ones: crashes.list -> {records}, logs.bundle -> {files, release} (scrubbed; user-triggered)."""
+        crashes.delete_all; crashes.send_one{code, include_logs} (USB verb 0x1E); the USB bridge's read-only ones: crashes.list -> {records}, logs.bundle -> {files, release} (scrubbed; user-triggered)."""
         c = self.crash
         if c is None:
             raise WifiError("report_unavailable")
@@ -233,6 +233,10 @@ class Bridge:
             return c.show(code)
         if cmd == "crashes.send":
             return c.send(code)
+        if cmd == "crashes.send_one":   # USB verb 0x1E CRASH_SEND: {code, include_logs: bool}
+            if code is None or not isinstance(req.get("include_logs"), bool):
+                raise ValueError("bad_value")
+            return c.send_one(code, req["include_logs"])
         if cmd == "crashes.send_all":
             return c.send_all()
         if cmd == "crashes.delete":

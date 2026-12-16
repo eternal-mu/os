@@ -2,6 +2,7 @@
 the same code runs under the FunctionFS daemon, the unit tests and a socket test rig."""
 import json
 import os
+import re
 import struct
 import sys
 
@@ -20,6 +21,7 @@ except ImportError:  # pragma: no cover
 MAX_CHUNK = 256 * 1024
 FAILS = {"IO": "io", "VERIFY": "verify"}   # the codes that are the device's fault; a refused file, a full card or a bad path are answers
 UNKNOWN = 0xFFFFFFFFFFFFFFFF
+CRASH_CODE = re.compile(r"^KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$")  # sysbridge/report.py CODE
 
 
 def _json(payload):
@@ -109,6 +111,19 @@ class Bridge:
             try:
                 return _jr(self.crash_fn("crashes.list" if cmd == CMD["CRASHES"] else "logs.bundle"))
             except (OSError, ValueError):
+                raise ProtocolError(ERR["IO"], "crash reports unavailable")
+        if cmd == CMD["CRASH_SEND"]:  # the one write verb of the crash records: the applet's Send for a named record (docs/crash-reports.md)
+            if self.crash_fn is None:
+                raise ProtocolError(ERR["UNSUPPORTED"], "no crash reports on this device")
+            o = _json(p)
+            code, logs = o.get("id"), o.get("include_logs")
+            if not (isinstance(code, str) and CRASH_CODE.match(code)) or not isinstance(logs, bool):
+                raise ProtocolError(ERR["BAD_REQUEST"], "need {id: report code, include_logs: bool}")
+            try:
+                return _jr(self.crash_fn("crashes.send_one", {"code": code, "include_logs": logs}))
+            except ValueError as e:
+                raise ProtocolError(ERR["NOT_FOUND"] if str(e) == "not_found" else ERR["BAD_REQUEST"] if str(e) == "bad_value" else ERR["IO"], "crash send failed")
+            except OSError:
                 raise ProtocolError(ERR["IO"], "crash reports unavailable")
         if cmd in (CMD["BEGIN"], CMD["CHUNK"], CMD["END_ENTRY"], CMD["DONE"], CMD["ABORT"]):
             raise ProtocolError(ERR["UNSUPPORTED"], "install commands are only served by the installer loader")

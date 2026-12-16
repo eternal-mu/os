@@ -3,6 +3,7 @@ choices, the rate limits, scrubbing of everything that leaves, and the destructi
 only well-named files go, anything unexpected stays."""
 import io
 import json
+import struct
 import os
 import stat
 import subprocess
@@ -612,6 +613,71 @@ class Failures(unittest.TestCase):
         self.assertEqual(os.listdir(sp), [])                                       # the user's missing files are not a fault of ours
 
 
+class SendOne(unittest.TestCase):
+    """crashes.send_one{code, include_logs} (USB verb 0x1E): the applet's Send for one named record."""
+    def setUp(self):
+        self.g = Rig2(self, "never")   # "never" still allows an explicit send
+        self.b = Bridge(FakeWifi({}), store=self.g.store, reports=self.g.r, crash=self.g.c)
+        self.g.crash(process="azahar")
+        self.g.c.ingest()
+        self.code = self.g.c.waiting()[0]["code"]
+
+    def call(self, **kw):
+        return self.b.handle(dict(cmd="crashes.send_one", **kw))
+
+    def test_sends_with_logs(self):
+        r = self.call(code=self.code, include_logs=True)
+        self.assertEqual(r["state"], "sent")
+        self.assertTrue(r["code"])
+        self.assertEqual(self.g.c.waiting(), [])
+
+    def test_without_logs_strips_them(self):
+        uploaded = []
+        orig = self.g.r.deliver
+        self.g.r.deliver = lambda data, meta: (uploaded.append(zip_texts(data)), orig(data, meta))[1]
+        self.assertEqual(self.call(code=self.code, include_logs=False)["state"], "sent")
+        names = list(uploaded[0])
+        self.assertFalse([n for n in names if n.startswith("logs/")])
+        self.assertIn("crash/summary.txt", names)
+        m = json.loads(uploaded[0]["manifest.json"])
+        self.assertNotIn("logs", [x["id"] for x in m["sections"]])
+        self.assertNotIn("logs", m["consent"]["sections"])
+
+    def test_with_logs_keeps_them(self):
+        uploaded = []
+        orig = self.g.r.deliver
+        self.g.r.deliver = lambda data, meta: (uploaded.append(zip_texts(data)), orig(data, meta))[1]
+        self.call(code=self.code, include_logs=True)
+        self.assertTrue([n for n in uploaded[0] if n.startswith("logs/")])
+
+    def test_bad_requests(self):
+        for kw in ({"code": "../../etc/passwd", "include_logs": True}, {"code": "KR-xx", "include_logs": True}, {"code": 5, "include_logs": True},
+                   {"include_logs": True}, {"code": self.code, "include_logs": "yes"}, {"code": self.code}):
+            with self.assertRaises(ValueError, msg=repr(kw)):
+                self.call(**kw)
+        with self.assertRaisesRegex(ValueError, "not_found"):
+            self.call(code="KR-2222-2222", include_logs=True)
+        self.assertEqual(len(self.g.c.waiting()), 1)   # nothing was dropped
+
+    def test_already_sent_returns_its_state(self):
+        g = Rig2(self, "automatic")
+        b = Bridge(FakeWifi({}), store=g.store, reports=g.r, crash=g.c)
+        g.crash(process="azahar")
+        g.c.ingest()
+        rec = g.c.list()[0]
+        self.assertEqual(rec["state"], "sent")
+        n = len(g.http.calls)
+        r = b.handle({"cmd": "crashes.send_one", "code": rec["code"], "include_logs": True})
+        self.assertEqual((r["state"], r["code"]), ("sent", rec["code"]))
+        self.assertEqual(len(g.http.calls), n)   # nothing uploaded again
+
+    def test_offline_queues(self):
+        self.g.net_down = True
+        r = self.call(code=self.code, include_logs=True)
+        self.assertEqual((r["state"], r["code"]), ("queued", self.code))
+        self.assertEqual(self.g.r.status()["queued"], 1)
+
+
 class UsbBridge(unittest.TestCase):
     def test_verbs_and_ids(self):
         from usbbridge.files import FileService
@@ -630,6 +696,31 @@ class UsbBridge(unittest.TestCase):
             self.assertEqual((cmd, seq, json.loads(payload)["cmd"]), (verb | 0x80, 7, name))
         b = UB(FileService({}), lambda: {}, crash_fn=lambda cmd: (_ for _ in ()).throw(OSError("down")))
         self.assertEqual(decode(b.process(encode(CMD["LOGS"], 1, b"")))[0], 0xFF)
+
+    def test_crash_send_verb(self):
+        from usbbridge.files import FileService
+        from usbbridge.service import Bridge as UB
+        from usbbridge.wire import CMD, ERR, decode, encode
+        self.assertEqual(CMD["CRASH_SEND"], 0x1E)
+        self.assertEqual(len(set(CMD.values())), len(CMD))
+        seen = []
+        b = UB(FileService({}), lambda: {}, crash_fn=lambda cmd, args=None: seen.append((cmd, args)) or {"state": "sent", "code": "KR-2222-2222"})
+        req = json.dumps({"id": "KR-2222-2222", "include_logs": False}).encode()
+        cmd, seq, payload = decode(b.process(encode(CMD["CRASH_SEND"], 9, req)))
+        self.assertEqual((cmd, seq, json.loads(payload)), (0x1E | 0x80, 9, {"state": "sent", "code": "KR-2222-2222"}))
+        self.assertEqual(seen, [("crashes.send_one", {"code": "KR-2222-2222", "include_logs": False})])
+        seen.clear()
+        for bad in (b"", b"{}", b"[]", b"not json", json.dumps({"id": "../x", "include_logs": True}).encode(), json.dumps({"id": 5, "include_logs": True}).encode(),
+                    json.dumps({"id": "KR-2222-2222", "include_logs": "yes"}).encode(), json.dumps({"id": "KR-2222-2222"}).encode()):
+            r = decode(b.process(encode(CMD["CRASH_SEND"], 1, bad)))
+            self.assertEqual((r[0], struct.unpack_from("<I", r[2])[0]), (0xFF, ERR["BAD_REQUEST"]), bad)
+        self.assertEqual(seen, [])   # refused before sysbridge is asked
+        b = UB(FileService({}), lambda: {})
+        self.assertEqual(struct.unpack_from("<I", decode(b.process(encode(CMD["CRASH_SEND"], 1, req)))[2])[0], ERR["UNSUPPORTED"])   # without sysbridge
+        for err, name in (("not_found", "NOT_FOUND"), ("bad_value", "BAD_REQUEST"), ("other", "IO")):
+            b = UB(FileService({}), lambda: {}, crash_fn=lambda cmd, args=None, e=err: (_ for _ in ()).throw(ValueError(e)))
+            r = decode(b.process(encode(CMD["CRASH_SEND"], 1, req)))
+            self.assertEqual((r[0], struct.unpack_from("<I", r[2])[0]), (0xFF, ERR[name]))
 
     def test_io_and_verify_failures_are_noted_but_refusals_are_not(self):
         from usbbridge import service
