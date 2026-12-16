@@ -35,3 +35,7 @@ uses a smaller scale and a higher roughness for its frontal light.
 The second command bakes 24 opening poses and the wordmark. The image
 builder needs only the checked-in PNGs and Pillow. Rebuild the splash,
 its compositor library, transition and patches together when updating.
+
+After building `settings-app/3ds`, `settings-app/nds` and `gamescart` with their
+`build.sh` scripts, run `python3 tools/brand/check.py` to check both SMDH sizes,
+the embedded banner and all four DS and DSi title icons.
