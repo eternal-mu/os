@@ -4,7 +4,9 @@
 #   azahar/build.sh [JOBS]    run through the build wrapper:  azahar/build.sh 6
 set -euo pipefail
 R=${R:-/mnt/build/eternalos}; HERE=$(cd "$(dirname "$0")" && pwd); SRC=$R/azahar-src; B=$R/azahar-build; J=${1:-6}
-IMGNAME=${IMGNAME:-opensauce04/azahar-build-environment:latest}
+# the build image: Azahar's environment + libqt6svg6-dev (azahar/Dockerfile), built on demand; IMGNAME overrides it
+IMGNAME=${IMGNAME:-}
+if [ -z "$IMGNAME" ]; then IMGNAME=eternalos/azahar-build:1; docker build -q -t $IMGNAME -f $HERE/Dockerfile $HERE >/dev/null; fi
 # 1. patches (idempotent; applied in order)
 for p in $HERE/patches/*.patch; do [ -f "$p" ] || continue
   if git -C $SRC apply --reverse --check "$p" 2>/dev/null; then echo "patch already applied: $(basename $p)"
