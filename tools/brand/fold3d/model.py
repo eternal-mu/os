@@ -56,6 +56,7 @@ def finish(name):
 
 
 edge = finish('side')
+BEVEL = .12  # world units: 1.2 px of the 320 px boot render, 6 % of the thickness
 MODEL = fold.meshes()
 
 
@@ -73,6 +74,9 @@ def panel(name, face):
             uv.data[j].uv = (u, 1 - v)
     obj = bpy.data.objects.new(name, mesh)
     scene.collection.objects.link(obj)
+    # A small even bevel round the face and back edges; the side wall stays straight.
+    bevel = obj.modifiers.new('bevel', 'BEVEL')
+    bevel.limit_method, bevel.width, bevel.segments = 'ANGLE', BEVEL, 3
     return obj
 
 
@@ -103,6 +107,7 @@ for obj in PANELS:
     original = obj.data
     obj.data = original.copy()
     obj.data.transform(Matrix.Scale(HOME_SCALE, 4))
+    obj.modifiers['bevel'].width = BEVEL * HOME_SCALE
     obj["studio_mesh"] = original.name
     obj.rotation_mode = 'QUATERNION'
 worst = 0
@@ -187,6 +192,7 @@ if 'render' in args or 'mask' in args:
     scene.camera.data.clip_end = 200
     for obj in PANELS:
         obj.data = bpy.data.meshes[obj["studio_mesh"]]
+        obj.modifiers['bevel'].width = BEVEL
         obj.animation_data_clear()
         obj.location, obj.rotation_quaternion = (0, 0, 0), Quaternion()
 if 'mask' in args:
