@@ -72,7 +72,7 @@ sys.exit("no boot_a partition")
 PY
       (cd "$S" && sha256sum system-arm64.img boot-rgds.img > pieces.sha256)
       cp "$W/logs/preflight.txt" "$S/preflight.txt"
-      { echo "rc=$RC"; echo "repo_commit=$(git rev-parse HEAD)"; sed 's/^/azahar /' azahar/PIN | grep -E 'tag|commit'; sed 's/^/melonds /' melonds/PIN | grep commit; } > "$S/BUILD.txt"
+      { echo "rc=$RC"; echo "repo_commit=$(git rev-parse HEAD)"; grep -E '^(tag|commit)=' azahar/PIN | sed 's/^/azahar /'; grep -E '^[a-z_]*commit=' melonds/PIN | sed 's/^/melonds /'; } > "$S/BUILD.txt"
       chmod -R a+rX "$S"
       # build scratch goes now; the staged files are the only thing kept (disk floor on the Mac)
       find "out/rgds-card" -maxdepth 1 -type f \( -name '*.img' -o -name '*.xz' -o -name '*.zst' \) -delete
