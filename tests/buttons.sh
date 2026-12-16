@@ -8,6 +8,12 @@ blog() { gx -t 30 "journalctl -u buttons --no-pager | grep -c 'action $1'" | tai
 bget() { bridge "{\"id\":1,\"cmd\":\"$1\"$2}" | tail -1; }
 topmean() { convert $R/shots/$1-s.png -crop 400x230+80+10 +repage -colorspace Gray -scale 1x1 -format '%[fx:int(mean*255)]' info:; }
 vm_up; sleep 8
+# the image must not be in the first-boot wizard (an image prepared by tests/firstboot.sh is: the top screen is then the setup screen, not HOME,
+# and the power-menu check below reads 47 -> 47): mark setup done in the guest and restart the kiosk onto HOME
+if [ "$(gx -t 60 'python3 /opt/eternalos/sysbridge/firstboot.py phase' | tail -1 | tr -d '\r')" != home ]; then
+  gx -t 60 'mkdir -p /var/lib/eternalos; printf "{\"schema\":1,\"done\":true,\"language_pending\":null}" > /var/lib/eternalos/firstboot.json; systemctl restart kiosk' >/dev/null
+  for _ in $(seq 90); do gx -t 30 'test -e /run/eternalos/home-frame || { pgrep -x azahar >/dev/null && [ "$(cat /run/eternalos/phase)" = home ]; }' >/dev/null 2>&1 && break; sleep 2; done; sleep 20
+fi
 PL=$(gx -t 30 "journalctl -u buttons --no-pager | grep 'profile'" | tail -1)
 check "buttons.service picked the qemu profile ($PL)" 'echo "$PL" | grep -q "profile qemu"'
 # HOME: injects Azahar's Home key (B) through the virtual keyboard
@@ -42,7 +48,7 @@ check "screenshot key saved one PNG of both screens in /storage/eternalos/screen
 # = open = dim top screen) and HOME must have drawn (a loaded VM lags), and the menu is judged against HOME's own brightness, not a
 # fixed level: the first power-menu run saw 205 -> 94 on a loaded host, and 47 -> 47 when it started dark.
 O=$(bget overlay.state | jq_ 'd["result"]["toggles"]'); [ $((O % 2)) = 1 ] && key f12 120 2
-HB=0; for _ in 1 2 3 4 5 6; do tapseq bt-home >/dev/null; HB=$(topmean bt-home); [ "$HB" -gt 120 ] && break; sleep 3; done
+HB=0; for _ in $(seq 20); do tapseq bt-home >/dev/null; HB=$(topmean bt-home); [ "$HB" -gt 120 ] && break; sleep 3; done
 key f10 1500 8; tapseq bt-menu >/dev/null; MB=$(topmean bt-menu)
 ST=$(python3 tools/qmp.py $R/qmp.sock cmd '{"name":"query-status"}')
 check "power long press opens the power menu (top brightness $HB -> $MB) without sleeping" '[ "$HB" -gt 120 ] && [ "$MB" -lt $((HB * 7 / 10)) ] && echo "$ST" | grep -q running'
