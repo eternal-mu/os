@@ -1,0 +1,3 @@
+# Run-check image for 3DS homebrew in our Azahar build: the guest's runtime libs plus Xvfb/xdotool/imagemagick. Built locally, never pushed.
+FROM eternalos-rootfs-arm64:latest
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libxcb-cursor0 xdotool imagemagick mesa-vulkan-drivers libgl1-mesa-dri >/dev/null 2>&1; which Xvfb xdotool import
