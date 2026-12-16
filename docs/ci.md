@@ -26,7 +26,7 @@ pieces) and click **Review deployments, Approve** for the `release` environment.
 |---|---|---|---|
 | `plan` | ubuntu-24.04 | tag -> kind, version, build, channel, GitHub environment (`ota/ci.py plan`) | none |
 | `build` | **ubuntu-24.04-arm** (free on public repos) | `tools/rc-build.sh build <v> --release --native` (Azahar, melonDS, applets, forwarder, ewdbd, TWiLight, system image via `image/build-all.sh` with sudo, card via `devices/rgds/card/build.sh`; card preflight must pass), then `rc-build.sh check` (sha256, xz, no PEM key in the card, `tools/release check`: no Nintendo or key files), then `tools/ci-release prepare`: OTA blobs named by sha256 and the **unsigned** channel manifest with absolute asset URLs. Prints the manifest summary to approve | none |
-| `source` | ubuntu-24.04 | `tools/source-release.py build --strict` (the GPL source bundle, `docs/source-release.md`), `sha256sum -c` on the bundle, `eternalos-source-<v>.tar.xz` + `.sha256`. Downloads are cached by the pin files | none |
+| `source` | ubuntu-24.04, after `build` | `tools/source-release.py build --strict --image-packages <the image's dpkg status> --kernel-config <the card's kernel.config.card>` (the GPL source bundle, `docs/source-release.md`; both inputs come from the `build` job's `source-inputs` artifact, written by `rc-build.sh stage`), `sha256sum -c` on the bundle, `eternalos-source-<v>.tar.xz` + `.sha256`. Downloads are cached by the pin files | none |
 | `sign` | ubuntu-24.04, **environment `release`** (required reviewer) | after the reviewer approves: `tools/ci-release sign` checks the manifest says exactly the plan (channel, version, build, only this release's asset URLs named by sha256), signs the exact bytes with `OTA_SIGNING_KEY`, verifies the signature | `OTA_SIGNING_KEY`, only here |
 | `publish` | ubuntu-24.04, `contents: write` | `tools/ci-release publish`: prepares again and refuses unless the signed manifest is **byte-identical**; creates release `<tag>` (card image + sha256, source bundle + sha256, OTA blobs), then the channel release `ch-beta` / `ch-stable` with `manifest.json` + `.sig` last; then `tools/ci-release verify` downloads everything back and checks it with the device's own manifest parser (trust file of the repo), every blob's size and sha256 and both checksum files | `github.token` |
 
@@ -48,9 +48,14 @@ The OTA piece set is the system image plus the `rgds` boot piece (the card's `bo
 ## Test tags (`vX.Y.Z-citest.N`, staging only)
 `v0.0.0-citest.N` is accepted only where the repo variable `ALLOW_CITEST=1` is set (docs now; **never set in the real repo**, where the tag is ignored).
 It runs the same jobs with: environment **`release-test`** (no reviewer, secret = the public TEST seed), release channel name `ch-citest` (never
-`ch-stable` / `ch-beta`), a **fixture** build (tiny stand-in files from `tools/ci-release fixture`, no image build) and a **non-strict source bundle**.
-That last one is test-only and marked: the workflow prints `TEST-ONLY non-strict source bundle`, only `kind=citest` gets `strict=0` (unit-tested), every beta
-and stable tag builds with `--strict` and fails the release when the Debian sources are not pinned (the pin work is `docs/source-release.md` "Known gaps").
+`ch-stable` / `ch-beta`), and a **fixture** build (tiny stand-in files from `tools/ci-release fixture`, no image build). Because the fixture has no real image,
+there is no dpkg status or kernel config to pin the source bundle with, so a test tag's source bundle is built **without `--strict`**. That switch is test-only and
+marked (the workflow prints `TEST-ONLY non-strict source bundle`); only `kind=citest` and `kind=gatetest` get `strict=0` (unit-tested), and every beta and stable
+tag builds with `--strict` and the real inputs, failing the release if a Debian source is unpinned or the kernel config is missing.
+
+`v0.0.0-gatetest.N` (same `ALLOW_CITEST` rule) is the **approval-gate test**: fixture files, but the real `release` environment, so the `sign` job
+waits for the reviewer. `ci.sign` refuses kind `gatetest` outright (no key, test or real, is ever used), so approving it would only fail the job: cancel the run
+instead. Last checked 2026-12-16, see "What was proven".
 
 ## Where the key lives, and rotation
 - Private key: GitHub environment secret `OTA_SIGNING_KEY` of `release` (64 hex digits, an ed25519 seed), plus one local copy

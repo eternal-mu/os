@@ -43,10 +43,10 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
       if [ $NATIVE = 1 ]; then   # CI: this arm64 Linux host is the builder (mmdebstrap and squashfs-tools installed, passwordless sudo); same script the VM runs
         mkdir -p "$W/vm/tmp"
         AZAHAR_DIR=$W/azahar-out MELONDS_DIR=$W/melonds-out APPLETS_DIR=$W/applets TWILIGHT_DIR=$W/twilight APP_DIR=$W/app FWD_DIR=$W/fwd EWDB_BIN=$W/ewdb/ewdbd-arm64 \
-          T=$W/vm/tmp ARCH=arm64 STEPS=system image/build-all.sh && cp "$W/vm/out/system-arm64.img" "$W/input/"
+          T=$W/vm/tmp ARCH=arm64 STEPS=system image/build-all.sh && cp "$W/vm/out/system-arm64.img" "$W/vm/out/system-arm64.img.dpkg-status" "$W/input/"
       else
         tools/build-vm.sh up && tools/build-vm.sh sync && tools/build-vm.sh push "$W/twilight/" /work/twilight/
-        tools/build-vm.sh run "ARCH=arm64 STEPS=system image/build-all.sh" && tools/build-vm.sh pull /work/out/system-arm64.img "$W/input/"
+        tools/build-vm.sh run "ARCH=arm64 STEPS=system image/build-all.sh" && tools/build-vm.sh pull /work/out/system-arm64.img "$W/input/" && tools/build-vm.sh pull /work/out/system-arm64.img.dpkg-status "$W/input/"
         tools/build-vm.sh down
       fi;;
     card)
@@ -59,6 +59,8 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
       wipe_dir "$S"
       cp "$O/rgds-card-$RC.img.xz" "$O/rgds-card-$RC.img.xz.sha256" "$S/"; [ -f "$O/SOURCES.txt" ] && cp "$O/SOURCES.txt" "$S/"
       cp "$W/input/system-arm64.img" "$W/app/eternalos-settings.manifest.json" "$S/"
+      # what tools/source-release.py --strict needs to pin the Debian sources and ship the kernel config (docs/source-release.md); the CI source job reads them from the stage
+      cp "$W/input/system-arm64.img.dpkg-status" "$S/"; cp "$O/kernel.config.card" "$S/"
       python3 -I - "$O/rgds-card-$RC.img" "$S/boot-rgds.img" <<'PY'     # the OTA boot piece = the card's boot_a partition, byte for byte
 import struct, sys
 img, out = sys.argv[1:3]
