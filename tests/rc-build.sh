@@ -1,0 +1,84 @@
+#!/bin/bash
+# Test for tools/rc-build.sh (runs anywhere with python3, mksquashfs, mkfs.vfat, xz; no network, no arm64): tests/rc-build.sh
+# A fake `gh` records every call and serves downloads from what was uploaded, so the whole publish step (checks, signing, release,
+# download back, verification) runs against a tiny fake stage. Covers the guards (bad rc names, shallow work dirs, wrong host,
+# missing/corrupt/key-holding stage) and the build plan.
+HERE=$(cd "$(dirname "$0")/.." && pwd); RC=$HERE/tools/rc-build.sh; fail=0
+ok() { echo "PASS  $*"; }; bad() { echo "FAIL  $*"; fail=1; }
+T0=${TMPDIR:-/tmp}; W=$(mktemp -d "${T0%/}/rcb.XXXXXX"); : "${W:?}"; trap 'find "${W:?}" -mindepth 1 -delete; rmdir "$W"' EXIT
+export TMPDIR=$W; mkdir -p "$W/bin" "$W/remote" "$W/stage"
+cat > "$W/bin/gh" <<'GH'
+#!/bin/bash
+# fake gh: logs argv; release create/upload copy the named files into $FAKE/remote/<tag>/; download copies them back
+echo "$*" >> "$FAKE/gh.log"
+case "$1 $2" in
+  "release create") t=$3; mkdir -p "$FAKE/remote/$t"; shift 3; while [ $# -gt 0 ]; do [ -f "$1" ] && cp "$1" "$FAKE/remote/$t/"; shift; done;;
+  "release upload") t=$3; shift 3; while [ $# -gt 0 ]; do [ -f "$1" ] && cp "$1" "$FAKE/remote/$t/"; shift; done;;
+  "release view") [ -d "$FAKE/remote/$3" ] || exit 1; [ -n "$(printf '%s ' "$@" | grep -- --json)" ] && echo "prerelease=true";;
+  "release download") t=$3; shift 3; while [ $# -gt 0 ]; do [ "$1" = -D ] && d=$2; shift; done; cp "$FAKE/remote/$t"/* "$d/";;
+esac
+exit 0
+GH
+chmod +x "$W/bin/gh"; export FAKE=$W PATH="$W/bin:$PATH"
+
+# --- a fake stage: tiny squashfs system, tiny FAT boot piece, an xz "card" with its checksum
+S=$W/stage; mkdir -p "$W/sq"; echo "os" > "$W/sq/os-release"; mksquashfs "$W/sq" "$S/system-arm64.img" -noappend -quiet -no-progress >/dev/null
+mkfs.vfat -C "$S/boot-rgds.img" 64 >/dev/null; echo '{"files":[]}' > "$S/eternalos-settings.manifest.json"
+head -c 300000 /dev/urandom > "$W/card.raw"; xz -c "$W/card.raw" > "$S/rgds-card-0.1.0-rc0.img.xz"
+(cd "$S" && sha256sum rgds-card-0.1.0-rc0.img.xz > rgds-card-0.1.0-rc0.img.xz.sha256 && sha256sum system-arm64.img boot-rgds.img > pieces.sha256)
+
+# --- rc names and wrong host
+for a in "" "0.1.0" "../x" "0.1.0-rc" "0.1.0-rc0; ls" "x.1.0-rc0"; do
+  "$RC" publish "$a" --stage "$S" --dry-run >/dev/null 2>&1 && bad "accepted rc name '$a'" || ok "refused rc name '$a'"; done
+"$RC" build 0.1.0-rc0 >/dev/null 2>"$W/err"; r=$?
+[ "$(uname -m)" = arm64 ] || { [ $r != 0 ] && grep -q "arm64 host" "$W/err" && ok "build refuses a non-arm64 host" || bad "build on $(uname -m): exit $r"; }
+for d in "/" "/tmp" "$HOME"; do RC_WORK=$d "$RC" build 0.1.0-rc0 --dry-run >/dev/null 2>&1 && bad "accepted work dir '$d'" || ok "refused work dir '$d'"; done
+RC_WORK=relative/dir "$RC" build 0.1.0-rc0 --dry-run >/dev/null 2>&1 && bad "accepted a relative work dir" || ok "refused a relative work dir"
+RC_STAGE=/ "$RC" build 0.1.0-rc0 --dry-run >/dev/null 2>&1 && bad "accepted stage dir /" || ok "refused stage dir /"
+
+# --- build plan (dry run)
+out=$(RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run); r=$?
+[ $r = 0 ] && ok "build --dry-run exits 0" || bad "build --dry-run exit $r"
+want="clean azahar melonds ctrapp ndsapps forwarder ewdb twilight system card stage"
+[ "$(echo "$out" | sed -n 's/^  step //p' | tr '\n' ' ' | sed 's/ $//')" = "$want" ] && ok "plan lists every step in order" || bad "plan: $out"
+[ ! -e "$W/work" ] && ok "dry run created nothing" || bad "dry run created the work dir"
+RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run --steps "card nope" >/dev/null 2>&1 && bad "accepted an unknown step" || ok "unknown step refused"
+out=$(RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run --steps "system card stage"); [ "$(echo "$out" | grep -c '^  step')" = 3 ] && ok "--steps resumes part-way" || bad "--steps: $out"
+
+# --- publish dry run: prints the plan, calls gh for nothing, creates nothing
+: > "$W/gh.log"
+out=$("$RC" publish 0.1.0-rc0 --stage "$S" --dry-run 2>&1); r=$?
+[ $r = 0 ] && ok "publish --dry-run exits 0" || { bad "publish --dry-run exit $r"; echo "$out" | tail -15; }
+echo "$out" | grep -q "gh release create eternalos-rgds-0.1.0-rc0 .*--prerelease" && ok "dry run plans a prerelease with the rc tag" || bad "no prerelease create line"
+echo "$out" | grep -q -- "--title 'EternalOS RG DS 0.1.0 rc0'" && ok "title is EternalOS RG DS 0.1.0 rc0" || bad "title"
+echo "$out" | grep -q "rgds-card-0.1.0-rc0.img.xz" && echo "$out" | grep -q "rgds-card-0.1.0-rc0.img.xz.sha256" && ok "plan uploads the card and its sha256" || bad "card assets missing from the plan"
+echo "$out" | grep -q -- "--clobber" && ok "plan uploads the manifest" || bad "no manifest upload in the plan"
+[ ! -s "$W/gh.log" ] && ok "dry run made no gh call" || bad "dry run called gh: $(cat "$W/gh.log")"
+echo "$out" | grep -qiE "nintendo|3ds" && bad "plan names a console or game" || ok "plan names no console or game"
+
+# --- the real default TMPDIR is /tmp: the scratch dir under it is fine (a shallow work dir is only refused for build)
+: > "$W/gh.log"; TMPDIR=/tmp "$RC" publish 0.1.0-rc0 --stage "$S" --dry-run >/dev/null 2>&1 && ok "publish works with TMPDIR=/tmp" || bad "publish refused a /tmp scratch dir"
+
+# --- publish for real against the fake gh
+: > "$W/gh.log"
+out=$("$RC" publish 0.1.0-rc0 --stage "$S" 2>&1); r=$?
+[ $r = 0 ] && ok "publish exits 0" || { bad "publish exit $r"; echo "$out" | tail -20; }
+verbs=$(awk '{print $1" "$2" "$3}' "$W/gh.log" | tr '\n' ';')
+case $verbs in "release create eternalos-rgds-0.1.0-rc0;release view eternalos-rgds-0.1.0-rc0;release upload eternalos-rgds-0.1.0-rc0;release download eternalos-rgds-0.1.0-rc0;release view eternalos-rgds-0.1.0-rc0;") ok "gh order: create, view, upload manifest, download back, view";; *) bad "gh order: $verbs";; esac
+ls "$W/remote/eternalos-rgds-0.1.0-rc0" | grep -c . | grep -q '^6$' && ok "release holds 6 assets (system, boot, card, card sha256, manifest, manifest sig)" || ls "$W/remote/eternalos-rgds-0.1.0-rc0"
+echo "$out" | grep -q "manifest ok (signed by the TEST key)" && ok "downloaded manifest verifies under the test key" || bad "manifest verification line missing"
+echo "$out" | grep -q "card asset identical" && ok "downloaded card equals the staged card" || bad "card compare missing"
+echo "$out" | grep -q "card sha256: $(cut -d' ' -f1 "$S/rgds-card-0.1.0-rc0.img.xz.sha256")" && ok "report ends with the card sha256" || bad "no card sha256 in the report"
+echo "$out" | grep -q "releases/download/eternalos-rgds-0.1.0-rc0/manifest.json" && ok "absolute manifest URL printed" || bad "no manifest URL"
+
+# --- refusals: nothing may reach gh
+refuse() { : > "$W/gh.log"; "$RC" publish 0.1.0-rc0 --stage "$1" >"$W/o" 2>&1 && bad "$2: accepted" || { [ ! -s "$W/gh.log" ] && ok "$2: refused, gh never called" || bad "$2: gh was called"; }; }
+for f in rgds-card-0.1.0-rc0.img.xz system-arm64.img boot-rgds.img eternalos-settings.manifest.json pieces.sha256; do
+  M=$W/m-$f; rm -rf "$M"; cp -r "$S" "$M"; rm "$M/$f"; refuse "$M" "missing $f"; done
+M=$W/bad-sha; rm -rf "$M"; cp -r "$S" "$M"; printf 'x' >> "$M/system-arm64.img"; refuse "$M" "system image changed after hashing"
+M=$W/bad-card; rm -rf "$M"; cp -r "$S" "$M"; head -c 1000 /dev/urandom > "$M/rgds-card-0.1.0-rc0.img.xz"; (cd "$M" && sha256sum rgds-card-0.1.0-rc0.img.xz > rgds-card-0.1.0-rc0.img.xz.sha256); refuse "$M" "card that is not an xz stream"
+M=$W/key-card; rm -rf "$M"; cp -r "$S" "$M"; { head -c 5000 /dev/urandom; printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n'; } | xz -c > "$M/rgds-card-0.1.0-rc0.img.xz"
+(cd "$M" && sha256sum rgds-card-0.1.0-rc0.img.xz > rgds-card-0.1.0-rc0.img.xz.sha256); refuse "$M" "card holding a private key"; grep -q "private key" "$W/o" && ok "  ... and says why" || bad "  ... no reason given"
+M=$W/nin; rm -rf "$M" "$W/sq2"; cp -r "$S" "$M"; mkdir -p "$W/sq2/sysdata"; echo k > "$W/sq2/sysdata/aes_keys.txt"; rm "$M/system-arm64.img"; mksquashfs "$W/sq2" "$M/system-arm64.img" -noappend -quiet -no-progress >/dev/null
+(cd "$M" && sha256sum system-arm64.img boot-rgds.img > pieces.sha256); refuse "$M" "system image holding a key file"
+[ $fail = 0 ] && echo "ALL PASS" || echo "FAILED"; exit $fail
