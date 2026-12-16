@@ -96,7 +96,7 @@ LBA 32768; sfdisk `first-lba: 34` and an explicit `start=32768` for `esp` keeps 
 ### Boot flow we ship
 1. BootROM -> idbloader (TPL DDR init, SPL) -> `u-boot.itb` (BL31 + U-Boot 2026.01), or the stock path above.
 2. U-Boot `distro_bootcmd` finds `boot.scr` on partition 1 (`esp`, `bootable`), runs our slot script (`devices/rgds/boot/boot.cmd`, A/B per `docs/ota.md` "UBootEnv").
-3. `sysboot` reads `extlinux/extlinux.conf` from `boot_a` or `boot_b`: `Image`, `initrd.img`, `dtb/rk3568-anbernic-rg-ds.dtb`.
+3. The script loads `Image`, `initrd.img`, `dtb/rk3568-anbernic-rg-ds.dtb` from `boot_a` or `boot_b` itself and `booti`s them with `eternalos.slot=<slot>` (no `sysboot`: `${boot_slot}` in an extlinux APPEND is unproven). `extlinux/extlinux.conf` stays in the piece, kept equal to the script's arguments by a test.
 4. Initramfs (`image/initramfs/init`) mounts `system_<slot>` squashfs, `data`, overlays the devpack, `switch_root`.
 
 ## 2. Licences and redistribution

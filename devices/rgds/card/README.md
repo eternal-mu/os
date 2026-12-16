@@ -32,4 +32,4 @@ The system image (`system-arm64.img`, Debian userland + Azahar) is an input (`SY
 `image/build-system.sh` in the build VM, not here. It must contain `fdisk` and `exfatprogs` (added to `image/packages.txt`) for the first-boot grow of `games`.
 
 Known open items (nothing here ran on the device): which U-Boot runs from the card is answered by `devices/rgds.md` (ROCKNIX's own on-card 2026.01
-starts the RG DS, so ours should); `boot.scr` `${boot_slot}` expansion in extlinux `APPEND`; exFAT grow path of `/etc/eternalos/storage.sh` is untested on hardware.
+starts the RG DS, so ours should); `env import -t` / `env export -t` / `fatwrite` / `booti` of `boot.scr` in the card U-Boot (A/B update list: `devices/rgds.md`); exFAT grow path of `/etc/eternalos/storage.sh` is untested on hardware.
