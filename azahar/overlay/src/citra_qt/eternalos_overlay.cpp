@@ -26,6 +26,7 @@
 #include "core/eternalos/overlay_style.h"
 #include "core/eternalos/sb_client.h"
 #include "core/frontend/input.h"
+#include "input_common/keyboard.h"
 #include "input_common/main.h"
 
 namespace EternalOS {
@@ -214,8 +215,9 @@ public:
             auto wifi = Request(R"({"id":2,"cmd":"wifi.status"})");
             Post([this, all, wifi] {
                 if (all && all->Get("result") && all->Get("result")->Get("values"))
-                    for (const auto& [k, v] : all->Get("result")->Get("values")->o)
-                        model.SetValue(k, Scalar(v));
+                    if (const JVal* vals = all->Get("result")->Get("values"))
+                        for (size_t i = 0; i < vals->keys.size(); ++i)
+                            model.SetValue(vals->keys[i], Scalar(vals->vals[i]));
                 if (wifi && wifi->Get("result"))
                     model.SetValue("wifi.enable", wifi->Get("result")->Bool("enabled") ? "true" : "false");
                 Repaint();

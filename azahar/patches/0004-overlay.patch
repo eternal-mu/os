@@ -64,7 +64,7 @@ index 5e591b8..feb4eda 100644
  }
  
 diff --git a/src/citra_qt/citra_qt.cpp b/src/citra_qt/citra_qt.cpp
-index f60a108..a8ba3b5 100644
+index f60a108..9dfd1c8 100644
 --- a/src/citra_qt/citra_qt.cpp
 +++ b/src/citra_qt/citra_qt.cpp
 @@ -44,6 +44,7 @@
@@ -113,21 +113,21 @@ index f60a108..a8ba3b5 100644
 +        }
 +    };
 +    host.list_states = [this] {
-+        std::vector<EternalOS::Slot> slots(EternalOS::OverlayModel::kSlots);
++        std::vector<EternalOS::Slot> out(static_cast<size_t>(EternalOS::OverlayModel::kSlots));
 +        u64 title_id;
 +        if (system.GetAppLoader().ReadProgramId(title_id) != Loader::ResultStatus::Success) {
-+            return slots;
++            return out;
 +        }
 +        for (const auto& s : Core::ListSaveStates(title_id, movie.GetCurrentMovieID())) {
-+            if (s.slot >= 1 && s.slot <= slots.size()) {
++            if (s.slot >= 1 && s.slot <= out.size()) {
 +                const QDateTime t = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(s.time));
-+                slots[s.slot - 1].used = true;
-+                slots[s.slot - 1].when = (t.date() == QDate::currentDate() ? tr("Today %1").arg(t.toString(QStringLiteral("HH:mm")))
++                out[s.slot - 1].used = true;
++                out[s.slot - 1].when = (t.date() == QDate::currentDate() ? tr("Today %1").arg(t.toString(QStringLiteral("HH:mm")))
 +                                                                           : t.toString(QStringLiteral("d MMM HH:mm")))
 +                                             .toStdString();
 +            }
 +        }
-+        return slots;
++        return out;
 +    };
 +    host.save_state = [this](int slot) {
 +        system.SendSignal(Core::System::Signal::Save, static_cast<u32>(slot));

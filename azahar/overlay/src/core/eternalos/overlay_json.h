@@ -16,12 +16,13 @@ struct JVal {
     double n = 0;
     std::string s;
     std::vector<JVal> a;
-    std::vector<std::pair<std::string, JVal>> o;
+    std::vector<std::string> keys; ///< object members, in order (kept apart from `vals`: std::vector<JVal> may hold the incomplete type)
+    std::vector<JVal> vals;
 
     const JVal* Get(std::string_view key) const {
-        for (const auto& [k, v] : o)
-            if (k == key)
-                return &v;
+        for (size_t i = 0; i < keys.size(); ++i)
+            if (keys[i] == key)
+                return &vals[i];
         return nullptr;
     }
     std::string Str(std::string_view key, std::string def = {}) const {
@@ -122,7 +123,8 @@ struct Parser {
                 Ws();
                 if (p >= in.size() || in[p++] != ':' || !Value(x))
                     return false;
-                v.o.emplace_back(std::move(k), std::move(x));
+                v.keys.push_back(std::move(k));
+                v.vals.push_back(std::move(x));
                 Ws();
                 if (p < in.size() && in[p] == ',') {
                     ++p;
