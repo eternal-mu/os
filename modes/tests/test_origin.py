@@ -148,4 +148,93 @@ class HomeKey(unittest.TestCase):
         self.assertIn("HK_FullscreenToggle", hk(home_native=False))
 
 
+class Script(unittest.TestCase):
+    """eternalos-mode's main() with a fake system: the whole path from the command line to the recorded state."""
+    def setUp(self):
+        import importlib.machinery, importlib.util, io, contextlib
+        self.d = tempfile.mkdtemp(); self.st = self.d + "/storage"; runtime.RUN = self.d + "/run"
+        os.makedirs(self.st + "/eternalos")
+        for m, ex in (("ds", ("ds/bios9.bin", "ds/bios7.bin", "ds/firmware.bin")), ("dsi", ("ds/bios9.bin", "ds/bios7.bin", "dsi/bios9i.bin", "dsi/bios7i.bin", "dsi/firmware.bin", "dsi/nand.bin"))):
+            for f in ex:
+                os.makedirs(os.path.dirname(f"{self.st}/eternalos/system/{f}"), exist_ok=True); open(f"{self.st}/eternalos/system/{f}", "w").close()
+        ldr = importlib.machinery.SourceFileLoader("eternalos_mode", os.path.join(os.path.dirname(__file__), "..", "eternalos-mode"))
+        self.dm = importlib.util.module_from_spec(importlib.util.spec_from_loader("eternalos_mode", ldr)); ldr.exec_module(self.dm)
+        self.log = []; test = self
+        class Fake(runtime.Real):
+            native_home = True
+            def __init__(s, modes, storage=None, log=print): s.modes, s.storage = modes, storage
+            def current_running(s): return None
+            def stop(s, kind): return True
+            def write_config(s, mode, game): test.log.append(("config", mode, game, s.native_home))
+            def start(s, mode, game): test.log.append(("start", mode, game))
+            def set_mode(s, mode): open(f"{test.st}/eternalos/mode", "w").write(mode + "\n"); test.log.append(("mode", mode))
+            def agent(s, on): pass
+            def arrange(s, wait=20): pass
+        self.dm.runtime.Real = Fake
+        self.dm.sbclient.settings = lambda: {}
+        self.dm.switch_with_transition = lambda mode, game, modes, real, storage, missing, origin=None: (
+            ml.switch(mode, modes, real, game=game, missing=missing), 0)[1]
+        self.io, self.contextlib = io, contextlib
+
+    def run_dm(self, *argv):
+        err = self.io.StringIO()
+        with self.contextlib.redirect_stderr(err), self.contextlib.redirect_stdout(self.io.StringIO()):
+            rc = self.dm.main(list(argv) + ["--storage", self.st])
+        return rc, err.getvalue()
+
+    def starts(self): return [e[1:] for e in self.log if e[0] == "start"]
+
+    def test_launch_from_3ds_then_return_lands_on_3ds_home_and_spends_the_origin(self):
+        g = self.d + "/g.nds"; open(g, "w").close()
+        self.assertEqual(self.run_dm("ds", "--game", g, "--origin", "3ds")[0], 0)
+        self.assertEqual(self.starts(), [("ds", g)]); self.assertEqual(runtime.read_origin(self.st), "3ds")
+        self.assertEqual(json.load(open(runtime.RUN + "/home.json"))["native"], False)
+        self.assertIn(("config", "ds", g, False), self.log)                      # HOME leaves: the DSi power-button hotkey stays unbound
+        self.assertEqual(self.run_dm("return")[0], 0)
+        self.assertEqual(self.starts()[-1], ("3ds", None)); self.assertIsNone(runtime.read_origin(self.st))
+        self.assertFalse(os.path.exists(runtime.RUN + "/home.json"))
+
+    def test_return_without_an_origin_restarts_the_systems_own_menu(self):
+        self.run_dm("dsi"); self.assertEqual(self.run_dm("return")[0], 0)
+        self.assertEqual(self.starts(), [("dsi", None), ("dsi", None)])
+
+    def test_dsimenu_origin_keeps_the_power_button_in_dsi_mode(self):
+        g = self.d + "/g.dsi"; open(g, "w").close()
+        self.run_dm("dsi", "--game", g, "--origin", "dsimenu"); self.assertIn(("config", "dsi", g, True), self.log)
+
+    def test_applet_open_and_close_keep_the_origin_until_close(self):
+        g = self.d + "/g.nds"; open(g, "w").close(); ap = self.d + "/eternalos-settings-ds.nds"; open(ap, "w").close()
+        self.run_dm("ds", "--game", g, "--origin", "3ds"); self.run_dm("ds", "--game", ap)
+        self.assertEqual(runtime.read_origin(self.st), "3ds"); self.assertEqual(self.starts()[-1], ("ds", ap))
+        self.run_dm("return"); self.assertEqual(self.starts()[-1], ("3ds", None))
+
+    def test_a_crashed_game_session_boots_to_its_origin(self):
+        g = self.d + "/g.nds"; open(g, "w").close()
+        self.run_dm("ds", "--game", g, "--origin", "3ds")                         # the session dies here; the supervisor restarts it
+        self.assertEqual(self.run_dm("--boot")[0], 0)
+        self.assertEqual(self.starts()[-1], ("3ds", None)); self.assertIsNone(runtime.read_origin(self.st))
+
+    def test_the_origin_survives_losing_run_like_a_sleep_to_power_off(self):
+        g = self.d + "/g.nds"; open(g, "w").close()
+        self.run_dm("ds", "--game", g, "--origin", "3ds")
+        for n in os.listdir(runtime.RUN): os.remove(os.path.join(runtime.RUN, n))
+        self.assertEqual(self.run_dm("return")[0], 0); self.assertEqual(self.starts()[-1], ("3ds", None))
+
+    def test_a_bad_origin_is_refused_before_anything_is_stopped_or_recorded(self):
+        g = self.d + "/g.nds"; open(g, "w").close()
+        rc, err = self.run_dm("ds", "--game", g, "--origin", "a b; rm")
+        self.assertEqual(rc, 2); self.assertIn("bad origin", err); self.assertEqual(self.log, []); self.assertIsNone(runtime.read_origin(self.st))
+
+    def test_a_refused_switch_leaves_the_recorded_origin_alone(self):
+        g = self.d + "/g.nds"; open(g, "w").close(); self.run_dm("ds", "--game", g, "--origin", "3ds")
+        self.assertEqual(self.run_dm("psp")[0], 2); self.assertEqual(runtime.read_origin(self.st), "3ds")
+
+    def test_a_cart_origin_returns_to_the_cart_when_installed(self):
+        cart = self.d + "/eternalos-games-ds.nds"; open(cart, "w").close()
+        self.dm.modelib.load_modes = lambda path=None: dict(MODES, applets=self.d)
+        g = self.d + "/g.nds"; open(g, "w").close()
+        self.run_dm("ds", "--game", g, "--origin", "dscart"); self.run_dm("return")
+        self.assertEqual(self.starts()[-1], ("ds", cart))
+
+
 if __name__ == "__main__": unittest.main()
