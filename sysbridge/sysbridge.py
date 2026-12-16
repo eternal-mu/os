@@ -32,7 +32,10 @@ API = 1  # socket protocol version; bump only on breaking changes. Additive comm
 def run_mode_switch(mode):
     """Start `eternalos-mode <mode>` detached (a switch takes seconds and stops the app that asked for it)."""
     import subprocess
-    subprocess.Popen(["eternalos-mode", mode], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    argv = ["eternalos-mode", mode]
+    if os.geteuid() == 0:   # the session user owns the mode state (/run/eternalos, /storage/eternalos), the same as at session start
+        argv = ["runuser", "-u", "kiosk", "--"] + argv
+    subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 class Bridge:

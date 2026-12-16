@@ -26,7 +26,7 @@ export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on
 host/mac/run.sh --headless --keep --two-screens | tail -1
 trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
 gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-files.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/' | tail -1
-DM='eternalos-mode'
+DM='runuser -u kiosk -- eternalos-mode'   # as the session user, like the session start and sysbridge's mode.switch
 # sysbridge settings the generator reads
 bridge '{"id":1,"cmd":"settings.set","key":"time.zone","value":"Asia/Tokyo"}' >/dev/null
 bridge '{"id":2,"cmd":"settings.set","key":"gfx.resolution","value":"2x"}' >/dev/null
