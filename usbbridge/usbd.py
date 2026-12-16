@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""eternalos-usbd: the running OS's end of the USB bridge. Brings up the gadget (NCM first, then the vendor interface), writes
+the FunctionFS descriptors, and answers installer/PROTOCOL.md requests from a browser (WebUSB) until stopped.
+
+  usbd.py [--profile /etc/eternalos/device.json] [--configfs /sys/kernel/config] [--ota /etc/eternalos/ota.json]
+
+Profile block `usb_bridge`: {model, roots:{name:{path, readonly}}, gadget:{...see gadget.Gadget}}."""
+import argparse
+import json
+import os
+import signal
+import struct
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from usbbridge import gadget as G  # noqa: E402
+from usbbridge.files import FileService  # noqa: E402
+from usbbridge.service import MAX_CHUNK, Bridge  # noqa: E402
+
+
+def load_json(path, default=None):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def device_info(profile, ota_path="/etc/eternalos/ota.json"):
+    """model, OS version, update channel: what the page shows before it moves anything."""
+    ub = profile.get("usb_bridge", {})
+    info = {"model": ub.get("model") or profile.get("name", "unknown"), "os_version": "unknown", "channel": "unknown"}
+    ota = load_json(ota_path, {}) or {}
+    rel = load_json(ota.get("release", ""), {}) or {}
+    if rel.get("version"):
+        info["os_version"] = str(rel["version"])
+    if rel.get("build") is not None:
+        info["build"] = rel["build"]
+    st = load_json(os.path.join(ota.get("state_dir", "/var/lib/eternalos/ota"), "state.json"), {}) or {}
+    info["channel"] = st.get("channel") or ota.get("channel_default") or "unknown"
+    return info
+
+
+def make_bridge(profile, ota_path="/etc/eternalos/ota.json"):
+    roots = profile.get("usb_bridge", {}).get("roots", {})
+    return Bridge(FileService(roots), lambda: device_info(profile, ota_path), MAX_CHUNK)
+
+
+def serve(read, write, bridge, lock, stop):
+    """read() -> one request transfer (b'' / OSError = host gone), write(bytes) = one reply transfer."""
+    while not stop.is_set():
+        try:
+            msg = read()
+        except OSError:
+            with lock:
+                bridge.disconnect()
+            stop.wait(0.2)
+            continue
+        if not msg:
+            continue
+        with lock:
+            reply = bridge.process(msg)
+        try:
+            write(reply)
+        except OSError:
+            with lock:
+                bridge.disconnect()
+
+
+def ep0_events(ep0, bridge, lock, stop, log=lambda m: None):
+    """Reads FunctionFS events: a host that left (DISABLE/UNBIND) drops the open uploads (their .part files stay for resume);
+    vendor/standard requests aimed at the function are not served, so they are stalled."""
+    while not stop.is_set():
+        try:
+            raw = os.read(ep0, 12)
+        except OSError:
+            return
+        if len(raw) < 12:
+            return
+        typ, setup = G.parse_event(raw)
+        if typ in (G.EV_DISABLE, G.EV_UNBIND):
+            with lock:
+                bridge.disconnect()
+            log("host left")
+        elif typ == G.EV_ENABLE:
+            log("host configured the interface")
+        elif typ == G.EV_SETUP:
+            try:
+                if setup[0] & 0x80:
+                    os.write(ep0, b"")
+                else:
+                    os.read(ep0, 0)
+            except OSError:
+                pass
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--profile", default="/etc/eternalos/device.json")
+    ap.add_argument("--configfs", default="/sys/kernel/config")
+    ap.add_argument("--ota", default="/etc/eternalos/ota.json")
+    a = ap.parse_args(argv)
+    profile = load_json(a.profile, {}) or {}
+    cfg = profile.get("usb_bridge", {}).get("gadget", {})
+    log = lambda m: print("eternalos-usbd: " + m, flush=True)
+    bridge, lock, stop = make_bridge(profile, a.ota), threading.Lock(), threading.Event()
+    for s in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(s, lambda *_: stop.set())
+    gad = G.Gadget(cfg, G.Configfs(a.configfs))
+    gad.build()
+    try:
+        G.mount_ffs(gad.ffs_dir)
+        ep0 = os.open(os.path.join(gad.ffs_dir, "ep0"), os.O_RDWR | os.O_CLOEXEC)
+        os.write(ep0, G.ffs_descriptors())
+        os.write(ep0, G.ffs_strings())
+        threading.Thread(target=ep0_events, args=(ep0, bridge, lock, stop, log), daemon=True).start()
+        ep_out = os.open(os.path.join(gad.ffs_dir, "ep1"), os.O_RDONLY | os.O_CLOEXEC)
+        ep_in = os.open(os.path.join(gad.ffs_dir, "ep2"), os.O_WRONLY | os.O_CLOEXEC)
+        log("gadget up on %s" % gad.bind())
+        cap = MAX_CHUNK + 4096
+        threading.Thread(target=serve, args=(lambda: os.read(ep_out, cap), lambda b: os.write(ep_in, b), bridge, lock, stop),
+                         daemon=True).start()
+        print("ready", flush=True)
+        stop.wait()
+    finally:
+        gad.teardown()
+        try:
+            os.system("umount %s" % gad.ffs_dir)
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,14 @@
+{
+  "note": "usb_bridge block for the RG DS profile (ROCKNIX layout). roots follow devices/rgds/provision.sh (nand/sdmc under /storage/roms/3ds/azahar) and /storage/screenshots; states and reports paths are assumptions to confirm on the device. ROCKNIX already builds the USB network gadget: adopt it (name from /sys/kernel/config/usb_gadget) instead of creating a second one, so NCM stays first.",
+  "usb_bridge": {
+    "model": "Anbernic RG DS",
+    "roots": {
+      "games": {"path": "/storage/roms/3ds"},
+      "saves": {"path": "/storage/roms/3ds/azahar/sdmc"},
+      "states": {"path": "/storage/roms/3ds/azahar/states"},
+      "screenshots": {"path": "/storage/screenshots"},
+      "reports": {"path": "/storage/eternalos/reports"}
+    },
+    "gadget": {"adopt": "REPLACE-WITH-ROCKNIX-GADGET-NAME", "max_speed": "high-speed"}
+  }
+}

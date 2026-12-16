@@ -64,5 +64,30 @@
   "wifi": {
     "interface": null,
     "note": "null = first wifi device NetworkManager reports"
+  },
+  "usb_bridge": {
+    "model": "QEMU VM",
+    "note": "Where the USB bridge's named roots live on this device (usbbridge/files.py). A root that does not exist yet lists as missing; put creates it. The VM has no USB device controller, so the daemon only starts where /sys/class/udc has one (tests/usb-bridge.sh uses the installer VM instead).",
+    "roots": {
+      "games": {
+        "path": "/home/kiosk/games"
+      },
+      "saves": {
+        "path": "/home/kiosk/.local/share/azahar-emu/sdmc"
+      },
+      "states": {
+        "path": "/home/kiosk/.local/share/azahar-emu/states"
+      },
+      "screenshots": {
+        "path": "/home/kiosk/screenshots"
+      },
+      "reports": {
+        "path": "/var/lib/eternalos/reports"
+      }
+    },
+    "gadget": {
+      "ncm": true,
+      "max_speed": "high-speed"
+    }
   }
 }

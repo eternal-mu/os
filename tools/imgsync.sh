@@ -1,7 +1,7 @@
 #!/bin/bash
 # Layer the hookups onto the already-primed image IN PLACE (a fresh build.sh would lose the hand-primed HOME state).
 #   imgsync.sh [--pkgs] [--azahar BIN]    --pkgs: apt-install runtime packages once (needs host network); BIN: replace /opt/azahar/usr/bin/azahar
-# Always: copies stage/overlay, sysbridge/, tests/guest/ into the image. Backup of the pre-hookups image: out/eternalos.base.img.
+# Always: copies stage/overlay, sysbridge/, usbbridge/, tests/guest/ into the image. Backup of the pre-hookups image: out/eternalos.base.img.
 set -euo pipefail
 R=${R:-/mnt/build/eternalos}; HERE=$(cd "$(dirname "$0")/.." && pwd); IMG=$R/out/eternalos.img; MNT=$R/mnt
 PKGS=0; AZ=
@@ -26,10 +26,10 @@ sudo cp -a --no-preserve=ownership $HERE/stage/overlay/. $MNT/
   sudo chown -h 0:0 "$MNT/$f"; if [ -d "$MNT/$f" ]; then sudo chmod 755 "$MNT/$f"; fi; done
 sudo chown -R 1000:1000 $MNT/home/kiosk
 sudo chown 0:0 $MNT/etc $MNT/home; sudo chmod 755 $MNT/etc $MNT/home
-sudo mkdir -p $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests
-sudo find $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests -mindepth 1 -delete
-sudo cp -a $HERE/sysbridge/. $MNT/opt/eternalos/sysbridge/ && sudo cp -a $HERE/tests/guest/. $MNT/opt/eternalos/tests/ && sudo cp -a $HERE/ota/. $MNT/opt/eternalos/ota/
+sudo mkdir -p $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests $MNT/opt/eternalos/usbbridge
+sudo find $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests $MNT/opt/eternalos/usbbridge -mindepth 1 -delete
+sudo cp -a $HERE/sysbridge/. $MNT/opt/eternalos/sysbridge/ && sudo cp -a $HERE/tests/guest/. $MNT/opt/eternalos/tests/ && sudo cp -a $HERE/ota/. $MNT/opt/eternalos/ota/ && sudo cp -a $HERE/usbbridge/. $MNT/opt/eternalos/usbbridge/
 sudo chmod +x $MNT/opt/eternalos/sysbridge/sysbridge.py; sudo chmod +x $MNT/opt/eternalos/tests/*.sh 2>/dev/null || true
-sudo chroot $MNT systemctl enable sysbridge.service >/dev/null 2>&1 || true
+sudo chroot $MNT systemctl enable sysbridge.service eternalos-usbd.service >/dev/null 2>&1 || true
 [ -z "$AZ" ] || { sudo install -m755 "$AZ" $MNT/opt/azahar/usr/bin/azahar; }
 sync; echo imgsync done; df -h $MNT | tail -1
