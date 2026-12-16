@@ -163,7 +163,7 @@ The DSi Menu lists titles it finds in NAND by title category (dsibrew `Title_lis
 "System Menu" group). melonDS can *add* titles to a NAND image with `NANDMount::ImportTitle(app, tmd, readonly)` (`DSi_NAND.h:109-110`) and also create tickets
 (`CreateTicket`, `DSi_NAND.cpp:917`), and the frontend does this itself in `TitleManagerDialog.cpp` (import `.app`/`.tmd`). A homebrew title would therefore be
 imported **into the user's NAND image only**; no Nintendo file is edited, our file is added, and `nand:/title/00030004/<id>/content/<id>.app` shows up like any DSiWare.
-**Open risk (unverified):** the real DSi Menu verifies title signatures through its own code. Whether melonDS' emulated hardware accepts an unsigned title depends on that
+**Result (spike D3, see `docs/ds-dsi-applets.md` section 1): listed, launch refused. Original risk note:** the real DSi Menu verifies title signatures through its own code. Whether melonDS' emulated hardware accepts an unsigned title depends on that
 check running in guest code that melonDS does not patch. If it refuses, the fallback is
 **not** to patch Nintendo's menu but to launch the applet via the documented autostart-at-warmboot hook (title ID at 02FFD204, dsibrew `DSi_Menu`; GBATEK "DSi Autoload on Warmboot") **or**
 to boot the `.nds` directly (`Emu.DirectBoot` skips the menu, `Config.cpp:103,228`) from our launcher exactly as in DS mode. So: Slice D3 is a spike that decides this
@@ -253,7 +253,7 @@ installer's file picker should read the headers and refuse obvious mismatches (n
 
 ## 7. Open questions, ranked
 
-1. **Does an unsigned homebrew title show on, and launch from, the emulated DSi Menu?** (4.2) Decides whether the applet has a Menu icon or only a launcher entry. Spike: import one trivially built `.nds` as a title into a user NAND, boot, observe. 1 run, needs a real NAND from the user.
+1. **ANSWERED (listed, launch refused; direct boot it is). Does an unsigned homebrew title show on, and launch from, the emulated DSi Menu?** (4.2) Decides whether the applet has a Menu icon or only a launcher entry. Spike: import one trivially built `.nds` as a title into a user NAND, boot, observe. 1 run, needs a real NAND from the user.
 2. **Guest-visible Wi-Fi and its slot semantics.** Does melonDS' guest Wi-Fi code accept an AP that "exists" but the host link is down, and do we want to gate `Net_SendPacket` to reflect `wifi.status`? Also whether DSi System Settings lists WPA slots 4-6 as expected (2.2). Spike with a generated firmware + a user firmware, 1-2 runs.
 3. **The mailbox transport (4.4 A) under the DSi menu and games:** can the applet's reserved RAM region be read reliably by the emulator when the applet is a DSi title (16 MB RAM, DSi memory layout) and when the DSi Menu is the foreground title? If not, fall back to B or C. 1 run.
 4. **Quality of FreeBIOS on the device** for DS-mode games (unlisted compat; the user may need real BIOS/firmware). Needs a game test list the user provides.
