@@ -21,9 +21,11 @@ Clients call `hello` first and check `api`.
 | `settings.schema` | | `keys` (`key,type,min?,max?,default,label,page,quick,choices?,help?`), `pages` (the settings app's page model), `actions` (quick-overlay commands), `choice_labels`. Same source as the store (`sysbridge/schema.py`) |
 | `overlay.rows` | | `rows` (the quick overlay's rows in order, built from the schema's `quick` flags and actions: `sysbridge/overlay.py`), `reserved_keys` |
 | `profile.reserved_keys` | | `keys`: `["default", <the profile's reserved keys>]` (choices for `overlay.hotkey`) |
-| `report.collect` | | `path`, `bytes`, `files`: a tar.gz of the sysbridge/kiosk journals, Azahar log, settings, profile, version. Never NAND, keys or games |
+| `report.collect` | | `path`, `bytes`, `files`: a tar.gz of the sysbridge/kiosk journals, Azahar log, melonDS log (`/storage/eternalos/log/melonds.log`), settings, profile, version. Never NAND, keys or games |
 | `report.begin` / `report.status` / `report.category{category}` / `report.screenshots{enabled}` / `report.send{note?, mode?}` / `report.flush` | | Bug reports (docs/bug-reports.md): `begin` captures both screens, `send` -> `state` (`sent`/`queued`/`refused`), `code`, `message` |
-| `about.get` / `about.licences` | | `version`,`build`,`device`,`api` / `licences`,`text` |
+| `about.get` / `about.licences` | | `version`,`build`,`device`,`api`,`system` (`3DS`/`DS`/`DSi`), `files` (`yours` = the running DS/DSi mode's own BIOS/firmware/NAND are on the card, else `built-in`; roles only, never paths) / `licences`,`text` |
+| `applet.open` | | the running DS/DSi mode's settings applet is direct-booted as the cart (`eternalos-mode <mode> --game /usr/share/eternalos/applets/eternalos-settings-<mode>.nds`); `bad_value` on a 3DS system or when the applet file is not installed. Closing the applet sends `mode.switch` for the same mode (no game: back to the menu) |
+| `report.last` | | `path`: the newest collected report bundle, `""` when none |
 | `dev.status` | | developer access (`docs/dev.md`): `running`, `usb` / `wifi` (`enabled`, `address`, `listening`), `addresses` (comma list, USB first), `port`, `user` (`root`), `fingerprint` (host key, `SHA256:...`). Never the password |
 | `dev.adb` | | USB debugging (`docs/dev.md`): `enabled`, `running`, `state`, `auth` (`none`: ewdbd has no adb AUTH), `warning`, `gadget` |
 | `dev.password` / `dev.password.new` | | `password`: reveal / rotate the per-device SSH password. The only commands that return it; it is not in the store, `settings.*`, logs or report bundles |

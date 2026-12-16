@@ -11,8 +11,10 @@ INCLUDEDIRS := source
 DEFINES :=
 ifeq ($(VARIANT),dsi)
 DEFINES += -DDSI_LOOK
-# DSi-only unit code (TWL header): the DSi-mode build
+# DSi-only unit code (TWL header): the DSi-mode build. The -selftest builds keep the default (runs on a DS console too), so the VM test can use FreeBIOS.
+ifneq ($(SELFTEST),1)
 NDSTOOL_ARGS := -uc 3
+endif
 endif
 ifeq ($(SELFTEST),1)
 DEFINES += -DSELFTEST

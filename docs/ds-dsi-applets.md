@@ -110,3 +110,24 @@ The 3DS applet hides Switch System until modes land; then the same page appears 
 > Nintendo files). No game names, no Nintendo files in the repo; user files only from the private dir. No device runs.
 > Separately, spike D3 (1 run, VM, Kyle's NAND copy): import the DSi applet as a title, record listed/launch result, update
 > section 1.
+
+## 7. Built (2026-12-16, `eternalos-ds-dsi-applet-build`)
+
+`settings-app/nds/`: `build.sh` (pinned BlocksDS image) builds `eternalos-settings-ds.nds` and `eternalos-settings-dsi.nds` (DSi-only unit code) plus `-selftest`
+variants (default unit code, so FreeBIOS on a DS console runs them). The shared page engine (`model.c`, `sbproto.c`) is staged unchanged; three additive
+`sbm_choice_*` helpers were added to `model.c/h` for option pages (the 3DS applet does not use them, its 185 checks stay green). The DS table is
+`DS_PAGES` in `sysbridge/schema.py` -> `source/pages_ds_gen.c` (`tools/gen-pages.py`; `pages_gen.c` for the 3DS is unchanged). Fonts and icons are
+rasterised once into `source/assets_gen.h` (`tools/gen-nds-assets.py`: Inter, Lucide, the mark).
+- `source/gfx.c` software renderer (RGB555), `source/ui.c` screens/navigation/stylus per `mockups/ds-shared/dsx.js` (numbers copied), `source/main.c` libnds,
+  `source/transport_melonds.c` the mailbox (guest half `melonds/eternalos/mailbox_guest.h`), `source/selftest.c`.
+- New keys: `gfx.filter`, `audio.interp`, `audio.mic.input` (`audio.mic` stays the bool master), `ff.key`, `ff.speed`; commands `applet.open`, `report.last`;
+  `about.get` gains `system`, `files`. `modelib` maps them to melonDS (`Screen.Filter`, `Audio.Interpolation`, `Mic.InputType`, per-window aspect/integer scaling).
+- Launch: `eternalos-mode applet` (also sysbridge `applet.open`, and the melonDS overlay's new "Settings" row) = `eternalos-mode <mode> --game <applet>`, `Emu.DirectBoot=true`.
+  Close/B on the home page = `mode.switch` to the same mode with no game: the system's own menu comes back. There is no separate DS/DSi "launcher" screen in the
+  repo yet; the overlay row and `eternalos-mode applet` are the entries.
+- Installed read-only at `/usr/share/eternalos/applets/` when `image/build-system.sh` gets `APPLETS_DIR=`.
+- Tests: `tests/settings-app/nds/run.sh` (UI against a real sysbridge, every store key round-tripped, screenshots in both themes), `tests/melonds/run.sh`
+  (guest transport against the host mailbox), `tests/unit/test_ds_applet.py`, `modes/tests`, `settings-app/nds/run-melonds.sh` (applet in melonDS, FreeBIOS),
+  `tests/ds-dsi-applets.sh` (VM: same thing with the image's sysbridge).
+- Left out / differs from section 2: no battery or signal icon in the status line (the applet cannot read them); no per-option descriptions on choice pages
+  (the row's help shows); "What's New" shows the changelog from the last update check; no press-flash animation; the glow on the focused control.
