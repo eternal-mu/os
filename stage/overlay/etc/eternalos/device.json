@@ -89,5 +89,15 @@
       "ncm": true,
       "max_speed": "high-speed"
     }
+  },
+  "dev": {
+    "usb": {
+      "iface": "usb0",
+      "note": "the USB gadget network (NCM); the VM has none, tests/ssh.sh makes a dummy usb0 with the gadget's 169.254.170.2"
+    },
+    "wifi": {
+      "iface": "wlan0",
+      "note": "tests/ssh.sh makes a dummy wlan0 when the Wi-Fi fixture is not up"
+    }
   }
 }

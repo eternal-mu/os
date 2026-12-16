@@ -65,9 +65,9 @@ export async function overflowAt(page) {
 }
 export const SETTINGS_STATES = ["home,0", "home,1", "home,2", "home,4", "home,5", "updates,0", "updates,0,a", "updates,3,a", "updates,4,a", "channel,1", "auto,0",
   "overlay,0", "overlay,1", "ovl,0", "hotkey,2", "screen,0", "screen,2", "appearance,0", "appearance,1", "scrTop,1", "scrBot,2", "res,0", "res,4",
-  "report,0", "report,0,a", "report,1", "report,1,a", "about,0", "about,1", "about,2", "about,2,a"];
+  "report,0", "report,0,a", "report,1", "report,1,a", "developer,0", "developer,2", "developer,2,a", "developer,3,a", "developer,4,a", "developer,5,a", "sshusb,0", "sshwifi,1", "about,0", "about,1", "about,2", "about,2,a"];
 SETTINGS_STATES.push("home,6","games,0","defaults,1","mode,2","filter,1","fast,0","speed,2","hold,1",
-  "states,1","autoSave,1","library,0","slots0,0","slots0,0,a","slots1,2","slots2,1","overlay,2","rows,0",
+  "states,1","autoSave,1","library,0","slots0,0","slots0,0,a","slots1,2","slots2,1","overlay,2","overlay,3","rows,0",
   ...[0,1,2].flatMap(g=>[0,1,2,3].map(i=>`group${g},${i}`)));
 export const OVERLAY_STATES = [ ...[4,4,3,3].flatMap((n,g)=>Array.from({length:n},(_,i)=>`${g},${i}`)),
   "0,1,a","0,2,a","0,3,a","1,0,a","2,0,a","2,1,a","2,2,a","3,1,a","3,2,a","closed"];
@@ -187,7 +187,7 @@ export async function walkSettings(page, url) {
   await h.check("about: licences", async () => h.has(await h.top(), "GPLv2"));
   await h.tab("OK"); await h.tab("Back");
 
-  await h.tap("Game"); await h.tap("Game defaults");
+  await h.tap("Overlay"); await h.tap("Game options"); await h.tap("Game defaults");
   for(const [row,v] of [["Screen mode","Integer"],["Internal resolution","3x"],["Texture filtering","Nearest"]]){
     await h.tap(row); await h.tap(v); await h.tab("OK");
     await h.check(row+" saved",async()=>h.eq(await h.pill(row),v));
@@ -211,7 +211,7 @@ export async function walkSettings(page, url) {
     h.eq(await h.pill("Game 2"),"1 / 3"); h.eq(await h.pill("Current game"),"2 / 3");
   });
   await h.tab("Back"); await h.tab("Back"); await h.tab("Back");
-  await h.tap("Overlay"); await h.tap("Quick rows"); await h.tap("Play controls"); await h.tap("Fast forward");
+  await h.tap("Quick rows"); await h.tap("Play controls"); await h.tap("Fast forward");
   await h.check("quick row hidden",async()=>h.eq(await h.pill("Fast forward"),"Hidden"));
   const preview=await page.context().newPage();
   await preview.goto(new URL("../overlay/index.html",url).href);

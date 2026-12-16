@@ -26,6 +26,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 | Animated boot splash on both panels and silent HOME fade | QEMU and RG DS display tests, with a shared sway and cage overlay | `docs/mac.md` (Boot splash) |
 | sysbridge: one settings store, versioned emulator-neutral API, device profiles | In progress | `docs/sysbridge-api.md` |
 | Speaker/headphone switching and the microphone (jack -> route, per-output volume, 3DS DSP headphone status, mic source or silence, `audio.mic`) | Done in VM (silent virtual card, uinput jack, loopback tone); real jack and mic on the RG DS untested | `sysbridge/audio.py`, `azahar/patches/0003-audio.patch`, `tests/audio.sh`, `docs/sysbridge-api.md` |
+| Developer page in Settings: SSH (dropbear) on by default over USB, off over Wi-Fi, per-device random root password (show / new), keys in `/storage/.ssh`, host key shown and kept across OTA | Unit-tested (`tests/unit/test_dev.py`), applet checks and mockup done; VM login test `tests/ssh.sh` written, not yet run (needs Linux/VM host); real RG DS untested | `sysbridge/dev.py`, `docs/dev.md`, `stage/overlay/etc/systemd/system/eternalos-ssh.service` |
 | Wi-Fi from 3DS System Settings (NetworkManager, ac:i HLE) | In progress | |
 | Battery, clock, brightness, volume, HOME/power/sleep, crash restart to HOME | In progress | |
 | Two screens: 3DS top and bottom on the two panels (sway, Azahar separate windows, per-device screen map, bottom-panel touch) | Done in VM, not yet on the RG DS | `docs/screens.md`, `tools/test-two-screens.sh` |

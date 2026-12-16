@@ -9,11 +9,12 @@ static const Item home[] = {
     {"Screen","How each screen's picture fits the panel.",-1},
     {"Internal\nResolution","Render 3D games at a higher resolution than the original hardware.",-1},
     {"Report a\nProblem","Collect the system logs into one file for a bug report.",-1},
+    {"Developer","SSH access over USB or Wi-Fi, with a password made for this device.",-1},
     {"About","Version, device and software licences.",-1}
 };
 
 /* Display order differs from schema order. Keep info rows in the model for descriptions. */
-static const Item menus[][5] = {
+static const Item menus[][6] = {
     [UPDATES] = {
         {"Check for Updates","Look for a newer system version on the current channel.",5},
         {"Update Channel","Stable gets tested releases.\nBeta gets new features sooner and may have bugs.",3},
@@ -31,6 +32,13 @@ static const Item menus[][5] = {
     [REPORT] = {
         {"Collect Logs","Gather the system and emulator logs into one file.\nNo game data or account details are included.",0},
         {"Where Is My Report?","Find the most recent report collected here.",-1}},
+    [DEVELOPER] = {
+        {"SSH over USB","Allow SSH on the USB cable's network. Needs the cable, so it is on by default.",0},
+        {"SSH over Wi-Fi","Also allow SSH on the Wi-Fi network. Off by default.",1},
+        {"Addresses","Where to connect: ssh root@ the USB or Wi-Fi address.",2},
+        {"Show Password","Reveal this device's SSH password. Keys in /storage/.ssh also work.",3},
+        {"New Password","Make a new random password. The old one stops working.",4},
+        {"Host Key","Check this fingerprint the first time you connect.",5}},
     [ABOUT] = {
         {"System Version","Installed system version.",0},
         {"Device","Device running eternalos-os.",1},
@@ -58,7 +66,7 @@ static const sb_row *current(const Applet *a)
 int app_count(const Applet *a)
 {
     if (a->page == HOME) return sb_npages;
-    if (!a->choice) return (int[]){5,2,3,1,2,3}[a->page];
+    if (!a->choice) return (int[]){5,2,3,1,2,6,3}[a->page];
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -82,7 +90,6 @@ Box app_box(const Applet *a, int i)
 {
     if (a->page == HOME) {
         if (!i) return (Box){4,0,312,30};
-        if (i==ABOUT) return (Box){16,154,288,51};
         return (Box){16+(i-1)%2*148,38+(i-1)/2*58,140,51};
     }
     if (a->choice) {
@@ -94,6 +101,7 @@ Box app_box(const Applet *a, int i)
         if (!i) return (Box){21,16,278,58};
         return (Box){32,86+(i-1)*30,256,25};
     }
+    if (a->page == DEVELOPER) return (Box){32,14+i*30,256,25};
     return (Box){30,46+i*40,260,30};
 }
 
@@ -194,6 +202,7 @@ static void activate(Applet *a, int confirmed)
     if (!confirmed) {
         const char *prompt = NULL;
         if (a->page == REPORT) prompt = "Collect the logs now?";
+        if (a->page == DEVELOPER && r->confirm) prompt = "Make a new password?\nThe old one stops working.";
         if (a->page == UPDATES) prompt = r->confirm ? "Roll back to the previous version?" :
             a->install ? "Install the update now?" : "Connect to the Internet and\ncheck for an update?";
         if (prompt) { message(a,prompt,1,OPEN); return; }
@@ -254,6 +263,7 @@ void app_input(Applet *a, Input key, int x, int y)
         int run = a->confirm && key == ACCEPT;
         a->message = a->long_message = NULL;
         a->confirm = 0;
+        if (a->page == DEVELOPER) memset(a->model.detail,0,sizeof a->model.detail);  /* a shown password does not linger */
         if (run) activate(a,1);
         else a->play(key == CANCEL ? BACK : OK);
         return;
@@ -268,9 +278,9 @@ void app_input(Applet *a, Input key, int x, int y)
     }
     int i = *cursor;
     if (a->page == HOME) {
-        if (key == DOWN && i!=ABOUT) i = i>=RESOLUTION ? ABOUT : i ? i+2 : 1;
+        if (key == DOWN) i = i ? i+2 : 1;
         else if (key == UP) i = i<=2 ? 0 : i-2;
-        else if (i && i!=ABOUT) i += i%2 ? 1 : -1;
+        else if (i) i += i%2 ? 1 : -1;
     } else if ((key == LEFT || key == RIGHT) && !a->choice) {
         if (app_item(a,i).model_row < 0 || current(a)->kind != SB_ROW_SETTING ||
             current(a)->vtype != SB_V_INT) { a->play(ERROR_CUE); return; }

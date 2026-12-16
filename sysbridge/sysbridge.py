@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backends import FakeWifi, NMWifi, WifiError  # noqa: E402
 from supervisor import Supervisor  # noqa: E402
 from audio import Audio  # noqa: E402
+from dev import Dev  # noqa: E402
 from hw import PowerCtl, Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
@@ -31,7 +32,7 @@ class Bridge:
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
-                 report=None, release=None, supervisor=None, audio=None):
+                 report=None, release=None, supervisor=None, audio=None, dev=None):
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
@@ -41,6 +42,7 @@ class Bridge:
         self.clock, self.store, self.profile = clock or Clock(), store or Store(), profile or {"profile": 1, "name": "none"}
         self.ota = ota  # ota.OtaApi or None (docs/ota.md)
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
+        self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self._apply_all()
         if scan_every:
             threading.Thread(target=self._scan_loop, args=(scan_every,), daemon=True).start()
@@ -49,6 +51,7 @@ class Bridge:
         """Push stored settings to the hardware at start-up (the store is the source of truth)."""
         self.backlight.set(self.store.get("display.brightness"))
         self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
+        self.dev.reconcile()
 
     def _apply(self, key, v):
         if key == "display.brightness":
@@ -59,6 +62,8 @@ class Bridge:
             self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
         elif key == "time.zone":
             self.clock.set_zone(v)
+        elif key in ("dev.ssh.usb", "dev.ssh.wifi"):
+            self.dev.reconcile()
 
     def reserved_keys(self):
         return list(self.profile.get("reserved_keys") or [])
@@ -142,6 +147,12 @@ class Bridge:
                 return self.audio.status()
             if cmd == "audio.events":
                 return self.audio.events_since(int(req.get("since", 0)))
+            if cmd == "dev.status":  # developer access: addresses, host key fingerprint, listening state (never the password)
+                return self.dev.status()
+            if cmd == "dev.password":  # reveal the SSH password; the only command that returns it
+                return {"password": self.dev.password()}
+            if cmd == "dev.password.new":
+                return {"password": self.dev.rotate()}
             if cmd == "power.status":
                 return self.battery.status()
             if cmd == "app.beat":  # frontend liveness; see supervisor.py
@@ -222,6 +233,7 @@ def main():
     ap.add_argument("--profile", help="device profile JSON (default /etc/eternalos/device.json)")
     ap.add_argument("--state", default="/var/lib/eternalos/settings.json", help="settings store file")
     ap.add_argument("--ota", default="/etc/eternalos/ota.json", help="OTA config (absent file = no OTA)")
+    ap.add_argument("--dev-dir", help="developer-access state (password, host key, authorized_keys); default <state dir>/dev")
     ap.add_argument("--watchdog", type=int, default=45, help="seconds without app.beat before the frontend is restarted")
     ap.add_argument("--fake", help="JSON file of fake networks {ssid:{security,signal,psk}} (no NetworkManager)")
     a = ap.parse_args()
@@ -236,10 +248,12 @@ def main():
     au = prof.get("audio") or {}
     mixer, store = Mixer(au.get("backend", "none"), card=(au.get("mixer") or {}).get("card", "0"), control=(au.get("mixer") or {}).get("control", "Master")), Store(a.state)
     audio = Audio(store, mixer, prof)
+    dev = Dev(store, prof, dev_dir=a.dev_dir or (prof.get("dev") or {}).get("dir") or os.path.join(os.path.dirname(a.state), "dev"))
+    threading.Thread(target=dev.loop, daemon=True).start()
     threading.Thread(target=audio.loop, daemon=True).start()
     threading.Thread(target=sup.loop, daemon=True).start()
     make_server(a.socket, Bridge(wifi, scan_every=6, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
-                                 mixer=mixer, store=store, audio=audio,
+                                 mixer=mixer, store=store, audio=audio, dev=dev,
                                  profile=prof, report=report,
                                  release=release, supervisor=sup,
                                  ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))).serve_forever()

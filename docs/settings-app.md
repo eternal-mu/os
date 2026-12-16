@@ -44,6 +44,7 @@ keys, ranges, defaults, labels and page layout is `sysbridge/schema.py`; `tools/
 | Screen | Appearance | `ui.appearance` | dark or light, default **dark** | Settings and quick overlay |
 | Internal resolution | resolution | `gfx.resolution` | auto\|1x\|2x\|3x\|4x, **auto** | Azahar, live |
 | Report a problem | collect logs | `report.collect` | | sysbridge writes `<state dir>/reports/eternalos-report-*.tar.gz` |
+| Developer | SSH over USB, SSH over Wi-Fi, addresses, show password, new password, host key | `dev.ssh.usb`, `dev.ssh.wifi`, `dev.status`, `dev.password`, `dev.password.new` | USB **on**, Wi-Fi **off**; password random per device | sysbridge (`sysbridge/dev.py`, `docs/dev.md`) |
 | About | version, device, licences | `about.get`, `about.licences` | | |
 
 Boot mode (DSi/DS) is hidden until those modes exist. `screen.swap` (panel swap) exists as a store key for the overlay and has no row here.
@@ -93,7 +94,7 @@ The CIA contains no Nintendo code or assets.
 
 ## Tests
 `tests/settings-app/run.sh` (codec, page model against a fake sysbridge, generated file fresh), `tests/azahar/run.sh` (AutoRes, layout
-fit, JSON reader), `tests/unit/test_settings_keys.py` (keys, schema, report, about), `tests/settings-app.sh` (VM, below).
+fit, JSON reader), `tests/unit/test_settings_keys.py` (keys, schema, report, about), `tests/unit/test_dev.py` (Developer page backend), `tests/ssh.sh` (VM), `tests/settings-app.sh` (VM, below).
 
 `tests/settings-app.sh` boots the image, then (A) starts the app in selftest mode: it sends three requests through `eos:sb`, the replies
 land in `sdmc:/eternalos-selftest.out`, and sysbridge holds the value that was set; (B) starts the app UI, opens Screen, sets Top screen to

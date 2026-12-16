@@ -24,7 +24,7 @@ document.getElementById("homeicon").src = ICON;
 // ---- state ----
 const S = { get appearance() { return document.documentElement.dataset.theme === "light" ? "Light" : "Dark"; },
   set appearance(value) { setTheme(value.toLowerCase(), true); }, version: "0.4.2", channel: "Stable", autoUpdate: "ON", overlay: "ON", hotkey: "Select + R",
-  scrTop: "Original", scrBot: "Original", res: "Auto", lastBundle: "" };
+  scrTop: "Original", scrBot: "Original", res: "Auto", lastBundle: "", sshUsb: "ON", sshWifi: "OFF", password: "k7m3q9xt4pwd" };
 const BUNDLE = "/sdcard/eternalos/reports/report-2026-12-15-1042.zip";
 
 // ---- pages ----
@@ -38,7 +38,7 @@ const P = {
     { id: "screen", l: "Screen", d: "How each screen's picture fits the panel.", go: "screen" },
     { id: "res", l: "Internal\nResolution", d: "Render 3D games at a higher resolution than the original hardware.", go: "res" },
     { id: "report", l: "Report a\nProblem", d: "Collect the system logs into one file for a bug report.", go: "report" },
-    { id: "games", l: "Game\noptions", d: "Set game defaults, fast forward and save states.", go: "games" },
+    { id: "developer", l: "Developer", d: "SSH access over USB or Wi-Fi, with a password made for this device.", go: "developer" },
     { id: "about", l: "About", d: "Version, device and software licences.", go: "about" },
   ]},
   updates: { kind: "menu", title: "Updates", icon: "updates", items: [
@@ -81,6 +81,20 @@ const P = {
     { id: "where", l: "Where Is My Report?", d: () => S.lastBundle ? "Your latest report:\n" + S.lastBundle : "No report collected yet. Choose Collect Logs first.",
       act() { msg(S.lastBundle ? "Your latest report is at\n" + S.lastBundle + "\n\nAttach it to an issue or send it to support." : "No report collected yet.", { path: !!S.lastBundle }); } },
   ]},
+  developer: { kind: "menu", title: "Developer", icon: "developer", items: [
+    { id: "sshusb", l: "SSH over USB", v: () => S.sshUsb, d: "Allow SSH on the USB cable's network.\nNeeds the cable, so it is on by default.", go: "sshusb" },
+    { id: "sshwifi", l: "SSH over Wi-Fi", v: () => S.sshWifi, d: "Also allow SSH on the Wi-Fi network.\nOff by default.", go: "sshwifi" },
+    { id: "addr", l: "Addresses", v: () => S.sshWifi === "ON" ? "169.254.170.2, 192.168.1.23" : "169.254.170.2", d: "Where to connect: ssh root@ the USB or Wi-Fi address.",
+      act() { msg("USB  169.254.170.2" + (S.sshWifi === "ON" ? "\nWi-Fi  192.168.1.23" : "") + "\n\nssh root@<address>", { top: true }); } },
+    { id: "pw", l: "Show Password", d: "Reveal this device's SSH password.\nKeys in /storage/.ssh also work.",
+      act() { msg("SSH password for root:\n\n" + S.password, { top: true }); } },
+    { id: "newpw", l: "New Password", d: "Make a new random password.\nThe old one stops working.",
+      act() { msg("Make a new password?\nThe old one stops working.", { cancel: true, ok() { S.password = Array.from({ length: 12 }, () => "abcdefghijkmnpqrstuvwxyz23456789"[Math.random() * 32 | 0]).join(""); msg("SSH password for root:\n\n" + S.password, { top: true }); } }); } },
+    { id: "hostkey", l: "Host Key", v: () => "SHA256:3mK9…", d: "Check this fingerprint the first time you connect.",
+      act() { msg("SHA256:3mK9vQ2xT8nLw0aYb5cHd7\neFg1iJkR4sU6pZoA+MxN8vB2qT", { top: true }); } },
+  ]},
+  sshusb: { kind: "choice", title: "SSH over USB", icon: "developer", key: "sshUsb", label: "SSH over USB", desc: "Allow SSH on the USB cable's network.", opts: [{ l: "ON" }, { l: "OFF" }] },
+  sshwifi: { kind: "choice", title: "SSH over Wi-Fi", icon: "developer", key: "sshWifi", label: "SSH over Wi-Fi", desc: "Also allow SSH on the Wi-Fi network.", opts: [{ l: "ON" }, { l: "OFF" }] },
   about: { kind: "menu", title: "About", icon: "about", items: [
     { id: "ver", l: "System Version", v: () => S.version, d: "eternalos-os " + S.version + " (Stable), build 2026-12-12." },
     { id: "dev", l: "Device", v: () => "RG DS", d: "Anbernic RG DS\nUpper and lower screens on two panels." },
@@ -145,6 +159,8 @@ saves.forEach((slots,g)=>{
   }))};
 });
 P.overlay.items.push({...row("Quick rows","Choose which rows appear in the overlay. Resume and Return to HOME always stay.","rows",null,"rows"),dim:()=>S.overlay==="OFF"});
+// Game options lives under Overlay (the home screen holds six tiles: three rows above the tab bar).
+P.overlay.items.push(row("Game options","Set game defaults, fast forward and save states.","games",null,"games"));
 const hidden = new Set(readPreview("hidden",[]));
 ["Play controls","Display and audio","System"].forEach((title,g)=>{
   const key="group"+g;
@@ -183,12 +199,12 @@ function layout() {
     let y = 14;
     p.items.forEach((it, i) => {
       if (it.primary) { out.push({ i, cls: "primary", x: 21, y: 16, w: 278, h: 58, html: esc(ev(it.l)) }); y = 86; }
-      else { out.push({ i, cls: "pill", x: 32, y, w: 256, h: 25, html: esc(ev(it.l)) + (it.v ? `<span class="v">${esc(ev(it.v))}</span>` : "") }); y += 30; }
+      else { out.push({ i, cls: "pill" + (it.v && String(ev(it.v)).length > 9 ? " lft" : ""), x: 32, y, w: 256, h: 25, html: esc(ev(it.l)) + (it.v ? `<span class="v">${esc(ev(it.v))}</span>` : "") }); y += 30; }
     });
     if (p.items[0].slot !== undefined) {
       return p.items.map((it,i)=>({i,cls:"slot"+(it.dim()?" dim":""),x:26,y:23+i*60,w:268,h:50,html:slotCard(it.slot,i)}));
     }
-    if (!p.items.some(i => i.primary)) { out.forEach((b, k) => { b.y = 46 + k * 40; b.h = 30; b.x = 30; b.w = 260; b.cls = "pill big"; b.html = IC[p.items[k].icon || p.icon]("currentColor") + b.html; }); out.unshift({ tray: true, y: 38, h: out.length * 40 + 6 }); }
+    if (!p.items.some(i => i.primary) && p.items.length <= 5) { out.forEach((b, k) => { b.y = 46 + k * 40; b.h = 30; b.x = 30; b.w = 260; b.cls = "pill big"; b.html = IC[p.items[k].icon || p.icon]("currentColor") + b.html; }); out.unshift({ tray: true, y: 38, h: out.length * 40 + 6 }); }
   } else if (p.kind === "choice") {
     const n = p.opts.length, h = n > 4 ? 27 : n > 2 ? 30 : 31, gap = n > 4 ? 5 : n > 2 ? 7 : 7, total = n * h + (n - 1) * gap, y0 = n > 2 ? 40 : 46;
     p.opts.forEach((o, i) => out.push({ i, cls: "opt" + (o.l === f.pending ? " chosen" : ""), x: 25, y: y0 + i * (h + gap), w: 270, h, html: esc(o.l) }));
