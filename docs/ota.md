@@ -1,6 +1,6 @@
 # OTA updates: design (2026-12-15)
 
-Engine in `ota/`, API in `docs/sysbridge-api.md` (`ota.*`), release tool `tools/ota-make-release`, tests `tests/unit/test_ota*.py`.
+Engine in `ota/`, API in `docs/sysbridge-api.md` (`ota.*`), release tools `tools/release` (real releases, `docs/release.md`) and `tools/ota-make-release` (tests), tests `tests/unit/test_ota*.py`.
 Product behaviour (what the user sees) is in `docs/features.md` "OTA updates". This file is how it works underneath.
 
 ## Scope and rules
@@ -105,15 +105,28 @@ sysbridge store and the engine state (`/var/lib/eternalos`), Azahar user data, t
 those paths except its own `ota/` directory and the one-file store backup above.
 
 ## Hosting
+Layout and publishing: `docs/release.md` (`tools/release`). Static files, served with `Accept-Ranges`:
 ```
-https://<the host>/ota/<channel>/manifest.json
-https://<the host>/ota/<channel>/manifest.json.sig
-https://<the host>/ota/<channel>/blobs/<sha256>.img | .boot
+https://<the host>/channels/<channel>/manifest.json
+https://<the host>/channels/<channel>/manifest.json.sig
+https://<the host>/channels/<channel>/blobs/<sha256>.img | .boot
+https://<the host>/channels/<channel>/latest.json        (unsigned index for web pages; devices ignore it)
 ```
-Static only, plain files, served with `Accept-Ranges`. `tools/ota-make-release serve` is a local range-capable server
-for tests. The device's base URL and key file are in `/etc/eternalos/ota.json`
+`base_url` is `https://<the host>/channels/`. `tools/ota-make-release serve` is a local range-capable server for tests. The device's
+base URL and key file are in `/etc/eternalos/ota.json`
 (`{"base_url", "pubkeys": "/etc/eternalos/ota-pubkeys", "channel_default": "stable"}`); HTTPS is used, but trust comes from the
-signature, not the transport.
+signature, not the transport. The image's trust store is `stage/overlay/etc/eternalos/ota-pubkeys` in the repo (public keys only).
+
+## Key rotation
+The device accepts a manifest signed by **any** key in `/etc/eternalos/ota-pubkeys`. To rotate without stranding devices:
+1. `tools/release keygen` can only create the one default seed, so for the new key run the tool with `HOME` pointing at a scratch dir, or
+   move the old seed aside (never delete it before step 4). Put the new public key **below** the old one in `ota-pubkeys`.
+2. Cut a release signed with the **old** key that ships the two-key `ota-pubkeys`. Devices that install it now trust both.
+3. Wait until the stable channel's installs have moved (a device that skipped it can only reach the new key through a `min_build` bridge
+   release signed by the old key).
+4. Sign later releases with the new key; once nothing old is out there, drop the old public key in a further release.
+A leaked key cannot be revoked remotely: sign a release with the **old** key that carries only the new public key, and tell users to
+update at once; a device that never installs it keeps trusting the leaked key.
 
 ## Compared tools
 | | RAUC | SWUpdate | Mender | OSTree | systemd-sysupdate | **ours (`ota/`)** |

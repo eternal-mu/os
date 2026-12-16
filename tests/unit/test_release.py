@@ -143,6 +143,12 @@ class ForbiddenContentTest(Base):
     def test_unknown_system_format_refused(self):
         raw = os.path.join(self.tmp, "x.img"); open(raw, "wb").write(os.urandom(5000)); self.refused(system=raw)
 
+    def test_check_subcommand(self):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(tool.main(["check", self.sys, self.boot]), 0)
+            squash(self.sys, {"a/aes_keys.txt": b"k"})
+            self.assertEqual(tool.main(["check", self.sys]), 1)
+
     def test_public_cert_files_are_fine(self):
         squash(self.sys, {"etc/ssl/certs/ca.pem": b"cert", "usr/lib/firmware/wifi.bin": b"fw"})
         self.assertEqual(self.build(), 0)

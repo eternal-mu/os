@@ -4,6 +4,7 @@
   release keygen                       make ~/.config/eternalos-release/release.seed (mode 600) if none exists; prints the PUBLIC key only
   release build --channel stable|beta --version V --build N (--changelog FILE | --notes TEXT) [--min-build N]
         (--image-dir DIR | --system FILE --boot DEV=FILE[:KIND[:REV]] ...) [--out dist] [--build-images] [--test-key] [--force]
+  release check FILE...                scan artifacts for Nintendo files / key material (image/build-system.sh runs it on the image)
   release verify --out dist --channel C            check a staged channel the way a device would, against the repo trust store
   release publish --out dist --channel C --remote rclone-remote:bucket [--publish]   dry run unless --publish
 --image-dir holds system-arm64.img and boot-<dev>.img (what image/build-all.sh writes; --build-images runs it first).
@@ -50,6 +51,7 @@ def main(argv=None):
     b.add_argument("--test-key", action="store_true", help="sign with the public TEST key (tests only; publish refuses it)")
     b.add_argument("--key", default=publish.SEED_FILE, help="seed file (default ~/.config/eternalos-release/release.seed)")
     b.add_argument("--force", action="store_true", help="allow a build number not above what the channel serves")
+    c = sub.add_parser("check"); c.add_argument("files", nargs="+")
     v = sub.add_parser("verify"); v.add_argument("--trust", help="key file to check against (default: the repo trust store)"); v.add_argument("--out", default="dist"); v.add_argument("--channel", required=True, choices=mf.CHANNELS)
     p = sub.add_parser("publish"); p.add_argument("--out", default="dist"); p.add_argument("--channel", required=True, choices=mf.CHANNELS)
     p.add_argument("--trust"); p.add_argument("--remote", required=True, help="rclone remote:bucket (an S3-compatible R2 bucket)")
@@ -60,6 +62,12 @@ def main(argv=None):
             pub, created = publish.ensure_key(repo=REPO)
             print(("created " if created else "exists ") + publish.SEED_FILE + "\npublic key:", pub)
             return 0
+        if a.c == "check":
+            probs = [x for f in a.files for x in publish.check_artifact(f)]
+            for x in probs:
+                print("FORBIDDEN:", x, file=sys.stderr)
+            print("clean" if not probs else f"{len(probs)} problem(s)")
+            return 1 if probs else 0
         if a.c == "build":
             image_dir = a.image_dir
             if a.build_images:

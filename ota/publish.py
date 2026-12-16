@@ -112,7 +112,10 @@ def load_seed(path=SEED_FILE):
     st = os.stat(path)
     if st.st_mode & 0o077:
         raise OtaError("bad_key_perms", f"{path} must be mode 600")
-    seed = bytes.fromhex(open(path).read().strip())
+    try:
+        seed = bytes.fromhex(open(path).read().strip())
+    except (ValueError, UnicodeDecodeError):
+        raise OtaError("bad_key", "seed file must hold 64 hex digits")
     if len(seed) != 32:
         raise OtaError("bad_key", "seed must be 32 bytes")
     return seed
