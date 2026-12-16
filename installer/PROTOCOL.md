@@ -119,3 +119,54 @@ interface follows. `bcdUSB 0x0210`; manufacturer and product `EternalOS`. **WebU
 page `https://eternal.mu/os/connect/` (`LANDING_URL`; Chrome shows its "go to site" notification for it). **Windows**: MS OS 1.0
 (string `0xEE` `MSFT100`, vendor code `0xCD`, extended compat ID `WINUSB`); no MS OS 2.0 BOS capability, see
 `docs/usb-bridge.md` for why and the `bcdUSB` rule.
+
+## Wi-Fi transport (running OS, `usbbridge/wifi.py`, unit `eternalos-connect.service`)
+
+The same protocol v2 over a WebSocket, so Connect's manage app works with no cable. **Install stays USB-only.** The page is not served from
+eternal.mu: a browser will not open `ws://` from an `https://` page (mixed content) or reach a LAN address from a public site (Private
+Network Access), so the device serves the manage app itself, and the user opens the address the device shows (Settings > Developer >
+Connect over Wi-Fi) in any browser on the same Wi-Fi. eternal.mu only links to that help text. Design, setting and security notes: `docs/connect-wifi.md`.
+
+**Where.** `http://<name>.local:8731/` (default name `eternalos`, mDNS; profile `connect.hostname`) or `http://<wifi ip>:8731/` (port `connect.port`, default
+**8731**). Plain HTTP, never TLS. Static files come from `/usr/share/eternalos/connect/` (`index.html` at `/`; GET and HEAD only; no `..`, no symlinks out).
+The bridge is the WebSocket at **`ws://<host>:8731/bridge`** (RFC 6455, version 13). Requests whose `Host` is not the device's name or address
+(DNS rebinding) are refused with 400; a `/bridge` upgrade whose `Origin` is present and is not `http://<Host>` is refused with 403, so only the page the
+device served can open the socket. A GET of `/bridge` without an upgrade answers 426.
+
+**Messages.** One WebSocket **binary** message = one bridge message with the same 16-byte header, CRC and verbs as USB; replies echo `seq`. Text
+frames close the connection (1003). The USB pad byte (a message that is a multiple of 512 bytes gets one extra byte) is harmless here: the header `len` is
+exact, send without it and ignore it on receive. A message is at most `max_chunk + 4096` bytes (HELLO's `max_chunk` is 256 KiB; a bigger one closes
+with 1009). The device pings every 30 s of silence and drops the connection after 3 unanswered pings; browsers answer pings by themselves.
+Messages may be fragmented. One request is outstanding at a time (as over USB); reply order is request order.
+
+**Detecting the transport.** `HELLO` (allowed before login) returns `caps` with **bit 2 (`4`) set** = Wi-Fi transport (bit 1, file service, is set too; bit 0, install, never).
+`INFO` (after login) adds `"transport": "wifi"` (`"usb"` on the cable). A page served over `http:` by the device always talks Wi-Fi; the USB build of the page
+never sees bit 2.
+
+**Login.** Before login only `HELLO`, `AUTH_BEGIN` and `AUTH` are answered; everything else is error 18 `AUTH_REQUIRED`.
+
+| cmd | request | ok reply |
+|---|---|---|
+| 0x20 AUTH_BEGIN | `{}` | JSON `{nonce, salt, iterations, alg:"pbkdf2-sha256/hmac-sha256", tag}`: `nonce` 16 random bytes (hex), valid once and for 30 s; `salt` (hex); `iterations` (50000 today, always take it from here) |
+| 0x21 AUTH | `{nonce, proof}` (hex strings) | none; the session is logged in |
+
+`key = PBKDF2-HMAC-SHA256(password, salt, iterations, 32 bytes)`, `proof = HMAC-SHA256(key, tag || nonce)` with `tag` the ASCII bytes `eternalos-connect-wifi-v1` and
+`nonce` the 16 raw bytes. The password is what the user typed, `trim()` and lower-cased (the device's alphabet is lower-case letters and digits, 8 characters, no `0 o 1 l i`).
+**The password is never sent.** `crypto.subtle` does not exist on a plain-HTTP page (not a secure context), so the page needs its own SHA-256, HMAC and PBKDF2 in JavaScript;
+`usbbridge/wificlient.py` and `sysbridge/connectwifi.py` `client_proof` are the reference, and `tests/unit/test_wifi_auth.py` pins the bytes.
+
+Failures: `AUTH_FAILED` (19, `aux` = tries left before the lockout); **5 wrong proofs in a row lock every login for 60 s** (counted across all connections and all nonces; success or the
+lockout ending resets the count): `LOCKED_OUT` (20, `aux` = seconds left), also answered to `AUTH_BEGIN` and to a correct proof sent meanwhile. `AUTH` with an unknown, used or
+expired nonce is `AUTH_FAILED` (a replay of an old proof fails). Malformed `AUTH` is `BAD_REQUEST`. A device with no password yet answers `AUTH_BEGIN` with `UNSUPPORTED`.
+The session ends when the socket closes. Only one session is logged in at a time: a new login takes over, and the old connection stays open but is logged out (its next request
+answers `AUTH_REQUIRED`) and loses its open uploads (their `.part` files stay for `resume`).
+
+**Verbs.** All file-service, SAVES, HOMES, MUSIC, CRASHES, CRASH_SEND and LOGS verbs, their roots, path rules, game checks and error codes are exactly as above; delete and put-overwrite
+behave as over USB. `BEGIN`, `CHUNK`, `END_ENTRY`, `DONE` and `ABORT` (install) answer error 21 **`USB_ONLY`**. Error codes added for Wi-Fi: 18 `AUTH_REQUIRED`, 19 `AUTH_FAILED`,
+20 `LOCKED_OUT`, 21 `USB_ONLY`. Turning the setting off, or a new password, stops the server and closes every socket (close code 1006 on the page: show "Connect over Wi-Fi was turned off"). Uploads that were open keep
+their `.part` files; reconnect and `PUT_BEGIN` with `resume`.
+
+**What the site must build** (the manage app the device serves at `/`): an address + password form is *not* needed on the device-served page (the user already typed
+the address into the browser), only a password prompt; on `http:` pages use `ws://` on `location.host`; the bridge client is `BridgeClient` over a WebSocket transport instead of
+`transport-webusb.mjs` (same messages); pure-JS SHA-256/HMAC/PBKDF2; handle `AUTH_FAILED` / `LOCKED_OUT` (countdown from `aux`) and a closed socket (reconnect, log in again, resume uploads);
+hide install. eternal.mu/os/connect's help text links to the "Connect over Wi-Fi" steps and can offer an address box that navigates to `http://<typed address>:8731/`.

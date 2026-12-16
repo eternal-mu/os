@@ -96,6 +96,10 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
                  "\"fingerprint\": \"SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG\"}}");
     else if (!strcmp(cmd, "dev.adb"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"%s\"}}", adb_usb ? "on, no sign-in" : "off");
+    else if (!strcmp(cmd, "connect.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"address_name\": \"http://eternalos.local:8731\", \"address_ip\": \"http://192.168.1.23:8731\"}}");
+    else if (!strcmp(cmd, "connect.password")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"password\": \"hk7m2xq9\"}}");
+    else if (!strcmp(cmd, "connect.password.new")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"password\": \"zr4n8wc3\"}}");
     else if (!strcmp(cmd, "dev.password")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"password\": \"%s\"}}", ssh_pw);
     else if (!strcmp(cmd, "dev.password.new")) { strcpy(ssh_pw, "n3wp4ssw0rd2"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"password\": \"%s\"}}", ssh_pw); }
     else if (!strcmp(cmd, "homes.status"))
@@ -233,6 +237,17 @@ static void walk(void)
     tap(6,OPEN); press(CANCEL,BACK); CHECK(!strcmp(ssh_pw,"k7m3q9xt4pwd"));
     tap(6,OPEN); press(ACCEPT,OK); CHECK(!strcmp(ssh_pw,"n3wp4ssw0rd2")); press(ACCEPT,OK);
     tap(7,OK); press(ACCEPT,OK);
+    /* Developer > Connect over Wi-Fi: a sub-page (no home tile): both addresses, the password once, a new one asks first; B returns to Developer */
+    CHECK(app_count(&app)==9);
+    tap(8,OPEN); CHECK(app.page==CONNECT && app_count(&app)==5);
+    tap(1,OK); CHECK(!strcmp(app.message,"http://eternalos.local:8731")); press(ACCEPT,OK);
+    tap(2,OK); CHECK(!strcmp(app.message,"http://192.168.1.23:8731")); press(ACCEPT,OK);
+    tap(3,OK); CHECK(!strcmp(sbm_detail(&app.model),"hk7m2xq9")); press(ACCEPT,OK);
+    CHECK(!*sbm_detail(&app.model));              /* the shown password is wiped on dismiss */
+    tap(4,OPEN); press(CANCEL,BACK);              /* declined: nothing changes */
+    tap(4,OPEN); press(ACCEPT,OK); CHECK(!strcmp(sbm_detail(&app.model),"zr4n8wc3")); press(ACCEPT,OK);
+    CHECK(!*sbm_detail(&app.model));
+    press(CANCEL,BACK); CHECK(app.page==DEVELOPER);
     press(CANCEL,BACK);
     tap(ABOUT,OPEN);
     /* Saves live under About (rows 3-7), reachable by d-pad and touch: the list, back up now; restore asks first, then for a number (no keyboard: cancelled) */
@@ -244,7 +259,7 @@ static void walk(void)
     press(DOWN,MOVE); CHECK(app.row==8); press(ACCEPT,OPEN); CHECK(app.page==CRASHES);   /* About > Crash Reports: a sub-page, no home tile */
     press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* B returns to About, not Home */
     tap(8,OPEN); CHECK(app.page==CRASHES); press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* and by touch */
-    CHECK(app_count(&app)==10 && sb_npages==9);
+    CHECK(app_count(&app)==10 && sb_npages==10);
     press(CANCEL,BACK);
     /* Switch System: the last About row opens a page of the other homes (the current one is left out); a home without its files is greyed and
        says so; a switch asks first, then sends mode.switch and closes Settings */
@@ -290,7 +305,7 @@ int main(void)
     sbm_init(&m, tr, ui);
     CHECK(sbm_connect(&m) == 0 && !strcmp(m.device, "qemu-vm"));
 
-    CHECK(sb_npages == 9);   /* no Saves, Crash Reports or Switch System home tile: About links to the Crash Reports and Switch System pages */
+    CHECK(sb_npages == 10);   /* no Saves, Crash Reports or Switch System home tile: About links to the Crash Reports and Switch System pages */
     /* Saves: the list (info), back up, restore asks for a number, export, import (a missing file is an error shown as such) */
     CHECK(page_index("saves") < 0); p = page_index("about"); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 3), "No backups yet."));

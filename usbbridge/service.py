@@ -9,7 +9,7 @@ import sys
 from saves.errors import SavesError
 
 from .files import FileService
-from .wire import (CAP_FILES, CMD, ERR, HEADER, MAGIC, MODE_RUNNING, REPLY_ERR, REPLY_OK, VERSION, ProtocolError,
+from .wire import (CAP_FILES, CAP_WIFI, CMD, ERR, HEADER, MAGIC, MODE_RUNNING, REPLY_ERR, REPLY_OK, VERSION, ProtocolError,
                    crc32, decode, encode, error_payload)
 
 try:  # failures of the bridge become crash reports (sysbridge/crashwatch.py); the unit tests may run without it
@@ -48,11 +48,12 @@ def _int(o, k, default=None, lo=0):
 class Bridge:
     def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None, transport="usb"):
         self.files, self.info_fn, self.max_chunk, self.saves, self.homes_fn, self.music = files, info_fn, max_chunk, saves, homes_fn, music
+        self.transport = transport  # "usb" (the FunctionFS daemon) or "wifi" (usbbridge/wifi.py): HELLO caps and INFO say which; install verbs are refused on Wi-Fi
         self.crash_fn = crash_fn  # callable(sysbridge cmd) -> dict: crashes.list / logs.bundle over sysbridge's socket (usbd.py), None = not offered
 
     def hello(self):
         free = UNKNOWN
-        return struct.pack("<IIQQII", VERSION, self.max_chunk, 0, free, MODE_RUNNING, CAP_FILES)
+        return struct.pack("<IIQQII", VERSION, self.max_chunk, 0, free, MODE_RUNNING, CAP_FILES | (CAP_WIFI if self.transport == "wifi" else 0))
 
     def handle(self, cmd, p):
         f = self.files
@@ -60,7 +61,7 @@ class Bridge:
             return self.hello()
         if cmd == CMD["INFO"]:
             info = dict(self.info_fn())
-            info.update(proto=VERSION, max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None,
+            info.update(proto=VERSION, transport=self.transport, max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None,
                         roots=[{"name": n, "readonly": r["readonly"]} for n, r in f.roots.items()])
             return _jr(info)
         if cmd == CMD["LIST"]:
@@ -126,6 +127,8 @@ class Bridge:
             except OSError:
                 raise ProtocolError(ERR["IO"], "crash reports unavailable")
         if cmd in (CMD["BEGIN"], CMD["CHUNK"], CMD["END_ENTRY"], CMD["DONE"], CMD["ABORT"]):
+            if self.transport == "wifi":
+                raise ProtocolError(ERR["USB_ONLY"], "installing is only done over the USB cable")
             raise ProtocolError(ERR["UNSUPPORTED"], "install commands are only served by the installer loader")
         raise ProtocolError(ERR["UNSUPPORTED"], "unknown command")
 
