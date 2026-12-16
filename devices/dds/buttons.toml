@@ -1,0 +1,30 @@
+# Anbernic RG DDS (SM7675; ROCKNIX PR 3755 uses an InputPlumber gamepad). STUB, UNVERIFIED: nothing here was read from a device.
+name = "Anbernic RG DDS"
+verified = false
+
+[[input]]
+names = ["Anbernic", "gamepad"]   # also an InputPlumber DualSense like the RG DS: set "buttons" in device.json, names cannot tell them apart
+grab = true
+
+[[input]]
+names = ["gpio-keys", "pwrkey"]
+grab = false
+
+[keys]
+home = "BTN_MODE"
+power = "KEY_POWER"
+volume_up = "KEY_VOLUMEUP"
+volume_down = "KEY_VOLUMEDOWN"
+
+[[chord]]
+keys = ["BTN_TL", "BTN_TR", "BTN_SELECT"]
+action = "screenshot"
+hold_ms = 1000
+
+[[chord]]
+keys = ["BTN_TL", "BTN_TR", "BTN_START"]
+action = "overlay"
+hold_ms = 1000
+
+[timing]
+power_long_ms = 1000

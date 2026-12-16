@@ -1,0 +1,31 @@
+# AYN Thor (SM8550, ROCKNIX-style layout: Azahar hotkeys = HOME + L2/R2). STUB, UNVERIFIED: nothing here was read from a device.
+# Fill in from `evtest` on the Thor; the keys below are the common AYN defaults (HOME button reports BTN_MODE).
+name = "AYN Thor"
+verified = false
+
+[[input]]
+names = ["AYN", "Thor", "gamepad"]
+grab = true
+
+[[input]]
+names = ["gpio-keys", "pwrkey"]
+grab = false
+
+[keys]
+home = "BTN_MODE"
+power = "KEY_POWER"
+volume_up = "KEY_VOLUMEUP"
+volume_down = "KEY_VOLUMEDOWN"
+
+[[chord]]
+keys = ["BTN_TL", "BTN_TR", "BTN_SELECT"]
+action = "screenshot"
+hold_ms = 1000
+
+[[chord]]
+keys = ["BTN_TL", "BTN_TR", "BTN_START"]
+action = "overlay"
+hold_ms = 1000
+
+[timing]
+power_long_ms = 1000

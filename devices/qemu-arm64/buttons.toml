@@ -1,0 +1,3 @@
+# The aarch64 QEMU VM uses the same virtio keyboard and keys as the x86 VM.
+inherit = "qemu"
+name = "QEMU arm64 VM (virtio keyboard)"

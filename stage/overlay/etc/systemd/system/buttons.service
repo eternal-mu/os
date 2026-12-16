@@ -1,0 +1,13 @@
+[Unit]
+Description=eternalos system keys (HOME, power, volume, screenshot, overlay)
+After=sysbridge.service systemd-udev-settle.service
+Wants=sysbridge.service
+
+[Service]
+ExecStartPre=-/sbin/modprobe uinput
+ExecStart=/opt/eternalos/sysbridge/buttons.py --devices /opt/eternalos/devices
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

@@ -3,11 +3,12 @@
   -> {"id":1,"cmd":"wifi.scan"}      <- {"id":1,"ok":true,"result":{...}}   (or {"ok":false,"error":"code"})
 Commands: ping, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
 wifi.slot_delete{slot}, wifi.connect{slot}, wifi.disconnect, wifi.enable{enabled}; hello, settings.all/get/set,
-power.status, power.off/reboot/sleep, app.beat, time.get/set, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
+power.status, power.off/reboot/sleep, app.beat, time.get/set, screenshot.take, overlay.toggle/state, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
 import argparse
 import json
 import os
 import socketserver
+import subprocess
 import sys
 import threading
 import time
@@ -18,7 +19,7 @@ from supervisor import Supervisor  # noqa: E402
 from audio import Audio  # noqa: E402
 from dev import Dev  # noqa: E402
 from adb import Adb  # noqa: E402
-from hw import PowerCtl, Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
+from hw import PowerCtl, Clock, FakeBattery, Mixer, Screenshot, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
 import extras  # noqa: E402
@@ -33,13 +34,14 @@ class Bridge:
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
-                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None):
+                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, screenshot=None):
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
         self.release = release or {}
         self.report = report or {"dir": "/var/lib/eternalos/reports", "files": [], "units": []}
         self.supervisor = supervisor or Supervisor()
+        self.screenshot, self.overlay_toggles = screenshot or Screenshot(), 0  # overlay.toggle is counted until the overlay UI consumes it
         self.clock, self.store, self.profile = clock or Clock(), store or Store(), profile or {"profile": 1, "name": "none"}
         self.ota = ota  # ota.OtaApi or None (docs/ota.md)
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
@@ -168,6 +170,16 @@ class Bridge:
             if cmd in ("power.off", "power.reboot", "power.sleep"):
                 self.power.act({"power.off": "poweroff", "power.reboot": "reboot", "power.sleep": "suspend"}[cmd])
                 return {}
+            if cmd == "screenshot.take":  # button daemon (sysbridge/buttons.py) or any app: {"path","width","height","cue"}
+                try:
+                    return self.screenshot.take()
+                except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+                    raise WifiError("screenshot_failed") from e
+            if cmd == "overlay.toggle":  # overlay key; the overlay UI polls overlay.state ("toggles" changes = toggle it)
+                self.overlay_toggles += 1
+                return {"toggles": self.overlay_toggles}
+            if cmd == "overlay.state":
+                return {"toggles": self.overlay_toggles}
             if cmd == "time.get":
                 return {"epoch": self.clock.get(), "zone": self.store.get("time.zone")}
             if cmd == "time.set":
@@ -265,6 +277,7 @@ def main():
     make_server(a.socket, Bridge(wifi, scan_every=6, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
                                  mixer=mixer, store=store, audio=audio, dev=dev, adb=adb,
                                  profile=prof, report=report,
+                                 screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", "/storage/screenshots")),
                                  release=release, supervisor=sup,
                                  ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))).serve_forever()
 

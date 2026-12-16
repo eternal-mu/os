@@ -1,0 +1,34 @@
+# Anbernic RG DS. UNVERIFIED: no one has pressed the physical keys (devices/rgds.md: "The physical buttons and InputPlumber were
+# not pressed"). Names below come from that log (the InputPlumber DualSense pad) and from the usual RK3568 gpio-keys / pwrkey nodes;
+# confirm on the device with:   adb shell getevent -lp     (or on Linux: evtest, `cat /proc/bus/input/devices`)
+# then fix names/keys here. Nothing else changes.
+name = "Anbernic RG DS"
+verified = false
+
+[[input]]                       # the pad (InputPlumber DualSense). grab: HOME's BTN_MODE must not reach the game.
+names = ["DualSense", "Sony Interactive Entertainment"]
+grab = true
+
+[[input]]                       # side keys: volume (gpio-keys), power (PMIC pwrkey)
+names = ["gpio-keys", "rk805 pwrkey", "pwrkey", "adc-keys"]
+grab = false
+
+[keys]
+home = "BTN_MODE"
+power = "KEY_POWER"
+volume_up = "KEY_VOLUMEUP"
+volume_down = "KEY_VOLUMEDOWN"
+
+# No dedicated screenshot or overlay key is known: chords held 1 s (the game sees the keys until a chord fires).
+[[chord]]
+keys = ["BTN_TL", "BTN_TR", "BTN_START"]
+action = "screenshot"
+hold_ms = 1000
+
+[[chord]]
+keys = ["BTN_TL", "BTN_TR", "BTN_SELECT"]  # L+R+SELECT held 1 s; the game sees them until it fires
+action = "overlay"
+hold_ms = 1000
+
+[timing]
+power_long_ms = 1000
