@@ -126,12 +126,12 @@ class Ctx:
         dst = os.path.join(self.titles, code + ".nds")
         if not (os.path.exists(dst) and open(dst, "rb").read() == data):
             write_atomic(dst, data)
-        out = self.nand_cli("import", dst)
+        out = [l for l in self.nand_cli("import", dst).splitlines() if l.startswith(("imported ", "unchanged "))]
         sha = hashlib.sha1(data).hexdigest()
         rows = [r for r in read_map(self.map) if r["lo"] != lo]
         rows.append({"lo": lo, "sha1": sha, "path": dst, "name": name or code})
         write_map(self.map, rows)
-        return out.strip()
+        return "\n".join(out)
 
     def remove(self, code):
         lo = code_to_lo(code)
@@ -148,7 +148,7 @@ class Ctx:
     def list(self):
         lines = [f"map {r['lo']} {r['sha1']} {r['name']}" for r in read_map(self.map)]
         if os.path.exists(self.nand):
-            lines += ["nand " + l.replace("\t", " ") for l in self.nand_cli("list").splitlines()]
+            lines += ["nand " + l.replace("\t", " ") for l in self.nand_cli("list").splitlines() if re.match(r"^[0-9a-f]{8}\t", l)]
         return "\n".join(lines)
 
 
