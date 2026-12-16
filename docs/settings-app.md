@@ -70,5 +70,24 @@ The CIA contains only our code and our own icon (the mark); no Nintendo code or 
 
 ## Tests
 `tests/settings-app/run.sh` (codec, page model against a fake sysbridge, generated file fresh), `tests/azahar/run.sh` (AutoRes, layout
-fit, JSON reader), `tests/unit/test_settings_keys.py` (keys, schema, RA, report, about), `tests/settings-app.sh` (VM: round trip through
-`eos:sb`, launch from HOME, change screen mode, screenshot).
+fit, JSON reader), `tests/unit/test_settings_keys.py` (keys, schema, RA, report, about), `tests/settings-app.sh` (VM, below).
+
+`tests/settings-app.sh` boots the image, then (A) starts the app in selftest mode: it sends three requests through `eos:sb`, the replies
+land in `sdmc:/eternalos-selftest.out`, and sysbridge holds the value that was set; (B) starts the app UI, opens Screen, sets Top screen to
+Fill, and checks sysbridge reads `fill` and the top picture went from 665 px to the full 1279 px width; then puts HOME back. It starts the
+app through a kiosk drop-in (`azahar -f <the app's .app>`), because walking HOME's icon pages by key presses is too timing-fragile under
+llvmpipe to automate.
+
+## Checked in the VM (Mac, Azahar 2127.1.1 arm64 + both patches)
+- Launched from HOME by hand: the new title shows as an unopened gift ("ds-os system settings", Unwrap), then the icon and
+  banner, then the app. Screenshot: `docs/img/settings-app-vm-screen-fill.png` (Screen page, Top screen = Fill, the picture widened).
+- Live display: Azahar logs `ds-os: internal resolution Nx (auto)` as the controller steps 2 -> 3 -> 4 -> 3 -> 2 -> 1 under the slow
+  software renderer, and `3x (3x)` after a fixed 3x is set. Screen modes apply on the 250 ms tick.
+- The Updates page shows `ota_unavailable` in the VM: the guest has no OTA release config, which is the sysbridge's own reply.
+- Retro Achievements: **stub backend** (a random placeholder token); the real service is not wired.
+- A title with no logo section makes HOME stop with a CardRemoved error at launch; the app's RSF uses makerom's built-in homebrew logo.
+
+## Not done / to know
+- The RG DS device check and any real-hardware run.
+- HOME-launch is not in the automated test (see above).
+- UI look is a placeholder until the mockup is approved.

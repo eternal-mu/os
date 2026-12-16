@@ -15,3 +15,5 @@ RUN /customize.sh && rm /customize.sh \
  && systemctl enable sysbridge.service NetworkManager.service \
  && systemctl mask ModemManager.service NetworkManager-wait-online.service hostapd.service \
  && sed -i 's#/dev/ttyS0#/dev/ttyAMA0#' /usr/local/bin/firstframe
+# llvmpipe under QEMU renders too slowly to keep the kiosk's 20 s sd_notify watchdog fed; the Mac VM is a dev box, so no watchdog here
+RUN mkdir -p /etc/systemd/system/kiosk.service.d && printf '[Service]\nWatchdogSec=0\n' > /etc/systemd/system/kiosk.service.d/mac.conf

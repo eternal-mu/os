@@ -61,6 +61,8 @@ Both panels show the infinity mark (top) on a plain `#0B0814` background (bottom
   The single-output `cage` path has no splash fade.
 
 ## Priming and what does not work yet
+- The kiosk's 20 s sd_notify watchdog kills Azahar under QEMU + llvmpipe (every ~20 s, black screen). The Mac image carries a drop-in
+  (`/etc/systemd/system/kiosk.service.d/mac.conf`, `WatchdogSec=0`, from `host/mac/Dockerfile.rootfs.tail`).
 - The first-run HOME dialogs (Theme Shop notice, notifications) reappear every boot. On Linux they were dismissed by hand once and the
   state baked in; on the Mac, dismissing them (taps over QMP, poweroff) did not stick (cause not found; Azahar segfaulted once on Ctrl+Q).
   Easiest fix: copy the Linux image's `/home/kiosk/.local/share/azahar-emu` to `$ETERNALOS_WORK/primed/azahar-emu`; `build.sh` then
