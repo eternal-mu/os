@@ -35,20 +35,29 @@ class FakeJack:
 class EvdevJack:
     """Reads SW_HEADPHONE_INSERT of an input device (EVIOCGSW). Finds the device by name each poll until it exists."""
 
-    def __init__(self, name=None, path=None, sysfs="/sys/class/input", dev="/dev/input"):
-        self.name, self.path, self.sysfs, self.dev = name, path, sysfs, dev
+    RESCAN_S = 5.0   # a node that is not there yet is looked for this often, not at every poll
+
+    def __init__(self, name=None, path=None, sysfs="/sys/class/input", dev="/dev/input", now=time.monotonic):
+        self.name, self.path, self.sysfs, self.dev, self.now = name, path, sysfs, dev, now
+        self._path, self._miss_at = None, None   # the node found by name (kept: a scan reads every input node's name file), and when a scan last found nothing
 
     def _find(self):
         if self.path:
             return self.path
+        if self._path:
+            return self._path
+        if self._miss_at is not None and self.now() - self._miss_at < self.RESCAN_S:
+            return None
         for n in sorted(glob.glob(os.path.join(self.sysfs, "input*", "name"))):
             try:
                 if self.name and self.name in open(n).read():
                     ev = glob.glob(os.path.join(os.path.dirname(n), "event*"))
                     if ev:
-                        return os.path.join(self.dev, os.path.basename(ev[0]))
+                        self._path, self._miss_at = os.path.join(self.dev, os.path.basename(ev[0])), None
+                        return self._path
             except OSError:
                 pass
+        self._miss_at = self.now()
         return None
 
     def read(self):
@@ -58,6 +67,7 @@ class EvdevJack:
         try:
             fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK)
         except OSError:
+            self._path = None   # the node went away (or the number changed): look it up again
             return None
         try:
             buf = bytearray(8)
