@@ -205,6 +205,13 @@ class GithubPublishTest(unittest.TestCase):
         self.assertTrue(m["system"]["url"].startswith(f"https://github.com/eternal-mu/docs/releases/download/{tag}/"))
         self.assertEqual(r["url"], f"https://github.com/eternal-mu/docs/releases/download/{tag}/manifest.json")
 
+    def test_applet_manifest_reaches_the_content_check(self):
+        from unittest import mock
+        seen = []
+        with mock.patch.object(github.pub, "check_artifact", side_effect=lambda *a, **k: seen.append(k.get("manifest")) or []):
+            self.run_pub(FakeGh(), applet_manifest="/x/eternalos-settings.manifest.json")
+        self.assertEqual(set(seen), {"/x/eternalos-settings.manifest.json"}); self.assertEqual(len(seen), 2)  # system + boot piece
+
     def test_default_mode_is_not_a_prerelease(self):
         gh = FakeGh(); self.run_pub(gh)
         self.assertTrue(all("--prerelease" not in c for c in gh.calls))

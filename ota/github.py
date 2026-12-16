@@ -34,7 +34,7 @@ def asset_url(repo, tag, name):
 
 
 def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=print, max_asset=MAX_ASSET, n=None,
-            tag=None, channel_tag=None, prerelease=False, title=None, notes=None, extra_assets=()):
+            tag=None, channel_tag=None, prerelease=False, title=None, notes=None, extra_assets=(), applet_manifest=None):
     """tag/channel_tag/prerelease/title/notes/extra_assets: the one-release mode (an rc): everything goes to ONE release `tag`, blobs, the
     extra files (the card image and its checksum, not scanned here: the card build's preflight owns them) and last the manifest.
     runner(argv) -> exit code. Returns {"tag", "channel_tag", "manifest", "assets"}. Raises OtaError before any gh call when the
@@ -71,7 +71,7 @@ def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=prin
         files[name] = path
         p["url"] = asset_url(repo, tag, name)
     secrets = [seed, seed.hex().encode()]
-    probs = [x for path in files.values() for x in pub.check_artifact(path, secrets, require_listing=False)]
+    probs = [x for path in files.values() for x in pub.check_artifact(path, secrets, require_listing=False, manifest=applet_manifest)]
     if probs:
         raise OtaError("forbidden_content", "; ".join(probs[:8]))
     gd = os.path.join(d, "github")

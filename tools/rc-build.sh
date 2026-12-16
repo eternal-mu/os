@@ -136,7 +136,7 @@ cmd_publish() {
   say "release $TAG ($repo, prerelease)"
   local dryarg=(); [ $dry = 1 ] && dryarg=(--dry-run)
   python3 -I "$HERE/tools/ota-make-release" github --dir "$T/ota" --channel beta --repo "$repo" --test-key --tag "$TAG" --prerelease --title "$TITLE" \
-      --notes "$TITLE. Test build." --extra "$stage/$CARD" --extra "$stage/$CARD.sha256" "${dryarg[@]}"
+      --notes "$TITLE. Test build." --extra "$stage/$CARD" --extra "$stage/$CARD.sha256" --manifest "$stage/eternalos-settings.manifest.json" "${dryarg[@]}"
   [ $dry = 1 ] && { echo "dry run: nothing uploaded"; return 0; }
 
   say "download back and verify"
