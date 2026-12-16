@@ -35,9 +35,12 @@ python3 tools/brand/fold3d/overlay.py /tmp/overlay
 `geometry.py` recovers the model from `fold.svg`. The mark is an oblique drawing,
 so the model is a true clamshell (deck and a congruent lid, no hinge) plus the
 oblique projection that maps it onto the drawing; every outline is lifted back
-through it, so the open pose reproduces the SVG. The first command writes an
-animated fold.blend and home.glb. HOME's CGFX holds only rigid channels, so each
-panel's pose is fitted with a rotation and translation of the drawn mesh. The
+through it, so the open pose reproduces the SVG. Every animation moves the drawn
+panels as solids in world space: the lid turns about its bottom edge and drops onto
+the deck, and the turntable turns both about the deck's normal. No pose skews or
+scales a panel; `measure.py` prints each panel's size per frame with the camera and
+pose removed. The first command writes an animated fold.blend and home.glb, whose
+CGFX keys each panel's rotation and translation exactly. The
 rig samples the SVG face, deck and side gradients. The studio follows marketing
 99aadc6 (softboxes, gradient world and material). [HOME](../banner/README.md)
 uses a smaller scale and a higher roughness for its frontal light.

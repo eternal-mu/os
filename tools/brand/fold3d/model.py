@@ -174,9 +174,9 @@ scene.camera.data.lens = scene.camera.data.sensor_width * 44.786 / 40
 scene.render.resolution_x, scene.render.resolution_y = 400, 240
 scene.frame_set(1)
 bpy.ops.wm.save_as_mainfile(filepath=str(out/'fold.blend'))
-if 'home' in args:
-    # HOME preview stills at the loop's open, mid and most-closed frames.
-    for frame in (1, 61, 121):
+if 'home' in args or 'home-video' in args:
+    # HOME preview stills at the loop's open, mid and most-closed frames, or every key.
+    for frame in (geometry.HOME_FRAMES if 'home-video' in args else (1, 61, 121)):
         scene.frame_set(frame)
         scene.render.filepath = str(out/f'home{frame:03}.png')
         bpy.ops.render.render(write_still=True)
