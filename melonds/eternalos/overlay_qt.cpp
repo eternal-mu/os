@@ -24,6 +24,7 @@
 #include "core/eternalos/overlay_style.h"
 #include "style_ds.h"
 #include "ds_rows.h"
+#include "core/eternalos/switch_rows.h"
 #include "core/eternalos/sb_client.h"
 
 namespace EternalOS {
@@ -158,6 +159,32 @@ public:
     ToggleWatcher watcher;
     bool open = false, dark = true;
     RowSet base_rows; ///< sysbridge rows adapted for the DS (before the per-open progress row)
+    std::string cur_mode;     ///< mode.current: ds, dsi or twilight
+    std::vector<Home> homes;  ///< homes.status
+
+    /// The adapted rows as they are right now: where Return goes, the RetroAchievements row, and "Switch system" where the rule allows it
+    /// (TWiLight only, behind a state save; DS and DSi switch from their Settings app).
+    RowSet CurrentRows() const {
+        RowSet rs = base_rows;
+        if (host.return_plan) ApplyReturnRow(rs, ParseReturnPlan(host.return_plan()));
+        if (host.ra_summary) ApplyRaRow(rs, host.ra_summary());
+        ApplySwitchRow(rs, cur_mode, false, homes);
+        return rs;
+    }
+
+    /// Saves a state first when asked (a game may be running under TWiLight); if that fails nothing is lost: the overlay closes and the game goes on.
+    void SwitchTo(const std::string& mode, bool save_first) {
+        const bool plain = !mode.empty() && std::all_of(mode.begin(), mode.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; });
+        if (!plain || (save_first && !(host.save_for_switch && host.save_for_switch()))) {
+            Close();
+            return;
+        }
+        worker.Post([this, line = R"({"id":1,"cmd":"mode.switch","mode":")" + mode + "\"}"] {
+            auto r = ParseJson(SbRoundTrip(line, 5000));
+            if (!r || !r->Bool("ok"))
+                Post([this] { Close(); }); // refused: back to what was running
+        });
+    }
     Worker worker;
 
     void Post(std::function<void()> gui) { QMetaObject::invokeMethod(qApp, std::move(gui), Qt::QueuedConnection); }
@@ -205,7 +232,13 @@ public:
         worker.Post([this] {
             auto all = Request(R"({"id":1,"cmd":"settings.all"})");
             auto wifi = Request(R"({"id":2,"cmd":"wifi.status"})");
-            Post([this, all, wifi] {
+            const std::string mode = SbRoundTrip(R"({"id":5,"cmd":"mode.current"})", 800);
+            const std::string homes_reply = SbRoundTrip(R"({"id":6,"cmd":"homes.status"})", 800);
+            Post([this, all, wifi, mode, homes_reply] {
+                cur_mode = ParseCurrentMode(mode);
+                homes = ParseHomes(homes_reply);
+                if (open && !base_rows.rows.empty())
+                    model.ReplaceRows(CurrentRows());
                 if (all && all->Get("result") && all->Get("result")->Get("values"))
                     if (const JVal* vals = all->Get("result")->Get("values"))
                         for (size_t i = 0; i < vals->keys.size(); ++i)
@@ -225,12 +258,7 @@ public:
         keys.swallowed.clear();
         qApp->installEventFilter(&keys);
         host.pause(true);
-        { // the progress and return rows are rebuilt at every open from a fresh copy of the adapted rows
-            RowSet rs = base_rows;
-            if (host.return_plan) ApplyReturnRow(rs, ParseReturnPlan(host.return_plan()));
-            if (host.ra_summary) ApplyRaRow(rs, host.ra_summary());
-            model.SetRows(std::move(rs));
-        }
+        model.SetRows(CurrentRows()); // rebuilt at every open from a fresh copy of the adapted rows
         model.Reset();
         model.SetSlots(host.list_states());
         QWidget* top = host.top_window();
@@ -315,6 +343,9 @@ public:
                     host.fast_forward(e.json == "true");
                 } else if (e.id == "screenshot" && host.screenshot) {
                     host.screenshot();
+                } else if (e.id == "switch.system") {
+                    SwitchTo(e.json, e.arg == "save");
+                    return;
                 } else if (e.id == "home.return") {
                     Close();
                     if (host.return_home)
@@ -558,7 +589,8 @@ void OverlayWindow::DrawBottom(QPainter& p, const Style& s, const Palette& pal, 
             QString label = m.GetMode() == Mode::Slots
                                 ? QStringLiteral("Slot %1 \xC2\xB7 %2").arg(i + 1).arg(m.Slots()[i].used ? QString::fromStdString(m.Slots()[i].when) : QStringLiteral("Empty"))
                                 : QString::fromStdString(r.choices[i].label);
-            Text(p, label, b, s.rowFont + 2, chosen ? C(pal.onViolet) : C(pal.inkSoft), Qt::AlignCenter, false, chosen ? QFont::DemiBold : QFont::Medium);
+            const bool grey = m.GetMode() == Mode::Choice && r.choices[i].disabled; // a home without its files
+            Text(p, label, b, s.rowFont + 2, grey ? C(pal.inkDim) : chosen ? C(pal.onViolet) : C(pal.inkSoft), Qt::AlignCenter, false, chosen ? QFont::DemiBold : QFont::Medium);
             hits.push_back({Hit::Option, i, b});
         }
     } else {

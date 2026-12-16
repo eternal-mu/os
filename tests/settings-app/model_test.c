@@ -101,8 +101,9 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "homes.status"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"ready\": true, \"homes\": [{\"id\": \"3ds\", \"label\": \"3DS\", \"enabled\": true, \"missing\": []}, "
                  "{\"id\": \"ds\", \"label\": \"DS\", \"enabled\": true, \"missing\": []}, {\"id\": \"dsi\", \"label\": \"DSi\", \"enabled\": %s, \"missing\": []}, "
-                 "{\"id\": \"hb\", \"label\": \"3DS apps\", \"enabled\": true, \"missing\": []}]}}", home_dsi_on ? "true" : "false");
-    else if (!strcmp(cmd, "mode.current")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"mode\": \"%s\", \"modes\": [\"3ds\", \"ds\", \"dsi\", \"hb\"]}}", home_cur);
+                 "{\"id\": \"hb\", \"label\": \"3DS apps\", \"enabled\": true, \"missing\": []}, "
+                 "{\"id\": \"twilight\", \"label\": \"TWiLight Menu++\", \"enabled\": %s, \"missing\": []}]}}", home_dsi_on ? "true" : "false", home_dsi_on ? "true" : "false");
+    else if (!strcmp(cmd, "mode.current")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"mode\": \"%s\", \"modes\": [\"3ds\", \"ds\", \"dsi\", \"hb\", \"twilight\"]}}", home_cur);
     else if (!strcmp(cmd, "mode.switch")) {
         if (switch_fail) { snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"home_off\"}"); return 0; }
         sb_field(req, "mode", switched, sizeof switched); switches++;
@@ -250,8 +251,8 @@ static void walk(void)
     tap(ABOUT,OPEN);
     CHECK(app_count(&app)==10);
     tap(9,OPEN); CHECK(app.page==SWITCH);
-    CHECK(app_count(&app)==3 && !strcmp(app_item(&app,0).label,"DS") && !strcmp(app_item(&app,1).label,"DSi") && !strcmp(app_item(&app,2).label,"3DS apps"));
-    CHECK(!app_disabled(&app,0) && app_disabled(&app,1) && !app_disabled(&app,2));
+    CHECK(app_count(&app)==4 && !strcmp(app_item(&app,0).label,"DS") && !strcmp(app_item(&app,1).label,"DSi") && !strcmp(app_item(&app,2).label,"3DS apps") && !strcmp(app_item(&app,3).label,"TWiLight Menu++"));
+    CHECK(!app_disabled(&app,0) && app_disabled(&app,1) && !app_disabled(&app,2) && app_disabled(&app,3));   /* TWiLight needs the DSi files too */
     switches=0;
     tap(1,ERROR_CUE); CHECK(app.message && strstr(app.message,"Connect") && !switches);   /* greyed: says what to do, sends nothing */
     press(ACCEPT,OK);
@@ -262,7 +263,7 @@ static void walk(void)
     press(ACCEPT,OK); app.quit=0;
     press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* B returns to About */
     home_dsi_on=1; strcpy(home_cur,"hb"); tap(9,OPEN);
-    CHECK(app_count(&app)==3 && !strcmp(app_item(&app,0).label,"3DS") && !strcmp(app_item(&app,2).label,"DSi") && !app_disabled(&app,2));   /* the running home is the one left out */
+    CHECK(app_count(&app)==4 && !strcmp(app_item(&app,0).label,"3DS") && !strcmp(app_item(&app,2).label,"DSi") && !app_disabled(&app,2) && !app_disabled(&app,3));   /* the running home is the one left out */
     strcpy(home_cur,"3ds"); home_dsi_on=0;
     press(CANCEL,BACK);
     press(CANCEL,BACK);

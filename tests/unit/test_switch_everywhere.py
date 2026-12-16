@@ -1,5 +1,5 @@
 """Switch System from every home: the 3DS applet's page is schema rows (sysbridge/schema.py -> pages_gen.c), and sysbridge's mode.switch works from
-the 3DS apps (hb) home the same as from any other. A home that is not a mode yet (TWiLight) is refused, never half-started."""
+the 3DS apps (hb) home the same as from any other. An unknown home is refused, never half-started."""
 import os, shutil, sys, tempfile, threading, unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 for p in ("../../sysbridge", "."):
@@ -23,7 +23,7 @@ class Page(unittest.TestCase):
         rows = self.page("switch")["rows"]
         self.assertEqual([r["val"] for r in rows], schema.MODES)
         self.assertTrue(all(r["kind"] == "action" and r["cmd"] == "mode.switch" and r["arg"] == "mode" and r["confirm"] for r in rows))
-        self.assertEqual([r["label"] for r in rows], ["3DS", "DS", "DSi", "3DS apps"])
+        self.assertEqual([r["label"] for r in rows], ["3DS", "DS", "DSi", "3DS apps", "TWiLight Menu++"])
 
     def test_no_new_home_tile(self):   # the approved 3DS home stays at seven tiles: Switch System is reached from About
         self.assertEqual(len(schema.PAGES) - 2, 7)   # + the Crash Reports and Switch System sub-pages
@@ -62,12 +62,18 @@ class Switch(unittest.TestCase):
         self.assertEqual((r["ok"], r["error"]), (False, "home_off")); self.assertEqual(self.ran, [])
         self.assertTrue(self.call("mode.switch", mode="ds")["ok"])
 
-    def test_twilight_is_not_a_mode_yet_and_is_refused(self):
-        self.in_home("twilight")                       # a stale or future value: falls back to the stored system
-        self.assertIn(self.call("mode.current")["result"]["mode"], schema.MODES)
-        r = self.call("mode.switch", mode="twilight")
-        self.assertEqual((r["ok"], r["error"]), (False, "bad_value")); self.assertEqual(self.ran, [])
+    def test_from_twilight_every_other_home_is_reachable(self):
+        self.in_home("twilight")
+        self.assertEqual(self.call("mode.current")["result"]["mode"], "twilight")
+        for m in ("3ds", "ds", "dsi", "hb"):
+            self.assertTrue(self.call("mode.switch", mode=m)["ok"], m)
+        self.assertEqual(self.ran, ["3ds", "ds", "dsi", "hb"])
 
+    def test_an_unknown_home_is_refused(self):
+        self.in_home("bogus")                          # a stale value falls back to the stored system
+        self.assertIn(self.call("mode.current")["result"]["mode"], schema.MODES)
+        r = self.call("mode.switch", mode="bogus")
+        self.assertEqual((r["ok"], r["error"]), (False, "bad_value")); self.assertEqual(self.ran, [])
 
 if __name__ == "__main__":
     unittest.main()

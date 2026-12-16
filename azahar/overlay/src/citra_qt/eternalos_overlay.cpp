@@ -234,7 +234,7 @@ public:
             Post([this, all, wifi, mode, homes_reply] {
                 cur_mode = ParseCurrentMode(mode);
                 homes = ParseHomes(homes_reply);
-                if (open && !base_rows.empty())
+                if (open && !base_rows.rows.empty())
                     model.ReplaceRows(CurrentRows());
                 if (all && all->Get("result") && all->Get("result")->Get("values"))
                     if (const JVal* vals = all->Get("result")->Get("values"))
@@ -255,7 +255,7 @@ public:
         keys.swallowed.clear();
         qApp->installEventFilter(&keys);
         host.pause(true);
-        if (!base_rows.empty())
+        if (!base_rows.rows.empty())
             model.SetRows(CurrentRows());
         model.Reset();
         model.SetSlots(host.list_states());
@@ -600,7 +600,8 @@ void OverlayWindow::DrawBottom(QPainter& p, const Style& s, const Palette& pal, 
             QString label = m.GetMode() == Mode::Slots
                                 ? QStringLiteral("Slot %1 \xC2\xB7 %2").arg(i + 1).arg(m.Slots()[i].used ? QString::fromStdString(m.Slots()[i].when) : QStringLiteral("Empty"))
                                 : QString::fromStdString(r.choices[i].label);
-            Text(p, label, b, s.rowFont + 2, chosen ? C(pal.onViolet) : C(pal.inkSoft), Qt::AlignCenter, false, chosen ? QFont::DemiBold : QFont::Medium);
+            const bool grey = m.GetMode() == Mode::Choice && r.choices[i].disabled; // a home without its files
+            Text(p, label, b, s.rowFont + 2, grey ? C(pal.inkDim) : chosen ? C(pal.onViolet) : C(pal.inkSoft), Qt::AlignCenter, false, chosen ? QFont::DemiBold : QFont::Medium);
             hits.push_back({Hit::Option, i, b});
         }
     } else {

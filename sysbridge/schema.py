@@ -198,7 +198,7 @@ PAGES = [
     # `homes.status` says is off (settings-app/shared/applet.c); the DS and DSi applets build the same list natively (DS_PAGES note below).
     {"id": "switch", "title": "Switch System", "rows": [
         {"kind": "action", "cmd": "mode.switch", "arg": "mode", "val": m, "label": label, "confirm": True}
-        for m, label in (("3ds", "3DS"), ("ds", "DS"), ("dsi", "DSi"), ("hb", "3DS apps"))
+        for m, label in (("3ds", "3DS"), ("ds", "DS"), ("dsi", "DSi"), ("hb", "3DS apps"), ("twilight", "TWiLight Menu++"))
     ]},
 ]
 

@@ -93,7 +93,8 @@ static const sb_row rows_8[] = {
     {SB_ROW_ACTION, "3DS", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "3ds"},
     {SB_ROW_ACTION, "DS", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "ds"},
     {SB_ROW_ACTION, "DSi", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "dsi"},
-    {SB_ROW_ACTION, "3DS apps", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "hb"}
+    {SB_ROW_ACTION, "3DS apps", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "hb"},
+    {SB_ROW_ACTION, "TWiLight Menu++", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "twilight"}
 };
 
 const sb_page sb_pages[] = {
@@ -105,6 +106,6 @@ const sb_page sb_pages[] = {
     {"developer", "Developer", rows_5, 8, NULL},
     {"about", "About", rows_6, 10, NULL},
     {"crashes", "Crash reports", rows_7, 8, NULL},
-    {"switch", "Switch System", rows_8, 4, NULL},
+    {"switch", "Switch System", rows_8, 5, NULL},
 };
 const int sb_npages = 9;
