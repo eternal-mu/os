@@ -12,3 +12,4 @@ devices/rgds/card/kernel.sh	@DEVICENAME@	kernel build config substitution
 devices/rgds/card/preflight.sh	eternalos-boot	U-Boot script image name checked by the build preflight (internal)
 devices/rgds/boot/eternalos-selftest*.sh	ETERNALOS-(SELFTEST|WDT-TEST)	serial markers of the dev-only self-test (eternalos.selftest kernel arg); devices/rgds/preflight*.sh greps them
 sysbridge/crash*.py	eternalos-usbd	systemd unit file name used to read its journal and map its failure to the process name "usbd"; never shown
+sysbridge/rescue.py	(eternalos-(rescue|usbnet|ssh)$|eternalos\\.\(\?:mode)	systemd unit names and the kernel-argument key the rescue listener reads; machine identifiers, never shown

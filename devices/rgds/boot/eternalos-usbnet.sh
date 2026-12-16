@@ -13,9 +13,14 @@ echo 82ba1c9278b1 > $g/functions/ncm.usb0/dev_addr; echo "12$(echo $smac | cut -
 ln -sf $g/functions/ncm.usb0 $g/configs/c.1/
 echo "$(ls /sys/class/udc | head -n1)" > $g/UDC
 IF=$(cat $g/functions/ncm.usb0/ifname)
+# qemu preflight only (eternalos.fakeusb=1): no UDC, so two virtio NICs stand in for the gadget interface (usb0) and for Wi-Fi (wlan0): the rescue listener must answer on the first and not on the second
+case " $(cat /proc/cmdline) " in *" eternalos.fakeusb=1 "*) for q in 01:usb0 02:wlan0; do n=$(grep -l "52:54:00:aa:00:${q%%:*}" /sys/class/net/*/address | head -1 | cut -d/ -f5); [ -n "$n" ] && ip link set "$n" down && ip link set "$n" name "${q#*:}"; done; ip link set wlan0 up; ip address add 192.168.77.2/24 dev wlan0; IF=usb0; ip address add 169.254.170.2/16 dev usb0; ip link set usb0 up; ip route add 10.0.2.0/24 dev usb0;; esac  # slirp connects from 10.0.2.2: a listener not bound to the device (dropbear on port 22) needs a route back
 ip address add 169.254.170.2/16 dev $IF; ip -6 address add fe80::2/64 dev $IF scope link; ip link set $IF up
 printf 'interface %s\nstart 169.254.170.1\nend 169.254.170.1\nopt subnet 255.255.0.0\nopt lease 86400\nmax_leases 1\nlease_file /dev/null\npidfile /run/udhcpd.pid\nremaining no\n' $IF > /run/udhcpd.conf
 busybox udhcpd -S /run/udhcpd.conf
+case " $(cat /proc/cmdline) " in *" eternalos.testnet=1 "*) # preflight only (qemu -M virt has no USB gadget): the first NIC at slirp's guest address; ssh below is the same dropbear path
+  for n in /sys/class/net/*; do [ "$(basename "$n")" = lo ] || { TIF=$(basename "$n"); break; }; done
+  ip address add 10.0.2.15/24 dev "$TIF"; ip link set "$TIF" up; echo "usbnet: test net on $TIF" > /dev/kmsg;; esac
 # ssh: root, key only, authorized_keys copied from ROCKNIX's root; host key persists in /data
 mkdir -p /run/eternalos/ssh /data/ssh; chmod 700 /run/eternalos/ssh; cp $ST/.ssh/authorized_keys /run/eternalos/ssh/authorized_keys 2>/dev/null; chmod 600 /run/eternalos/ssh/authorized_keys
 [ -f /data/ssh/host_ed25519 ] || dropbearkey -t ed25519 -f /data/ssh/host_ed25519 >/dev/null
@@ -23,6 +28,27 @@ mkdir -p /run/eternalos/ssh /data/ssh; chmod 700 /run/eternalos/ssh; cp $ST/.ssh
 echo "boot_ok $(date -u +%FT%TZ) uptime $(cut -d. -f1 /proc/uptime)s kernel $(uname -r)" > $ST/eternalos/boot_ok; sync
 echo "EternalOS boot_ok" > /dev/kmsg
 case " $(cat /proc/cmdline) " in *" eternalos.selftest=1 "*) /etc/eternalos/selftest.sh;; *" eternalos.selftest=wdt-hang "*|*" eternalos.selftest=wdt-panic "*) /etc/eternalos/selftest-wdt.sh;; esac
-# main's eternalos-ssh.service (docs/dev.md) owns port 22 when present
-[ -e /etc/systemd/system/eternalos-ssh.service ] || [ -e /usr/lib/systemd/system/eternalos-ssh.service ] && exit 0
-exec dropbear -F -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -p 22
+# ssh on the USB link. main's eternalos-ssh.service (sysbridge) is welcome to serve it, but "active" is not "reachable": the 2026-12-16 real try had eternalos-ssh active and
+# port 22 closed on usb0 (while rescue on 2222 answered). So this script stays up as a supervisor: it checks that something LISTENS on the USB address :22 and,
+# when nothing has for 20 s, starts its own key-only dropbear bound to that address (never 0.0.0.0, which would clash with a listener on another address).
+# It also puts the address back if something (NetworkManager) removed it. Stays running: udhcpd and the checks live in this unit's cgroup.
+USBA=${ETERNALOS_USB_ADDR:-169.254.170.2}; [ -n "${TIF:-}" ] && USBA=10.0.2.15; UIF=${TIF:-$IF}
+listening() { ss -ltn 2>/dev/null | awk -v a="$USBA:22" '$4==a || $4=="0.0.0.0:22" || $4=="*:22" || $4=="[::]:22" {f=1} END{exit !f}'; }
+bad=0
+while :; do
+  ip -4 -o addr show dev "$UIF" 2>/dev/null | grep -q " $USBA/" || { ip address add "$USBA/${ETERNALOS_USB_PLEN:-16}" dev "$UIF" 2>/dev/null; ip link set "$UIF" up 2>/dev/null; echo "usbnet: re-added $USBA on $UIF" > /dev/kmsg; }
+  # the  reaches the device over the link-local IPv6 address (ROCKNIX's sshd listens on :::22), and main's eternalos-ssh binds only the IPv4 address: a second key-only dropbear
+  # on fe80::2 (v6 only, never clashes with the IPv4 listener; same host key and authorized_keys). 2026-12-16: without it the lease said "the ssh tunnel does not reach the device".
+  if ip -6 -o addr show dev "$UIF" 2>/dev/null | grep -q ' fe80::2/' && ! { [ -f /run/eternalos/dropbear6.pid ] && kill -0 "$(cat /run/eternalos/dropbear6.pid)" 2>/dev/null; }; then
+    dropbear -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -P /run/eternalos/dropbear6.pid -p "[fe80::2%$UIF]:22" 2>/dev/kmsg && echo "usbnet: ssh also on fe80::2%$UIF" > /dev/kmsg
+  fi
+  if listening; then bad=0
+  else
+    bad=$((bad+1))
+    if [ $bad -ge 4 ] && ! { [ -f /run/eternalos/dropbear.pid ] && kill -0 "$(cat /run/eternalos/dropbear.pid)" 2>/dev/null; }; then
+      echo "usbnet: nothing listens on $USBA:22 after 20 s (ssh unit: $(systemctl is-active eternalos-ssh.service 2>&1)): own dropbear" > /dev/kmsg
+      dropbear -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -P /run/eternalos/dropbear.pid -p "$USBA:22" 2>/dev/kmsg
+    fi
+  fi
+  sleep 5
+done

@@ -93,3 +93,11 @@ Upstream's FunctionFS descriptors carry no MS OS descriptors, so `third_party/ew
 rollback on failure, waiting for the gadget, ewdbd config and `[keys]`), `tests/adb.sh` (Linux with dummy_hcd + stock `adb`: `adb devices`,
 `shell 'echo hi; exit 3'` exits 3, 1 MB push / pull, `exec-out screencap -p` PNG, off removes the device while NCM stays; needs root, exits 77 when a
 prerequisite is missing; **not run on macOS**), `tests/settings-app/run.sh`, `mockups/settings/test.mjs`.
+
+## Rescue listener (`eternalos-rescue.service`)
+
+When ssh (above) is not up, `sysbridge/rescue.py serve` still answers on the USB gadget interface (`usb0`) only, port 2222 (`SO_BINDTODEVICE`, v4 and v6; never Wi-Fi).
+Each connection is a `dropbear -i`; the keys are the plain public keys of `/storage/.ssh/authorized_keys` (and the data dir's), each rewritten with
+`command="rescue.py cmd",no-pty,no-*-forwarding`, so a key can run exactly `status`, `logs [N] [unit ...]`, `reboot`, `reboot-rocknix`. `logs` goes through the bug-report scrubber
+(`report.scrub`, with the game library and Wi-Fi names) and is refused if the scrubber cannot be imported. Host side: `tools/rescue.sh`. The unit has no dependency on sysbridge, the kiosk or
+the data partition (`Before=` both, `Restart=always`, `KillMode=process` so a reboot's forced-reboot timer outlives the unit's stop). Tests: `tests/unit/test_rescue*.py`, `devices/rgds/preflight.sh` case R.
