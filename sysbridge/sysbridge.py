@@ -307,7 +307,7 @@ def main():
     bat, bl = prof.get("battery") or {}, prof.get("backlight") or {}
     release = extras.read_version(a.ota)
     home = "/home/kiosk/.local/share/azahar-emu"
-    report = {"dir": os.path.join(os.path.dirname(a.state), "reports"), "units": ["sysbridge", "kiosk"],
+    report_cfg = {"dir": os.path.join(os.path.dirname(a.state), "reports"), "units": ["sysbridge", "kiosk"],
               "files": [(home + "/log/azahar_log.txt", "azahar_log.txt"), (home + "/log/azahar_log.txt.old", "azahar_log.old.txt")]}
     sup = Supervisor(timeout=a.watchdog)
     au = prof.get("audio") or {}
@@ -333,7 +333,7 @@ def main():
     threading.Thread(target=sup.loop, daemon=True).start()
     make_server(a.socket, Bridge(wifi, scan_every=6, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
                                  mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, reports=reports,
-                                 profile=prof, report=report,
+                                 profile=prof, report=report_cfg,
                                  release=release, supervisor=sup,
                                  ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))).serve_forever()
 
