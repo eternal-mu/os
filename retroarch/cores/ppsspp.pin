@@ -6,5 +6,5 @@ licence=GPL-2.0-or-later
 submodules=1
 build=make
 dir=libretro
-args="platform=unix"
+args="platform=arm64-gles"
 out=ppsspp_libretro.so

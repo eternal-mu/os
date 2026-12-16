@@ -50,6 +50,13 @@ for p in /ctx/pins/*.pin; do
   $STRIP -s -o "/out/cores/${install:-$(basename "$f")}" "$f"
 done
 
+# PPSSPP's libretro port reads its assets from <system dir>/PPSSPP; stage the ones listed in retroarch/ppsspp-assets.txt (image/build-system.sh installs out/system)
+case ",${CORES:-}," in *",ppsspp,"*)
+  find /out/system/PPSSPP -mindepth 1 -delete 2>/dev/null || true; mkdir -p /out/system/PPSSPP
+  while IFS= read -r e; do case "$e" in ''|'#'*) continue;; esac
+    mkdir -p "/out/system/PPSSPP/$(dirname "$e")"; cp -r "/src/ppsspp/assets/$e" "/out/system/PPSSPP/$e"
+  done < /ctx/ppsspp-assets.txt;; esac
+
 # every binary must be aarch64; the NEEDED libraries map to the Debian packages the image has to install (checked by image/build-system.sh)
 fail=0
 for b in /out/retroarch /out/cores/*.so; do [ -f "$b" ] || continue
@@ -58,6 +65,6 @@ for b in /out/retroarch /out/cores/*.so; do [ -f "$b" ] || continue
 : > /out/runtime-packages.txt
 for b in /out/retroarch /out/cores/*.so; do [ -f "$b" ] || continue
   $T-readelf -d "$b" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'; done | sort -u | while read -r so; do
-  f=$(ls /usr/lib/$T/$so /lib/$T/$so 2>/dev/null | head -1); [ -n "$f" ] && dpkg -S "$(realpath "$f")" 2>/dev/null | cut -d: -f1 | sed 's/:arm64//' || true
+  f=$(ls /usr/lib/$T/$so /lib/$T/$so 2>/dev/null | head -1 || true); [ -n "$f" ] && dpkg -S "$(realpath "$f")" 2>/dev/null | cut -d: -f1 | sed 's/:arm64//' || true
 done | sort -u > /out/runtime-packages.txt
 { for b in /out/retroarch /out/cores/*.so; do [ -f "$b" ] && echo "$(basename "$b"): $(file -b "$b" | cut -d, -f1-2)"; done; } | tee /out/BINARIES.txt
