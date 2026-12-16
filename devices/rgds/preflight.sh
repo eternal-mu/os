@@ -7,6 +7,8 @@
 #       C  the real ROCKNIX Image on -M virt runs OUR init, not ROCKNIX's built-in one (no virtio there: it ends in die(), which must reboot)
 #       A2 a card that crashed before: the stale shader-cache marker is cleared at boot (cache file kept), runtime dir, core hook
 #       D  hung PID 1 and E kernel panic (panic=0) are RESET by the watchdog (qemu i6300esb; same initramfs watchdog hand-over to systemd's RuntimeWatchdogSec as on the device)
+#       R  the rescue listener (sysbridge/rescue.py, port 2222, USB link only): two virtio NICs stand in for the gadget (usb0) and Wi-Fi (wlan0); in modes real, wdt and real with
+#          sysbridge masked (the 2026-12-16 failure): ssh on port 22 works, `status` / `logs` / a refused verb / `reboot` work on 2222, a stranger's key and the Wi-Fi NIC do not
 # Needs the builder (tools/build-vm.sh), qemu-system-aarch64 with hvf, mtools (mcopy). Env: BOOT_MAX (default 120 s to boot_ok), WORK.
 set -u; HERE=$(cd "$(dirname "$0")/../.." && pwd); WORK=${WORK:-$HOME/.cache/eternalos-build-vm}; CARD=${1:-$WORK/out/rgds-card}; PF=$WORK/preflight; BOOT_MAX=${BOOT_MAX:-120}
 BV=$HERE/tools/build-vm.sh; mkdir -p "$PF"; fail=0
@@ -14,6 +16,8 @@ ok() { echo "PASS  $*"; }; bad() { echo "FAIL  $*"; fail=1; }
 echo "== files (sha256)"; (cd "$CARD" && shasum -a 256 flash/eternalos/Image flash/eternalos/initrd.img flash/eternalos/devpack.sqfs flash/eternalos/boot.scr storage/eternalos/system-arm64.img | cut -c1-16,65-) 
 echo "== 1. static"; "$BV" up >/dev/null && "$BV" sync >/dev/null && "$BV" push "$CARD/" /work/preflight/card/ || { echo "FAIL  builder"; exit 2; }
 "$BV" run "devices/rgds/preflight-static.sh /work/preflight/card" | tee "$PF/static.log"; [ "${PIPESTATUS[0]}" = 0 ] || { echo "PREFLIGHT: FAIL (static)"; exit 1; }
+mkdir -p "$PF/rk"; [ -f "$PF/rk/rescue_key" ] || ssh-keygen -q -t ed25519 -N '' -f "$PF/rk/rescue_key"; [ -f "$PF/rk/other_key" ] || ssh-keygen -q -t ed25519 -N '' -f "$PF/rk/other_key"
+"$BV" push "$PF/rk/rescue_key.pub" /work/preflight/rescue-key/ >/dev/null || { echo "FAIL  builder (key push)"; exit 2; }
 echo "== 2. qemu"; "$BV" run "devices/rgds/preflight-disks.sh /work/preflight/card /work/preflight/vm" >/dev/null && "$BV" pull /work/preflight/vm/ "$PF/vm/" || { echo "FAIL  disks"; exit 2; }
 APPEND=$(grep 'setenv bootargs' "$HERE/devices/rgds/boot/boot-rocknix.cmd" | head -1 | sed 's/.*setenv bootargs //; s/console=ttyS2,1500000 console=tty0/console=ttyAMA0/; s/loglevel=4/loglevel=7/')
 runvm() { # name kernel initrd storage-img extra-append timeout  -> sets T_EXIT (seconds) and ALIVE (1 = had to be killed)
@@ -56,6 +60,37 @@ wdt_case() { # name mode panic-arg marker
 }
 wdt_case D wdt-hang "systemd.mask=kiosk.service" hang-now   # D uses the command line of one-shot mode "wdt" (kiosk masked)
 wdt_case E wdt-panic "panic=0" panic-now
+echo "-- R: rescue listener over the (stand-in) USB link, ssh on 22, in every mode"
+rescue_case() { # name extra-append   boots with the real command line + eternalos.fakeusb=1 (virtio NICs as usb0/wlan0) and drives the guest over forwarded ports
+  local n=$1 ser="$PF/$1.serial" sp=$((20000 + RANDOM % 9000)); local rp=$((sp+1)) wp=$((sp+2)) o up=0 t0 pid
+  : > "$ser"; cp "$PF/vm/flash.img" "$PF/$n-flash.img"; cp "$PF/vm/storage.img" "$PF/$n-storage.img"
+  qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host -smp 2 -m 2048 -nographic -monitor none -no-reboot -serial "file:$ser" \
+    -device i6300esb -action watchdog=reset -kernel "$PF/vm/vmlinuz" -initrd "$PF/vm/initrd-test.img" -append "$APPEND eternalos.fakeusb=1 $2" \
+    -drive "file=$PF/$n-flash.img,if=virtio,format=raw" -drive "file=$PF/$n-storage.img,if=virtio,format=raw" \
+    -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:$sp-169.254.170.2:22,hostfwd=tcp:127.0.0.1:$rp-169.254.170.2:2222" -device virtio-net-pci,netdev=n0,mac=52:54:00:aa:00:01 \
+    -netdev "user,id=n1,hostfwd=tcp:127.0.0.1:$wp-192.168.77.2:2222" -device virtio-net-pci,netdev=n1,mac=52:54:00:aa:00:02 >/dev/null 2>&1 &
+  pid=$!; t0=$(date +%s)
+  local SO=(-o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
+  rescue() { ssh -i "$PF/rk/rescue_key" "${SO[@]}" -p $rp root@127.0.0.1 "$@"; }
+  while kill -0 $pid 2>/dev/null && [ $(( $(date +%s) - t0 )) -lt $(( BOOT_MAX + 60 )) ]; do o=$(rescue status 2>/dev/null) && { up=1; break; }; sleep 3; done
+  if [ $up = 1 ]; then ok "$n rescue status answers on the USB link $(( $(date +%s) - t0 )) s after qemu start"; else bad "$n no answer from the rescue listener (see $PF/$n.serial)"; kill $pid 2>/dev/null; wait $pid 2>/dev/null; return; fi
+  echo "$o" | sed -n 1,12p | sed 's/^/        /'
+  local bid; bid=$(echo "$o" | sed -n 's/^boot_id //p')
+  echo "$o" | grep -q '^uptime [0-9]' && echo "$o" | grep -q '^unit:sysbridge ' && ok "$n status has uptime, boot id and the unit states" || bad "$n status output incomplete"
+  case $2 in *systemd.mask=sysbridge.service*) echo "$o" | grep -q '^unit:sysbridge inactive' && ok "$n sysbridge is masked (the 2026-12-16 failure) and rescue still answers" || bad "$n sysbridge not masked";; esac
+  local so=""; for _ in $(seq 40); do so=$(ssh -i "$PF/rk/rescue_key" "${SO[@]}" -p $sp root@127.0.0.1 'echo ssh-ok; cat /proc/sys/kernel/random/boot_id' 2>/dev/null) && break; sleep 3; done
+  [ "$(echo "$so" | head -1)" = ssh-ok ] && [ "$(echo "$so" | sed -n 2p)" = "$bid" ] && ok "$n ssh on port 22 over the same link works (same boot id; dropbear from eternalos-ssh or eternalos-usbnet's own after 20 s)" || bad "$n no ssh on port 22 within 120 s"
+  rescue id 2>&1 | grep -q '^refused' && ok "$n any other command is refused by the forced command" || bad "$n the forced command let 'id' through"
+  ssh -i "$PF/rk/other_key" "${SO[@]}" -p $rp root@127.0.0.1 status >/dev/null 2>&1 && bad "$n a stranger's key got in" || ok "$n a key that is not in authorized_keys is refused"
+  ssh -i "$PF/rk/rescue_key" "${SO[@]}" -o ConnectTimeout=8 -p $wp root@127.0.0.1 status >/dev/null 2>&1 && bad "$n the rescue listener answered on the Wi-Fi interface" || ok "$n the rescue port is closed on the Wi-Fi interface (bound to usb0 only)"
+  o=$(rescue logs 40 eternalos-rescue eternalos-usbnet 2>&1); echo "$o" | grep -q '^==== journal eternalos-rescue' && echo "$o" | grep -q '^==== dmesg' && ! echo "$o" | grep -Eq '169\.254|192\.168|10\.0\.2\.|52:54:00' && ok "$n logs returns journal + dmesg, scrubbed (no IP/MAC)" || bad "$n logs missing sections or unscrubbed"
+  local tr0; tr0=$(date +%s); rescue reboot 2>&1 | grep -q '^rebooting' && ok "$n reboot verb accepted" || bad "$n reboot verb not accepted"
+  for _ in $(seq 60); do kill -0 $pid 2>/dev/null || break; sleep 2; done
+  if kill -0 $pid 2>/dev/null; then bad "$n guest did not reboot within 120 s of the verb"; kill $pid; else ok "$n guest rebooted $(( $(date +%s) - tr0 )) s after the verb (qemu -no-reboot exits on the reset)"; fi; wait $pid 2>/dev/null
+}
+rescue_case R1 ""                                        # mode real: the real command line
+rescue_case R2 "systemd.mask=kiosk.service"              # mode wdt: no kiosk / GPU stack
+rescue_case R3 "systemd.mask=sysbridge.service"          # real with sysbridge masked: eternalos-ssh never starts
 echo "-- B: a failing init logs to the FAT and reboots"
 runvm B "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage-nosys.img "" 90
 has B "FATAL: missing /storage/eternalos/system-arm64.img" && ok "B failure detected and named" || bad "B no FATAL line"

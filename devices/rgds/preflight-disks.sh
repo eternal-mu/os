@@ -11,7 +11,7 @@ KV=$(ls "$KR"/boot/vmlinuz-* | head -1 | sed 's|.*/vmlinuz-||'); [ -e "$KR/lib" 
 T=$(mktemp -d /work/tmp/pfd.XXXXXX)
 zcat -f "$KR/boot/vmlinuz-$KV" > "$O/vmlinuz"
 mkdir -p "$T/x/lib/modules" "$T/x/etc"; : > "$T/x/etc/modules.load"
-for m in virtio_blk loop squashfs vfat fat overlay nls_cp437 nls_ascii nls_iso8859_1 configfs ext4 i6300esb; do
+for m in virtio_blk loop squashfs vfat fat overlay nls_cp437 nls_ascii nls_iso8859_1 configfs ext4 i6300esb virtio_net; do
   modprobe -d "$KR" -S "$KV" --show-depends $m 2>/dev/null | sed -n 's/^insmod //p'; done | awk '!s[$0]++' | while read -r p; do
   b=$(basename "$p"); cp "$p" "$T/x/lib/modules/$b"; case $b in *.xz) xz -d -f "$T/x/lib/modules/$b"; b=${b%.xz};; *.zst) zstd -d -q --rm -f "$T/x/lib/modules/$b"; b=${b%.zst};; esac; echo "$b" >> "$T/x/etc/modules.load"; done
 (cd "$T/x" && find . | cpio -o -H newc --quiet) > "$T/extra.cpio"
@@ -23,7 +23,7 @@ rm -f "$O/flash.img"; truncate -s 200M "$O/flash.img"; mkfs.vfat -n ROCKNIX -F 3
 mkdir -p "$T/st/.config/azahar" "$T/st/.ssh" "$T/st/.cache" "$T/st/games-internal/roms/3ds/azahar/nand/00000000000000000000000000000000/title/00040030/00008f02/content" "$T/st/games-internal/roms/3ds/azahar/sdmc" "$T/st/games-internal/roms/savestates/3ds" "$T/st/roms" "$T/st/eternalos"
 ln -s /storage/roms/3ds/azahar/nand "$T/st/.config/azahar/nand"; ln -s /storage/roms/3ds/azahar/sdmc "$T/st/.config/azahar/sdmc"; ln -s /storage/roms/savestates/3ds "$T/st/.config/azahar/states"
 : > "$T/st/games-internal/roms/3ds/azahar/nand/00000000000000000000000000000000/title/00040030/00008f02/content/0000008a.app"
-echo "ssh-ed25519 AAAA-preflight-dummy preflight" > "$T/st/.ssh/authorized_keys"; echo 0123456789abcdef0123456789abcdef > "$T/st/.cache/systemd-machine-id"
+if [ -f /work/preflight/rescue-key/rescue_key.pub ]; then cp /work/preflight/rescue-key/rescue_key.pub "$T/st/.ssh/authorized_keys"; else echo "ssh-ed25519 AAAA-preflight-dummy preflight" > "$T/st/.ssh/authorized_keys"; fi   # preflight.sh's rescue test logs in with this key; echo 0123456789abcdef0123456789abcdef > "$T/st/.cache/systemd-machine-id"
 mkdir -p "$T/st-nosys"; cp -a "$T/st/." "$T/st-nosys/"
 # a card that already booted ours once and crashed: state copy in place, a stale shader-cache load marker, a pipeline cache file (must survive), and a Mali cache of another title
 mkdir -p "$T/st-stale"; cp -a "$T/st/." "$T/st-stale/"; DA=$T/st-stale/eternalos/data/azahar; mkdir -p "$DA/nand/00000000000000000000000000000000/title/00040030/00008f02/content" "$DA/shaders/vulkan/pipeline"
