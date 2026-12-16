@@ -21,6 +21,7 @@ bridge() { gx "printf '%s\\n' '$1' | python3 -c \"import socket,sys; s=socket.so
 
 echo "== unit tests"; python3 -m unittest discover -s modes/tests 2>&1 | tail -3; check "unit tests" 'python3 -m unittest discover -s modes/tests >/dev/null 2>&1'
 [ "$1" = --no-build-disk ] || tests/modes-disk.sh >/dev/null 2>&1 || { echo "FAIL  data disk build"; exit 1; }
+export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on -device virtio-blk-pci,drive=hd1"
 if [ "${SHARED:-0}" = 1 ]; then
   # the shared system image on the 7-partition test disk (image/assemble-disk.sh; modes, melonDS and its libs are in the image, the user's files go to
   # the `games` volume at /storage/eternalos/system like the installer will put them). DISK = a test disk whose data partition holds the user's 3DS files (HOME).
@@ -29,7 +30,7 @@ if [ "${SHARED:-0}" = 1 ]; then
   DISK=$V/shared.qcow2 tools/run-arm64.sh --headless --keep --two-screens | tail -1
   trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
   for _ in 1 2 3 4 5 6; do   # the first serial login can time out while HOME is still starting under llvmpipe: retry (idempotent)
-    N=$(gx -t 90 'mkdir -p /run/dsdata /storage/eternalos/system /storage/eternalos/games/ds && { mountpoint -q /run/dsdata || mount -o ro /dev/disk/by-label/dsdata /run/dsdata; } && cp -R /run/dsdata/system/. /storage/eternalos/system/ && cp /run/dsdata/games/* /storage/eternalos/games/ds/ && chown -R kiosk:kiosk /storage/eternalos 2>/dev/null; echo files=$(ls /storage/eternalos/system/*/ | wc -l)' | grep -o 'files=[0-9]*' | tail -1); [ -n "$N" ] && break; sleep 10; done
+    N=$(gx -t 90 'mkdir -p /run/dsdata /storage/eternalos/system /storage/eternalos/games/ds && { mountpoint -q /run/dsdata || mount -o ro /dev/disk/by-label/dsdata /run/dsdata; } && cp -R /run/dsdata/system/. /storage/eternalos/system/ && cp /run/dsdata/games/* /storage/eternalos/games/ds/ && echo files=$(find /storage/eternalos/system -type f | wc -l)' | grep -o 'files=[0-9]*' | tail -1); echo "copy attempt: ${N:-no output}"; [ "${N#files=}" -ge 7 ] 2>/dev/null && break; N=; sleep 10; done
   echo "user files copied into the games volume: ${N:-none}"
   # a fresh card shows the setup wizard first (docs/firstboot.md). The test marks it done the way a finished wizard would, then restarts the session -> HOME
   gx -t 60 'python3 -c "import sys,json; sys.path.insert(0,\"/opt/eternalos/sysbridge\"); import firstboot as f; json.dump({\"schema\": f.STATE_SCHEMA, \"done\": True, \"language_pending\": None}, open(f.DEFAULT_STATE, \"w\"))" && systemctl restart kiosk && echo marked' | tail -1
@@ -38,13 +39,12 @@ if [ "${SHARED:-0}" = 1 ]; then
   DM='runuser -u kiosk -- eternalos-mode'; GAME=/storage/eternalos/games/ds/loop.nds
 else
   [ -f $V/out/eternalos.img ] || /bin/cp -c $ETERNALOS_WORK/out/eternalos.img $V/out/eternalos.img
-  export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on -device virtio-blk-pci,drive=hd1"
   host/mac/run.sh --headless --keep --two-screens | tail -1
   trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
   gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-files.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/' | tail -1
   DM='runuser -u kiosk -- eternalos-mode'   # as the session user, like the session start and sysbridge's mode.switch; GAME=/storage/games/loop.nds
 fi
-KS0=$(gx "journalctl -u kiosk --no-pager | grep -c Started" | tail -1 | tr -d "\r"); echo "kiosk starts before the switches: $KS0"
+KS0=$(gx "journalctl -u kiosk --no-pager | grep -c Started" | tail -1 | tr -d "\r"); echo "kiosk starts before the switches: $KS0"; echo "status: $(gx "eternalos-mode status" | tail -1)"; gx "ls -l /storage/eternalos/system/*/ | head -20"
 # sysbridge settings the generator reads
 bridge '{"id":1,"cmd":"settings.set","key":"time.zone","value":"Asia/Tokyo"}' >/dev/null
 bridge '{"id":2,"cmd":"settings.set","key":"gfx.resolution","value":"2x"}' >/dev/null
