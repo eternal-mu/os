@@ -62,3 +62,4 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 - Prototype in `installer/` (2026-12-15): static site (fastboot.js `boot`, WebUSB, folder picker, local file checks),
   a loader (configfs + FunctionFS, WinUSB descriptors, chunked CRC protocol, resume) and a no-device test in a QEMU VM
   (`installer/test/run-vm.sh`). RG DS has no documented button combo into fastboot; entry is `adb reboot bootloader`.
+| RG DS launch checklist (beta, card-only, 3DS+DS+DSi) | planned | `docs/release-rgds.md` |
