@@ -1,0 +1,14 @@
+[Unit]
+Description=First boot: put the settings tile first in HOME's grid (waits for HOME's first start to write its layout, patches it, restarts HOME once)
+After=kiosk.service eternalos-applets.service
+Wants=eternalos-applets.service
+
+[Service]
+Type=simple
+# root: it stops and starts kiosk.service around the patch. 0004000000D5B100 = settings-app/3ds/app.rsf UniqueId 0x0D5B1 (tests/unit/test_home_layout.py ties them).
+# It gives up after 30 min, and a failure here never holds HOME back (HOME is already running).
+ExecStart=/usr/bin/python3 /opt/eternalos/tools/home_layout.py watch /home/kiosk/.local/share/azahar-emu 0004000000D5B100
+TimeoutStopSec=5
+
+[Install]
+WantedBy=graphical.target
