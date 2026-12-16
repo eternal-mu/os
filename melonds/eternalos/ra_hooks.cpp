@@ -1,4 +1,4 @@
-// ds-os RetroAchievements inside melonDS: see ra_hooks.h and docs/retroachievements.md. The rules and the rcheevos wrapper are ra_*.h/cpp
+// EternalOS RetroAchievements inside melonDS: see ra_hooks.h and docs/retroachievements.md. The rules and the rcheevos wrapper are ra_*.h/cpp
 // (host-tested without melonDS); this file connects them to melonDS's RAM, to Qt's network and to the screens.
 #include "ra_hooks.h"
 
@@ -122,7 +122,7 @@ public:
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_ShowWithoutActivating, true);
         setAttribute(Qt::WA_TransparentForMouseEvents, true);
-        setWindowTitle(QStringLiteral("ds-os achievement"));
+        setWindowTitle(QStringLiteral("EternalOS achievement"));
         timer_.setSingleShot(true);
         QObject::connect(&timer_, &QTimer::timeout, this, [this] { Next(); });
     }

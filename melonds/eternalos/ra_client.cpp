@@ -1,4 +1,4 @@
-// ds-os RetroAchievements: see ra_client.h and docs/retroachievements.md.
+// EternalOS RetroAchievements: see ra_client.h and docs/retroachievements.md.
 #include "ra_client.h"
 
 #include <cstdlib>

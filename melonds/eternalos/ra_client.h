@@ -1,4 +1,4 @@
-// ds-os RetroAchievements: a small, emulator-free wrapper around rcheevos' rc_client (docs/retroachievements.md). Everything the emulator or the
+// EternalOS RetroAchievements: a small, emulator-free wrapper around rcheevos' rc_client (docs/retroachievements.md). Everything the emulator or the
 // network provides comes in through Env (so the host tests drive it with a fake server and a fake RAM); nothing here knows melonDS or Qt.
 // Threading: every method runs on the emulation thread. Env::http may complete from any thread: the answer is queued and delivered by Pump().
 #pragma once

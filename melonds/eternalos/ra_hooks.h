@@ -1,4 +1,4 @@
-// ds-os RetroAchievements inside melonDS (docs/retroachievements.md). One per emulator instance, owned by EternalOS::Hooks.
+// EternalOS RetroAchievements inside melonDS (docs/retroachievements.md). One per emulator instance, owned by EternalOS::Hooks.
 // Emulation-thread entry points: Tick, Allow, OnReset, Mailbox. Everything else (network, toasts) lives on its own threads.
 #pragma once
 #include <memory>
