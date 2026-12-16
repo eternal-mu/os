@@ -26,35 +26,28 @@ export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on
 /bin/cp -c $ETERNALOS_WORK/out/eternalos.img $V/out/eternalos.img
 host/mac/run.sh --headless --keep --two-screens | tail -1
 trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
-gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-files.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/' | tail -1
+gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-files.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/ && chmod +x /opt/eternalos/tests/*' | tail -1
 # the working tree over the image's copies: modes/ and the overlay binary
 gx 'cp -R /mnt/dsdata/payload/modes/. /opt/eternalos/modes/ && install -m755 /mnt/dsdata/payload/eternalos-transition /usr/local/bin/eternalos-transition && chmod 755 /opt/eternalos/modes/eternalos-mode && echo installed' | tail -1
 DM='runuser -u kiosk -- eternalos-mode'; LOG=/storage/eternalos/log/transition.log
 gx "rm -f $LOG; test -s /etc/eternalos/splash.conf && echo conf" | tail -1 | grep -q conf || { echo "FAIL  image has no /etc/eternalos/splash.conf"; exit 1; }
 A=$(panel Virtual-1); check "3DS HOME is up before the first switch" 'nonblack "$A"'
 
-# one switch: run eternalos-mode in the background on the guest, watch both panels from outside, then check what it left behind
+# one switch: eternalos-mode runs in the guest next to a sampler (tests/guest/switchwatch.sh) that looks at both panels every ~0.3 s
 switch() {   # switch <name> <mode>
-  local name=$1 mode=$2 T0 seen_top= seen_bot= L1 L2 i
-  T0=$(now); gx -t 240 "$DM $mode >/tmp/dm.out 2>&1; echo \$? >/tmp/dm.rc" >/dev/null &
-  local gp=$!
-  for i in $(seq 60); do   # mid-transition: the logo on both panels at the same time (the old system is dimmed out by then, the new one not drawn)
-    L1=$(logo Virtual-1); L2=$(logo Virtual-2)
-    case "$L1" in *" logo "*) seen_top=$L1;; esac; case "$L2" in *" logo "*) seen_bot=$L2;; esac
-    if [ -n "$seen_top" ] && [ -n "$seen_bot" ]; then break; fi
-    sleep 0.3
-  done
-  if [ -n "$seen_top" ] && [ -n "$seen_bot" ]; then shotpair mid-$name; fi
-  wait $gp
-  echo "switch $name: top [$seen_top] bottom [$seen_bot]"
-  check "$name: the logo showed on both panels mid-transition" '[ -n "$seen_top" ] && [ -n "$seen_bot" ]'
+  local name=$1 mode=$2 both
+  gx -t 300 "/opt/eternalos/tests/switchwatch.sh $mode" >/dev/null
+  both=$(gx "grep -c 'logo .* | .*logo' /tmp/watch.log; wc -l < /tmp/watch.log" | tr -d '\r' | tail -2 | tr '\n' ' ')
+  echo "switch $name: samples with the logo on both panels / all samples: $both"
+  check "$name: the logo showed on both panels at the same time mid-transition" '[ "${both%% *}" -ge 1 ] 2>/dev/null'
 }
 after() {   # after <name> <runs: melonDS|azahar> <config text pattern or empty>
   local name=$1 proc=$2 i P1 P2 L
   for i in $(seq $MENU_WAIT); do P1=$(panel Virtual-1); P2=$(panel Virtual-2); nonblack "$P1" && nonblack "$P2" && break; sleep 1; done
   L=$(logo Virtual-1); shotpair after-$name
   check "$name: the new system is up on both panels and the logo is gone" 'nonblack "$P1" && nonblack "$P2" && ! echo "$L" | grep -q " logo "'
-  check "$name: $proc runs, the overlay client has exited" 'gx "pgrep -u kiosk -x $proc | head -1; pgrep -x eternalos-transition | wc -l" | tr -d "\r" | tail -2 | tr "\n" " " | grep -Eq "^[0-9]+ 0 "'
+  local ps; ps=$(gx "echo run=\$(pgrep -u kiosk -x $proc | head -1) overlay=\$(pgrep -x eternalos-transition | wc -l)" | tr -d '\r' | tail -1); echo "$name: $ps"
+  check "$name: $proc runs, the overlay client has exited" 'echo "$ps" | grep -Eq "^run=[0-9]+ overlay=0$"'
   check "$name: eternalos-mode exited 0" '[ "$(gx "cat /tmp/dm.rc" | tail -1 | tr -d "\r")" = 0 ]'
   local rec; rec=$(gx "tail -1 $LOG" | tail -1 | tr -d '\r')
   echo "timings $name: $(echo "$rec" | python3 -c "import json,sys; d=json.loads(sys.stdin.read()); print('fade-out %.2fs  logo %.2fs  fade-in %.2fs  ok=%s' % (d['fade_out'], d['logo'], d['fade_in'], d['ok']))")"
