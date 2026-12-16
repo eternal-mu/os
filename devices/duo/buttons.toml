@@ -19,9 +19,9 @@ volume_up = "KEY_VOLUMEUP"
 volume_down = "KEY_VOLUMEDOWN"
 screenshot = "KEY_SYSRQ"
 
-[[chord]]
-keys = ["BTN_TL", "BTN_TR", "BTN_SELECT"]
-action = "overlay"
+# HOME held 1 s = overlay; screenshot has a dedicated key (KEY_SYSRQ above), so there is no HOME + R.
+[home]
+hold = "overlay"
 hold_ms = 1000
 
 [timing]

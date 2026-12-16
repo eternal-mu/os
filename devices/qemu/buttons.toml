@@ -18,5 +18,13 @@ volume_up = "KEY_VOLUMEUP"
 volume_down = "KEY_VOLUMEDOWN"
 mute = "KEY_MUTE"
 
+# The HOME scheme of the handhelds, testable in the VM: F9 held 1 s = overlay, F9 + F8 = screenshot (F8 is not an Azahar key).
+# F11/F12 stay as dedicated keys.
+[home]
+hold = "overlay"
+hold_ms = 1000
+[home.with]
+KEY_F8 = "screenshot"
+
 [timing]
 power_long_ms = 1000

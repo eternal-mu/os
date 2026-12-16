@@ -43,7 +43,31 @@ class ProfileTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             toml_profile('[keys]\nhome = "KEY_F1"\npower = "KEY_F1"\n')
         with self.assertRaises(ValueError):
-            toml_profile('[keys]\nhome = "BTN_MODE"\n[[chord]]\nkeys = ["BTN_MODE", "BTN_TL"]\naction = "overlay"\n')
+            toml_profile('[keys]\nhome = "BTN_MODE"\n[home.with]\nBTN_MODE = "screenshot"\n')
+        with self.assertRaises(ValueError):
+            toml_profile('[keys]\nhome = "BTN_MODE"\n[home]\nhold = "fly"\n')
+        with self.assertRaises(ValueError):
+            toml_profile('[keys]\npower = "KEY_POWER"\n[home]\nhold = "overlay"\n')  # [home] needs a home key
+        with self.assertRaises(ValueError):
+            toml_profile('[keys]\nhome = "BTN_MODE"\nscreenshot = "KEY_F11"\n[home.with]\nBTN_TR = "screenshot"\n[[chord]]\nkeys = ["BTN_TL","BTN_TR"]\naction = "overlay"\n')  # L+R style chords are gone
+
+    def test_no_game_button_chords_anywhere(self):
+        """System actions never need a key the game sees: the only game button in a profile is the one that follows HOME."""
+        for pid, p in B.load_profiles(DEVICES).items():
+            self.assertNotIn("chords", p, pid)
+            for c in (p["home"]["with"] if p["home"] and not pid.startswith("qemu") else ()):
+                self.assertEqual(c, C["BTN_TR"], pid)
+
+    def test_home_scheme_on_devices_without_dedicated_keys(self):
+        ps = B.load_profiles(DEVICES)
+        for pid in ("rgds", "thor", "dds"):
+            h = ps[pid]["home"]
+            self.assertEqual(h["hold"], "overlay", pid)
+            self.assertEqual(h["with"], {C["BTN_TR"]: "screenshot"}, pid)
+            self.assertEqual(h["hold_ms"], 1000, pid)
+        self.assertIn("screenshot", ps["duo"]["keys"].values())   # dedicated key instead of HOME+R
+        self.assertEqual(ps["duo"]["home"]["hold"], "overlay")
+        self.assertFalse(ps["duo"]["home"]["with"])
 
     def test_game_buttons_never_single_system_keys(self):
         for pid, p in B.load_profiles(DEVICES).items():
@@ -68,7 +92,7 @@ def mapper(text=None):
 class MapperTest(unittest.TestCase):
     def test_single_keys_fire_on_press_and_swallow(self):
         m = mapper()
-        for key, act in (("KEY_F9", "home"), ("KEY_F11", "screenshot"), ("KEY_F12", "overlay")):
+        for key, act in (("KEY_F11", "screenshot"), ("KEY_F12", "overlay")):
             self.assertEqual(m.feed(C[key], 1, 0), ([("action", act)], False))
             self.assertEqual(m.feed(C[key], 2, 0.5), ([], False))
             self.assertEqual(m.feed(C[key], 0, 1), ([], False))
@@ -102,31 +126,73 @@ class MapperTest(unittest.TestCase):
         self.assertEqual(m.tick(1.5), [])
         self.assertEqual(m.tick(2.0), [("action", "power_long")])
 
-    CH = '[keys]\npower = "KEY_POWER"\n[[chord]]\nkeys = ["BTN_TL", "BTN_TR", "BTN_SELECT"]\naction = "overlay"\nhold_ms = 1000\n'
+    HM = ('[keys]\nhome = "BTN_MODE"\npower = "KEY_POWER"\n[home]\nhold = "overlay"\nhold_ms = 1000\n'
+          '[home.with]\nBTN_TR = "screenshot"\n')
 
-    def test_chord_fires_releases_and_swallows(self):
-        m = mapper(self.CH)
-        for k in ("BTN_TL", "BTN_TR", "BTN_SELECT"):
-            self.assertEqual(m.feed(C[k], 1, 0), ([], True))
+    def test_home_tap_fires_on_release(self):
+        m = mapper(self.HM)
+        self.assertEqual(m.feed(C["BTN_MODE"], 1, 0), ([], False))
         self.assertEqual(m.deadline(), 1.0)
-        out = m.tick(1.0)
-        self.assertEqual(out[-1], ("action", "overlay"))
-        self.assertEqual({c for k, c in out if k == "release"}, {C["BTN_TL"], C["BTN_TR"], C["BTN_SELECT"]})
-        self.assertEqual(m.feed(C["BTN_TL"], 0, 1.2), ([], False))
-        self.assertEqual(m.feed(C["BTN_TL"], 1, 1.3), ([], True))
-
-    def test_chord_broken_early_does_nothing(self):
-        m = mapper(self.CH)
-        for k in ("BTN_TL", "BTN_TR", "BTN_SELECT"):
-            m.feed(C[k], 1, 0)
-        self.assertEqual(m.feed(C["BTN_SELECT"], 0, 0.5), ([], True))
+        self.assertEqual(m.feed(C["BTN_MODE"], 0, 0.3), ([("action", "home")], False))
         self.assertIsNone(m.deadline())
-        self.assertEqual(m.tick(2), [])
 
-    def test_partial_chord_never_fires(self):
-        m = mapper(self.CH)
-        m.feed(C["BTN_TL"], 1, 0); m.feed(C["BTN_TR"], 1, 0)
+    def test_home_hold_is_overlay_not_home(self):
+        m = mapper(self.HM)
+        m.feed(C["BTN_MODE"], 1, 0)
+        self.assertEqual(m.tick(0.99), [])
+        self.assertEqual(m.tick(1.0), [("action", "overlay")])
+        self.assertEqual(m.feed(C["BTN_MODE"], 0, 1.5), ([], False))
+        self.assertEqual(m.tick(9), [])
+
+    def test_home_plus_r_screenshot_swallows_r(self):
+        m = mapper(self.HM)
+        m.feed(C["BTN_MODE"], 1, 0)
+        self.assertEqual(m.feed(C["BTN_TR"], 1, 0.2), ([("action", "screenshot")], False))
+        self.assertEqual(m.feed(C["BTN_TR"], 2, 0.3), ([], False))
+        self.assertEqual(m.feed(C["BTN_TR"], 0, 0.4), ([], False))
+        # HOME released after a chord: no HOME menu, and no overlay later
+        self.assertEqual(m.feed(C["BTN_MODE"], 0, 0.5), ([], False))
+        self.assertEqual(m.tick(5), [])
         self.assertIsNone(m.deadline())
+
+    def test_chord_blocks_hold(self):
+        m = mapper(self.HM)
+        m.feed(C["BTN_MODE"], 1, 0); m.feed(C["BTN_TR"], 1, 0.2); m.feed(C["BTN_TR"], 0, 0.3)
+        self.assertEqual(m.tick(1.5), [])
+
+    def test_r_without_home_reaches_game(self):
+        m = mapper(self.HM)
+        self.assertEqual(m.feed(C["BTN_TR"], 1, 0), ([], True))
+        self.assertEqual(m.feed(C["BTN_TR"], 0, 0.1), ([], True))
+
+    def test_r_held_before_home_stays_with_game(self):
+        m = mapper(self.HM)
+        m.feed(C["BTN_TR"], 1, 0)
+        m.feed(C["BTN_MODE"], 1, 0.1)
+        self.assertEqual(m.feed(C["BTN_TR"], 0, 0.2), ([], True))     # the game saw the press, so it must see the release
+        self.assertEqual(m.feed(C["BTN_MODE"], 0, 0.3), ([("action", "home")], False))
+
+    def test_r_after_home_released_reaches_game(self):
+        m = mapper(self.HM)
+        m.feed(C["BTN_MODE"], 1, 0); m.feed(C["BTN_MODE"], 0, 0.1)
+        self.assertEqual(m.feed(C["BTN_TR"], 1, 0.2), ([], True))
+
+    def test_second_chord_press_fires_again(self):
+        m = mapper(self.HM)
+        m.feed(C["BTN_MODE"], 1, 0)
+        m.feed(C["BTN_TR"], 1, 0.1); m.feed(C["BTN_TR"], 0, 0.2)
+        self.assertEqual(m.feed(C["BTN_TR"], 1, 0.3), ([("action", "screenshot")], False))
+
+    def test_volume_still_works_with_home_held(self):
+        m = mapper('[keys]\nhome = "BTN_MODE"\nvolume_up = "KEY_VOLUMEUP"\n[home]\nhold = "overlay"\n')
+        m.feed(C["BTN_MODE"], 1, 0)
+        self.assertEqual(m.feed(C["KEY_VOLUMEUP"], 1, 0.1)[0], [("action", "volume_up")])
+        self.assertEqual(m.feed(C["BTN_MODE"], 0, 0.2)[0], [("action", "home")])
+
+    def test_no_home_table_home_fires_on_press(self):
+        m = mapper('[keys]\nhome = "KEY_F9"\n')
+        self.assertEqual(m.feed(C["KEY_F9"], 1, 0), ([("action", "home")], False))
+        self.assertEqual(m.feed(C["KEY_F9"], 0, 0.1), ([], False))
 
 
 class ActionsTest(unittest.TestCase):

@@ -2,7 +2,7 @@
 """eternalos system-key daemon. Reads evdev, maps keys to 3DS system actions with a per-device profile (devices/<id>/buttons.toml),
 and performs them: HOME and power-long as a key tap on a virtual keyboard (Azahar's own Home=B / Power=V bindings), power-short,
 screenshot, overlay and volume through the sysbridge socket. On devices whose profile says grab = true the physical device is
-grabbed and everything except the system keys is re-emitted through a uinput clone, so a held system key never reaches the game.
+grabbed and everything except HOME and the keys that go with it is re-emitted through a uinput clone, so a held system key never reaches the game.
 Pure stdlib (no python-evdev). Docs: docs/buttons.md."""
 import argparse
 import fcntl
@@ -17,8 +17,8 @@ import time
 import tomllib
 
 ACTIONS = ("home", "power", "screenshot", "overlay", "volume_up", "volume_down", "mute")
-CHORD_ACTIONS = ("home", "power_short", "power_long", "screenshot", "overlay", "volume_up", "volume_down", "mute")
-DEFAULT_TIMING = {"power_long_ms": 1000, "chord_ms": 1000, "volume_step": 5}
+HOME_ACTIONS = ("screenshot", "overlay")  # what a held HOME, or HOME + a key, may trigger
+DEFAULT_TIMING = {"power_long_ms": 1000, "home_hold_ms": 1000, "volume_step": 5}
 FALLBACK = "qemu"
 
 CODES = {"KEY_ESC": 1, "KEY_MUTE": 113, "KEY_VOLUMEDOWN": 114, "KEY_VOLUMEUP": 115, "KEY_POWER": 116, "KEY_HOME": 102,
@@ -46,9 +46,9 @@ def keycode(k):
 # ---- profiles -------------------------------------------------------------------------------------------------------
 
 def parse_profile(doc, pid):
-    """Validate a parsed TOML document into {id, name, verified, inputs:[{names, grab}], keys:{code: action}, chords, timing}."""
+    """Validate a parsed TOML document into {id, name, verified, inputs:[{names, grab}], keys:{code: action}, home:{hold, hold_ms, with:{code: action}}|None, timing}."""
     p = {"id": pid, "name": doc.get("name", pid), "verified": bool(doc.get("verified", False)),
-         "inherit": doc.get("inherit"), "inputs": [], "keys": {}, "chords": [], "timing": dict(DEFAULT_TIMING)}
+         "inherit": doc.get("inherit"), "inputs": [], "keys": {}, "home": None, "timing": dict(DEFAULT_TIMING)}
     p["timing"].update(doc.get("timing", {}))
     for inp in doc.get("input", []):
         p["inputs"].append({"names": [n.lower() for n in inp["names"]], "grab": bool(inp.get("grab", False))})
@@ -60,20 +60,28 @@ def parse_profile(doc, pid):
             if c in p["keys"]:
                 raise ValueError("%s: key %r mapped twice" % (pid, k))
             p["keys"][c] = action
-    for ch in doc.get("chord", []):
-        if ch["action"] not in CHORD_ACTIONS:
-            raise ValueError("%s: unknown chord action %r" % (pid, ch["action"]))
-        codes = tuple(sorted(keycode(k) for k in ch["keys"]))
-        if len(codes) < 2:
-            raise ValueError("%s: a chord needs 2+ keys" % pid)
-        if any(c in p["keys"] for c in codes):
-            raise ValueError("%s: chord key is also a single system key" % pid)
-        p["chords"].append({"keys": codes, "action": ch["action"], "hold_ms": int(ch.get("hold_ms", p["timing"]["chord_ms"]))})
+    if "chord" in doc:
+        raise ValueError("%s: [[chord]] is gone: system actions hang off HOME ([home], see docs/buttons.md)" % pid)
+    h = doc.get("home")
+    if h is not None:
+        if "home" not in p["keys"].values():
+            raise ValueError("%s: [home] needs a home key" % pid)
+        hold = h.get("hold")
+        if hold is not None and hold not in HOME_ACTIONS:
+            raise ValueError("%s: unknown home hold action %r" % (pid, hold))
+        p["home"] = {"hold": hold, "hold_ms": int(h.get("hold_ms", p["timing"]["home_hold_ms"])), "with": {}}
+        for k, act in h.get("with", {}).items():
+            if act not in HOME_ACTIONS:
+                raise ValueError("%s: unknown home chord action %r" % (pid, act))
+            c = keycode(k)
+            if c in p["keys"]:
+                raise ValueError("%s: HOME + %s: that key is already a system key" % (pid, k))
+            p["home"]["with"][c] = act
     return p
 
 
 def load_profiles(root):
-    """Every <root>/<id>/buttons.toml -> {id: profile}. `inherit = "<id>"` copies inputs/keys/chords/timing the child leaves unset."""
+    """Every <root>/<id>/buttons.toml -> {id: profile}. `inherit = "<id>"` copies inputs/keys/home/timing the child leaves unset."""
     raw = {}
     for d in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         f = os.path.join(root, d, "buttons.toml")
@@ -111,56 +119,56 @@ def choose(profiles, present, device_id=None, log=print):
 # ---- mapper (pure: no I/O, time is passed in) -----------------------------------------------------------------------------
 
 class Mapper:
-    """feed(code, value, t) -> (actions, forward); tick(t) -> actions. actions are ("action", name) or ("release", code)
-    (release = tell the game the key went up: a chord member that was already forwarded). forward=False swallows the event."""
+    """feed(code, value, t) -> (actions, forward); tick(t) -> actions. actions are ("action", name). forward=False swallows the event.
+    With a [home] table HOME fires on release (a tap) so a hold or HOME+key can claim it first; the key that goes with HOME is
+    swallowed from its press to its release, so the game never sees it. Without [home] HOME fires on press."""
 
     def __init__(self, profile):
-        self.p, self.t = profile, profile["timing"]
-        self.down = set()
+        self.p, self.t, self.h = profile, profile["timing"], profile["home"]
         self.power_t = None       # time power went down while still undecided
-        self.swallow = set()      # codes whose remaining events (until key-up) are swallowed
-        self.chord_t = {}         # chord keys tuple -> time it became fully held
+        self.home_t = None        # time HOME went down while still undecided (tap vs hold vs chord)
+        self.home_used = False    # HOME did something else (hold fired, or a HOME+key): no tap on release
+        self.swallow = set()      # HOME-chord keys swallowed until their key-up
 
     def feed(self, code, value, t):
-        acts = []
-        if value == 1:
-            self.down.add(code)
-        elif value == 0:
-            self.down.discard(code)
         act = self.p["keys"].get(code)
         if act is None:
-            return self._chords(code, value, t)
+            return self._other(code, value, t)
         if act == "power":
             if value == 1:
                 self.power_t = t
             elif value == 0 and self.power_t is not None:
                 self.power_t = None
-                acts.append(("action", "power_short"))
+                return [("action", "power_short")], False
+        elif act == "home" and self.h:
+            if value == 1:
+                self.home_t, self.home_used = t, False
+            elif value == 0 and self.home_t is not None:
+                used, self.home_t = self.home_used, None
+                if not used:
+                    return [("action", "home")], False
         elif value == 1 or (value == 2 and act in ("volume_up", "volume_down")):
-            acts.append(("action", act))
-        return acts, False
+            return [("action", act)], False
+        return [], False
 
-    def _chords(self, code, value, t):
-        acts = []
+    def _other(self, code, value, t):
         if code in self.swallow:
             if value == 0:
                 self.swallow.discard(code)
-            return acts, False
-        for ch in self.p["chords"]:
-            if code in ch["keys"]:
-                if all(k in self.down for k in ch["keys"]):
-                    self.chord_t.setdefault(ch["keys"], t)
-                else:
-                    self.chord_t.pop(ch["keys"], None)
-        return acts, True
+            return [], False
+        act = self.h["with"].get(code) if self.h else None
+        if act and value == 1 and self.home_t is not None:
+            self.home_used = True
+            self.swallow.add(code)
+            return [("action", act)], False
+        return [], True
 
     def deadline(self):
         ds = []
         if self.power_t is not None:
             ds.append(self.power_t + self.t["power_long_ms"] / 1000)
-        for ch in self.p["chords"]:
-            if ch["keys"] in self.chord_t:
-                ds.append(self.chord_t[ch["keys"]] + ch["hold_ms"] / 1000)
+        if self.home_t is not None and not self.home_used and self.h["hold"]:
+            ds.append(self.home_t + self.h["hold_ms"] / 1000)
         return min(ds) if ds else None
 
     def tick(self, t):
@@ -168,14 +176,9 @@ class Mapper:
         if self.power_t is not None and t >= self.power_t + self.t["power_long_ms"] / 1000:
             self.power_t = None
             acts.append(("action", "power_long"))
-        for ch in self.p["chords"]:
-            t0 = self.chord_t.get(ch["keys"])
-            if t0 is not None and t >= t0 + ch["hold_ms"] / 1000:
-                del self.chord_t[ch["keys"]]
-                for k in ch["keys"]:
-                    acts.append(("release", k))
-                    self.swallow.add(k)
-                acts.append(("action", ch["action"]))
+        if self.home_t is not None and not self.home_used and self.h["hold"] and t >= self.home_t + self.h["hold_ms"] / 1000:
+            self.home_used = True
+            acts.append(("action", self.h["hold"]))
         return acts
 
 
@@ -372,10 +375,6 @@ def main():
         for k, n in mapper.tick(time.monotonic()):
             if k == "action":
                 threading.Thread(target=actions.run, args=(n,), daemon=True).start()
-            elif k == "release":
-                for _p, (_fd, clone) in open_devs.items():
-                    if clone:
-                        clone.emit(EV_KEY, n, 0); clone.emit(EV_SYN, 0, 0)
 
 
 if __name__ == "__main__":

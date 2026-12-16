@@ -17,15 +17,13 @@ power = "KEY_POWER"
 volume_up = "KEY_VOLUMEUP"
 volume_down = "KEY_VOLUMEDOWN"
 
-[[chord]]
-keys = ["BTN_TL", "BTN_TR", "BTN_SELECT"]
-action = "screenshot"
+# Nothing here is a game button the 3DS game sees: HOME tap = HOME Menu, HOME held 1 s = overlay, HOME + R = screenshot
+# (R is swallowed while HOME is down). Volume stays on its own keys.
+[home]
+hold = "overlay"
 hold_ms = 1000
-
-[[chord]]
-keys = ["BTN_TL", "BTN_TR", "BTN_START"]
-action = "overlay"
-hold_ms = 1000
+[home.with]
+BTN_TR = "screenshot"
 
 [timing]
 power_long_ms = 1000
