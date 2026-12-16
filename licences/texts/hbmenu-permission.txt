@@ -1,0 +1,21 @@
+3ds-hbmenu (the Homebrew Launcher), release v2.4.4
+https://github.com/devkitPro/3ds-hbmenu  tag v2.4.4 = commit 5a0110a6e8f790c1b6a621e91ed6c733ebfcefd7 (2026-11-01)
+
+hbmenu has no licence file. Its README grants this permission, quoted verbatim from README.md at that commit ("Contributing"):
+
+  "Feel free to use code from hbmenu for your own projects, so long as you give credit to its original authors."
+
+The condition is credit. The authors, quoted verbatim from the README "Credits" list at the same commit:
+
+  - smea: code & original hbmenu version
+  - fincs: code & rewrite
+  - GEMISIS: code
+  - mtheall: code
+  - WinterMute: netloader code
+  - Fluto: graphics
+  - Arkhandar: graphics
+  - dotjasp: graphics (regionfree icon)
+  - gruetzkopf, TuxSH, AuroraWright, Soph1a7, SentientTurtle, Yami-chan, d3m3vilurr, daedreth, JixunMoe, yy-codes, MCPE-PC: translations
+
+EternalOS ships upstream's release boot.3dsx unmodified (verified by SHA-256 against the signed update manifest), and credits the authors here
+and in the settings app's licence list. Source: https://github.com/devkitPro/3ds-hbmenu
