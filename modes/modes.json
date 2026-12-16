@@ -39,6 +39,10 @@
       "twilight": {"_note": "TWiLight Menu++ unmodified from upstream (the pack is read-only in the image). It runs from a FAT image of `work`/sd (melonDS FolderSync): the pack, our settings.ini, the card's games as symlinks (never copied; the exFAT card cannot hold links, so `work` is on the data partition) and the saves bridged to the per-game files below (modes/common/twilight.py, docs/homebrew.md).",
                    "pack": "/usr/share/eternalos/twilight", "work": "/home/kiosk/.local/share/eternalos/twilight",
                    "games": {"ds": "eternalos/games/ds", "dsi": "eternalos/games/dsi"}, "saves": {"ds": "eternalos/saves/ds", "dsi": "eternalos/saves/dsi"}}
+    },
+    "retro": {
+      "label": "Classic consoles", "emulator": "retroarch", "game_only": true, "games": [".bin", ".cdi", ".cso", ".cue", ".gb", ".gba", ".gbc", ".gdi", ".gen", ".img", ".iso", ".md", ".n64", ".nes", ".pce", ".sfc", ".smc", ".v64", ".z64", ".zip"],
+      "_note": "Older consoles: one RetroArch run per game, started by a forwarder tile (mode.switch {mode: retro, game}). Not a home: homes.status skips it, it is never the stored last system, and HOME goes to the origin (docs/classic-consoles.md)."
     }
   },
   "origins": {
@@ -60,6 +64,15 @@
     "title_top": "^\\[w1\\]", "title_bottom": "^\\[w2\\]",
     "state_slot": 8,
     "render": {"renderer": "software", "gl_scale": 1}
+  },
+  "retroarch": {
+    "_note": "RetroArch for the older consoles (retroarch/, docs/classic-consoles.md): one core per console, the same set on every device. aspect = RetroArch aspect_ratio_index for the core-provided and the Full choice (verify in the arm64 VM).",
+    "binary": "/opt/retroarch/retroarch", "cores_dir": "/opt/retroarch/cores", "process": "retroarch", "app_id": "retroarch",
+    "shader": "/opt/retroarch/shaders/eternalos-lcd.glslp", "audio_driver": "sdl2",
+    "aspect": {"fit": 21, "fill": 23},
+    "cores": {"nes": "fceumm_libretro.so", "snes": "bsnes_mercury_performance_libretro.so", "gb": "gambatte_libretro.so", "gbc": "gambatte_libretro.so",
+              "gba": "mgba_libretro.so", "md": "clownmdemu_libretro.so", "pce": "mednafen_pce_fast_libretro.so", "n64": "mupen64plus_next_libretro.so",
+              "ps1": "pcsx_rearmed_libretro.so", "psp": "ppsspp_libretro.so", "saturn": "mednafen_saturn_libretro.so", "dc": "flycast_libretro.so"}
   },
   "input": {
     "_note": "Qt key codes (letters = ASCII). F11 (16777274) toggles melonDS fullscreen on every window: eternalos-mode taps it once after the windows map, which also hides their menu bars. B (HOME) and V (power menu) are what the system-key daemon taps for every mode, so no DS button uses them.",

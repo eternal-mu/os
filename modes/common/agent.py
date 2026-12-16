@@ -43,6 +43,11 @@ def focus_window():
     runtime.swaymsg(f'[app_id="{MEL["app_id"]}" title="^melonDS"] focus')
 
 
+def emulator_process(info):
+    """The process this session's keeper watches: RetroArch while an older-console game runs, else melonDS."""
+    return MODES["retroarch"]["process"] if (MODES["modes"].get(info.get("mode")) or {}).get("game_only") else MEL["process"]
+
+
 class Agent:
     def __init__(self, storage=None):
         self.storage = storage or MODES.get("storage", "/storage")
@@ -83,16 +88,17 @@ class Agent:
 
     # ---- jobs
     def beat(self):
-        ps = runtime.pids(MEL["process"])
+        info = launch_info()
+        ps = runtime.pids(emulator_process(info))
         if any(runtime.alive(p) for p in ps):
             self.gone_since = None
-            if time.time() - self.last_beat >= 3 and not patched(): self.last_beat = time.time(); sbclient.call("app.beat")
+            if time.time() - self.last_beat >= 3 and (emulator_process(info) != MEL["process"] or not patched()): self.last_beat = time.time(); sbclient.call("app.beat")
             return True
         self.gone_since = self.gone_since or time.time()
         return time.time() - self.gone_since < 10
 
     def sleep_poll(self):
-        if patched(): return
+        if patched() or emulator_process(launch_info()) != MEL["process"]: return   # older consoles: no sleep-slot protocol yet (docs/classic-consoles.md)
         if not self.poll_ok and time.time() < self.next_poll: return
         info = launch_info()
         r = sbclient.call("app.poll", session=self.session, title_id=info["title_id"], boot_file=info.get("game") or "")
@@ -139,8 +145,8 @@ class Agent:
                 for fd in fds: os.close(fd)
                 fds, rescan = self.home_fds(), time.time() + 5
             if not self.beat(): return
-            if time.time() - self.last_arrange > 3: self.last_arrange = time.time(); self.real.arrange(0)
             info = launch_info()
+            if emulator_process(info) == MEL["process"] and time.time() - self.last_arrange > 3: self.last_arrange = time.time(); self.real.arrange(0)
             if modelib.agent_handles_home(info["mode"], MODES, runtime.read_plan()):
                 if self.home_pressed(fds, 0.5) and time.time() - self.last_home > 3:
                     self.last_home = time.time()

@@ -171,7 +171,7 @@ class Encrypted(Base):
 
 class Other(Base):
     def test_unknown_extension(self):
-        for n in ("a.zip", "a.bin", "noext", "a.3ds.txt", "a.part"):
+        for n in ("a.exe", "a.txt", "noext", "a.3ds.txt", "a.part"):
             r = self.put(n, hb())
             self.assertEqual(r[0], "unknown_format", n)
 

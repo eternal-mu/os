@@ -52,3 +52,6 @@ filed, and stamps of titles no longer wanted are dropped (a reinstalled game is 
 watcher waits until HOME has **listed** the new tiles (SaveData.dat holds them, size and mtime stable), then, under the same lock as `eternalos-home-layout.service`, stops `kiosk`, files them,
 starts `kiosk` (one HOME restart, only when something moved; at the 10-minute timeout it files what HOME listed).
 **Not verified against a running HOME in this change** (see the report): the offsets above are from 3dbrew and the unit tests; the VM check has to show HOME drawing the folder.
+
+
+Older consoles (mode `retro`): one tile per game in a folder per console, drawn icons and the `<storage>/art/<game id>/{icon.png,banner.png}` slot; see `docs/classic-consoles.md`.

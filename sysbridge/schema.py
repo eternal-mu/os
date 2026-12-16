@@ -24,6 +24,8 @@ def screen_coupling(values, key, v):
 
 
 MODES = ["3ds", "ds", "dsi", "hb", "twilight"]
+GAME_MODES = ["retro"]   # modes that only run one game and are no home (older consoles, docs/classic-consoles.md): `mode.switch {mode, game}` takes them, MODES (the homes) does not
+CLASSIC_SCREENS = ["fit", "fill"]
 USER_LANGUAGES = ["ja", "en", "fr", "de", "it", "es"]
 RESOLUTIONS = ["auto", "1x", "2x", "3x", "4x"]
 GFX_FILTERS = ["nearest", "smooth"]
@@ -77,12 +79,20 @@ KEYS = {
     # never a setting: melonDS keeps it in its own 0600 file on the data partition
     "ra.enabled": (bool, None, None, True),
     "ra.hardcore": (bool, None, None, False),
+    # hardcore for the older consoles only (RetroArch's own rules, docs/classic-consoles.md); the DS/DSi/3DS rule above is a separate decision
+    "ra.classic.hardcore": (bool, None, None, False),
     # crash and error reports (docs/crash-reports.md): automatic = send now, ask = keep them for the Reports page, never = keep the last 5 to read
     "reports.auto": (str, None, None, "ask"),
     # online and wireless (advanced; docs/online-play.md, docs/local-play.md). online.ds = the DS online service whose DNS goes into the guest's Wi-Fi slots
     # (modes/common/wfc.py; choices = its SERVICES, kept equal by tests/unit/test_wfc.py); localplay.enabled = discovery and sessions between EternalOS devices
     "online.ds": (str, None, None, "off"),
     "localplay.enabled": (bool, None, None, False),
+    # older consoles (docs/classic-consoles.md): the four basic settings, applied to every console's game at launch (modes/common/retro.py)
+    "classic.screen.mode": (str, None, None, "fit"),
+    "classic.screen.integer": (bool, None, None, True),
+    "classic.smooth": (bool, None, None, False),
+    "classic.lcd": (bool, None, None, False),
+    "classic.resume": (bool, None, None, True),
 }
 
 # RetroAchievements hardcore is off and hidden in this release (Kyle 2026-12-16: "Softcore only in beta"). `ra.hardcore_allowed` (this constant): while
@@ -115,6 +125,13 @@ META = {
     "screen.swap": {"label": "Swap screens", "page": None, "quick": True},
     "gfx.resolution": {"label": "Internal resolution", "page": "resolution", "choices": RESOLUTIONS,
                        "help": "Auto picks 1x-4x from live frame times."},
+    "classic.screen.mode": {"label": "Screen", "page": "classic", "choices": CLASSIC_SCREENS,
+                            "help": "Fit keeps the console's shape with black bars. Fill stretches the picture to the whole screen."},
+    "classic.screen.integer": {"label": "Integer scale", "page": "classic",
+                             "help": "Scale the picture by whole numbers so pixels stay square. Works with Fit. Not with Fill."},
+    "classic.smooth": {"label": "Smoothing", "page": "classic", "help": "Soften the picture when it is scaled up. Off keeps hard pixels."},
+    "classic.lcd": {"label": "Handheld LCD look", "page": "classic", "help": "A faint pixel grid like the original Game Boy and Game Boy Advance screens. Other consoles are not changed."},
+    "classic.resume": {"label": "Save on exit", "page": "classic", "help": "Keep your place when you leave a game and pick it up again next time. Off starts every game fresh."},
     "gfx.filter": {"label": "Filter", "page": "display", "choices": GFX_FILTERS,
                    "help": "Nearest keeps hard pixels. Smooth softens scaled pictures."},
     "audio.interp": {"label": "Sound quality", "page": "audio", "choices": AUDIO_INTERPS,
@@ -132,13 +149,15 @@ META = {
     "user.language": {"label": "Language", "page": None, "choices": USER_LANGUAGES},
     "user.nickname": {"label": "Nickname", "page": None, "help": "Up to 10 characters."},
     "user.birthday": {"label": "Birthday", "page": None, "help": "Month-day, e.g. 3-14."},
-    "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS and DSi games. Takes effect when the game starts."},
+    "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS, DSi and classic console games. Takes effect when the game starts."},
     "reports.auto": {"label": "Send crash reports automatically", "page": "crashes", "choices": REPORT_AUTO,
                      "help": "When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose."},
     "online.ds": {"label": "Online service", "page": None, "choices": ONLINE_DS,
                   "help": "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk."},
     "localplay.enabled": {"label": "Local wireless", "page": None,
                           "help": "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs."},
+    "ra.classic.hardcore": {"label": "Hardcore", "page": None,
+                            "help": "For classic console games: no loading saved states, cheats, rewind or slow motion while you play. Turning it on restarts the game. Off by default."},
     "ra.hardcore": {"label": "Hardcore mode", "page": None,
                     "help": "No save-state loading, rewind, slow motion or cheats. Points count as hardcore only once RetroAchievements has approved EternalOS; until then they count as softcore. Turning it on restarts the game."},
 }
@@ -153,11 +172,12 @@ CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "C
 # RetroAchievements rows (docs/retroachievements.md): one definition for the DS and DSi applets' Controls page and the 3DS applet's Overlay page.
 # ra.* is answered by melonDS's mailbox in the DS applets and by sysbridge (ra.py) in the 3DS applet; the password never reaches a log either way.
 RA_ROWS = [
-        {"kind": "info", "cmd": "ra.status", "field": "text", "label": "Account", "help": "Your RetroAchievements account and progress in the running game."},
+        {"kind": "info", "cmd": "ra.status", "field": "text", "label": "Account", "help": "Your RetroAchievements account and progress in the running game. One sign-in covers DS, DSi and classic console games."},
         {"kind": "action", "cmd": "ra.login", "label": "Sign in", "prompt": ["user", "password"],
          "help": "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password."},
         {"kind": "action", "cmd": "ra.logout", "label": "Sign out", "confirm": True, "help": "Forget this account on this card."},
         {"kind": "setting", "key": "ra.enabled"},
+        {"kind": "setting", "key": "ra.classic.hardcore"},
 ]
 
 # row kinds: setting (a KEYS key; its type and range come from KEYS/META) | info (a read-only field of a command's reply; `lazy` =
@@ -186,6 +206,7 @@ PAGES = [
         # The 3DS home stays at seven tiles, so these live on the Overlay page (the only controls-like page) instead of a page of their own.
         {"kind": "setting", "key": "audio.mic.input"},
         {"kind": "setting", "key": "input.motion"},
+        {"kind": "action", "cmd": "@page", "arg": "classic", "label": "Classic consoles"},   # a sub-page, not a home tile
     ]},
     {"id": "screen", "title": "Screen", "rows": [
         {"kind": "setting", "key": "screen.top.mode"},
@@ -251,6 +272,16 @@ PAGES = [
         {"kind": "action", "cmd": "connect.password", "label": "Show password", "show": "password"},
         {"kind": "action", "cmd": "connect.password.new", "label": "New password", "confirm": True, "show": "password"},
     ]},
+    # Older consoles (docs/classic-consoles.md): reached from the controls-like page (3DS: Overlay, DS/DSi: Controls); a sub-page, not a home tile.
+    {"id": "classic", "title": "Classic consoles", "rows": [
+        {"kind": "setting", "key": "classic.screen.mode"},
+        {"kind": "setting", "key": "classic.screen.integer"},
+        {"kind": "setting", "key": "classic.smooth"},
+        {"kind": "setting", "key": "classic.lcd"},
+        {"kind": "setting", "key": "classic.resume"},
+        {"kind": "info", "cmd": "classic.status", "field": "found", "label": "Games found", "help": "How many games each older console has on the card."},
+        {"kind": "info", "cmd": "classic.status", "field": "bios", "label": "Needs BIOS", "help": "Consoles whose games need a BIOS file you have not added yet. Add it with EternalOS Connect."},
+    ]},
 ]
 
 # The DS and DSi applets' pages (docs/ds-dsi-applets.md 2); one table for both modes. Switch System is not here: it is native UI over
@@ -276,6 +307,7 @@ DS_PAGES = [
         {"kind": "setting", "key": "ff.key"},
         {"kind": "setting", "key": "ff.speed"},
         *RA_ROWS,
+        {"kind": "action", "cmd": "@page", "arg": "classic", "label": "Classic consoles", "help": "Settings for NES, SNES, Game Boy, GBA, Genesis, PlayStation and other older consoles."},
     ]},
     {"id": "updates", "title": "Updates", "rows": [
         {"kind": "action", "cmd": "ota.check", "label": "Check for updates", "help": "Look for a newer EternalOS on the current channel."},
@@ -338,6 +370,16 @@ DS_PAGES = [
          "help": "Shown once after the first time you turn this on. Choose New password to get another."},
         {"kind": "action", "cmd": "connect.password.new", "label": "New password", "confirm": True, "show": "password",
          "help": "Make a new random password. The old one stops working and open sessions end."},
+    ]},
+    # Older consoles (docs/classic-consoles.md): reached from the controls-like page (3DS: Overlay, DS/DSi: Controls); a sub-page, not a home tile.
+    {"id": "classic", "title": "Classic consoles", "rows": [
+        {"kind": "setting", "key": "classic.screen.mode"},
+        {"kind": "setting", "key": "classic.screen.integer"},
+        {"kind": "setting", "key": "classic.smooth"},
+        {"kind": "setting", "key": "classic.lcd"},
+        {"kind": "setting", "key": "classic.resume"},
+        {"kind": "info", "cmd": "classic.status", "field": "found", "label": "Games found", "help": "How many games each older console has on the card."},
+        {"kind": "info", "cmd": "classic.status", "field": "bios", "label": "Needs BIOS", "help": "Consoles whose games need a BIOS file you have not added yet. Add it with EternalOS Connect."},
     ]},
 ]
 

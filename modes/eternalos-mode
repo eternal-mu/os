@@ -69,6 +69,7 @@ def main(argv=None):
         if mode not in modes["modes"]:
             try: mode = open(f"{storage}/eternalos/mode").read().strip() or modes["default"]
             except OSError: mode = modes["default"]
+        mode = modelib.boot_mode(mode, modes, modes["default"]) if mode in modes["modes"] else mode   # never start in a game-only mode
         if mode not in modes["modes"] or missing(mode):      # a home that is off is never started: the first enabled one (3DS, DS, DSi), else the missing-files screen
             mode = modelib.first_enabled(modes, storage)
             if not mode: print("eternalos-mode: no home has its files yet", file=sys.stderr); return 4
@@ -89,17 +90,23 @@ def main(argv=None):
         plan = modelib.return_plan(origin, mode, modes)
         modelib.validate(mode, modes, a.game, missing)
         real.native_home = plan["native"]
-        if origin and modes["modes"][mode]["emulator"] == "melonds": runtime.write_origin(storage, origin, plan)
+        if origin and modes["modes"][mode]["emulator"] in ("melonds", "retroarch"): runtime.write_origin(storage, origin, plan)
         else:
             runtime.clear_origin(storage)        # a plain switch, or into 3DS: whatever origin was recorded is spent
             if modes["modes"][mode]["emulator"] == "melonds" and not plan["native"]: runtime.write_plan(plan)   # DS home = the Games cart
         if a.boot or a.no_transition or os.environ.get("ETERNALOS_NO_TRANSITION"):   # a session start has the boot splash over it already
             modelib.switch(mode, modes, real, game=a.game, missing=missing)
-            if modes["modes"][mode]["emulator"] == "melonds": real.arrange()
+            _arrange(modes, mode, real)
             print(f"mode: {mode}"); return 0
         return switch_with_transition(mode, a.game, modes, real, storage, missing, origin)
     except modelib.SwitchError as e:
         print(f"eternalos-mode: {e}", file=sys.stderr); return 2
+
+
+def _arrange(modes, mode, real):
+    e = modes["modes"][mode]["emulator"]
+    if e == "melonds": real.arrange()
+    elif e == "retroarch": real.arrange_retro()
 
 
 def switch_with_transition(mode, game, modes, real, storage, missing, origin=None):
@@ -110,7 +117,7 @@ def switch_with_transition(mode, game, modes, real, storage, missing, origin=Non
         def attempt():
             since = time.time()
             modelib.switch(m, modes, real, game=g, missing=missing)
-            if modes["modes"][m]["emulator"] == "melonds": real.arrange()
+            _arrange(modes, m, real)
             return lambda: overlay.first_frame(m, since)
         return attempt
     default = modes["default"] if not missing(modes["default"]) else (modelib.first_enabled(modes, storage) or modes["default"])

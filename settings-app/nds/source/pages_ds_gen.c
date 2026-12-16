@@ -39,7 +39,9 @@ static const sb_row rows_2[] = {
     {SB_ROW_INFO, "Account", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.status", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_ACTION, "Sign in", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.login", NULL, NULL, NULL, NULL, 0, 0, {"user", "password"}, 2, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_ACTION, "Sign out", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.logout", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
-    {SB_ROW_SETTING, "Achievements", "ra.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL}
+    {SB_ROW_SETTING, "Achievements", "ra.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_SETTING, "Hardcore", "ra.classic.hardcore", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_ACTION, "Classic consoles", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "@page", "classic", NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL}
 };
 
 static const char *const ch_3_1[] = {"stable", "beta"};
@@ -106,26 +108,40 @@ static const sb_row rows_8[] = {
     {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "connect.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0, NULL, NULL, NULL, NULL, NULL}
 };
 
+static const char *const ch_9_0[] = {"fit", "fill"};
+static const char *const cl_9_0[] = {"Fit", "Fill"};
+static const sb_row rows_9[] = {
+    {SB_ROW_SETTING, "Screen", "classic.screen.mode", SB_V_STR, 0, 0, 1, ch_9_0, cl_9_0, 2, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_SETTING, "Integer scale", "classic.screen.integer", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_SETTING, "Smoothing", "classic.smooth", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_SETTING, "Handheld LCD look", "classic.lcd", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_SETTING, "Save on exit", "classic.resume", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_INFO, "Games found", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "classic.status", NULL, "found", NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_INFO, "Needs BIOS", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "classic.status", NULL, "bios", NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL}
+};
+
 const sb_page sb_pages[] = {
     {"display", "Display", rows_0, 6, NULL},
     {"audio", "Audio", rows_1, 2, NULL},
-    {"controls", "Controls", rows_2, 8, NULL},
+    {"controls", "Controls", rows_2, 10, NULL},
     {"updates", "Updates", rows_3, 5, NULL},
     {"report", "Report a problem", rows_4, 2, NULL},
     {"developer", "Developer", rows_5, 10, NULL},
     {"about", "About", rows_6, 10, NULL},
     {"crashes", "Crash reports", rows_7, 8, NULL},
     {"connect", "Connect over Wi-Fi", rows_8, 5, NULL},
+    {"classic", "Classic consoles", rows_9, 7, NULL},
 };
-const int sb_npages = 9;
+const int sb_npages = 10;
 
 static const char *const help_0[] = {"Fit keeps the system's shape with bars around it. Fill stretches to the panel. Matched shows both screens at the same physical size, as on the original console; choosing it on one screen sets both.", "Fit keeps the system's shape with bars around it. Fill stretches to the panel. Matched shows both screens at the same physical size, as on the original console; choosing it on one screen sets both.", "Rounds the size down to a whole number of pixels per game pixel, for sharp edges. With Fill on one screen it applies to the other screen only.", "Draw 3D at a higher resolution than the original hardware. Auto picks 1x-4x from live frame times.", "Nearest keeps hard pixels. Smooth softens scaled pictures.", "Colour theme for Settings and the overlay, in every system."};
 static const char *const help_1[] = {"Smoothing for the original sound chip. Cubic sounds best; None is the original.", "What games hear when they use the microphone: the device's, a steady blow noise, or silence."};
-static const char *const help_2[] = {"Allow the overlay to open during games.", "Press these together to open the overlay.", "Hold to speed up. One of this device's reserved keys, not the overlay's.", "How fast the game runs while the key is held.", "Your RetroAchievements account and progress in the running game.", "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password.", "Forget this account on this card.", "Track RetroAchievements in DS and DSi games. Takes effect when the game starts."};
+static const char *const help_2[] = {"Allow the overlay to open during games.", "Press these together to open the overlay.", "Hold to speed up. One of this device's reserved keys, not the overlay's.", "How fast the game runs while the key is held.", "Your RetroAchievements account and progress in the running game. One sign-in covers DS, DSi and classic console games.", "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password.", "Forget this account on this card.", "Track RetroAchievements in DS, DSi and classic console games. Takes effect when the game starts.", "For classic console games: no loading saved states, cheats, rewind or slow motion while you play. Turning it on restarts the game. Off by default.", "Settings for NES, SNES, Game Boy, GBA, Genesis, PlayStation and other older consoles."};
 static const char *const help_3[] = {"Look for a newer EternalOS on the current channel.", "Stable gets tested releases. Beta gets new features sooner and may have bugs.", "Download while charging. You are always asked before one is applied.", "What changed in the latest version. Choose Check for updates first.", "Go back to the version before the last update. Games and saves are kept."};
 static const char *const help_4[] = {"Gather the system and emulator logs into one file. No game data, saves or system files.", "Shows where the latest report file is."};
 static const char *const help_5[] = {"Listens only on the USB cable's network. On by default.", "Also listens on the Wi-Fi address. Off by default.", "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default.", "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk.", "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs.", "Other EternalOS devices on this Wi-Fi that are hosting.", "Where to connect: ssh root@<address>.", "Reveal this device's SSH password.", "Make a new random password. The old one stops working.", "Manage this device from a browser on the same Wi-Fi."};
 static const char *const help_6[] = {"The installed EternalOS release.", "Name, language and the other settings of this system are in its own Settings.", "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only.", "Open-source software and its licences.", "Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept.", "Copy all your saves into a new backup.", "Put a backup's saves back. Enter its number from the list. Your current saves are kept in a backup first.", "Write all your saves to one file, transfer/saves-export.zip on the card, to copy to a computer.", "Load saves from transfer/saves-import.zip on the card. Your current saves are kept in a backup first.", "Choose whether crashes and install errors are sent to the developers, and look at the ones waiting."};
 static const char *const help_7[] = {"When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose.", "", "", "What the next report says. Names, paths and addresses are already removed.", "", "", "", ""};
 static const char *const help_8[] = {"Manage this device from a browser on the same Wi-Fi: open the address shown here and enter the password. The connection is not encrypted, so use it only on a network you trust; the password is what protects it. Off by default.", "Open this in a browser on the same Wi-Fi.", "Use this one if the name above does not open.", "Shown once after the first time you turn this on. Choose New password to get another.", "Make a new random password. The old one stops working and open sessions end."};
-const char *const *const sb_help[] = {help_0, help_1, help_2, help_3, help_4, help_5, help_6, help_7, help_8};
+static const char *const help_9[] = {"Fit keeps the console's shape with black bars. Fill stretches the picture to the whole screen.", "Scale the picture by whole numbers so pixels stay square. Works with Fit. Not with Fill.", "Soften the picture when it is scaled up. Off keeps hard pixels.", "A faint pixel grid like the original Game Boy and Game Boy Advance screens. Other consoles are not changed.", "Keep your place when you leave a game and pick it up again next time. Off starts every game fresh.", "How many games each older console has on the card.", "Consoles whose games need a BIOS file you have not added yet. Add it with EternalOS Connect."};
+const char *const *const sb_help[] = {help_0, help_1, help_2, help_3, help_4, help_5, help_6, help_7, help_8, help_9};

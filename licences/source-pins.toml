@@ -71,3 +71,43 @@ paths = ["image/packages.txt", "image/build-system.sh"]
 component = "debian-base"
 kind = "repo"
 paths = ["image/packages.txt", "image/build-system.sh", "licences/runtime-packages.txt"]
+
+[[source]]
+component = "retroarch"
+kind = "git"
+pinfile = "retroarch/PIN"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/fceumm.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/gambatte.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/mgba.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/pce_fast.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/bsnes_mercury.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/clownmdemu.pin"
+
+[[source]]
+component = "retroarch"
+kind = "repo"
+paths = ["retroarch"]

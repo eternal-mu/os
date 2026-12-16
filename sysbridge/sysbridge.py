@@ -35,7 +35,7 @@ import report  # noqa: E402
 import overlay  # noqa: E402
 import motion as motion_mod  # noqa: E402
 import firstboot as firstboot_mod  # noqa: E402
-from schema import MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
+from schema import MODES, GAME_MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
 import hbmenu as hbmenu_mod  # noqa: E402
 import update_bridge  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -430,7 +430,9 @@ class Bridge:
             if cmd == "settings.schema":
                 return self.schema()
             if cmd == "overlay.rows":  # the quick overlay's rows, built from the schema (sysbridge/overlay.py)
-                return {"rows": overlay.rows(self.schema()), "reserved_keys": self.reserved_keys()}
+                hc = req.get("system") == "retro" and self.store.get("ra.classic.hardcore") is True and self.store.get("ra.enabled") is not False \
+                    and self.ra.status().get("state") == "signed_in"   # classic games only: hardcore needs the shared RA sign-in
+                return {"rows": overlay.rows(self.schema(), hardcore=hc), "reserved_keys": self.reserved_keys()}
             if cmd.startswith("crashes.") or cmd == "logs.bundle":
                 return self.crashes_cmd(cmd, req)
             if cmd.startswith("report.") and cmd not in ("report.collect", "report.last"):
@@ -460,22 +462,31 @@ class Bridge:
                 return self._games().list(req.get("systems"), req.get("offset", 0), req.get("limit", 8), bool(req.get("icons")))
             if cmd == "games.icon":  # {game: id}: one game's icon scaled to the DS banner size ("" when it has none)
                 return {"icon": self._games().icon(req.get("game"))}
+            if cmd == "classic.status":  # older consoles: {found, bios, consoles[]} for the Classic consoles page
+                return self._games().classic_summary()
+            if cmd == "classic.bios":  # {consoles: [{system, games, files, present, ...}], missing[]}: which consoles with games on the card still need their BIOS file (Connect asks for them)
+                return self._games().classic_bios()
             if cmd == "mode.switch":  # {mode, origin?, game?}: the session stops the running emulator, writes the next config and starts the new one
-                if req.get("mode") not in MODES:
+                if req.get("mode") not in MODES and req.get("mode") not in GAME_MODES:
                     raise ValueError("bad_value")
+                if req.get("mode") in GAME_MODES and req.get("game") in (None, ""):
+                    raise ValueError("bad_value")        # older consoles only run a game: there is no retro home
                 extra = {}
                 if req.get("origin") not in (None, ""):  # the home the game was launched from (3ds, dsimenu, dscart, dsicart): `mode.return` goes back to it
                     if not isinstance(req["origin"], str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", req["origin"]):
                         raise ValueError("bad_value")
                     extra["origin"] = req["origin"]
-                if self.fb is not None and not any(h["enabled"] for h in self.fb.homes()["homes"] if h["id"] == req["mode"]):
+                if self.fb is not None and req["mode"] in MODES and not any(h["enabled"] for h in self.fb.homes()["homes"] if h["id"] == req["mode"]):
                     raise WifiError("home_off")  # a home without its files is never started (and never becomes the stored last system)
                 played = None
                 if req.get("game") not in (None, ""):  # a game id from the index: boot that file (checked against what this mode can run), no raw paths
                     extra["game"] = self._games().launch_path(req["game"], req["mode"])
                     played = req["game"]
+                    if req["mode"] in GAME_MODES and not self._games().bios_ok(req["game"]):   # the tile stays; the launch says what is missing
+                        raise WifiError("bios_missing", "This console needs its BIOS file. Add it with EternalOS Connect.")
                 if played is not None: self._games().mark_played(played)
-                self.store.set("session.mode", req["mode"])
+                if req["mode"] in MODES:          # a game-only mode is never the system that starts at power-on
+                    self.store.set("session.mode", req["mode"])
                 self.mode_runner(req["mode"], **extra)
                 return {}
             if cmd == "mode.return":  # HOME / the applet's Close: back to the home the running game was launched from (eternalos-mode return)

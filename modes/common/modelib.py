@@ -46,19 +46,27 @@ def to_toml(flat):
     return "\n".join(out).lstrip("\n")
 
 
-def game_id_of(root, game):
-    """The games-index id (docs/games.md) of `game`, a file under <root>/games/, read from <root>/state/games.json; "" when unknown (no game,
-    outside games/, not indexed, a bad index or an id that is not a safe folder name). The overlay then keeps the emulator's own state folder."""
+def game_entry_of(root, game):
+    """(id, system) of `game`, a file under <root>/games/, from <root>/state/games.json (docs/games.md); ("", "") when unknown (no game, outside games/,
+    not indexed, a bad index or an id that is not a safe folder name). The overlay then keeps the emulator's own state folder."""
     try:
-        if not game: return ""
+        if not game: return "", ""
         rel = os.path.relpath(os.path.realpath(game), os.path.realpath(f"{root}/games"))
-        if rel.startswith(".."): return ""
+        if rel.startswith(".."): return "", ""
         with open(f"{root}/state/games.json") as f: games = json.load(f)["games"]
         for k, e in games.items():
             if isinstance(e, dict) and re.fullmatch(r"[0-9A-Za-z_-]{1,64}", k) and (e.get("path") == rel or rel in (e.get("dupes") or [])):
-                return k
+                return k, str(e.get("system") or "")
     except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
-    return ""
+    return "", ""
+
+
+def game_id_of(root, game): return game_entry_of(root, game)[0]
+
+
+def boot_mode(mode, modes, default):
+    """A session start never begins in a game-only mode (retro needs a game): the first choice is `default` then."""
+    return default if (modes["modes"].get(mode) or {}).get("game_only") else mode
 
 
 def files_dir(storage): return f"{storage}/eternalos/system"
@@ -374,6 +382,8 @@ def return_plan(origin, mode, modes, applets_dir=None, exists=os.path.exists):
     overlay row's text (None = keep the system's own default); native = the emulator's own shortcut already does it (the DS firmware relaunch,
     the DSi power button), so no switch is needed. An unknown, absent or invalid origin plans today's behaviour: this system's own menu."""
     o = (modes.get("origins") or {}).get(origin) if valid_origin(origin) else None
+    if (modes["modes"].get(mode) or {}).get("game_only") and not isinstance(o, dict):   # a game-only mode has no menu of its own: HOME goes to the default home
+        return {"origin": None, "mode": modes["default"], "game": None, "label": None, "native": False}
     if not isinstance(o, dict):   # also the "_note" key
         # no origin: this system's own home. DS mode's home is the Games cart when installed (cart_path), else the firmware menu
         cart = cart_path(modes, mode, applets_dir)
@@ -391,7 +401,7 @@ def return_plan(origin, mode, modes, applets_dir=None, exists=os.path.exists):
 
 def agent_handles_home(mode, modes, plan):
     """DS: the keeper relaunches the menu (or leaves) on the HOME key. DSi: melonDS's power button does it, unless HOME leaves the DSi Menu."""
-    return modes["modes"][mode].get("home") == "relaunch" or not plan["native"]
+    return modes["modes"][mode].get("home") == "relaunch" or modes["modes"][mode].get("game_only") or not plan["native"]
 
 
 def next_switch(mode, game, origin, persisted, cur_mode, modes, boot=False, applets_dir=None, exists=os.path.exists):
@@ -400,7 +410,7 @@ def next_switch(mode, game, origin, persisted, cur_mode, modes, boot=False, appl
     running (crash, supervisor restart, reboot), so it boots the origin's home instead of a blank DS mode. A plain switch clears a stale origin;
     the settings applet keeps it so its Close goes home."""
     if origin is not None and not valid_origin(origin): raise SwitchError(f"bad origin {origin!r}")
-    leaving = mode == "return" or (boot and persisted and modes["modes"].get(mode, {}).get("emulator") == "melonds")
+    leaving = mode == "return" or (boot and persisted and modes["modes"].get(mode, {}).get("emulator") in ("melonds", "retroarch"))
     if leaving:
         p = return_plan(persisted, cur_mode if mode == "return" else mode, modes, applets_dir, exists)
         return p["mode"], p["game"], None
@@ -449,6 +459,7 @@ def validate(mode, modes, game=None, missing=None):
     """Everything that can refuse a switch before anything is stopped (the transition starts only after this passes)."""
     if mode not in modes["modes"]: raise SwitchError(f"unknown mode {mode!r} (have {', '.join(modes['modes'])})")
     m = modes["modes"][mode]
+    if m.get("game_only") and not game: raise SwitchError(f"{m.get('label', mode)} only runs a game: pick one from its tile")
     check_game(mode, modes, game)
     miss = (missing or (lambda mo: []))(mode)
     if miss: raise SwitchError(f"{m.get('label', mode)} is off: it needs your own files first ({', '.join(miss)}). Add them from EternalOS Connect.")
@@ -457,7 +468,7 @@ def validate(mode, modes, game=None, missing=None):
 def switch(mode, modes, ctl, game=None, missing=None):
     validate(mode, modes, game, missing)
     m = modes["modes"][mode]
-    if m["emulator"] != "melonds": ctl.agent(False)
+    if m["emulator"] == "azahar": ctl.agent(False)
     run = ctl.current_running()
     if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")
     getattr(ctl, "onboard_sync", lambda: None)()
@@ -467,6 +478,7 @@ def switch(mode, modes, ctl, game=None, missing=None):
         if mode == "dsi": getattr(ctl, "music_sync", lambda: None)()  # melonDS is stopped: the only moment the DSi SD folder may change
         if m.get("twilight") and game is None: game = getattr(ctl, "boot_game", lambda m: None)(mode)   # TWiLight's own BOOT.NDS from its SD folder
         ctl.write_config(mode, game)
+    elif m["emulator"] == "retroarch": ctl.write_config(mode, game)
     ctl.start(mode, game)
     ctl.set_mode(mode)
-    if m["emulator"] == "melonds": ctl.agent(True)
+    if m["emulator"] in ("melonds", "retroarch"): ctl.agent(True)
