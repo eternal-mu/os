@@ -133,6 +133,22 @@ class RealPins(unittest.TestCase):
         for i, c in rec["cores"].items():
             self.assertEqual((c["repo"], c["commit"]), (real[i]["repo"], real[i]["commit"]), i)
 
+    def test_every_pin_is_in_the_source_bundle_and_submodules_are_fetched(self):
+        # tools/source-release.py bundles a git pin as a tarball; a pin that builds submodules needs `submodules = true` or the bundle lacks their source
+        try:
+            import tomllib
+        except ImportError:                                                        # pragma: no cover
+            self.skipTest("no tomllib")
+        entries = {e["pinfile"]: e for e in tomllib.load(open(os.path.join(ROOT, "licences", "source-pins.toml"), "rb"))["source"] if e.get("pinfile")}
+        for p in self.pins():
+            rel = os.path.relpath(p, ROOT)
+            self.assertIn(rel, entries, rel + " is not in licences/source-pins.toml")
+            wants = bool(re.search(r"(?m)^submodules=1$", open(p).read()))
+            self.assertEqual(bool(entries[rel].get("submodules")), wants, rel)
+        for rel in entries:
+            if rel.startswith(("retroarch/cores/", "mupen64plus/")):
+                self.assertTrue(os.path.isfile(os.path.join(ROOT, rel)), rel + " is listed but missing")
+
     def test_modes_json_cores_are_files_the_pins_build(self):
         modes = json.load(open(os.path.join(ROOT, "modes", "modes.json")))
         outs = set()
