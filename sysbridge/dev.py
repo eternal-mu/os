@@ -26,12 +26,27 @@ def iface_addr(iface, runner=None):
     """First IPv4 address of `iface`, or None when the interface or address is missing."""
     if not iface:
         return None
+    if runner is None:
+        return _ioctl_addr(iface)   # no fork: the loops below ask every few seconds, and `ip` costs ~8 ms of CPU each on the RG DS
     try:
-        out = (runner or _out)(["ip", "-4", "-o", "addr", "show", "dev", iface])
+        out = runner(["ip", "-4", "-o", "addr", "show", "dev", iface])
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"\binet (\d+\.\d+\.\d+\.\d+)", out or "")
     return m.group(1) if m else None
+
+
+def _ioctl_addr(iface):
+    """SIOCGIFADDR: the primary IPv4 address, None when the interface or its address is missing."""
+    import fcntl
+    import socket
+    import struct
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            r = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", iface.encode()[:15]))
+        return socket.inet_ntoa(r[20:24])
+    except (OSError, ValueError):
+        return None
 
 
 def _out(argv):

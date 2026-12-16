@@ -69,6 +69,9 @@ class Bridge:
     """Dispatches commands. wifi.scan answers from a cache refreshed in the background (a live nmcli rescan takes seconds
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
+    SCAN_IDLE_S = 120.0     # the background rescan while nobody reads wifi.scan: each one keeps the SDIO radio busy for seconds (docs/performance.md)
+    SCAN_ACTIVE_FOR = 60.0  # after a wifi.scan read the cache is refreshed every `scan_every` seconds for this long
+
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, connect=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
                  mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, themes=None, games=None,
@@ -81,6 +84,7 @@ class Bridge:
         self.localplay = localplay  # localplay.LocalPlay (built from the store and Wi-Fi below when not given; docs/local-play.md)
         self.ra = ra or RaAccount()  # ra.py: the 3DS applet's RetroAchievements rows (the DS applets' go to melonDS)
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
+        self.now, self._scan_read_at, self._scan_wake = time.monotonic, None, threading.Event()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
         self.release = release or {}
@@ -320,13 +324,19 @@ class Bridge:
             return {"sent": rp.flush()}
         raise ValueError("unknown_cmd")
 
+    def scan_delay(self, every):
+        """Seconds to the next background rescan: `every` while a reader asked lately, else the long idle period."""
+        at = self._scan_read_at
+        return every if at is not None and self.now() - at < self.SCAN_ACTIVE_FOR else self.SCAN_IDLE_S
+
     def _scan_loop(self, every):
         while True:
             try:
                 self.rescan()
             except Exception:
                 pass
-            time.sleep(every)
+            self._scan_wake.wait(self.scan_delay(every))
+            self._scan_wake.clear()
 
     def rescan(self):
         nets = self.wifi.scan(rescan=True)
@@ -561,6 +571,10 @@ class Bridge:
                 self.clock.set(int(req["epoch"]))
                 return {}
             if cmd == "wifi.scan":
+                idle = self.scan_delay(1.0) >= self.SCAN_IDLE_S
+                self._scan_read_at = self.now()
+                if idle:
+                    self._scan_wake.set()   # an idle loop rescans now (the answer below is the cache as it is); a busy one is not hurried
                 if req.get("fresh"):
                     return {"networks": self.rescan()}
                 with self.lock:

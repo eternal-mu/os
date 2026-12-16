@@ -39,6 +39,7 @@ class EvdevJack:
 
     def __init__(self, name=None, path=None, sysfs="/sys/class/input", dev="/dev/input", now=time.monotonic):
         self.name, self.path, self.sysfs, self.dev, self.now = name, path, sysfs, dev, now
+        self._fd = None   # kept open between polls: opening an evdev node cost ~6 ms of CPU a poll on the RG DS
         self._path, self._miss_at = None, None   # the node found by name (kept: a scan reads every input node's name file), and when a scan last found nothing
 
     def _find(self):
@@ -60,23 +61,31 @@ class EvdevJack:
         self._miss_at = self.now()
         return None
 
+    def _close(self):
+        if self._fd is not None:
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
+            self._fd = None
+
     def read(self):
-        p = self._find()
-        if not p:
-            return None
-        try:
-            fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK)
-        except OSError:
-            self._path = None   # the node went away (or the number changed): look it up again
-            return None
+        if self._fd is None:
+            p = self._find()
+            if not p:
+                return None
+            try:
+                self._fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError:
+                self._path = None   # the node went away (or the number changed): look it up again
+                return None
         try:
             buf = bytearray(8)
-            fcntl.ioctl(fd, _eviocgsw(len(buf)), buf)
+            fcntl.ioctl(self._fd, _eviocgsw(len(buf)), buf)
             return bool(buf[SW_HEADPHONE_INSERT // 8] >> (SW_HEADPHONE_INSERT % 8) & 1)
         except OSError:
+            self._close()   # a dead descriptor (the node was unplugged) is reopened by the next poll
             return None
-        finally:
-            os.close(fd)
 
 
 class Audio:
