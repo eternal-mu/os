@@ -31,7 +31,7 @@ class Clock:
 
 class Rig:
     """A device: real Bridge + FileService on temp roots, a credential for PW, a temp web root."""
-    def __init__(self, max_chunk=65536, **ctxkw):
+    def __init__(self, max_chunk=65536, transport="wifi", manage=None, **ctxkw):
         self.tmp = tempfile.TemporaryDirectory()
         t = self.tmp.name
         for d in ("games", "saves", "web", "web/sub"):
@@ -42,7 +42,7 @@ class Rig:
         open(os.path.join(t, "secret.txt"), "w").write("outside the web root")
         os.symlink(os.path.join(t, "secret.txt"), os.path.join(t, "web", "link.txt"))
         roots = {"games": {"path": t + "/games"}, "saves": {"path": t + "/saves"}, "ro": {"path": t + "/ro", "readonly": True}}
-        self.bridge = Bridge(FileService(roots), INFO, max_chunk, transport="wifi")
+        self.bridge = Bridge(FileService(roots), INFO, max_chunk, transport=transport, manage_fn=manage)
         self.cred = C.make_credential(PW)
         self.clock = Clock()
         self.auth = C.Auth(lambda: self.cred, clock=self.clock)
@@ -375,6 +375,99 @@ class Framing(unittest.TestCase):
                 if e[0] == "close":
                     break
             self.assertTrue(any(e[0] == "ping" for e in ev), ev)
+        finally:
+            r.close()
+
+
+class ManageUrls(unittest.TestCase):
+    """HELLO (after its 32 fixed bytes) and INFO carry `manage_urls`: where the device serves Connect. The WebUSB page offers "Open EternalOS Connect"."""
+    URLS = ["http://eternalos.local:8731/", "http://169.254.170.2:8731/"]
+
+    def test_wifi_hello_and_info_report_them(self):
+        r = Rig(manage=lambda: self.URLS)
+        try:
+            c = r.client(login=False)
+            self.assertEqual(c.hello()["manage_urls"], self.URLS)
+            c.login(PW)
+            self.assertEqual(c.call(CMD["INFO"], {})["manage_urls"], self.URLS)
+        finally:
+            r.close()
+
+    def test_the_webusb_bridge_reports_them_too_and_old_clients_still_parse_hello(self):
+        from usbbridge.wire import decode, encode
+        b = Bridge(FileService({}), INFO, 1000, manage_fn=lambda: self.URLS)
+        _, _, p = decode(b.process(encode(CMD["HELLO"], 1)))
+        self.assertEqual(struct.unpack_from("<IIQQII", p), (2, 1000, 0, 0xFFFFFFFFFFFFFFFF, 2, 2))   # the first 32 bytes are as before
+        self.assertEqual(json.loads(p[32:]), {"manage_urls": self.URLS})
+        _, _, p = decode(b.process(encode(CMD["INFO"], 2)))
+        self.assertEqual(json.loads(p)["manage_urls"], self.URLS)
+
+    def test_nothing_is_added_when_there_is_nothing_to_say(self):
+        from usbbridge.wire import decode, encode
+        for fn in (None, lambda: []):
+            b = Bridge(FileService({}), INFO, 1000, manage_fn=fn)
+            _, _, p = decode(b.process(encode(CMD["HELLO"], 1)))
+            self.assertEqual(len(p), 32)
+            _, _, p = decode(b.process(encode(CMD["INFO"], 2)))
+            self.assertEqual(json.loads(p)["manage_urls"], [])
+
+    def test_a_failing_manage_fn_never_breaks_hello(self):
+        from usbbridge.wire import decode, encode
+        def boom():
+            raise OSError("no")
+        b = Bridge(FileService({}), INFO, 1000, manage_fn=boom)
+        _, _, p = decode(b.process(encode(CMD["HELLO"], 1)))
+        self.assertEqual(len(p), 32)
+
+
+class UsbLink(unittest.TestCase):
+    """A session that came in over the USB network (trust_fn says the peer is on that link) skips the password; Wi-Fi never does."""
+    def test_trusted_peer_needs_no_password(self):
+        r = Rig(transport="usbnet", trust_fn=lambda ip: True)
+        try:
+            c = r.client(login=False)
+            h = c.hello()
+            self.assertTrue(h["caps"] & CAP_WIFI)
+            self.assertEqual(c.call(CMD["AUTH_BEGIN"], {}), {"authenticated": True, "link": "usb"})
+            self.assertEqual(c.call(CMD["INFO"], {})["transport"], "usbnet")
+            self.assertEqual(c.call(CMD["LIST"], {"root": "games"})["entries"], [])
+            c.call(CMD["AUTH"], {"nonce": "00", "proof": "00"})        # a page that logs in anyway is fine
+        finally:
+            r.close()
+
+    def test_trust_is_decided_per_peer_address(self):
+        seen = []
+        r = Rig(transport="usbnet", trust_fn=lambda ip: seen.append(ip) or ip == "10.9.9.9")
+        try:
+            c = r.client(login=False)                                   # the socketpair peer is ("", 0): not on the USB link
+            with self.assertRaises(BridgeError) as e:
+                c.call(CMD["LIST"], {"root": "games"})
+            self.assertEqual(e.exception.code, ERR["AUTH_REQUIRED"])
+            self.assertEqual(seen, [""])
+        finally:
+            r.close()
+
+    def test_no_trust_function_means_no_trust_and_wifi_needs_the_password(self):
+        for kw in ({}, {"transport": "usbnet"}):
+            r = Rig(**kw)
+            try:
+                c = r.client(login=False)
+                with self.assertRaises(BridgeError) as e:
+                    c.call(CMD["INFO"], {})
+                self.assertEqual(e.exception.code, ERR["AUTH_REQUIRED"])
+            finally:
+                r.close()
+
+    def test_a_trusted_login_takes_over_like_any_other(self):
+        r = Rig(transport="usbnet", trust_fn=lambda ip: True)
+        try:
+            a = r.client(login=False)
+            a.call(CMD["INFO"], {})
+            b = r.client(login=False)
+            b.call(CMD["INFO"], {})
+            with self.assertRaises(BridgeError) as e:
+                a.call(CMD["INFO"], {})
+            self.assertEqual(e.exception.code, ERR["AUTH_REQUIRED"])
         finally:
             r.close()
 

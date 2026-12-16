@@ -42,13 +42,13 @@ class State:
         return self.addr
 
 
-def make_listener(state, port):
+def make_listener(state, port, **kw):
     tmp = tempfile.mkdtemp()
     os.makedirs(tmp + "/web")
     open(tmp + "/web/index.html", "w").write("hi")
     bridge = Bridge(FileService({}), lambda: {}, transport="wifi")
     ctx = wifi.Context(bridge, C.Auth(lambda: C.make_credential("abcd2345")), threading.Lock(), tmp + "/web")
-    return wifi.Listener(ctx, lambda: state.enabled, state.addr_fn, port=port)
+    return wifi.Listener(ctx, lambda: state.enabled, state.addr_fn, port=port, **kw)
 
 
 class Binding(unittest.TestCase):
@@ -108,6 +108,55 @@ class Binding(unittest.TestCase):
         s.close()
 
 
+class UsbListener(unittest.TestCase):
+    """The USB-network listener: bound to the usb0 address and to the usb0 device, so only that link can reach it."""
+    def setUp(self):
+        self.st, self.port = State(), free_port()
+
+    def test_binds_to_the_device_and_reports_it(self):
+        bound = []
+        ls = make_listener(self.st, self.port, device="lo", bind_device=lambda sock, dev: bound.append(dev))
+        try:
+            ls.reconcile()
+            self.assertEqual(bound, ["lo"])
+            self.assertTrue(ls.device_bound)
+            self.assertTrue(can_connect("127.0.0.1", self.port))
+        finally:
+            ls.close()
+
+    def test_a_device_bind_that_fails_is_not_trusted_but_still_serves(self):
+        def deny(sock, dev):
+            raise PermissionError("no")
+        ls = make_listener(self.st, self.port, device="lo", bind_device=deny)
+        try:
+            ls.reconcile()
+            self.assertFalse(ls.device_bound)                           # the caller must then require the password
+            self.assertTrue(can_connect("127.0.0.1", self.port))
+        finally:
+            ls.close()
+
+    def test_real_so_bindtodevice_on_loopback(self):
+        ls = make_listener(self.st, self.port, device="lo")
+        try:
+            ls.reconcile()
+            if not ls.device_bound:
+                self.skipTest("SO_BINDTODEVICE not permitted here")
+            self.assertTrue(can_connect("127.0.0.1", self.port))
+        finally:
+            ls.close()
+
+    def test_peer_must_be_in_the_link_network(self):
+        net = wifi.link_trust(lambda: type("L", (), {"device_bound": True})(), lambda: __import__("ipaddress").ip_network("169.254.0.0/16"))
+        self.assertTrue(net("169.254.170.1"))
+        self.assertFalse(net("192.168.1.9"))
+        self.assertFalse(net(""))
+        self.assertFalse(net("not an ip"))
+        unbound = wifi.link_trust(lambda: type("L", (), {"device_bound": False})(), lambda: __import__("ipaddress").ip_network("169.254.0.0/16"))
+        self.assertFalse(unbound("169.254.170.1"))                      # no device binding, no trust
+        nonet = wifi.link_trust(lambda: type("L", (), {"device_bound": True})(), lambda: None)
+        self.assertFalse(nonet("169.254.170.1"))
+
+
 class Main(unittest.TestCase):
     def test_refuses_to_start_with_the_setting_off(self):
         d = tempfile.mkdtemp()
@@ -121,6 +170,42 @@ class Main(unittest.TestCase):
         d = tempfile.mkdtemp()
         open(d + "/device.json", "w").write("{}")
         self.assertEqual(wifi.main(["--profile", d + "/device.json", "--state-dir", d, "--port", str(free_port()), "--webroot", d]), 3)
+
+    def test_the_usb_listener_alone_keeps_the_server_running_and_trusts_the_link(self):
+        """A real process: Wi-Fi setting off, usb on, the 'usb0' stand-in is loopback. No password is made or needed."""
+        import subprocess
+        probe = socket.socket()
+        try:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b"lo")
+        except OSError:
+            self.skipTest("SO_BINDTODEVICE not permitted here")
+        finally:
+            probe.close()
+        d = tempfile.mkdtemp()
+        port = free_port()
+        json.dump({"enabled": False, "usb": True, "usb_iface": "lo", "port": port, "name": "eternalos", "own_mdns": False}, open(d + "/connect.json", "w"))
+        json.dump({"dev": {"usb": {"iface": "lo"}}, "wifi": {"interface": "lo"}}, open(d + "/device.json", "w"))
+        os.makedirs(d + "/web")
+        open(d + "/web/index.html", "w").write("usb page")
+        p = subprocess.Popen([sys.executable, wifi.__file__, "--profile", d + "/device.json", "--state-dir", d, "--webroot", d + "/web", "--ota", d + "/none.json"],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            for _ in range(50):
+                if can_connect("127.0.0.1", port):
+                    break
+                import time
+                time.sleep(0.1)
+            self.assertTrue(can_connect("127.0.0.1", port), "server did not come up")
+            c = WifiClient.connect("127.0.0.1", port)
+            self.assertEqual(c.hello()["manage_urls"], ["http://eternalos.local:%d/" % port, "http://127.0.0.1:%d/" % port])
+            self.assertEqual(c.call(0x20, {})["authenticated"], True)
+            self.assertEqual(c.call(0x10, {})["transport"], "usbnet")
+        finally:
+            p.terminate()
+            p.wait(5)
+            for f in os.listdir(d):
+                if os.path.isfile(os.path.join(d, f)):
+                    os.unlink(os.path.join(d, f))
 
     def test_the_wifi_interface_comes_from_the_profile_and_never_the_usb_one(self):
         self.assertEqual(C.wifi_iface({}), "wlan0")

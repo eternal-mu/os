@@ -40,7 +40,10 @@ class Sys:
         return [c[1:] for c in self.calls if c[0] == "systemctl"]
 
 
-def make(enabled=False, addr="192.168.1.23", profile=None, avahi=False):
+def make(enabled=False, addr="192.168.1.23", profile=None, avahi=False, usb=False):
+    """usb=False keeps the USB-network listener out of the way of the Wi-Fi tests; the UsbLink tests turn it on."""
+    profile = json.loads(json.dumps(profile or {}))
+    profile.setdefault("connect", {}).setdefault("usb", usb)
     d = tempfile.mkdtemp()
     sysf = Sys()
     st = Store(d + "/settings.json")
@@ -227,6 +230,73 @@ class Status(unittest.TestCase):
         blob = json.dumps(cw.status())
         for secret in (pw, state(d)["key"], state(d)["salt"]):
             self.assertNotIn(secret, blob)
+
+
+class UsbLink(unittest.TestCase):
+    """The same server also listens on the USB network (usb0), on by default, and tells the WebUSB page where to open Connect."""
+    def test_on_by_default_so_the_unit_runs_with_the_wifi_setting_off(self):
+        cw, st, s, d, _ = make(usb=True)
+        cw.reconcile()
+        self.assertFalse(cw.enabled())
+        self.assertIn(["start", "eternalos-connect.service"], s.units())
+        self.assertTrue(os.path.exists(d + "/run/enabled"))
+        stt = state(d)
+        self.assertEqual((stt["enabled"], stt["usb"], stt["usb_iface"]), (False, True, "usb0"))
+        self.assertNotIn("key", stt)                                  # no password is needed or made for the USB link
+
+    def test_profile_can_turn_the_usb_listener_off(self):
+        cw, _, s, d, _ = make(usb=False)
+        cw.reconcile()
+        self.assertEqual(s.units(), [["stop", "eternalos-connect.service"]])
+        self.assertFalse(state(d)["usb"])
+
+    def test_wifi_off_with_usb_on_keeps_the_unit_but_marks_wifi_off(self):
+        cw, st, s, d, _ = make(usb=True, enabled=True)
+        s.calls.clear()
+        st.set("connect.wifi", False)
+        cw.reconcile()
+        self.assertNotIn(["stop", "eternalos-connect.service"], s.units())   # still wanted for usb0
+        self.assertIn(["restart", "eternalos-connect.service"], s.units())   # restarted so the Wi-Fi sessions and listener go
+        self.assertFalse(state(d)["enabled"])
+
+    def test_status_names_the_usb_address(self):
+        cw, *_ = make(usb=True)
+        cw.reconcile()
+        s = cw.status()
+        self.assertEqual((s["usb"], s["usb_address"], s["usb_url"]), (True, "169.254.170.2", "http://169.254.170.2:8731"))
+
+    def test_manage_urls_per_link(self):
+        addrs = {"wlan0": "192.168.1.23", "usb0": "169.254.170.2"}
+        st = {"enabled": True, "usb": True, "port": 8731, "name": "eternalos", "usb_iface": "usb0", "iface": "wlan0"}
+        self.assertEqual(C.manage_urls(st, "usb", addrs.get), ["http://eternalos.local:8731/", "http://169.254.170.2:8731/"])
+        self.assertEqual(C.manage_urls(st, "wifi", addrs.get), ["http://eternalos.local:8731/", "http://192.168.1.23:8731/"])
+
+    def test_manage_urls_are_empty_where_nothing_is_served(self):
+        addrs = {"wlan0": "192.168.1.23", "usb0": None}
+        st = {"enabled": False, "usb": True, "port": 8731, "name": "eternalos", "usb_iface": "usb0", "iface": "wlan0"}
+        self.assertEqual(C.manage_urls(st, "wifi", addrs.get), [])                     # setting off
+        self.assertEqual(C.manage_urls(st, "usb", addrs.get), [])                      # cable not plugged / no address yet
+        self.assertEqual(C.manage_urls({}, "usb", addrs.get), [])
+        self.assertEqual(C.manage_urls(dict(st, usb=False), "usb", {"usb0": "1.2.3.4"}.get), [])
+
+    def test_manage_fn_reads_the_state_file_live(self):
+        cw, st, s, d, addrs = make(usb=True)
+        cw.reconcile()
+        fn = C.manage_fn(d + "/connect", "usb", lambda i: addrs.get(i))
+        self.assertEqual(fn(), ["http://eternalos.local:8731/", "http://169.254.170.2:8731/"])
+        addrs["usb0"] = None
+        self.assertEqual(fn(), [])
+        self.assertEqual(C.manage_fn(d + "/nowhere", "usb", lambda i: "1.2.3.4")(), [])
+
+    def test_the_usb_network_is_found_from_the_profile(self):
+        self.assertEqual(C.usb_iface({}), "usb0")
+        self.assertEqual(C.usb_iface({"dev": {"usb": {"iface": "usb1"}}}), "usb1")
+
+    def test_iface_network_parses_ip_output(self):
+        out = "5: usb0    inet 169.254.170.2/16 brd 169.254.255.255 scope link usb0\n"
+        self.assertEqual(str(C.iface_network("usb0", lambda argv: out)), "169.254.0.0/16")
+        self.assertIsNone(C.iface_network("usb0", lambda argv: ""))
+        self.assertIsNone(C.iface_network("", lambda argv: out))
 
 
 class Wire(unittest.TestCase):
