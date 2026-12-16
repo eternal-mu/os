@@ -1,0 +1,10 @@
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
+upstream=ppsspp
+repo=https://github.com/hrydgard/ppsspp
+commit=30ac244e064748164c2ea4a135a597761aa1ab63
+licence=GPL-2.0-or-later
+submodules=1
+build=make
+dir=libretro
+args="platform=unix"
+out=ppsspp_libretro.so

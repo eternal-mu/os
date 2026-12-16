@@ -1,6 +1,7 @@
-# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). Bump: change repo/commit only, rebuild, rerun tests/classic-vm.sh.
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
+upstream=mgba
 repo=https://github.com/libretro/mgba
-commit=0756cfb071bf1031b60777cfa02efa360a015c32
+commit=7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6
 licence=MPL-2.0
 submodules=0
 build=cmake

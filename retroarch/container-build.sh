@@ -36,7 +36,7 @@ for p in /ctx/pins/*.pin; do
   n=$(basename "$p" .pin)
   case ",${CORES:-}," in *",$n,"*) ;; *) continue;; esac
   echo "== core $n"
-  . "$p"   # repo commit licence submodules build dir args out
+  unset install target; . "$p"   # repo commit licence submodules build dir args out [install: the installed file name when it differs from the built one]
   cd "/src/$n/$dir"; git clean -fdxq
   if [ "$build" = make ]; then
     eval make -j"$J" $args CC="'$CC'" CXX="'$CXX'" > /out/log/$n.log 2>&1 || { echo "core $n FAILED"; tail -25 /out/log/$n.log; exit 1; }
@@ -44,10 +44,10 @@ for p in /ctx/pins/*.pin; do
   else
     mkdir -p /tmp/b-$n; cd /tmp/b-$n
     eval cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=/tmp/toolchain.cmake $args "/src/$n/$dir" > /out/log/$n.log 2>&1 || { echo "core $n FAILED (cmake)"; tail -25 /out/log/$n.log; exit 1; }
-    ninja -j"$J" >> /out/log/$n.log 2>&1 || { echo "core $n FAILED"; tail -25 /out/log/$n.log; exit 1; }
+    ninja -j"$J" ${target:-} >> /out/log/$n.log 2>&1 || { echo "core $n FAILED"; tail -25 /out/log/$n.log; exit 1; }
     f=$(realpath "$(find . -name "$(basename "$out")" | head -1)")
   fi
-  $STRIP -s -o "/out/cores/$(basename "$f")" "$f"
+  $STRIP -s -o "/out/cores/${install:-$(basename "$f")}" "$f"
 done
 
 # every binary must be aarch64; the NEEDED libraries map to the Debian packages the image has to install (checked by image/build-system.sh)
