@@ -26,6 +26,7 @@ from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
 from ra import Ra as RaAccount  # noqa: E402
 import extras  # noqa: E402
+import localplay as localplay_mod  # noqa: E402
 import crashes  # noqa: E402
 import crashwatch  # noqa: E402
 import report  # noqa: E402
@@ -65,11 +66,12 @@ class Bridge:
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
                  mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, games=None,
-                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None):
+                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None, localplay=None):
         self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
         self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
         self.licences_dir = licences_dir
+        self.localplay = localplay  # localplay.LocalPlay (built from the store and Wi-Fi below when not given; docs/local-play.md)
         self.ra = ra or RaAccount()  # ra.py: the 3DS applet's RetroAchievements rows (the DS applets' go to melonDS)
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
@@ -89,6 +91,8 @@ class Bridge:
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self.adb = adb or Adb(self.store, self.profile)  # no state_dir: in-memory, no configfs or systemd (docs/dev.md, adb)
+        if self.localplay is None:
+            self.localplay = localplay_mod.LocalPlay.for_bridge(self.store, self.wifi)   # no emulator hookup yet: host/join answer not_wired
         self.sleeper = sleeper  # sleep.Sleeper or None: without it power.sleep is a plain suspend (docs/sleep.md)
         self.saves = saves  # saves.SavesApi or None (docs/saves.md)
         self.update = update_bridge.build(ota, self.battery, self.power, saves=saves)  # update.* glue (docs/system-update.md)
@@ -329,6 +333,25 @@ class Bridge:
             crashes.note_failure("saves", cmd.split(".", 1)[-1], e.code)  # only damaged / write failures; a missing backup or a busy engine is an answer
             raise WifiError(e.code)
 
+    def _localplay(self, cmd, req):
+        """Local wireless between EternalOS devices (docs/local-play.md). Refusals are results ({"ok": false, "error": code}), not protocol errors."""
+        lp = self.localplay
+        lp.tick()
+        if cmd == "localplay.status":
+            return lp.status()
+        if cmd == "localplay.nearby":
+            return {"nearby": lp.nearby()}
+        if cmd == "localplay.host":
+            return lp.host()
+        if cmd == "localplay.join":
+            hid = req.get("id")
+            if not isinstance(hid, str) or not hid:
+                raise ValueError("bad_request")
+            return lp.join(hid)
+        if cmd == "localplay.leave":
+            return lp.leave()
+        raise ValueError("unknown_cmd")
+
     def handle(self, req):
         cmd, w = req.get("cmd"), self.wifi
         try:
@@ -339,6 +362,8 @@ class Bridge:
                         "settings": sorted(KEYS), "ota": self.ota is not None, "firstboot": self.fb is not None}
             if cmd.startswith("ra."):
                 return self.ra.dispatch(cmd, req)
+            if cmd.startswith("localplay."):
+                return self._localplay(cmd, req)
             if cmd.startswith("ota."):
                 return ota_hook.dispatch(self.ota, cmd, req)
             if cmd.startswith("firstboot."):
@@ -601,6 +626,7 @@ def main():
     if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back
         health = firstboot_mod.BootHealth(["/run/eternalos/home-frame", "/run/eternalos/firstboot-frame"], lambda: ota_hook.dispatch(bridge.ota, "ota.mark_good", {}), timeout=a.health_timeout)
         threading.Thread(target=firstboot_mod.run_health, args=(health,), daemon=True).start()
+    localplay_mod.Service(bridge.localplay).start()  # beacons and listens only while the "Local wireless" setting is on (docs/local-play.md)
     make_server(a.socket, bridge).serve_forever()
 
 

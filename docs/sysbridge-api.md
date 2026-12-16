@@ -19,6 +19,10 @@ Clients call `hello` first and check `api`.
 | `sleep.deep_now` | | diagnostic: save a state and power off without suspending; `{powering_off}` |
 | `app.poll` / `app.ack` | `session,title_id,boot_file` / `seq,ok,title_id?,boot_file?,state?,error?,dirty?` | emulator side of hybrid sleep: poll returns `{want:{op:save\|load,seq,slot,...}}` when sysbridge needs something; ack answers it |
 | `settings.schema` | | `keys` (`key,type,min?,max?,default,label,page,quick,choices?,help?`), `pages` (the settings app's page model), `actions` (quick-overlay commands), `choice_labels`. Same source as the store (`sysbridge/schema.py`) |
+| `localplay.status` | | local wireless (docs/local-play.md): `state` (off/idle/hosting/joining/active), `text` (one line for the Settings row), `nearby` (`id,name,sys,emu,port,slots,free,addr`), `ended?` (`disabled`/`wifi_lost`) |
+| `localplay.nearby` | | `nearby` only (empty while the `localplay.enabled` setting is off) |
+| `localplay.host` / `localplay.leave` | | `{ok,state}`; refusals are results, not protocol errors: `{ok:false,error}` with `disabled`, `wifi_off`, `unsupported_system`, `busy`, `start_failed`, `not_wired` (no emulator hookup yet) |
+| `localplay.join` | `id` (a nearby host's id) | `{ok,state}` or `{ok:false,error}` (`not_found`, `different_system`, `full`, plus the host refusals); `bad_request` without `id` |
 | `overlay.rows` | | `rows` (the quick overlay's rows in order, built from the schema's `quick` flags and actions: `sysbridge/overlay.py`), `reserved_keys` |
 | `profile.reserved_keys` | | `keys`: `["default", <the profile's reserved keys>]` (choices for `overlay.hotkey`) |
 | `report.collect` | | `path`, `bytes`, `files`: a tar.gz of the sysbridge/kiosk journals, Azahar log, melonDS log (`/storage/eternalos/log/melonds.log`), settings, profile, version. Never NAND, keys or games |
