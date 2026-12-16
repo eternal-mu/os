@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EternalOS — DS Settings applet mockup</title>
+<link rel="stylesheet" href="../eternalos-shared/applet.css">
+<link rel="stylesheet" href="../ds-shared/dsx.css">
+</head>
+<body>
+<div class="bar">
+  <span>EternalOS · DS Settings applet mockup (256x192 each screen)</span>
+  <button id="zoom">1x</button>
+  <button id="theme">Light</button>
+  <span>Tap the lower screen (stylus) · Enter = A · Backspace = B · arrows = D-pad</span>
+</div>
+<div class="device ds">
+  <div class="wrap-top"><div class="scr" id="top"></div></div>
+  <div class="wrap-bot"><div class="scr" id="bot"></div></div>
+</div>
+<script src="../eternalos-shared/applet.js"></script>
+<script>const MODE = "ds";</script>
+<script src="../ds-shared/dsx.js"></script>
+</body>
+</html>

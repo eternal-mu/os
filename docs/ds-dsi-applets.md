@@ -1,0 +1,102 @@
+# DS and DSi settings applets: placement, pages, build plan
+
+Checklist row 6 of `docs/release-rgds.md`. Kyle 2026-12-15: DS and DSi modes ship in the RG DS beta "with their own settings
+applets". The 3DS applet (`docs/settings-app.md`, `mockups/settings`) is the reference; this doc is the DS/DSi twin. Background on
+melonDS hooks, transport and slices: `docs/ds-dsi-integration.md` (sections 4, 5, 8).
+
+Mockups: `mockups/ds-settings/`, `mockups/dsi-settings/` (one page each, 256x192 per screen, Dark/Light), shared engine
+`mockups/ds-shared/dsx.js` + `dsx.css` on top of the `mockups/eternalos-shared` tokens and icons. Click-through:
+`cd mockups && npm i && node ds-shared/test.mjs [--shots]` (56 checks, both modes; `--shots` rewrites `*/shots/*.png`).
+
+## 1. Where each applet lives
+
+Both are the same `.nds` binary family built from `settings-app/shared/` (C99) with BlocksDS; only the entry point differs.
+
+### DS mode: a virtual cartridge, booted by our launcher
+A DS has no menu that launches homebrew: the firmware boot menu only offers the cartridge, the GBA slot and its own settings.
+**Decision:** the applet is a DS `.nds` our launcher boots as a cartridge. "Settings" in the EternalOS launcher (and the
+overlay's Settings row) starts melonDS with the applet as the cart and `Emu.DirectBoot=true`, so it opens straight away like
+the 3DS applet does from HOME. Closing it (B on the home page, "Close") exits to the EternalOS launcher.
+- Why: it is the only native entry a DS has (software comes from the cart slot); no firmware is touched; the DS firmware
+  never verifies a cart signature, so an unsigned cart is fine (melonDS encrypts the secure area for non-direct boot).
+- Fallback / option: with `Emu.DirectBoot=false` the user's own firmware menu shows the applet as the cart tile with our
+  banner and name, and the user taps it. Same binary; we only pick the flag. Kept as an option, not the default, because it
+  adds the firmware's boot screen to every open.
+
+### DSi mode: a title in the user's NAND (to be proven), else the same direct boot
+**Decision:** try the DSi Menu icon first, ship with direct boot if the spike fails.
+- Plan A (spike D3): import the applet as a DSiWare-style title into the user's NAND image only, via melonDS'
+  `NANDMount::ImportTitle` (`src/DSi_NAND.cpp:1122`), never editing a Nintendo file. Reading melonDS (`068ef39`):
+  `CreateTicket` (`DSi_NAND.cpp:917-945`) writes a ticket with a dummy signature ("make it look like we tried"), and nothing in
+  `DSi.cpp` bypasses the launcher's own checks. The DSi Menu is Nintendo's code running on the emulated CPU, and on hardware it
+  checks each title's signed header before launching it. So the honest expectation is: **the title is listed, but launching it
+  is refused** (or it is not listed). Unconfirmed until one run with Kyle's NAND (`/mnt/build/eternalos/private/`, VM only).
+- Plan B (expected): same as DS mode, the launcher and the overlay boot the applet with `Emu.ConsoleType=1`,
+  `Emu.DirectBoot=true` as a DSi-mode `.nds` (16 MB, `sd:/`). Close returns to the DSi Menu by relaunching melonDS on the NAND.
+- Not done either way: patching the DSi Menu, or installing a launcher replacement in the NAND (both modify Nintendo files).
+- Ruled out: the DSi Menu's cart tile (a DS-mode homebrew cart in a DSi needs a whitelist/signature pass the DSi applies to
+  carts; same blocker as Plan A).
+
+## 2. Pages (both modes; Settings never repeats what the system's own Settings has)
+
+| Page | Rows | sysbridge (existing unless **new**) |
+|---|---|---|
+| Display | Upper Screen, Lower Screen (Original/Fill/Integer of 256x192), 3D Resolution (Auto/1x-4x), Filter (Nearest/Smooth), Appearance (Dark/Light) | `screen.top.mode`, `screen.bottom.mode`, `gfx.resolution`, **`gfx.filter`**, `ui.appearance` |
+| Audio | Sound Quality (None/Linear/Cosine/Cubic), Microphone (Device mic/Blow/Off) | **`audio.interp`**, `audio.mic` widened from bool to **`device|blow|off`** (or a new **`audio.mic.input`** to keep `audio.mic` bool) |
+| Controls | Overlay on/off, Overlay Hotkey, Fast Forward Key, Fast Forward Speed | `overlay.enabled`, `overlay.hotkey`, **`ff.key`**, **`ff.speed`** (also needed by the 3DS mockup's game options), `profile.reserved_keys` |
+| Updates | Check, Channel, Automatic Updates, What's New, Roll Back | `ota.status/check/apply/rollback/channel/auto` |
+| Switch System | Switch to each other system (DS: 3DS, DSi; DSi: 3DS, DS), confirm "Save your game first" | **`mode.current`**, **`mode.switch {id}`** (session stops melonDS gracefully, writes the next config, relaunches; `ds-dsi-integration.md` 5) |
+| Report a Problem | Collect Logs, Where Is My Report? | `report.collect` (melonDS log + `melonDS.toml` added, row 16 of the integration map) |
+| Developer | SSH over USB / Wi-Fi, USB Debugging (adb), Addresses, Show Password, New Password | `dev.*` |
+| About | EternalOS Version, System (DS/DSi), System Files (yours / built-in), Licences | `about.get` (+ **`files`** field: which BIOS/firmware/NAND set is in use, roles only), `about.licences` (+ melonDS, BlocksDS) |
+
+Left out on purpose: nickname, birthday, colour, language, touch calibration, alarm, Wi-Fi connections, parental controls (the
+DS firmware settings and DSi System Settings own them; the guest-state writer syncs the shared fields at switch, integration map
+2.1/2.2). Volume and brightness stay in the quick overlay as on 3DS (DSi has its own brightness: see open question 2).
+"Overlay" and "Internal Resolution" from the 3DS home are folded into Controls and Display to fit eight tiles on a 256x192 screen.
+
+New keys and commands are additive (no `api` bump), and go through `sysbridge/schema.py` so `pages_gen.c` picks them up.
+The 3DS applet hides Switch System until modes land; then the same page appears there too.
+
+## 3. Look and feel per mode
+
+- **DS:** stylus-first. Home: 2x4 grid of large buttons on the lower screen; upper screen shows the hero, then the focused
+  item's description. Lists: big pills, five visible, ▲/▼ stylus arrows for longer lists. One bar at the bottom: Back, or
+  Cancel | OK on choices. D-pad and A/B work too.
+- **DSi:** DSi Menu feel. Home: a horizontal strip of rounded icons with the focused one centred and larger, its name below, a
+  scroll bar under it; tap a side icon to scroll it to the centre, tap the centre to open; D-pad/L/R scroll. Lists: flat rows
+  with a right-hand scroll bar. Bottom bar Close | Open on home.
+- Both: Dark/Light from `ui.appearance` (one key across all three systems), Lucide-based icon set from
+  `eternalos-shared`, mark on the hero. Status line shows the system name.
+
+## 4. Build targets
+
+| | DS | DSi |
+|---|---|---|
+| Toolchain | BlocksDS (libnds), pinned release, Docker image like `settings-app/3ds/Dockerfile` | same |
+| Output | `eternalos-settings-ds.nds`, DS-mode header, banner icon (our mark) + name | `eternalos-settings-dsi.nds`, DSi-mode header (TWL, 16 MB, `sd:/`); for Plan A also a `.tmd` + title ID in the homebrew range |
+| Shared | `settings-app/shared/*` unchanged | same |
+| Platform layer | `settings-app/nds/source/main.c` (screens, touch, keys, keyboard for prompts), `transport_melonds.c` (mailbox) | same sources, `#ifdef` only where TWL differs |
+| Host side | melonDS patch: mailbox reader at VBlank -> sysbridge socket on a worker thread (`ds-dsi-integration.md` 4.4 A) | same |
+| Installed | read-only in the image (`/usr/share/eternalos/applets/`) | same, plus NAND import if Plan A wins |
+
+## 5. Open questions for Kyle
+
+1. DSi Menu icon: OK to spend one spike run with your NAND (VM, copy of the image) to confirm the title is refused? If
+   refused, the DSi applet opens from the launcher and the overlay only.
+2. DSi brightness: the DSi has its own brightness setting; the overlay also has one. Keep ours only (hide the guest one is not
+   possible), or drop ours in DSi mode?
+3. Fast forward key/speed are new store keys; they also cover the 3DS mockup's game options. OK to add them for all modes?
+
+## 6. Build spec (ready to dispatch, after D1/D2 and the D4 mailbox patch exist)
+
+> **eternalos-ds-dsi-applet-build** ( high, feature branch on `epic/ds-dsi`, ~3-4 runs). Read `docs/ds-dsi-applets.md` and
+> `docs/settings-app.md` "Layers". Build `settings-app/nds/` with BlocksDS (pinned, Docker) producing the DS and DSi `.nds`
+> from `settings-app/shared/` unchanged plus `main.c` and `transport_melonds.c` (mailbox, 4.4 A). Implement the look in
+> `mockups/ds-settings` / `mockups/dsi-settings` (both themes, all pages in section 2; layout numbers from `mockups/ds-shared/dsx.js`).
+> Add the new keys/commands in section 2 to `sysbridge/schema.py` + `sysbridge` with tests, regenerate `pages_gen.c`.
+> Wire "Settings" in the DS/DSi launcher and the overlay row to boot the applet (`Emu.DirectBoot=true`). Host unit test of the
+> mailbox codec; VM check: each page round-trips a value through sysbridge in both modes (melonDS headless, FreeBIOS, no
+> Nintendo files). No game names, no Nintendo files in the repo; user files only from the private dir. No device runs.
+> Separately, spike D3 (1 run, VM, Kyle's NAND copy): import the DSi applet as a title, record listed/launch result, update
+> section 1.
