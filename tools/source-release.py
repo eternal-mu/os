@@ -147,7 +147,8 @@ def fetch_git(s, cache, offline):
     if offline: raise SystemExit("source-release: %s is not in the cache and --offline is set" % s["name"])
     w = tempfile.mkdtemp(prefix="srcrel-", dir=cache)
     try:
-        git("init", "-q", w); git("fetch", "-q", "--depth", "1", s["url"], s["commit"], cwd=w); git("checkout", "-q", "FETCH_HEAD", cwd=w)
+        git("init", "-q", w); git("remote", "add", "origin", s["url"], cwd=w)   # relative submodule urls (../Name.git) resolve against it
+        git("fetch", "-q", "--depth", "1", s["url"], s["commit"], cwd=w); git("checkout", "-q", "FETCH_HEAD", cwd=w)
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=w, capture_output=True, text=True, check=True).stdout.strip()
         if head != s["commit"]: raise SystemExit("source-release: %s fetched %s, pinned %s" % (s["url"], head, s["commit"]))
         if s.get("submodules"): git("-c", "protocol.file.allow=never", "submodule", "update", "-q", "--init", "--recursive", "--depth", "1", cwd=w)

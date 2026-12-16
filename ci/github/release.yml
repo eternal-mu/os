@@ -171,7 +171,7 @@ jobs:
           else echo "::warning::TEST-ONLY non-strict source bundle (test tags only: their fixture build has no image to pin); every beta and stable tag builds with --strict"; fi
           mkdir -p "$RUNNER_TEMP/source-cache" "$RUNNER_TEMP/src" "$RUNNER_TEMP/source-out"
           if ! python3 -I tools/source-release.py build --version "$V" --out "$RUNNER_TEMP/src" --cache "$RUNNER_TEMP/source-cache" "${FLAGS[@]}" >"$RUNNER_TEMP/src.log" 2>&1; then
-            grep -E '^source-release:' "$RUNNER_TEMP/src.log" | tail -10; echo "source bundle failed"; exit 1
+            tail -n 8 "$RUNNER_TEMP/src.log" | cut -c1-200; echo "source bundle failed"; exit 1
           fi
           D="$RUNNER_TEMP/src/eternalos-source-$V"
           (cd "$D" && sha256sum -c --quiet sha256sums)     # the bundle verifies itself
