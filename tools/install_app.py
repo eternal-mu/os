@@ -8,13 +8,8 @@ import os, shutil, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import install_cias
 
-def main(argv):
-    media = 'sd'
-    if len(argv) == 3 and argv[2] in ('sd', 'nand'):
-        media = argv.pop()
-    if '--media' in argv:
-        i = argv.index('--media'); media = argv[i + 1]; del argv[i:i + 2]
-    user, cia = argv[:2]
+def install(user, cia, media='sd'):
+    """Install the CIA into the Azahar user dir; returns the title id. A previous copy of the same title is replaced."""
     z = '0' * 32
     tmp = tempfile.mkdtemp()
     try:
@@ -36,7 +31,16 @@ def main(argv):
             shutil.copy(os.path.join(tmp, 'dbs', 'ticket.db', f), os.path.join(tdb, f))
     finally:
         shutil.rmtree(tmp)
-    print(tid)
+    return tid
+
+def main(argv):
+    media = 'sd'
+    if len(argv) == 3 and argv[2] in ('sd', 'nand'):
+        media = argv.pop()
+    if '--media' in argv:
+        i = argv.index('--media'); media = argv[i + 1]; del argv[i:i + 2]
+    user, cia = argv[:2]
+    print(install(user, cia, media))
 
 if __name__ == '__main__':
     main(sys.argv[1:])

@@ -121,3 +121,54 @@ class CheckTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InstallTest(Base):
+    """First boot, from the system image: tools/install_applets.py copies our verified CIA into the data partition's Azahar tree."""
+    def setUp(self):
+        super().setUp()
+        import install_applets
+        self.mod = install_applets
+        self.src = os.path.join(self.tmp, "applets"); os.makedirs(self.src)
+        shutil.copy(self.cia_path, self.src); shutil.copy(self.mpath, os.path.join(self.src, "manifest.json"))
+        self.user = os.path.join(self.tmp, "azahar-emu")
+
+    def run_it(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return self.mod.install_all(self.src, self.user)
+
+    def title_dir(self):
+        z = "0" * 32
+        return os.path.join(self.user, "sdmc", "Nintendo 3DS", z, z, "title", "00040000", "00d5b100")
+
+    def test_installs_once_then_only_when_the_image_ships_a_different_build(self):
+        self.assertEqual(self.run_it(), {OURS: "installed"})
+        self.assertTrue(os.path.isfile(os.path.join(self.title_dir(), "content", "00000000.tmd")))
+        self.assertEqual(self.run_it(), {OURS: "current"})
+        # a newer build of the same app ships in the next system image (an OTA slot swap): the data partition keeps the old one until now
+        new = make_cia(OURS, payload=b"v2"); open(os.path.join(self.src, "eternalos-settings.cia"), "wb").write(new)
+        open(self.cia_path, "wb").write(new); applets.write_manifest(applets.build_manifest(self.cia_path, "def5678"), os.path.join(self.src, "manifest.json"))
+        self.assertEqual(self.run_it(), {OURS: "installed"})
+        self.assertEqual(self.run_it(), {OURS: "current"})
+
+    def test_installed_files_are_what_the_manifest_lists(self):
+        self.run_it()
+        self.assertEqual(self.check(self.tree_of_user()), [])
+
+    def tree_of_user(self):
+        out = {}
+        for root, _, fs in os.walk(self.user):
+            for f in fs:
+                out[os.path.relpath(os.path.join(root, f), self.tmp)] = open(os.path.join(root, f), "rb").read()
+        return {k: v for k, v in out.items() if "eternalos-applets" not in k}
+
+    def test_a_cia_that_does_not_match_the_manifest_is_never_installed(self):
+        open(os.path.join(self.src, "eternalos-settings.cia"), "wb").write(make_cia(OURS, payload=b"swapped"))
+        self.assertEqual(self.run_it(), {OURS: "refused: sha256 differs from the manifest"})
+        self.assertFalse(os.path.exists(self.title_dir()))
+
+    def test_a_title_outside_our_range_is_never_installed(self):
+        nin = make_cia(NINTENDO); open(os.path.join(self.src, "eternalos-settings.cia"), "wb").write(nin)
+        m = {"schema": 1, "titles": [{"title_id": NINTENDO, "file": "eternalos-settings.cia", "sha256": sha(nin), "commit": "x", "installed": {}}]}
+        applets.write_manifest(m, os.path.join(self.src, "manifest.json"))
+        r = self.run_it(); self.assertTrue(r[NINTENDO].startswith("refused")); self.assertFalse(os.path.exists(self.user))
