@@ -113,7 +113,7 @@ echo "== 1. up to date"
 open_system_update su-01-prompt
 accept_prompts; must_start 'up to date'; wait_for 20 '[ "$(phase)" = up_to_date ]'; sleep 3; tp su-02-uptodate
 check "1. up to date: sysbridge phase up_to_date, owner nim" '[ "$(phase)" = up_to_date ]'
-W=4 tp ok1 tap 640 740
+NOSHOT=1 W=4 tp ok1 tap 640 740
 
 # 2. error: no network (server stopped) ------------------------------------------------------------------------------------------------------
 echo "== 2. no network"
@@ -121,7 +121,7 @@ gx 'systemctl stop ota-vm-server' >/dev/null
 undone; open_system_update su-03-start; accept_prompts; must_start 'no network'; wait_for 30 '[ "$(phase)" = error ]'; sleep 3; tp su-04-error-network
 check "2. no network: error 052-0901 (network)" 'upd | grep -q "052-0901"'
 check "2. no network: phase error (the applet error dialog is in su-04)" '[ "$(phase)" = error ]'
-W=4 tp ok2 tap 640 740                                  # "The system will now be restarted": real reboot
+NOSHOT=1 W=4 tp ok2 tap 640 740                                  # "The system will now be restarted": real reboot
 wait_guest; check "2. guest rebooted after the error screen" 'gx "uptime -s" >/dev/null'
 fx slots
 
@@ -147,7 +147,7 @@ echo "== 5. complete, reboot, boot_ok"
 wait_for 80 '[ "$(phase)" = reboot_required ]'; sleep 5; tp su-09-complete
 check "5. update installed: sysbridge reboot_required" '[ "$(phase)" = reboot_required ]'
 check "5. install marked the staged slot (active=b, a still booted)" 'fx slots | grep -q "booted=a active=b"'
-W=4 tp ok4 tap 640 740                                    # "The system will now be restarted" -> NS RebootSystem -> power.reboot
+NOSHOT=1 W=4 tp ok4 tap 640 740                                    # "The system will now be restarted" -> NS RebootSystem -> power.reboot
 wait_guest
 check "5. reboot was a real one (new slot booted: b)" 'fx slots | grep -q "booted=b"'
 check "5. running the new version, unconfirmed until healthy" 'bridge "{\"id\":5,\"cmd\":\"ota.status\"}" | grep -q "\"version\": \"0.2.0\""'
@@ -156,14 +156,14 @@ check "5. boot_ok: the new slot is marked successful by the health step" 'fx slo
 check "5. ota.status: confirmed, can roll back to 0.1.0" 'bridge "{\"id\":6,\"cmd\":\"ota.status\"}" | grep -q "\"can_rollback\": true"'
 undone; open_system_update su-10-prompt; accept_prompts; must_start 'new version'; wait_for 20 '[ "$(phase)" = up_to_date ]'; sleep 3; tp su-11-uptodate-new
 check "5. up to date again on 0.2.0" '[ "$(phase)" = up_to_date ]'
-W=4 tp ok5 tap 640 740
+NOSHOT=1 W=4 tp ok5 tap 640 740
 
 # 6. rollback: a release whose slot never gets healthy ------------------------------------------------------------------------------------------
 echo "== 6. rollback"
 fx publish 0.3.0 30 --sys-mib 24 --broken --notes "Broken on purpose." >/dev/null; gx 'systemctl restart ota-vm-server' >/dev/null
 undone; open_system_update su-12-start; accept_prompts; must_start 'broken release'
 wait_for 80 '[ "$(phase)" = reboot_required ]'; sleep 4; tp su-13-complete-broken
-W=4 tp ok6 tap 640 740
+NOSHOT=1 W=4 tp ok6 tap 640 740
 wait_guest
 for i in $(seq 60); do timeout 30 python3 $T/gx.py -t 15 "python3 $F slots" 2>/dev/null | grep -q "booted=b.*a_bad=True" && break; sleep 10; done
 wait_guest
