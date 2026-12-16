@@ -209,11 +209,19 @@ class Fold:
         materials: 0 side, 1 face. uvs: per face, per corner gradient coordinates."""
         p, x, y = self.paths, np.array([1., 0, 0]), np.array([0., 1, 0])
         deck_top = self.lift(resample(p['deck']['face'].screen), np.zeros(3), x, y)
-        deck_bot = self.lift(resample(p['deck']['side'].screen), np.array([0, 0, -self.thick]), x, y)
         lid_front = self.lift(resample(p['lid']['face'].screen), self.hinge, x, self.up)
-        out = {'deck': self._slab(deck_top, deck_bot, p['deck']),
-               'lid': self._slab(lid_front, lid_front + self.extrude, p['lid'])}
+        out = {'deck': self._slab(deck_top, deck_top + self.back('deck'), p['deck']),
+               'lid': self._slab(lid_front, lid_front + self.back('lid'), p['lid'])}
         return out
+
+    def back(self, name):
+        """Model offset from a panel's face to its back: straight back along the face's
+        world normal, so each world panel is a right prism. The thickness is the drawn
+        one measured along that normal (the drawing's own sides are sheared)."""
+        W, _ = self.linear()
+        _, up, out = self.axes()
+        n, drawn = (up, np.array([0, 0, -self.thick])) if name == 'deck' else (out, self.extrude)
+        return np.linalg.solve(W, ((W @ drawn) @ n) * n)
 
     def _slab(self, cap, base, paths):
         n = len(cap)

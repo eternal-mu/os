@@ -25,11 +25,14 @@ class FoldModelTest(unittest.TestCase):
             n = len(verts) // 2
             drawn = geometry.resample(self.fold.paths[name]['face'].screen)
             self.assertLess(np.abs(self.fold.project(verts[:n]) - drawn).max(), 1e-6, name)
-        # The lid's back is the drawn side, offset exactly as in the SVG.
-        lid = self.meshes['lid'][0]
-        offset = self.fold.paths['lid']['side'].screen[0] - self.fold.paths['lid']['face'].screen[0]
-        self.assertLess(np.abs(self.fold.project(lid[len(lid)//2:]) - self.fold.project(lid[:len(lid)//2])
-                               - offset).max(), 1e-6)
+        # The drawn sides are sheared, so the backs are not traced from them: each panel
+        # keeps the drawing's thickness, measured straight back along its face normal.
+        _, up, out = self.fold.axes()
+        W, _ = self.fold.linear()
+        for name, n, drawn in (('deck', up, [0, 0, -self.fold.thick]), ('lid', out, self.fold.extrude)):
+            verts = self.meshes[name][0]
+            back = (W @ (verts[len(verts)//2:] - verts[:len(verts)//2]).T).T @ n
+            self.assertLess(np.abs(back - (W @ np.array(drawn)) @ n).max(), 1e-6, name)
 
     def test_two_panels_and_no_hinge(self):
         self.assertEqual(set(self.meshes), {'deck', 'lid'})
