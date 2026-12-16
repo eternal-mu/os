@@ -14,7 +14,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); export R=${R:?set R to a 
 PRIV=${PRIV:-/mnt/build/eternalos/private}; M=$R/mnt; IMGF=$R/out/eternalos.img; FAILED=0; mkdir -p $S $M
 AZ=/home/kiosk/.local/share/azahar-emu
 key() { python3 $T/qmp.py $R/qmp.sock key "$1" 150 >/dev/null; sleep "${2:-1.2}"; }
-snap() { TAPWAIT=1 tapseq "fb-$1" >/dev/null; }
+SC=x; snap() { TAPWAIT=1 tapseq "fb-$SC-$1" >/dev/null; }
 phase() { gx 'python3 /opt/eternalos/sysbridge/firstboot.py phase' | tail -1; }
 wait_for() { local i; for i in $(seq "${2:-60}"); do gx "$1" >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }   # wait_for '<guest test>' [tries]
 
@@ -74,9 +74,8 @@ walk_wizard() {
   key down 1; key ret 1; key x 2; snap files                                                    # pick a zone, next -> files step
   key down 0.5; key down 0.5; key down 0.5; key ret 3; snap after-continue                      # Continue
 }
-shots_sheet() { ( cd $S && convert fb-$1-*.png -resize 320x +append -resize 1800x /tmp/fb-$1-sheet.png 2>/dev/null ); }
 
-run_walk() {
+run_walk() { SC=walk
   prep walk || return; boot
   check "fresh boot shows the wizard (phase)" "[ \"\$(phase)\" = wizard ]"
   check "setup screen drew its first frame (boot-health marker)" "wait_for 'test -e /run/eternalos/firstboot-frame' 30"
@@ -90,7 +89,7 @@ run_walk() {
   check "HOME drew its first frame (marker)" "wait_for 'test -e /run/eternalos/home-frame' 90"
   echo "boot to HOME's first frame: $(up_s)s"; sleep 8; snap home; vm_down
 }
-run_install() { local sc=$1
+run_install() { local sc=$1; SC=$1
   prep $sc || return; boot
   check "[$sc] fresh boot shows the wizard" "[ \"\$(phase)\" = wizard ]"
   check "[$sc] files check sees the user's files in /storage/eternalos/system/3ds" "[ \"\$(bridge '{\"v\":1,\"cmd\":\"firstboot.files\"}' | jq_ 'd[\"result\"][\"ready\"]')\" = True ]"
@@ -100,11 +99,18 @@ run_install() { local sc=$1
   check "[$sc] install finished (HOME Menu data present)" "wait_for 'python3 /opt/eternalos/sysbridge/firstboot.py home-app | grep -q .app' 300"
   snap setup2; key ret 3; snap done
   check "[$sc] phase home after the done screen" "wait_for '[ \"\$(python3 /opt/eternalos/sysbridge/firstboot.py phase)\" = home ]' 20"
-  check "[$sc] installed files belong to the kiosk user" "[ \"\$(gx 'stat -c %U $AZ/nand $AZ/sysdata/aes_keys.txt | sort -u' | tr -d '\\n')\" = kiosk ]"
+  own=$(gx "find $AZ/nand $AZ/sysdata $AZ/sdmc -not -user kiosk | head -3")
+  check "[$sc] everything installed belongs to the kiosk user ${own:+(not: $own)}" "[ -z \"\$own\" ]"
   check "[$sc] HOME drew its first frame" "wait_for 'test -e /run/eternalos/home-frame' 120"
   sleep 10; snap home; sleep 5; snap home2; vm_down
 }
-run_missing() { local sc=$1
+run_dialogs() { local sc=bare; SC=dialogs   # lists HOME's first-run dialogs: only the user's sysdata + packages, then A on each (screenshots fb-dialogs-d*.png)
+  prep bare || return; boot; walk_wizard
+  wait_for 'python3 /opt/eternalos/sysbridge/firstboot.py home-app | grep -q .app' 300; key ret 3
+  wait_for 'test -e /run/eternalos/home-frame' 120 || echo "no HOME frame"
+  local i; for i in 1 2 3 4 5 6 7 8; do sleep 4; snap d$i; key a 2; done; vm_down
+}
+run_missing() { local sc=$1; SC=$1
   prep $sc || return; boot
   check "[$sc] phase is missing" "[ \"\$(phase)\" = missing ]"
   check "[$sc] the client drew its first frame" "wait_for 'test -e /run/eternalos/firstboot-frame' 30"
@@ -117,7 +123,7 @@ run_missing() { local sc=$1
 }
 
 case "${1:-all}" in
-  walk) run_walk;; install) run_install install;; bare) run_install bare;; missing) run_missing missing;; nostorage) run_missing nostorage;;
+  walk) run_walk;; install) run_install install;; bare) run_install bare;; missing) run_missing missing;; nostorage) run_missing nostorage;; dialogs) run_dialogs;;
   all) run_walk; run_install install; run_missing missing; run_missing nostorage;;
 esac
 echo "screenshots: $S/fb-*.png"

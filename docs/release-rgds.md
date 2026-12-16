@@ -11,7 +11,7 @@ Status: `todo` / `doing (<agent or branch>)` / `done (<sha>)`.
 | # | Item | Status |
 |---|---|---|
 | 1 | Standalone SD image: our own boot partition (U-Boot, kernel, DTB built from public source), no ROCKNIX files copied at build or run time; Mali driver redistribution terms confirmed | todo |
-| 2 | First-boot setup: language, Wi-Fi, time zone, then "add your system files" (Connect over USB or the card); a clear screen, never a crash or black screen, when files are missing | todo |
+| 2 | First-boot setup: language, Wi-Fi, time zone, then "add your system files" (Connect over USB or the card); a clear screen, never a crash or black screen, when files are missing | doing (branch eternalos-firstboot: wizard, install, missing and no-storage screens, boot health done and VM-checked; HOME's two Theme Shop dialogs not pre-answered, gamepad map unchecked on device; `docs/firstboot.md`) |
 | 3 | Device check on the RG DS: physical buttons, finger touch, power/volume keys, per-screen brightness, audio, Wi-Fi, battery level, charging, sleep incl. lid close (deep-sleep fallback if suspend fails) | todo |
 | 4 | Game speed survey on the RG DS (3DS, DS, DSi); auto internal resolution tuned; published "runs well" notes without game names in the repo | todo |
 | 5 | 3DS: settings applet, overlay, HOME suspend/resume/close cycle, bug reports from the applet, all landed and checked on the device | doing |

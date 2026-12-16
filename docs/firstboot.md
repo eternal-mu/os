@@ -64,7 +64,22 @@ DS and DSi files are only checked and shown (optional). The mode switch reads `s
 
 ## First-run dialogs (HOME and Azahar)
 
-DIALOGS_PLACEHOLDER
+Checked in the VM (`tests/firstboot.sh dialogs`: the user's `sysdata` and packages only, then A on whatever is showing). What HOME and Azahar
+show the first time, and how each is answered:
+
+| Dialog | Seen | Answered by |
+|---|---|---|
+| Azahar fatal error from the LLE system modules (`act` and four more) | only if those packages are installed | **avoided**: `tools/install_cias.py` skips the five LLE sysmodules (HLE services work), so it never appears |
+| System Setup wizard (name, birthday, Internet, parental controls) | not shown: Azahar writes a default config savegame | nothing to answer; the language comes from our wizard (patch 0005) |
+| HOME: "The Theme Shop has opened!" notice (button Next) | yes, first HOME start | **not pre-answered yet**: needs one tap on Next |
+| HOME: Theme Shop explainer (close button X, top right of the lower screen) | yes, right after the notice; A does not close it | **not pre-answered yet**: one tap on X |
+| HOME: "new software" notice and the gift-wrapped new-title icon | known from `NOTES.md` (shown once per newly installed title) | not seen in this pass (no new title was added) |
+
+The user's own `nand/` and `sdmc/` folders (extra system archives, DSP firmware) do **not** carry these answers: HOME writes them into its own
+savedata (`sysdata/<launcher>`, the HOME extdata on the NAND and the SD) as it is used. The shipped image for Kyle's own card has them baked
+in (`NOTES.md`). For everyone else the two Theme Shop dialogs appear once and are dismissed by touch; they are then stored in the user's data.
+Pre-answering them needs a scripted pass after the install (start HOME, detect the dialog by its colours, tap Next and X, wait for HOME to
+write, quit); not built. It must not press A blindly: on the HOME screen A opens the focused title.
 
 ## Boot health (OTA `mark_good`)
 
@@ -88,6 +103,9 @@ slot unmarked; the bootloader's retry counter then falls back to the previous sl
 and `need_mount` is off in the VM's `/etc/eternalos/firstboot.json` except in the `nostorage` scenario.
 
 ## Open
+
+- Patch 0005 (language hand-off) applies cleanly and its patched `cfg.cpp` compiles (`clang -fsyntax-only`); Azahar was not rebuilt with it, so the hand-off itself is not run yet.
+- The VM check of a failed boot rolling back is not scripted: the rollback rule is proved against the file-backed bootloader in the unit tests only.
 
 - The gamepad mapping (BTN_EAST = A, BTN_SOUTH = B, BTN_NORTH/WEST = X) is a default, not checked on the RG DS.
 - The system files folder follows the card layout above; Connect writes to the same folders.
