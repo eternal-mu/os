@@ -168,7 +168,10 @@ def prime(user, tid):
         open(os.path.join(ext, name), "wb").write(data)
     with open(os.path.join(ext, "user", "CacheD.dat"), "wb") as f:
         f.truncate(CACHEDAT_SIZE)
-    open(lp, "wb").write(bytes(nl))
+    tmp = lp + ".new"  # atomic: a power cut mid-write never leaves HOME a torn Launcher.dat
+    open(tmp, "wb").write(bytes(nl))
+    os.chmod(tmp, os.stat(lp).st_mode & 0o777)
+    os.replace(tmp, lp)
     for root, dirs, files in os.walk(ext):
         for n in dirs + files:
             _own(os.path.join(root, n), user)
