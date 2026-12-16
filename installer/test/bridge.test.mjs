@@ -1,0 +1,118 @@
+// The site's file-service client against the real device-side service (usbbridge/rig.py) over a pipe. Run: node --test bridge.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { BridgeClient, ProtocolError, ERR, MODE, CAP, encode, decode, crc32 } from '../site/lib/protocol.mjs';
+import { PipeTransport } from './rig.mjs';
+import { randomBytes } from './fixtures.mjs';
+
+const vectors = JSON.parse(fs.readFileSync(new URL('./wire-vectors.json', import.meta.url))).vectors;
+const hex = (u) => Buffer.from(u).toString('hex');
+
+async function rig(fn, { maxChunk = 1000, readonly = [] } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eternalos-bridge-'));
+  const names = ['games', 'saves', 'states', 'screenshots', 'reports'];
+  for (const n of names) fs.mkdirSync(path.join(dir, n));
+  fs.mkdirSync(path.join(dir, 'outside')); fs.writeFileSync(path.join(dir, 'outside/victim.bin'), 'keep');
+  const t = new PipeTransport(names.map((n) => `${n}=${path.join(dir, n)}${readonly.includes(n) ? ':ro' : ''}`), { maxChunk });
+  const c = new BridgeClient(t);
+  try { await c.hello(); await fn(c, dir, t); } finally { t.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+}
+const blob = (u8) => new Blob([u8]);
+const refused = async (p, code) => assert.rejects(p, (e) => e instanceof ProtocolError && e.code === code, `expected error ${code}`);
+const sink = () => { const parts = []; return { parts, write: (d, o) => parts.push([o, Uint8Array.from(d)]), bytes: () => Buffer.concat(parts.sort((a, b) => a[0] - b[0]).map((p) => p[1])) }; };
+
+test('wire vectors: the JS encoder makes the same bytes as the device side', () => {
+  for (const v of vectors) {
+    assert.equal(hex(encode(v.cmd, v.seq, Buffer.from(v.payload, 'hex'))), v.hex, v.name);
+    const d = decode(Buffer.from(v.hex, 'hex')); assert.equal(d.cmd, v.cmd); assert.equal(d.seq, v.seq);
+  }
+});
+
+test('hello: protocol 2, running OS, file service; info lists the roots', () => rig(async (c) => {
+  assert.equal(c.info.version, 2); assert.equal(c.info.mode, MODE.RUNNING); assert.equal(c.info.caps, CAP.FILES); assert.equal(c.maxChunk, 1000);
+  const i = await c.deviceInfo();
+  assert.deepEqual(i.roots.map((r) => r.name), ['games', 'saves', 'states', 'screenshots', 'reports']);
+  assert.equal(i.proto, 2); assert.equal(i.model, 'rig');
+}));
+
+test('install commands are refused by the running OS', () => rig(async (c) => {
+  await refused(c.begin([]), ERR.UNSUPPORTED);
+}));
+
+test('put then get: chunked, byte-exact, whole-file CRC checked, listed and stat-ed', () => rig(async (c, dir) => {
+  const data = randomBytes(7321, 3);
+  const r = await c.put('games', 'sub/dir/a.bin', blob(data));
+  assert.equal(r.resumedFrom, 0); assert.ok(c.stats.chunksSent >= 8, `chunks ${c.stats.chunksSent}`);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'games/sub/dir')), ['a.bin']);
+  const s = sink(); const total = await c.download('games', 'sub/dir/a.bin', s);
+  assert.equal(total, 7321); assert.equal(Buffer.compare(s.bytes(), Buffer.from(data)), 0); assert.ok(s.parts.length >= 8);
+  assert.deepEqual((await c.list('games', 'sub/dir')).map((e) => [e.name, e.type, e.size]), [['a.bin', 'file', 7321]]);
+  assert.equal((await c.stat('games', 'sub/dir/a.bin')).size, 7321);
+  assert.ok((await c.free('games')).free > 0);
+}));
+
+test('an interrupted put resumes from what the device holds', () => rig(async (c, dir, t) => {
+  const data = randomBytes(5000, 8);
+  await assert.rejects(c.put('saves', 'g.sav', blob(data), { stopAfterChunks: 2 }), /stopped/);
+  await t.disconnect();
+  assert.equal(fs.statSync(path.join(dir, 'saves/g.sav.part')).size, 2000);
+  assert.equal(fs.existsSync(path.join(dir, 'saves/g.sav')), false);
+  const r = await c.put('saves', 'g.sav', blob(data));
+  assert.equal(r.resumedFrom, 2000); assert.equal(Buffer.compare(fs.readFileSync(path.join(dir, 'saves/g.sav')), Buffer.from(data)), 0);
+}));
+
+test('put never replaces an existing file unless asked', () => rig(async (c, dir) => {
+  fs.writeFileSync(path.join(dir, 'games/x.bin'), 'original');
+  await refused(c.put('games', 'x.bin', blob(randomBytes(10, 1))), ERR.EXISTS);
+  assert.equal(fs.readFileSync(path.join(dir, 'games/x.bin'), 'utf8'), 'original');
+  await c.put('games', 'x.bin', blob(randomBytes(10, 1)), { overwrite: true });
+  assert.equal(fs.statSync(path.join(dir, 'games/x.bin')).size, 10);
+}));
+
+test('a corrupted chunk is retried; a wrong whole-file CRC is rejected and discarded', () => rig(async (c, dir, t) => {
+  const send = t.send.bind(t); let n = 0;
+  t.send = async (b) => { if (b[4] === 0x15 && ++n === 2) { b = Uint8Array.from(b); b[40] ^= 0xff; } return send(b); };
+  await c.put('games', 'r.bin', blob(randomBytes(3000, 2)));
+  assert.equal(c.stats.retries, 1);
+  await refused(c.put('games', 'bad.bin', blob(randomBytes(100, 2)), { crc: 0x12345678 }), ERR.VERIFY);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'games')).sort(), ['r.bin']);
+}));
+
+test('paths that leave the root are refused for every command, and nothing moves', () => rig(async (c, dir) => {
+  const bad = ['../outside/victim.bin', '/etc/passwd', 'a/../../outside/victim.bin', '', 'a//b', './a', 'a\\b'];
+  for (const p of bad) {
+    await refused(c.delete('games', p), ERR.BAD_PATH);
+    await refused(c.put('games', p, blob(new Uint8Array(3))), ERR.BAD_PATH);
+    await refused(c.readAt('games', p, 0), ERR.BAD_PATH);
+  }
+  await refused(c.list('games', '../outside'), ERR.BAD_PATH);
+  await refused(c.delete('nope', 'x'), ERR.BAD_ROOT);
+  fs.symlinkSync(path.join(dir, 'outside'), path.join(dir, 'games/escape'));
+  fs.symlinkSync(path.join(dir, 'outside/victim.bin'), path.join(dir, 'games/l.bin'));
+  await refused(c.delete('games', 'escape/victim.bin'), ERR.BAD_PATH);
+  await refused(c.delete('games', 'l.bin'), ERR.BAD_PATH);
+  await refused(c.readAt('games', 'l.bin', 0), ERR.BAD_PATH);
+  await refused(c.put('games', 'escape/new.bin', blob(new Uint8Array(3))), ERR.BAD_PATH);
+  assert.equal(fs.readFileSync(path.join(dir, 'outside/victim.bin'), 'utf8'), 'keep');
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'outside')), ['victim.bin']);
+}));
+
+test('delete removes one file; directories and read-only roots are refused', () => rig(async (c, dir) => {
+  fs.writeFileSync(path.join(dir, 'games/a.bin'), 'a'); fs.writeFileSync(path.join(dir, 'games/b.bin'), 'b'); fs.mkdirSync(path.join(dir, 'games/d'));
+  fs.writeFileSync(path.join(dir, 'reports/r.txt'), 'r');
+  await c.delete('games', 'a.bin');
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'games')).sort(), ['b.bin', 'd']);
+  await refused(c.delete('games', 'd'), ERR.IS_DIR);
+  await refused(c.delete('games', 'a.bin'), ERR.NOT_FOUND);
+  await refused(c.delete('reports', 'r.txt'), ERR.READONLY);
+  assert.ok(fs.existsSync(path.join(dir, 'reports/r.txt')));
+}, { readonly: ['reports'] }));
+
+test('list pages through a big directory', () => rig(async (c, dir) => {
+  for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(dir, 'screenshots', `s${String(i).padStart(3, '0')}.png`), 'x');
+  const l = await c.list('screenshots');
+  assert.equal(l.length, 300); assert.equal(l[299].name, 's299.png');
+}));

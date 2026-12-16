@@ -1,15 +1,22 @@
-// ds-os installer wire protocol, host side. Spec: installer/PROTOCOL.md. The loader (installer/loader/eternalos-loader.c)
-// is the other half. No browser or Node APIs here except Uint8Array/DataView/BigInt, so the page and the tests run the
+// EternalOS USB bridge wire protocol (v2), host side. Spec: installer/PROTOCOL.md. The installer loader
+// (installer/loader/eternalos-loader.c) and the running OS (usbbridge/) are the other half. No browser or Node APIs here except Uint8Array/DataView/BigInt, so the page and the tests run the
 // same module.
 
 export const MAGIC = 0x31495344; // "DSI1" little endian
 export const HEADER = 16;
-export const VERSION = 1;
-export const CMD = { HELLO: 1, BEGIN: 2, CHUNK: 3, END_ENTRY: 4, DONE: 5, ABORT: 6 };
+export const VERSION = 2;
+export const CMD = {
+  HELLO: 1, BEGIN: 2, CHUNK: 3, END_ENTRY: 4, DONE: 5, ABORT: 6,
+  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18,
+};
+export const MODE = { INSTALL: 1, RUNNING: 2 };
+export const CAP = { INSTALL: 1, FILES: 2 };
+export const ROOTS = ['games', 'saves', 'states', 'screenshots', 'reports'];
 export const REPLY_OK = 0x80; // reply cmd = request cmd | 0x80
 export const REPLY_ERR = 0xff;
 export const ERR = {
   BAD_MAGIC: 1, BAD_CRC: 2, BAD_STATE: 3, TOO_BIG: 4, IO: 5, BAD_PATH: 6, GAP: 7, VERIFY: 8, UNSUPPORTED: 9,
+  NOT_FOUND: 10, EXISTS: 11, IS_DIR: 12, BAD_ROOT: 13, READONLY: 14, NO_SPACE: 15, BAD_REQUEST: 16,
 };
 export const KIND = { RAW: 1, FILE: 2 };
 export const DONE_REBOOT = 1;
@@ -115,8 +122,10 @@ export class InstallerClient {
     const p = await this.request(CMD.HELLO);
     const v = new DataView(p.buffer, p.byteOffset, p.byteLength);
     const info = { version: v.getUint32(0, true), maxChunk: v.getUint32(4, true), targetBytes: v.getBigUint64(8, true), filesFreeBytes: v.getBigUint64(16, true) };
+    if (info.version === VERSION && p.length >= 32) { info.mode = v.getUint32(24, true); info.caps = v.getUint32(28, true); }
     if (info.version !== VERSION) throw new ProtocolError(ERR.UNSUPPORTED, info.version, `loader speaks protocol ${info.version}, page speaks ${VERSION}`);
     this.maxChunk = info.maxChunk; this.info = info;
+    if ('recvSize' in this.t) this.t.recvSize = info.maxChunk + 4096; // GET replies carry up to maxChunk bytes
     return info;
   }
 
@@ -185,5 +194,89 @@ export class InstallerClient {
     }
     await this.done({ reboot: opts.reboot });
     return { chunksSent: this.stats.chunksSent, retries: this.stats.retries, resumedBytes: state.reduce((a, s) => a + s.committed, 0), total };
+  }
+}
+
+const td = new TextDecoder();
+const jreq = (o) => te.encode(JSON.stringify(o));
+
+/**
+ * File service of the running OS: named roots (ROOTS), paths relative to a root ('/' separated, no '..'). The device does
+ * the enforcing; the client only speaks the protocol. Install-mode loaders answer these commands with UNSUPPORTED.
+ */
+export class BridgeClient extends InstallerClient {
+  async json(cmd, o) { return JSON.parse(td.decode(await this.request(cmd, jreq(o)))); }
+
+  /** { model, os_version, channel, proto, max_chunk, roots: [{name, readonly}] } */
+  async deviceInfo() { return JSON.parse(td.decode(await this.request(CMD.INFO))); }
+
+  /** All entries of a directory: [{name, type: 'file'|'dir', size, mtime}]. */
+  async list(root, path = '') {
+    const out = []; let offset = 0;
+    for (;;) {
+      const r = await this.json(CMD.LIST, { root, path, offset });
+      out.push(...r.entries);
+      if (r.next === null || r.next === undefined) return out;
+      offset = r.next;
+    }
+  }
+
+  stat(root, path) { return this.json(CMD.STAT, { root, path }); }
+  free(root) { return this.json(CMD.FREE, { root }); }
+  async delete(root, path) { await this.request(CMD.DELETE, jreq({ root, path })); }
+
+  /** Read one chunk: { size (whole file), data }. Empty data at or past the end. */
+  async readAt(root, path, offset, length = this.maxChunk) {
+    const p = await this.request(CMD.GET, jreq({ root, path, offset, length }));
+    return { size: Number(new DataView(p.buffer, p.byteOffset, p.byteLength).getBigUint64(0, true)), data: p.subarray(8) };
+  }
+
+  /**
+   * Download to sink.write(Uint8Array, offset) (a File System Access writable, an array, ...). opts.offset resumes;
+   * opts.onProgress({sent, total}). Returns the file size.
+   */
+  async download(root, path, sink, opts = {}) {
+    let off = opts.offset || 0, total = 0;
+    for (;;) {
+      const { size, data } = await this.readAt(root, path, off);
+      total = size;
+      if (data.length) { await sink.write(data, off); off += data.length; opts.onProgress?.({ sent: off, total }); }
+      if (off >= total || !data.length) return total;
+    }
+  }
+
+  /**
+   * Upload a Blob/File to root/path. The device writes `<path>.part` and renames it when the whole-file CRC matches;
+   * it never replaces an existing file unless opts.overwrite. Resumes from what a previous attempt left (opts.resume,
+   * default true). opts.onProgress({sent, total}); opts.stopAfterChunks stops abruptly (tests: a pulled cable).
+   */
+  async put(root, path, blob, opts = {}) {
+    const crc = opts.crc ?? await crcOfBlob(blob);
+    const p = await this.request(CMD.PUT_BEGIN, jreq({ root, path, size: blob.size, crc, overwrite: !!opts.overwrite, resume: opts.resume !== false }));
+    const v = new DataView(p.buffer, p.byteOffset, p.byteLength);
+    const handle = v.getUint32(0, true); let off = Number(v.getBigUint64(4, true)); const resumedFrom = off; let chunks = 0;
+    while (off < blob.size) {
+      const data = new Uint8Array(await blob.slice(off, Math.min(off + this.maxChunk, blob.size)).arrayBuffer());
+      const payload = new Uint8Array(12 + data.length); const pv = new DataView(payload.buffer);
+      pv.setUint32(0, handle, true); pv.setBigUint64(4, BigInt(off), true); payload.set(data, 12);
+      off = await this.retry(async () => {
+        const r = await this.request(CMD.PUT_CHUNK, payload);
+        this.stats.chunksSent++; this.stats.bytesSent += data.length;
+        return Number(new DataView(r.buffer, r.byteOffset, r.byteLength).getBigUint64(0, true));
+      }, { handle, offset: off });
+      opts.onProgress?.({ sent: off, total: blob.size });
+      if (opts.stopAfterChunks && ++chunks >= opts.stopAfterChunks) throw new ProtocolError(ERR.IO, 0, 'stopped (test)');
+    }
+    await this.request(CMD.PUT_END, (() => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, handle, true); return b; })());
+    return { size: blob.size, resumedFrom, crc };
+  }
+
+  async retry(fn, ctx) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await fn(); } catch (e) {
+        if (!(e instanceof ProtocolError) || e.code !== ERR.BAD_CRC || attempt >= this.retries) throw e;
+        this.stats.retries++; this.onEvent({ type: 'retry', ...ctx, attempt, error: e.message });
+      }
+    }
   }
 }

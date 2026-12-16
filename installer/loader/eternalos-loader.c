@@ -31,7 +31,7 @@
 
 #define MAGIC 0x31495344u
 #define HDR 16
-#define PROTO_VERSION 1
+#define PROTO_VERSION 2  // v2 adds the file service (running OS only) and mode/caps in HELLO; see installer/PROTOCOL.md
 #define ALIGN 512
 enum { C_HELLO = 1, C_BEGIN, C_CHUNK, C_END_ENTRY, C_DONE, C_ABORT };
 enum { E_MAGIC = 1, E_CRC, E_STATE, E_TOO_BIG, E_IO, E_PATH, E_GAP, E_VERIFY, E_UNSUPPORTED };
@@ -183,7 +183,8 @@ static int crc_range(int fd, uint64_t off, uint64_t len, uint32_t *out) {
 
 // ---------- command handlers ----------
 static void do_hello(uint16_t seq) {
-  uint8_t p[24]; put32(p, PROTO_VERSION); put32(p + 4, max_chunk); put64(p + 8, target_bytes); put64(p + 16, files_free());
+  uint8_t p[32]; put32(p, PROTO_VERSION); put32(p + 4, max_chunk); put64(p + 8, target_bytes); put64(p + 16, files_free());
+  put32(p + 24, 1 /* mode: installer loader */); put32(p + 28, 1 /* caps: install commands */);
   send_ok(C_HELLO, seq, p, sizeof p);
 }
 static void do_begin(uint16_t seq, const uint8_t *p, uint32_t len) {
