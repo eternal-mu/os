@@ -30,7 +30,8 @@ override would write a valid user block or TWLCFG hash back and skip the first-r
 ## When it happens
 
 1. `eternalos-mode --boot` calls `firstboot.seed_start` (as before). It now also records the onboarding home once, as soon as a home is enabled:
-   `firstboot.json` `onboard = {home, state: pending}` (`none` for the 3DS apps and TWiLight homes, which have no first-run).
+   `firstboot.json` `onboard = {home, state: pending}` (`none` for the 3DS apps and TWiLight homes, which have no first-run, and for a card whose state shows the old wizard
+   finished: an existing device keeps its settings, and VM test images that mark setup done boot straight to HOME as before).
 2. Before the home starts, its work copy is marked once (`firstboot.onboard_arm {home}`, state `armed`): eternalos-mode for DS and DSi
    (`modelib.switch`, after the work copies are made), `eternalos-azahar` for 3DS (after the install, not for the 3DS apps home). Other homes get `onboarding: false` and are not touched.
 3. Read-back (`firstboot.onboard_sync {home}`): eternalos-mode after every stop, `eternalos-azahar` before every Azahar start, and a sysbridge
