@@ -25,9 +25,8 @@ echo "== unit tests"; python3 -m unittest discover -s modes/tests 2>&1 | tail -3
 export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on -device virtio-blk-pci,drive=hd1"
 host/mac/run.sh --headless --keep --two-screens | tail -1
 trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
-gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-install.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/' | tail -1
-gx 'sed -i "s#\"binary\": \"[^\"]*\"#\"binary\": \"/opt/melonds/melonDS\"#" /opt/eternalos/modes/modes.json'
-DM='ETERNALOS_LIBS=/opt/melonds/libs eternalos-mode'
+gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-files.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/' | tail -1
+DM='runuser -u kiosk -- eternalos-mode'   # as the session user, like the session start and sysbridge's mode.switch
 # sysbridge settings the generator reads
 bridge '{"id":1,"cmd":"settings.set","key":"time.zone","value":"Asia/Tokyo"}' >/dev/null
 bridge '{"id":2,"cmd":"settings.set","key":"gfx.resolution","value":"2x"}' >/dev/null
@@ -35,8 +34,8 @@ echo "== 3DS baseline"; A=$(panel Virtual-1); check "3DS HOME on the top panel b
 check "status lists the three modes and no missing files" 'gx "eternalos-mode status" | grep -q "\"running\": \"azahar\"" && ! gx "eternalos-mode status" | grep -q "\"missing\": {\"3ds\": \[\], \"ds\": \[\"" '
 echo "== generated config"
 gx "$DM config ds --storage /storage" > $S/cfg-ds.txt; gx "$DM config dsi --storage /storage" > $S/cfg-dsi.txt
-check "DS config: console type 0, DS BIOS/firmware paths under /storage/eternalos/files/ds" 'grep -q "ConsoleType = 0" $S/cfg-ds.txt && grep -q "FirmwarePath = \"/storage/eternalos/files/ds/firmware.bin\"" $S/cfg-ds.txt && grep -q "BIOS9Path = \"/storage/eternalos/files/ds/bios9.bin\"" $S/cfg-ds.txt'
-check "DSi config: console type 1, NAND + DSi BIOS/firmware paths" 'grep -q "ConsoleType = 1" $S/cfg-dsi.txt && grep -q "NANDPath = \"/storage/eternalos/files/dsi/nand.bin\"" $S/cfg-dsi.txt && grep -q "BIOS7Path = \"/storage/eternalos/files/dsi/bios7i.bin\"" $S/cfg-dsi.txt'
+check "DS config: console type 0, DS BIOS/firmware paths under /storage/eternalos/system/ds" 'grep -q "ConsoleType = 0" $S/cfg-ds.txt && grep -q "FirmwarePath = \"/storage/eternalos/system/ds/firmware.bin\"" $S/cfg-ds.txt && grep -q "BIOS9Path = \"/storage/eternalos/system/ds/bios9.bin\"" $S/cfg-ds.txt'
+check "DSi config: console type 1, NAND + DSi BIOS/firmware paths" 'grep -q "ConsoleType = 1" $S/cfg-dsi.txt && grep -q "NANDPath = \"/storage/eternalos/system/dsi/nand.bin\"" $S/cfg-dsi.txt && grep -q "BIOS7Path = \"/storage/eternalos/system/dsi/bios7i.bin\"" $S/cfg-dsi.txt'
 check "config env carries the sysbridge zone (TZ Asia/Tokyo)" 'grep -q "\"TZ\": \"Asia/Tokyo\"" $S/cfg-ds.txt'
 check "render size follows gfx.resolution only on the OpenGL renderer (software stays 1x)" 'grep -q "ScaleFactor = 1" $S/cfg-ds.txt'
 
@@ -45,7 +44,7 @@ echo "DS firmware menu on both panels: ${D}s"; check "DS mode reaches the firmwa
 check "both melonDS windows are fullscreen (menu bars hidden by melonDS's own toggle)" '[ "$(gx /opt/eternalos/tests/swayfs.py | tail -1 | tr -d "\r")" = 2 ]'
 BOOT_DS=$D; shotpair ds
 check "melonDS runs as the session user with the process TZ from sysbridge" '[ "$(mel_env TZ)" = "TZ=Asia/Tokyo" ]'
-check "the generated config sits in the mode dir and names the DS files" 'gx "grep -c eternalos/files/ds /storage/eternalos/run/ds/xdg/melonDS/melonDS.toml" | tail -1 | grep -q "^3$"'
+check "the generated config sits in the mode dir and names the DS files" 'gx "grep -c eternalos/system/ds /storage/eternalos/run/ds/xdg/melonDS/melonDS.toml" | tail -1 | grep -q "^3$"'
 PID_DS=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r')
 echo "== HOME in DS mode (key B, what the system-key daemon taps)"; python3 tools/qmp.py $R/qmp.sock key b 150; sleep 12
 PID_DS2=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r'); P=$(panel Virtual-1)
@@ -96,5 +95,17 @@ echo "== back to 3DS"; gx -t 120 "$DM 3ds" | tail -1; sleep 15; A=$(panel Virtua
 check "the mode file says 3ds after the switch back" '[ "$(gx "cat /run/eternalos/mode" | tail -1 | tr -d "\r")" = 3ds ]'
 check "ds -> 3ds: melonDS gone, Azahar HOME on the top panel" '! gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q "^[0-9]" && gx "pgrep -u kiosk -x azahar" | tail -1 | grep -q "^[0-9]" && nonblack "$A"'
 check "sysbridge's supervisor did not restart the session during the switches" '! gx "journalctl -u kiosk --no-pager | grep -c Started" | tail -1 | grep -qv "^1$"'
+echo "== sysbridge mode.current / mode.switch, and the session start (eternalos-boot -> eternalos-mode --boot)"
+check "mode.current says 3ds and lists the three modes" 'bridge "{\"id\":3,\"cmd\":\"mode.current\"}" | tail -1 | grep -q "\"mode\": \"3ds\".*\"ds\"" '
+T0=$(now); bridge '{"id":4,"cmd":"mode.switch","mode":"ds"}' >/dev/null; D=$(both_up $T0)
+check "mode.switch ds from the bridge boots the DS menu on both panels (${D}s) and stores session.mode" '[ "$D" != 999 ] && bridge "{\"id\":5,\"cmd\":\"settings.get\",\"key\":\"session.mode\"}" | tail -1 | grep -q "\"ds\""'
+check "mode.switch refuses an unknown system" 'bridge "{\"id\":6,\"cmd\":\"mode.switch\",\"mode\":\"psp\"}" | tail -1 | grep -q "\"ok\": false"'
+gx 'systemctl restart kiosk' >/dev/null; T0=$(now); sleep 5; BOOT_SESSION=$(both_up $T0)
+echo "session restart -> last-used system (DS) menu on both panels: ${BOOT_SESSION}s"
+check "a session start boots the last-used system (DS), not 3DS" '[ "$BOOT_SESSION" != 999 ] && gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q "^[0-9]" && ! gx "pgrep -u kiosk -x azahar" | tail -1 | grep -q "^[0-9]"'
+check "the session start has both melonDS windows fullscreen" '[ "$(gx /opt/eternalos/tests/swayfs.py | tail -1 | tr -d "\r")" = 2 ]'
+bridge '{"id":7,"cmd":"mode.switch","mode":"3ds"}' >/dev/null; sleep 20
+check "mode.switch 3ds returns to Azahar" 'gx "pgrep -u kiosk -x azahar" | tail -1 | grep -q "^[0-9]" && ! gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q "^[0-9]"'
+
 echo; echo "boot to menu in the VM: DS ${BOOT_DS}s, DSi ${BOOT_DSI}s (includes the emulator stop and config write)"
 [ $FAILED = 0 ] && echo "modes: ALL PASS" || { echo "modes: FAILURES"; exit 1; }

@@ -52,6 +52,9 @@ Run time writable state: `/tmp` tmpfs; `/var` and `/home` are bind mounts of `/d
 image on first boot; later boots only add files that are missing from `/data/home`, so a changed image default does not
 overwrite the user's copy: settings migration belongs to sysbridge); `/etc` is an overlay with a tmpfs upper (changes do not
 survive a reboot; machine-id is regenerated each boot, persist it later if a service needs it).
+DS/DSi modes: `modes/` goes to `/opt/eternalos/modes` and, when `MELONDS_DIR` (melonDS binary + `runtime-packages.txt`, from `melonds/build.sh`) is set, the pinned melonDS to
+`/opt/melonds/melonDS` with its runtime packages. The session starts through `eternalos-boot` (`eternalos-mode --boot`); user files live on the card under
+`/storage/eternalos/system/<mode>/`, never in the image (`docs/ds-dsi-integration.md`, section 10).
 amd64 keeps working for the old x86 VM tests through `build.sh`; this pipeline takes `ARCH=amd64`, unrun.
 
 ## What a boot piece must provide (`devices/<dev>/boot/build.sh` writes `$OUT/boot-<dev>.img`)

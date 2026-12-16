@@ -35,6 +35,13 @@ class ScreensConf(unittest.TestCase):
         self.assertIn('for_window [app_id="eternalos-firstboot" title="^top$"] move container to workspace 1, fullscreen enable', conf)
         self.assertIn('for_window [app_id="eternalos-firstboot" title="^bottom$"] move container to workspace 2, fullscreen enable', conf)
 
+    def test_conf_places_melonds_windows_and_boots_through_the_mode_switch(self):
+        c = sc.sway_conf(sc.load(write(OK)))
+        self.assertIn('for_window [app_id="net.kuribo64.melonDS" title="^\\[w1\\]"] move container to workspace 1', c)
+        self.assertIn('for_window [app_id="net.kuribo64.melonDS" title="^\\[w2\\]"] move container to workspace 2', c)
+        self.assertIn('exec /usr/local/bin/eternalos-boot', c)
+        self.assertNotIn('exec /usr/local/bin/eternalos-azahar', c)
+
     def test_files_written_for_the_image(self):
         d = tempfile.mkdtemp()
         subprocess.run([sys.executable, '-B', sc.__file__, write(OK), d], check=True)

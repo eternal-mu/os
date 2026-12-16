@@ -85,3 +85,45 @@ class SettingsKeys(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class ModeKeys(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(); self.ran = []
+        self.store = Store(self.d + "/st.json"); self.mf = self.d + "/mode"
+        self.srv = make_server(self.d + "/s", Bridge(FakeWifi({}), store=self.store, mode_runner=self.ran.append, mode_file=self.mf))
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.c = Client(self.d + "/s")
+
+    def tearDown(self):
+        self.srv.shutdown(); self.srv.server_close()
+
+    def call(self, cmd, **kw):
+        return self.c.call(id=1, cmd=cmd, **kw)
+
+    def test_defaults_and_choices(self):
+        v = self.call("settings.all")["result"]["values"]
+        self.assertEqual((v["session.mode"], v["user.language"]), ("3ds", "en"))
+        k = {e["key"]: e for e in self.call("settings.schema")["result"]["keys"]}
+        self.assertEqual(k["session.mode"]["choices"], ["3ds", "ds", "dsi"])
+        self.assertEqual(k["user.language"]["choices"], ["ja", "en", "fr", "de", "it", "es"])
+
+    def test_user_keys_validate(self):
+        for key, ok, bad in (("user.nickname", "Ada", "x" * 11), ("user.birthday", "7-4", "13-45"), ("user.language", "fr", "klingon"),
+                             ("session.mode", "dsi", "psp")):
+            self.assertTrue(self.call("settings.set", key=key, value=ok)["ok"], key)
+            self.assertFalse(self.call("settings.set", key=key, value=bad)["ok"], key)
+        self.assertEqual(self.call("settings.get", key="user.nickname")["result"]["value"], "Ada")
+
+    def test_mode_current_prefers_the_running_mode_file(self):
+        r = self.call("mode.current")["result"]; self.assertEqual((r["mode"], r["modes"]), ("3ds", ["3ds", "ds", "dsi"]))
+        self.store.set("session.mode", "ds"); self.assertEqual(self.call("mode.current")["result"]["mode"], "ds")
+        open(self.mf, "w").write("dsi\n"); self.assertEqual(self.call("mode.current")["result"]["mode"], "dsi")
+        open(self.mf, "w").write("junk\n"); self.assertEqual(self.call("mode.current")["result"]["mode"], "ds")
+
+    def test_mode_switch_runs_the_switcher_and_stores_the_choice(self):
+        self.assertTrue(self.call("mode.switch", mode="ds")["ok"])
+        self.assertEqual(self.ran, ["ds"]); self.assertEqual(self.store.get("session.mode"), "ds")
+        self.assertFalse(self.call("mode.switch", mode="psp")["ok"]); self.assertFalse(self.call("mode.switch")["ok"])
+        self.assertEqual(self.ran, ["ds"])
