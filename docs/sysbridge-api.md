@@ -67,3 +67,9 @@ OTA errors: `network`, `empty_manifest`, `unsigned`, `bad_signature`, `bad_manif
 Device files: `/etc/eternalos/ota.json` `{base_url, pubkeys, release, state_dir?, channel_default?, bootctl:{type: android_ab|uboot|fake, targets|root}}`;
 `pubkeys` = file of hex ed25519 public keys; `release` = the image's own `{version, build, system_sha256, boot_sha256, boot_rev}`.
 `python3 -m ota status|check|apply|rollback|good|channel X|auto on|off` is the same engine for scripts and the boot-health timer.
+
+## app.beat (liveness)
+
+`{"cmd":"app.beat"}` — the emulator sends this every ~3 s from its emulation thread. sysbridge's supervisor arms on the first beat
+and restarts `kiosk.service` after `--watchdog` seconds (default 45) of silence, so a hung emulator is recovered while a crashed one
+is restarted by systemd (`Restart=always`). Beats from a client that never sent one do not arm anything.

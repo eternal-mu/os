@@ -2,7 +2,7 @@
 R=${R:-/mnt/build/eternalos}; HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); T=$HERE/tools; S=$R/shots
 gx() { python3 $T/gx.py "$@"; }                           # guest shell command
 vm_up() { "$HERE/run.sh" --headless --keep | tail -1; }
-vm_down() { [ -f $R/qemu.pid ] && kill "$(cat $R/qemu.pid)" 2>/dev/null; sleep 2; }
+vm_down() { local p; [ -f $R/qemu.pid ] || return 0; read -r p < $R/qemu.pid; kill "$p" 2>/dev/null; for _ in $(seq 20); do kill -0 "$p" 2>/dev/null || break; sleep 1; done; }
 shot() { n=$1; shift; TAPWAIT=${TAPWAIT:-3} $T/ui.sh "$@" ; }
 tapseq() { TAPWAIT=${TAPWAIT:-3} $T/ui.sh "$@"; }          # tapseq <name> tap X Y ... -> screenshot $S/<name>.png
 bridge() { gx "printf '%s\\n' '$1' | python3 -c \"import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect('/run/sysbridge.sock'); s.send(sys.stdin.read().encode()); print(s.makefile().readline().strip())\""; }

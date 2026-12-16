@@ -23,7 +23,7 @@ sudo cp -a --no-preserve=ownership $HERE/stage/overlay/. $MNT/
 # overlay files are owned by the build user (uid 1000 = kiosk in the guest): make system paths root-owned, 755 dirs, and
 # give home/kiosk back to kiosk. (A kiosk-owned /etc made timedated refuse zone changes.)
 (cd $HERE/stage/overlay && find . -mindepth 1 | grep -v '^./home/kiosk') | while read -r f; do
-  sudo chown -h 0:0 "$MNT/$f"; [ -d "$MNT/$f" ] && sudo chmod 755 "$MNT/$f"; done
+  sudo chown -h 0:0 "$MNT/$f"; if [ -d "$MNT/$f" ]; then sudo chmod 755 "$MNT/$f"; fi; done
 sudo chown -R 1000:1000 $MNT/home/kiosk
 sudo chown 0:0 $MNT/etc $MNT/home; sudo chmod 755 $MNT/etc $MNT/home
 sudo mkdir -p $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests
