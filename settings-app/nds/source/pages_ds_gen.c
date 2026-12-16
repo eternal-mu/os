@@ -56,10 +56,15 @@ static const sb_row rows_4[] = {
     {SB_ROW_ACTION, "Where is my report?", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.last", NULL, "path", NULL, NULL, 0, 0, {NULL}, 0, NULL}
 };
 
+static const char *const ch_5_3[] = {"off", "wiimmfi", "wiilink"};
+static const char *const cl_5_3[] = {"Off", "Wiimmfi", "WiiLink WFC"};
 static const sb_row rows_5[] = {
     {SB_ROW_SETTING, "SSH over USB", "dev.ssh.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_SETTING, "SSH over Wi-Fi", "dev.ssh.wifi", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_SETTING, "USB debugging (adb)", "dev.adb.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Online service", "online.ds", SB_V_STR, 0, 0, 1, ch_5_3, cl_5_3, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Local wireless", "localplay.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "Nearby", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "localplay.status", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_INFO, "Addresses", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.status", NULL, "addresses", NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_ACTION, "Show password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password", NULL, "password", NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0, NULL}
@@ -97,7 +102,7 @@ const sb_page sb_pages[] = {
     {"controls", "Controls", rows_2, 8, NULL},
     {"updates", "Updates", rows_3, 5, NULL},
     {"report", "Report a problem", rows_4, 2, NULL},
-    {"developer", "Developer", rows_5, 6, NULL},
+    {"developer", "Developer", rows_5, 9, NULL},
     {"about", "About", rows_6, 10, NULL},
     {"crashes", "Crash reports", rows_7, 8, NULL},
 };
@@ -108,7 +113,7 @@ static const char *const help_1[] = {"Smoothing for the original sound chip. Cub
 static const char *const help_2[] = {"Allow the overlay to open during games.", "Press these together to open the overlay.", "Hold to speed up. One of this device's reserved keys, not the overlay's.", "How fast the game runs while the key is held.", "Your RetroAchievements account and progress in the running game.", "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password.", "Forget this account on this card.", "Track RetroAchievements in DS and DSi games. Takes effect when the game starts."};
 static const char *const help_3[] = {"Look for a newer EternalOS on the current channel.", "Stable gets tested releases. Beta gets new features sooner and may have bugs.", "Download while charging. You are always asked before one is applied.", "What changed in the latest version. Choose Check for updates first.", "Go back to the version before the last update. Games and saves are kept."};
 static const char *const help_4[] = {"Gather the system and emulator logs into one file. No game data, saves or system files.", "Shows where the latest report file is."};
-static const char *const help_5[] = {"Listens only on the USB cable's network. On by default.", "Also listens on the Wi-Fi address. Off by default.", "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default.", "Where to connect: ssh root@<address>.", "Reveal this device's SSH password.", "Make a new random password. The old one stops working."};
+static const char *const help_5[] = {"Listens only on the USB cable's network. On by default.", "Also listens on the Wi-Fi address. Off by default.", "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default.", "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Read docs/online-play.md first: these are community servers with their own rules.", "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs.", "Other EternalOS devices on this Wi-Fi that are hosting.", "Where to connect: ssh root@<address>.", "Reveal this device's SSH password.", "Make a new random password. The old one stops working."};
 static const char *const help_6[] = {"The installed EternalOS release.", "Name, language and the other settings of this system are in its own Settings.", "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only.", "Open-source software and its licences.", "Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept.", "Copy all your saves into a new backup.", "Put a backup's saves back. Enter its number from the list. Your current saves are kept in a backup first.", "Write all your saves to one file, transfer/saves-export.zip on the card, to copy to a computer.", "Load saves from transfer/saves-import.zip on the card. Your current saves are kept in a backup first.", "Choose whether crashes and install errors are sent to the developers, and look at the ones waiting."};
 static const char *const help_7[] = {"When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose.", "", "", "What the next report says. Names, paths and addresses are already removed.", "", "", "", ""};
 const char *const *const sb_help[] = {help_0, help_1, help_2, help_3, help_4, help_5, help_6, help_7};

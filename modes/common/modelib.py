@@ -181,9 +181,10 @@ def merge_ini(base, frag):
     return "".join((f"[{k}]\n" if k else "") + "".join(l + "\n" for l in v) + ("\n" if k else "") for k, v in b.items())
 
 
-def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True):
+def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True, firmware=None):
     """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values.
-    home_native=False: HOME leaves for another home (return_plan), so the DSi power-button hotkey stays unbound and the keeper handles the key."""
+    home_native=False: HOME leaves for another home (return_plan), so the DSi power-button hotkey stays unbound and the keeper handles the key.
+    firmware: DS mode only, the firmware file to open instead of the user's (the online-service copy, modes/common/wfc.py)."""
     storage = storage or modes.get("storage", "/storage")
     m, mel = modes["modes"][mode], modes["melonds"]
     if m["emulator"] != "melonds": raise SwitchError(f"{mode} is not a melonDS mode")
@@ -209,7 +210,7 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
         c["DSi.SD.FolderSync"] = True
         c["DSi.SD.FolderPath"] = f"{tw_work(m)}/sd" if tw else f"{storage}/eternalos/dsi-sd"
     else:
-        c["DS.FirmwarePath"] = f("firmware")
+        c["DS.FirmwarePath"] = firmware or f("firmware")
         c["DLDI.Enable"] = False
     # render: software by default (VM, llvmpipe); the device sets renderer=opengl. Size from gfx.resolution (auto/1x..4x)
     rd = renderer or mel["render"]["renderer"]
