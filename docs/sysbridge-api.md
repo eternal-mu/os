@@ -14,7 +14,10 @@ Clients call `hello` first and check `api`.
 | `settings.all` | | `values` map |
 | `settings.get` / `settings.set` | `key` / `key`,`value` | `value` / `{}` (applies to hardware, persists) |
 | `power.status` | | `present`, `percent`, `charging`, `level` (0..5, 3DS scale) |
-| `power.off` / `power.reboot` / `power.sleep` | | `{}`; runs `systemctl poweroff/reboot/suspend --no-block` |
+| `power.off` / `power.reboot` / `power.sleep` | `deep_after_s?` (sleep only) | `{}`; runs `systemctl poweroff/reboot/suspend --no-block`. `power.sleep` is the hybrid sleep of docs/sleep.md (`bad_value` for a negative `deep_after_s`) |
+| `sleep.status` | | `state` (awake/sleeping/saving/off), `deep_after_h`, `deep_on_battery_pct`, `resume_pending`, `marker`, `last_failure`, `emulator` (polling), `last_deep` |
+| `sleep.deep_now` | | diagnostic: save a state and power off without suspending; `{powering_off}` |
+| `app.poll` / `app.ack` | `session,title_id,boot_file` / `seq,ok,title_id?,boot_file?,state?,error?,dirty?` | emulator side of hybrid sleep: poll returns `{want:{op:save\|load,seq,slot,...}}` when sysbridge needs something; ack answers it |
 | `settings.schema` | | `keys` (`key,type,min?,max?,default,label,page,quick,choices?,help?`), `pages` (the settings app's page model), `actions` (quick-overlay commands), `choice_labels`. Same source as the store (`sysbridge/schema.py`) |
 | `overlay.rows` | | `rows` (the quick overlay's rows in order, built from the schema's `quick` flags and actions: `sysbridge/overlay.py`), `reserved_keys` |
 | `profile.reserved_keys` | | `keys`: `["default", <the profile's reserved keys>]` (choices for `overlay.hotkey`) |
@@ -31,11 +34,11 @@ Clients call `hello` first and check `api`.
 | `wifi.connect` / `wifi.disconnect` | `slot` | blocks until link or error |
 | `wifi.enable` | `enabled` | drives rfkill |
 
-Errors: `bad_request`, `bad_value`, `unknown_cmd`, `internal`, and wifi: `bad_password`, `not_found`, `unsupported` (WPA3 slot),
+Errors: `resume_pending` (OTA `switch`/`apply`/`rollback` while a saved game waits to resume, docs/sleep.md), `bad_request`, `bad_value`, `unknown_cmd`, `internal`, and wifi: `bad_password`, `not_found`, `unsupported` (WPA3 slot),
 `rfkill`, `timeout`, `dhcp`, `failed`.
 
 ## Settings keys (store schema 1, `/var/lib/eternalos/settings.json`)
-`display.brightness` int 1-100 (quick) · `audio.volume` int 0-100 (quick) · `audio.mute` bool (quick) · `time.zone` tz name ·
+`sleep.deep_after_h` int 0-72 (3) · `sleep.deep_on_battery_pct` int 0-50 (10) · `display.brightness` int 1-100 (quick) · `audio.volume` int 0-100 (quick) · `audio.mute` bool (quick) · `time.zone` tz name ·
 `ui.appearance` `dark` (default) or `light` for Settings and the overlay · `overlay.enabled` bool, default true · `overlay.hotkey` `default` or a profile `reserved_keys` name · `dev.ssh.usb` bool, default **true** · `dev.ssh.wifi` bool, default **false** · `dev.adb.usb` bool, default **false** (`docs/dev.md`) · `screen.top.mode` / `screen.bottom.mode`
 `original`\|`fill`\|`integer` · `screen.swap` bool (quick) · `gfx.resolution` `auto`\|`1x`..`4x`. Additive: no schema bump, defaults fill in.
 `quick: true` marks what the quick overlay shows (see `settings.schema`). Enum keys reject other strings (`bad_value`). Azahar applies `screen.*`, `gfx.resolution` live (`docs/settings-app.md`).

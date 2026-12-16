@@ -1,0 +1,295 @@
+diff --git a/src/citra_qt/citra_qt.cpp b/src/citra_qt/citra_qt.cpp
+index f60a108..55a4b30 100644
+--- a/src/citra_qt/citra_qt.cpp
++++ b/src/citra_qt/citra_qt.cpp
+@@ -4268,7 +4268,9 @@ void GMainWindow::OnCoreError(Core::System::ResultStatus result, std::string det
+         // This block should run when the error isn't too big of a deal
+         // e.g. when a save state can't be saved or loaded
+         message_box.addButton(tr("OK"), QMessageBox::RejectRole);
+-        message_box.exec();
++        // eternalos: a save/load the sleep link asked for reports its failure to sysbridge; no box on a kiosk with no input
++        if (!system.eternalos_quiet.load())
++            message_box.exec();
+     }
+ 
+     // Only show the message if the game is still running.
+diff --git a/src/core/core.cpp b/src/core/core.cpp
+index 5055607..519d312 100644
+--- a/src/core/core.cpp
++++ b/src/core/core.cpp
+@@ -201,8 +201,10 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
+         try {
+             System::LoadState(slot);
+             LOG_INFO(Core, "Load completed");
++            eternalos_state_done++;
+         } catch (const std::exception& e) {
+             LOG_ERROR(Core, "Error loading: {}", e.what());
++            eternalos_state_fail++;
+             status_details = e.what();
+             return ResultStatus::ErrorSavestate;
+         }
+@@ -216,8 +218,10 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
+         try {
+             System::SaveState(slot);
+             LOG_INFO(Core, "Save completed");
++            eternalos_state_done++;
+         } catch (const std::exception& e) {
+             LOG_ERROR(Core, "Error saving: {}", e.what());
++            eternalos_state_fail++;
+             status_details = e.what();
+             return ResultStatus::ErrorSavestate;
+         }
+@@ -227,6 +231,7 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
+                (std::chrono::steady_clock::now() - save_state_request_time) >
+                    std::chrono::seconds(5)) {
+         save_state_request_status = SaveStateStatus::NONE;
++        eternalos_state_fail++;
+         LOG_ERROR(Core, "Cannot perform save state operation due to pending async operations");
+         status_details = "Cannot perform save state operation due to pending async operations";
+         return ResultStatus::ErrorSavestate;
+diff --git a/src/core/core.h b/src/core/core.h
+index d412e8d..824dd8f 100644
+--- a/src/core/core.h
++++ b/src/core/core.h
+@@ -326,6 +326,11 @@ public:
+     }
+ 
+     std::unique_ptr<PerfStats> perf_stats;
++    /// eternalos hybrid sleep (docs/sleep.md): how many savestate saves/loads finished / threw, and whether the frontend must stay
++    /// silent about a failure (no modal box on a kiosk with no input). Written by the emulation thread, read by the sleep link.
++    std::atomic<u32> eternalos_state_done{0};
++    std::atomic<u32> eternalos_state_fail{0};
++    std::atomic<bool> eternalos_quiet{false};
+     FrameLimiter frame_limiter;
+ 
+     void SetStatus(ResultStatus new_status, const char* details = nullptr) {
+diff --git a/src/core/hle/service/ac/ac.cpp b/src/core/hle/service/ac/ac.cpp
+index 591c298..e005286 100644
+--- a/src/core/hle/service/ac/ac.cpp
++++ b/src/core/hle/service/ac/ac.cpp
+@@ -423,6 +423,7 @@ Module::Module(Core::System& system_) : system(system_) {
+     poll_event = system.CoreTiming().RegisterEvent(
+         "AC::Poll", [this](std::uintptr_t, s64 cycles_late) { Poll(cycles_late); });
+     system.CoreTiming().ScheduleEvent(msToCycles(250), poll_event);
++    StartSleepLink(system); // eternalos: hybrid sleep (save/load requests from sysbridge)
+ }
+ 
+ Module::~Module() = default;
+diff --git a/src/core/hle/service/ac/ac_net.cpp b/src/core/hle/service/ac/ac_net.cpp
+index 51c04a8..33f88ce 100644
+--- a/src/core/hle/service/ac/ac_net.cpp
++++ b/src/core/hle/service/ac/ac_net.cpp
+@@ -8,12 +8,25 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <string_view>
++#include <ctime>
++#include <iterator>
++#include <limits>
++#include <mutex>
++#include <thread>
++#include <fstream>
++#include <filesystem>
+ #ifdef __linux__
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ #include <unistd.h>
+ #endif
++#include "common/file_util.h"
+ #include "common/logging/log.h"
++#include "core/core.h"
++#include "core/loader/loader.h"
++#include "core/movie.h"
++#include "core/perf_stats.h"
++#include "core/savestate.h"
+ #include "core/hle/service/ac/ac_net.h"
+ 
+ namespace Service::AC {
+@@ -583,4 +596,164 @@ bool SysbridgeCommand(const std::string& line) {
+     return r && r->Flag("ok");
+ }
+ 
++// ---- eternalos hybrid sleep (docs/sleep.md) ------------------------------------------------------------------------------------
++// sysbridge asks, we do: `app.poll` every 500 ms reports what is running and returns {"want":{op,seq,slot,title_id}}; we answer
++// `app.ack`.  The emulation thread does the work (System::SendSignal); System::eternalos_state_done/_fail count how each attempt ended.
++//   save: ack ok once the emulator says the state is written (and the file is there)
++//   load: ack ok only when the load finished AND the machine is alive afterwards: same title id, game frames advancing. Anything
++//         else (no/invalid file, wrong title, throw while loading, frozen after loading) acks ok:false with an error; `dirty:true`
++//         means the load had started, so the running machine is in an unknown state and sysbridge restarts the emulator.
++namespace {
++
++std::string BootFileFromCmdline() {
++    std::ifstream f("/proc/self/cmdline", std::ios::binary);
++    std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()), prev, cur;
++    size_t pos = 0;
++    while (pos < all.size()) {
++        cur = all.c_str() + pos;
++        pos += cur.size() + 1;
++        if (prev == "-f" || prev == "--file")
++            return cur;
++        prev = cur;
++    }
++    return {};
++}
++
++std::string Hex16(u64 v) {
++    char b[17];
++    std::snprintf(b, sizeof(b), "%016llX", static_cast<unsigned long long>(v));
++    return b;
++}
++
++// Same layout as Core's (private) GetSaveStatePath in savestate.cpp.
++std::string StatePath(u64 program_id, u64 movie_id, u32 slot) {
++    char b[96];
++    if (movie_id)
++        std::snprintf(b, sizeof(b), "%016llX.movie%016llX.%02u.cst", static_cast<unsigned long long>(program_id),
++                      static_cast<unsigned long long>(movie_id), slot);
++    else
++        std::snprintf(b, sizeof(b), "%016llX.%02u.cst", static_cast<unsigned long long>(program_id), slot);
++    return FileUtil::GetUserPath(FileUtil::UserPath::StatesDir) + b;
++}
++
++u64 RunningTitle(Core::System& sys) {
++    u64 pid = 0;
++    sys.GetAppLoader().ReadProgramId(pid);
++    return pid;
++}
++
++u64 GameFrames(Core::System& sys) {
++    return sys.perf_stats ? sys.perf_stats->GetGameFrameCount() : 0;
++}
++
++// Waits (up to timeout_ms) for done or fail to move past the values taken before the signal. 1 = done, -1 = fail, 0 = timeout.
++int WaitOutcome(Core::System& sys, u32 done0, u32 fail0, int timeout_ms) {
++    for (int t = 0; t < timeout_ms; t += 100) {
++        if (sys.eternalos_state_fail.load() != fail0)
++            return -1;
++        if (sys.eternalos_state_done.load() != done0)
++            return 1;
++        std::this_thread::sleep_for(std::chrono::milliseconds(100));
++    }
++    return 0;
++}
++
++// After a load: the title is the one we asked for and the game frame counter keeps advancing (3 frames within 8 s).
++bool AliveAfterLoad(Core::System& sys, u64 want_pid) {
++    if (!sys.IsPoweredOn() || RunningTitle(sys) != want_pid)
++        return false;
++    const u64 f0 = GameFrames(sys);
++    for (int t = 0; t < 80; ++t) {
++        std::this_thread::sleep_for(std::chrono::milliseconds(100));
++        if (GameFrames(sys) >= f0 + 3)
++            return true;
++    }
++    return false;
++}
++
++void SleepLinkLoop(Core::System* psys) {
++    Core::System& sys = *psys;
++    sys.eternalos_quiet = true; // a failed save/load reports to sysbridge; the frontend must not park a modal box on a kiosk with no input
++    const std::string boot_file = BootFileFromCmdline();
++    const std::string session = std::to_string(::getpid()) + "-" + std::to_string(std::time(nullptr));
++    for (;;) {
++        std::this_thread::sleep_for(std::chrono::milliseconds(500));
++        if (!sys.IsPoweredOn())
++            continue;
++        const u64 pid = RunningTitle(sys);
++        const std::string title = Hex16(pid);
++        auto r = Request("{\"cmd\":\"app.poll\",\"session\":\"" + session + "\",\"title_id\":\"" + title +
++                             "\",\"boot_file\":\"" + boot_file + "\"}",
++                         1500);
++        if (!r || !r->Flag("ok"))
++            continue;
++        const J* res = r->Get("result");
++        const J* want = res ? res->Get("want") : nullptr;
++        if (!want)
++            continue;
++        const std::string op = want->Text("op");
++        const int seq = static_cast<int>(want->Number("seq"));
++        const u32 slot = static_cast<u32>(want->Number("slot"));
++        const std::string want_title = want->Text("title_id");
++        const u64 movie_id = sys.Movie().GetCurrentMovieID();
++        const std::string path = StatePath(pid, movie_id, slot);
++        std::string reply = "{\"cmd\":\"app.ack\",\"seq\":" + std::to_string(seq);
++        bool ok = false, dirty = false;
++        std::string err;
++        std::error_code ec;
++        if (op == "save") {
++            const u32 d0 = sys.eternalos_state_done.load(), f0 = sys.eternalos_state_fail.load();
++            if (!sys.SendSignal(Core::System::Signal::Save, slot)) {
++                err = "busy";
++            } else {
++                const int o = WaitOutcome(sys, d0, f0, 20000); // up to 20 s
++                ok = o == 1 && std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 0;
++                if (!ok)
++                    err = o == 0 ? "save_timeout" : "save_failed";
++            }
++            reply += ",\"title_id\":\"" + title + "\",\"boot_file\":\"" + boot_file + "\",\"state\":\"" + path + "\"";
++        } else if (op == "load") {
++            if (!want_title.empty() && want_title != title) {
++                err = "wrong_title"; // booted something else than what was saved: nothing touched
++            } else if (!std::filesystem::exists(path, ec)) {
++                err = "state_missing";
++            } else if (Core::GetSaveStateInfo(pid, movie_id, slot).slot == std::numeric_limits<u32>::max()) {
++                err = "state_invalid"; // header does not validate
++            } else if (Core::GetSaveStateInfo(pid, movie_id, slot).status ==
++                       Core::SaveStateInfo::ValidationStatus::BuildMismatch) {
++                err = "state_build_mismatch";
++            } else {
++                const u32 d0 = sys.eternalos_state_done.load(), f0 = sys.eternalos_state_fail.load();
++                    if (!sys.SendSignal(Core::System::Signal::Load, slot)) {
++                    err = "busy";
++                } else {
++                    const int o = WaitOutcome(sys, d0, f0, 30000);
++                    dirty = true; // the signal went out: on any failure the running machine is in an unknown state
++                    if (o == 1 && AliveAfterLoad(sys, pid))
++                        ok = true;
++                    else
++                        err = o == 0 ? "load_timeout" : o == -1 ? "load_failed" : "load_dead";
++                }
++                }
++        } else {
++            err = "unknown_op";
++        }
++        reply += std::string(",\"ok\":") + (ok ? "true" : "false");
++        if (!ok && dirty)
++            reply += ",\"dirty\":true";
++        if (!err.empty())
++            reply += ",\"error\":\"" + err + "\"";
++        Request(reply + "}", 3000);
++    }
++}
++
++} // namespace
++
++void StartSleepLink(Core::System& system) {
++#ifdef __linux__
++    static std::once_flag once;
++    std::call_once(once, [&system] { std::thread(SleepLinkLoop, &system).detach(); });
++#endif
++}
++
+ } // namespace Service::AC
+diff --git a/src/core/hle/service/ac/ac_net.h b/src/core/hle/service/ac/ac_net.h
+index 5ffa589..a37ca45 100644
+--- a/src/core/hle/service/ac/ac_net.h
++++ b/src/core/hle/service/ac/ac_net.h
+@@ -13,12 +13,18 @@
+ #include <vector>
+ #include "common/common_types.h"
+ 
++namespace Core {
++class System;
++}
++
+ namespace Service::AC {
+ 
+ /// eternalos: fire a one-shot sysbridge command (e.g. power.off). True if sysbridge answered ok.
+ bool SysbridgeCommand(const std::string& line);
+ /// Last polled display.brightness percent (1..100), -1 if sysbridge has not answered.
+ int SystemBrightness();
++/// eternalos hybrid sleep (docs/sleep.md): start the thread that polls sysbridge for save/load-state requests. Idempotent.
++void StartSleepLink(Core::System& system);
+ 
+ struct WifiSnapshot {
+     bool available = false; ///< sysbridge answered recently; when false the HLE keeps its stub behaviour

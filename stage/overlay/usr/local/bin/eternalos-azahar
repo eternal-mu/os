@@ -15,6 +15,9 @@ while [ -x "$FB" ] && [ -f "$FBPY" ]; do
 done
 APP=$(python3 "$FBPY" home-app 2>/dev/null)
 [ -n "$APP" ] || APP=/home/kiosk/.local/share/azahar-emu/nand/00000000000000000000000000000000/title/00040030/00008f02/content/0000008a.app
+# hybrid sleep (docs/sleep.md): a resume-pending marker names the boot file of the saved session; sysbridge then has Azahar load the state
+RP=$(python3 -c 'import json;print(json.load(open("/var/lib/eternalos/resume-pending")).get("boot_file") or "")' 2>/dev/null)
+[ -n "$RP" ] && [ -r "$RP" ] && APP=$RP
 if [ "$1" = dual ]; then
   export XDG_CONFIG_HOME
   XDG_CONFIG_HOME=/run/user/$(id -u)/eternalos-xdg

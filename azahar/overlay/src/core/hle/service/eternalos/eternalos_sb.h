@@ -29,3 +29,6 @@ private:
 void InstallInterfaces(Core::System& system);
 
 } // namespace Service::ETERNALOS
+
+// eternalos: without the export key a savestate (hybrid sleep) dies with "unregistered class" on the first polymorphic save
+BOOST_CLASS_EXPORT_KEY(Service::ETERNALOS::ETERNALOS_SB)

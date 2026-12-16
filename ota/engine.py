@@ -37,6 +37,7 @@ class Engine:
         self.path = os.path.join(self.dir, "state.json")
         self.st = self._load()
         self.cancelled = False
+        self.guard = None  # callable -> error code string or None; set by sysbridge (a pending sleep-resume blocks switch/rollback)
         self.progress = None  # live, in memory: {"piece","done","total"}
         self.reconcile()
 
@@ -333,6 +334,7 @@ class Engine:
     # ---- switch / confirm / rollback ----------------------------------------------------------------------------
     def switch(self):
         """Make the staged slot the next boot. The caller reboots."""
+        self._guarded()
         sg = self.st["staged"]
         booted = self.bc.booted()
         if not sg or not sg.get("verified"):
@@ -360,7 +362,13 @@ class Engine:
         self._save()
         return {"slot": booted, "version": s["version"]}
 
+    def _guarded(self):
+        code = self.guard() if self.guard else None
+        if code:
+            raise OtaError(code, "a saved game state is waiting to resume (docs/sleep.md)")
+
     def rollback(self):
+        self._guarded()
         booted, prev_slot = self.bc.booted(), other(self.bc.booted())
         p = self.st["pending"]
         if (p and p.get("kind") != "rollback" and booted != p["slot"]) or self.bc.active() != booted:

@@ -30,6 +30,9 @@ KEYS = {
     "screen.bottom.mode": (str, None, None, "original"),
     "screen.swap": (bool, None, None, False),
     "gfx.resolution": (str, None, None, "auto"),
+    # hybrid sleep (docs/sleep.md): after this long asleep, or below this battery %, save a state and power off
+    "sleep.deep_after_h": (int, 0, 72, 3),  # 0 = never
+    "sleep.deep_on_battery_pct": (int, 0, 50, 10),  # 0 = never
 }
 
 META = {
@@ -51,6 +54,8 @@ META = {
     "screen.swap": {"label": "Swap screens", "page": None, "quick": True},
     "gfx.resolution": {"label": "Internal resolution", "page": "resolution", "choices": RESOLUTIONS,
                        "help": "Auto picks 1x-4x from live frame times."},
+    "sleep.deep_after_h": {"label": "Deep sleep after (hours)", "page": None, "help": "0 = never. Then the game state is saved and the console powers off."},
+    "sleep.deep_on_battery_pct": {"label": "Deep sleep below battery %", "page": None, "help": "0 = never."},
 }
 CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "Controller", "wont_start": "Game won't start",
                  "crash": "Crash", "other": "Something else",
