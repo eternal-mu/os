@@ -50,6 +50,10 @@ KEYS = {
     "user.language": (str, None, None, "en"),
     "user.nickname": (str, None, None, "EternalOS"),
     "user.birthday": (str, None, None, "1-1"),   # month-day, "M-D"
+    # RetroAchievements for DS/DSi games (docs/retroachievements.md): read by modelib into the melonDS launch environment. The account token is
+    # never a setting: melonDS keeps it in its own 0600 file on the data partition
+    "ra.enabled": (bool, None, None, True),
+    "ra.hardcore": (bool, None, None, False),
 }
 
 META = {
@@ -87,6 +91,9 @@ META = {
     "user.language": {"label": "Language", "page": None, "choices": USER_LANGUAGES},
     "user.nickname": {"label": "Nickname", "page": None, "help": "Up to 10 characters."},
     "user.birthday": {"label": "Birthday", "page": None, "help": "Month-day, e.g. 3-14."},
+    "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS and DSi games. Takes effect when the game starts."},
+    "ra.hardcore": {"label": "Hardcore mode", "page": None,
+                    "help": "No save-state loading, rewind, slow motion or cheats. Points count as hardcore only once RetroAchievements has approved EternalOS; until then they count as softcore. Turning it on restarts the game."},
 }
 CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "Controller", "wont_start": "Game won't start",
                  "crash": "Crash", "other": "Something else",
@@ -168,6 +175,14 @@ DS_PAGES = [
         {"kind": "setting", "key": "overlay.hotkey", "label": "Overlay Hotkey", "help": "Press these together to open the overlay."},
         {"kind": "setting", "key": "ff.key"},
         {"kind": "setting", "key": "ff.speed"},
+    ]},
+    {"id": "achievements", "title": "RetroAchievements", "rows": [
+        {"kind": "info", "cmd": "ra.status", "field": "text", "label": "Account", "help": "Your RetroAchievements account and progress in the running game."},
+        {"kind": "action", "cmd": "ra.login", "label": "Sign in", "prompt": ["user", "password"],
+         "help": "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password."},
+        {"kind": "action", "cmd": "ra.logout", "label": "Sign out", "confirm": True, "help": "Forget this account on this card."},
+        {"kind": "setting", "key": "ra.enabled"},
+        {"kind": "setting", "key": "ra.hardcore"},
     ]},
     {"id": "updates", "title": "Updates", "rows": [
         {"kind": "action", "cmd": "ota.check", "label": "Check for updates", "help": "Look for a newer EternalOS on the current channel."},

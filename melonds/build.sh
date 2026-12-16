@@ -11,6 +11,7 @@ mkdir -p $W/melonds-out; S=$W/melonds-ctx; mkdir -p $S; find "${S:?}" -mindepth 
 # ds-os sources the patches build on: ours, plus Azahar's portable overlay headers (shared, not edited) and the generated icon table
 mkdir -p $S/eternalos/core; cp "$HERE"/eternalos/* $S/eternalos/; cp -R "$HERE/../azahar/overlay/src/core/eternalos" $S/eternalos/core/eternalos
 cp "$HERE/../azahar/overlay/src/citra_qt/eternalos_overlay_icons.h" $S/eternalos/
+"$HERE/fetch-rcheevos.sh" $S/eternalos/rcheevos # RetroAchievements client library (pinned in PIN, sha256-checked)
 cp "$HERE/container-build.sh" $S/
 colima status >/dev/null 2>&1 || colima start --vm-type vz --arch aarch64 --cpu "${COLIMA_CPU:-8}" --memory "${COLIMA_MEM:-12}" --disk "${COLIMA_DISK:-60}" --mount "$W:w"
 docker context use colima >/dev/null

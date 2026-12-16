@@ -146,6 +146,8 @@ static void test_ctl() {
     CHECK(ParseCtl("overlay toggle").t == CtlCmd::T::Overlay && ParseCtl("ff on").arg == "on" && ParseCtl("status").t == CtlCmd::T::Status);
     CHECK(ParseCtl("hang 30").t == CtlCmd::T::Hang && ParseCtl("hang 30").n == 30 && ParseCtl("hang -1").t == CtlCmd::T::Bad && ParseCtl("hang 9999").t == CtlCmd::T::Bad);
     CHECK(ParseCtl("guestbright 3").t == CtlCmd::T::GuestBright && ParseCtl("guestbright 3").n == 3 && ParseCtl("guestbright 5").t == CtlCmd::T::Bad);
+    CHECK(ParseCtl("ra hardcore on").t == CtlCmd::T::RaHardcore && ParseCtl("ra hardcore on").arg == "on" && ParseCtl("ra hardcore off").arg == "off");
+    CHECK(ParseCtl("ra hardcore maybe").t == CtlCmd::T::Bad && ParseCtl("ra hardcore").t == CtlCmd::T::Bad && ParseCtl("ra fake").t == CtlCmd::T::RaFake && ParseCtl("ra login x y").t == CtlCmd::T::Bad);
     CHECK(ParseCtl("").t == CtlCmd::T::Bad && ParseCtl("format disk").t == CtlCmd::T::Bad && ParseCtl("pause now").t == CtlCmd::T::Bad);
 }
 
@@ -170,6 +172,20 @@ static void test_rows(const char* rows_json) {
     m.SetRows(*ds);
     m.Reset();
     CHECK(m.PageCount() == 3); // 12 rows in pages of four
+    // the RetroAchievements progress row: absent without a summary, once with one (idempotent), before settings/home, shown but inert
+    auto ra = ParseRows(ss.str());
+    AdaptRowsForDs(*ra, false);
+    const size_t before = ra->rows.size();
+    ApplyRaRow(*ra, "");
+    CHECK(ra->rows.size() == before);
+    ApplyRaRow(*ra, "Achievements 3/12");
+    ApplyRaRow(*ra, "Achievements 4/12");
+    CHECK(ra->rows.size() == before + 1);
+    size_t at = 0, n = 0;
+    for (size_t i = 0; i < ra->rows.size(); ++i) if (ra->rows[i].id == "ra.progress") at = i, ++n;
+    CHECK(n == 1 && ra->rows[at].label == "Achievements 4/12" && ra->rows.back().id == "home.return");
+    ApplyRaRow(*ra, "");
+    CHECK(ra->rows.size() == before);
 }
 
 int main(int argc, char** argv) {

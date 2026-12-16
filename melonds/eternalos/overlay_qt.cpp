@@ -157,6 +157,7 @@ public:
     OverlayModel model;
     ToggleWatcher watcher;
     bool open = false, dark = true;
+    RowSet base_rows; ///< sysbridge rows adapted for the DS (before the per-open progress row)
     Worker worker;
 
     void Post(std::function<void()> gui) { QMetaObject::invokeMethod(qApp, std::move(gui), Qt::QueuedConnection); }
@@ -192,6 +193,7 @@ public:
                 if (!rows.empty())
                     if (auto rs = ParseRows(rows)) {
                         AdaptRowsForDs(*rs, host.dsi);
+                        base_rows = *rs;
                         model.SetRows(std::move(*rs));
                     }
             });
@@ -223,6 +225,11 @@ public:
         keys.swallowed.clear();
         qApp->installEventFilter(&keys);
         host.pause(true);
+        if (host.ra_summary) { // the progress row is rebuilt at every open from a fresh copy of the adapted rows
+            RowSet rs = base_rows;
+            ApplyRaRow(rs, host.ra_summary());
+            model.SetRows(std::move(rs));
+        }
         model.Reset();
         model.SetSlots(host.list_states());
         QWidget* top = host.top_window();

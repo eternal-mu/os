@@ -143,7 +143,11 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     for k, v in ov.items(): c[f"{I}Firmware.{k}"] = v
     tz = settings.get("time.zone", "UTC")
     env = {"TZ": tz if isinstance(tz, str) and ZONE_RE.match(tz) else "UTC",
-           "XDG_CONFIG_HOME": f"{run_dir(storage, mode)}/xdg"}
+           "XDG_CONFIG_HOME": f"{run_dir(storage, mode)}/xdg",
+           # RetroAchievements (docs/retroachievements.md): melonDS reads these at start; the token lives only in ETERNALOS_RA_DIR/token.json (0600)
+           "ETERNALOS_RA_ENABLED": "1" if settings.get("ra.enabled", True) is not False else "0",
+           "ETERNALOS_RA_HARDCORE": "1" if settings.get("ra.hardcore", False) is True else "0",
+           "ETERNALOS_RA_DIR": f"{storage}/eternalos/ra"}
     return to_toml(c), env
 
 

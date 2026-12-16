@@ -15,6 +15,7 @@ LICENCES = [
     {"name": "cage / sway / wlroots", "licence": "MIT"},
     {"name": "Python", "licence": "PSF-2.0"},
     {"name": "melonDS", "licence": "GPL-3.0-only", "note": "DS and DSi emulator, with EternalOS patches (source offered)"},
+    {"name": "rcheevos", "licence": "MIT", "note": "RetroAchievements client library, built into the DS and DSi emulator"},
     {"name": "BlocksDS, libnds", "licence": "zlib and others", "note": "used by the DS and DSi settings applets"},
     {"name": "Lucide icons", "licence": "ISC and MIT"},
     {"name": "Inter and Outfit", "licence": "OFL-1.1"},

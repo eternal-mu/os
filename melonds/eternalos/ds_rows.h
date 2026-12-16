@@ -28,4 +28,16 @@ inline void AdaptRowsForDs(RowSet& rs, bool dsi) {
         }
 }
 
+/// The RetroAchievements progress row ("Achievements 12/40 · Hardcore"): there only while `summary` is not empty (signed in, a known game with
+/// achievements). It shows state; pressing it does nothing. Idempotent: call it on a fresh copy of the adapted rows each time the overlay opens.
+inline void ApplyRaRow(RowSet& rs, const std::string& summary) {
+    auto& r = rs.rows;
+    r.erase(std::remove_if(r.begin(), r.end(), [](const Row& x) { return x.id == "ra.progress"; }), r.end());
+    if (summary.empty()) return;
+    Row row;
+    row.id = "ra.progress", row.kind = "action", row.label = summary, row.icon = "mark", row.src = "native";
+    row.help = "Your RetroAchievements progress in this game. Sign in and set Hardcore in Settings.";
+    r.insert(std::find_if(r.begin(), r.end(), [](const Row& x) { return x.id == "settings.open" || x.id == "home.return"; }), row);
+}
+
 } // namespace EternalOS

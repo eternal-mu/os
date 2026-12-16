@@ -1,6 +1,6 @@
 # melonDS patch: the system hooks that need the emulator (D4/D5)
 
-`melonds/patches/` (2 patches, 111 lines) wires `melonds/eternalos/` (new files, copied into `src/frontend/qt_sdl/eternalos/` by `melonds/build.sh`) into the
+`melonds/patches/` (3 patches, 210 lines) wires `melonds/eternalos/` (new files, copied into `src/frontend/qt_sdl/eternalos/` by `melonds/build.sh`) into the
 pinned melonDS. One `EternalOS::Hooks` per instance; the emulation thread calls `Tick()` once per pass of its loop (running or paused). Sockets live on
 three other threads (sysbridge jobs, a poller, the control line), so a slow sysbridge never stalls a frame and a hung loop never keeps beating.
 
@@ -50,3 +50,9 @@ brightness as sent and as the guest has them, mailbox counters, overlay, states,
 - No device run. `tests/guest/mkhomebrew.py`'s `loop.nds` (used by `tests/modes.sh`) is under melonDS's 4 KiB minimum and is rejected by `loadROM`, so that
   test only proves the command line and config, not a boot; `mkmbx.py` pads to 8 KiB.
 - Goldens that should move: none (no 3DS screen changed).
+
+## RetroAchievements (patch 0003)
+
+Design, rules, settings and RA approval: `docs/retroachievements.md`. The patch adds the hardcore gates (`Hooks::Allow`) and `Hooks::OnReset`; everything else is
+new files (`eternalos/ra_*.{h,cpp}`). New control lines: `ra hardcore on|off`, `ra fake` (needs `ETERNALOS_TEST_HOOKS=1`: a fake unlock toast). `status` gains a `"ra"` object.
+Headless proof (patched melonDS in docker, Qt offscreen, our homebrew .nds, fake RA server): `tests/melonds/headless-ra.sh`.

@@ -27,6 +27,26 @@ class ModesFile(unittest.TestCase):
         self.assertNotIn("/Users/", open(os.path.join(os.path.dirname(ml.__file__), "..", "modes.json")).read())
 
 
+class RetroAchievementsEnv(unittest.TestCase):
+    def test_defaults_enabled_softcore_with_token_dir_on_the_data_partition(self):
+        _, env = cfg("ds", {})
+        self.assertEqual((env["ETERNALOS_RA_ENABLED"], env["ETERNALOS_RA_HARDCORE"], env["ETERNALOS_RA_DIR"]), ("1", "0", "/storage/eternalos/ra"))
+
+    def test_settings_map_through_in_both_melonds_modes(self):
+        for mode in ("ds", "dsi"):
+            _, env = cfg(mode, {"ra.enabled": False, "ra.hardcore": True})
+            self.assertEqual((env["ETERNALOS_RA_ENABLED"], env["ETERNALOS_RA_HARDCORE"]), ("0", "1"), mode)
+
+    def test_junk_values_never_turn_hardcore_on_and_no_secret_reaches_env_or_toml(self):
+        text, env = ml.build_config("ds", MODES, {"ra.hardcore": "yes", "ra.token": "TOKEN123", "ra.password": "pw"}, storage="/storage")
+        self.assertEqual(env["ETERNALOS_RA_HARDCORE"], "0")
+        self.assertNotIn("TOKEN123", text + json.dumps(env)); self.assertNotIn("pw", json.dumps(env))
+
+    def test_no_debug_stub_in_the_generated_config(self):
+        text, _ = ml.build_config("ds", MODES, {"ra.hardcore": True}, storage="/storage")
+        self.assertNotIn("GDB", text)
+
+
 class DsConfig(unittest.TestCase):
     def test_console_type_and_bios_paths(self):
         c, _ = cfg("ds")
