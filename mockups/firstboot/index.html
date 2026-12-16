@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EternalOS — First-boot setup mockup</title>
+<link rel="stylesheet" href="../eternalos-shared/applet.css">
+<style>
+.status .steps { position: absolute; left: 0; right: 0; top: 0; height: 20px; display: flex; justify-content: center; align-items: center; gap: 5px; pointer-events: none; }
+.status .steps i { width: 6px; height: 6px; border-radius: 50%; background: var(--surface-3); }
+.status .steps i.on { background: var(--violet); } .status .steps i.done { background: var(--lilac); opacity: .6; }
+.panel.files { justify-content: flex-start; align-items: stretch; text-align: left; font-size: 12.5px; line-height: 1.2; padding: 8px 14px; gap: 0; }
+.files .grp { display: flex; align-items: baseline; gap: 6px; margin: 5px 0 1px; font-family: "Outfit", sans-serif; font-size: 13.5px; font-weight: 600; }
+.files .grp:first-child { margin-top: 0; } .files .grp small { font: 400 11px "Inter", sans-serif; color: var(--ink-soft); }
+.files .it { display: flex; align-items: center; gap: 6px; height: 19px; padding-left: 8px; color: var(--ink); }
+.files .it svg { width: 14px; height: 14px; flex: none; } .files .it .st { margin-left: auto; font-size: 11.5px; color: var(--ink-soft); }
+.files .it.ok svg { color: var(--lilac); } .files .it.ok .st { color: var(--accent-ink); font-weight: 600; }
+.files .it.miss svg { color: var(--ink-dim); } .files .it.need .st { color: var(--ink); font-weight: 600; } .files .it.need svg { color: var(--ink); }
+.panel.how { align-items: flex-start; text-align: left; justify-content: center; font-size: 13.5px; line-height: 1.4; gap: 5px; }
+.how b { font-family: "Outfit", sans-serif; font-weight: 600; } .how .url { color: var(--accent-ink); font-weight: 600; }
+.how ol { margin: 2px 0 0; padding-left: 18px; } .how li { margin: 1px 0; }
+.field { position: absolute; left: 24px; right: 24px; top: 108px; height: 38px; border-radius: 10px; background: var(--surface-2); display: flex; align-items: center; padding: 0 12px; font-size: 18px; letter-spacing: 3px; }
+.field .caret { width: 2px; height: 20px; background: var(--violet); margin-left: 2px; } .field.empty { color: var(--ink-dim); letter-spacing: 0; font-size: 14px; }
+.prog { position: absolute; left: 36px; right: 36px; top: 104px; height: 14px; border-radius: 7px; background: var(--surface-2); overflow: hidden; }
+.prog i { display: block; height: 100%; background: var(--violet); border-radius: 7px; }
+.btn.key { border-radius: 7px; font-size: 15px; font-weight: 500; background: var(--surface-2); padding: 0; }
+.btn.key.fn { background: var(--surface-3); font-size: 12.5px; } .btn.key svg { width: 17px; height: 17px; }
+.btn.key.go { background: var(--violet); color: var(--on-violet); font-weight: 600; } .btn.key.go svg { color: white; }
+.net { justify-content: flex-start; padding: 0 12px; gap: 9px; font-size: 15px; } .net svg { width: 18px; height: 18px; flex: none; }
+.net .r { position: absolute; right: 12px; display: flex; gap: 6px; align-items: center; } .net .r svg { width: 15px; height: 15px; color: var(--ink-soft); }
+.btn.opt.lang { justify-content: flex-start; padding-left: 14px; font-size: 15.5px; } .btn.opt.lang .nat { margin-left: auto; margin-right: 14px; font-size: 12px; opacity: .8; }
+.hero .name { font-size: 24px; } .hero.warn svg.big { width: 44px; height: 44px; color: var(--lilac); margin-bottom: 6px; }
+.btn.primary.dim { background: var(--surface-2); color: var(--ink-dim); } .btn.primary.dim svg { color: var(--ink-dim); }
+.btn.tile.lg { flex-direction: column; justify-content: center; text-align: center; gap: 4px; font-size: 13px; padding: 0 6px; } .btn.tile.lg svg { width: 24px; height: 24px; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <span>EternalOS · First-boot setup mockup</span>
+  <button id="zoom">1x</button>
+  <button id="theme">Light</button>
+  <span>Tap the lower screen · Enter = A · Backspace = B · X = X · arrows = D-pad</span>
+</div>
+<div class="device">
+  <div class="wrap-top"><div class="scr" id="top"></div></div>
+  <div class="wrap-bot"><div class="scr" id="bot"></div></div>
+</div>
+<script src="../eternalos-shared/applet.js"></script>
+<script src="icons.js"></script>
+<script>
+const F = FB_IC, FC = c => "currentColor";
+const ic = (n, cls = "") => (F[n] || IC[n])("currentColor").replace("<svg ", `<svg class="${cls}" `);
+
+// ---- mock data (no real networks, no Nintendo names) ----
+const LANGS = [["English","English"],["Français","French"],["Deutsch","German"],["Español","Spanish"],["Italiano","Italian"],["Nederlands","Dutch"],
+  ["Português","Portuguese"],["Русский","Russian"],["日本語","Japanese"],["한국어","Korean"],["简体中文","Chinese (Simplified)"],["繁體中文","Chinese (Traditional)"]];
+const NETS = [["HomeNet","wpa2",88],["CafeGuest","open",61],["Neighbors5G","wpa2",42],["Hallway-2G","wpa2",33],["Lab-IoT","wpa3",20]];
+const ZONES = [["Chicago","UTC−6 · Central Time"],["New York","UTC−5 · Eastern Time"],["Denver","UTC−7 · Mountain Time"],["Los Angeles","UTC−8 · Pacific Time"],
+  ["London","UTC+0 · Greenwich"],["Paris","UTC+1 · Central Europe"],["Berlin","UTC+1 · Central Europe"],["Athens","UTC+2 · Eastern Europe"],
+  ["Mumbai","UTC+5:30 · India"],["Tokyo","UTC+9 · Japan"],["Sydney","UTC+10 · Eastern Australia"],["Auckland","UTC+12 · New Zealand"]];
+const FILES = { // roles by mode; what is "found" follows the preset (none | 3ds | all)
+  "3DS": { need: true, items: [["HOME Menu data", "3ds"], ["Console keys", "3ds"]] },
+  "DS": { need: false, items: [["DS BIOS and firmware", "all"]] },
+  "DSi": { need: false, items: [["DSi BIOS and firmware", "all"], ["DSi NAND image", "all"]] },
+};
+const S = { lang: "English", net: null, pw: "", tz: "Chicago", auto: true, files: "none", shift: false, wifi: true };
+const have = lvl => S.files === "all" || (S.files === "3ds" && lvl === "3ds");
+const STEPS = ["language", "wifi", "tz", "files", "setup"];
+const KB = [["1234567890"], ["qwertyuiop"], ["asdfghjkl"], ["^zxcvbnm<"], [" _ ", "OK"]];
+
+// ---- navigation ----
+let stack = [{ id: "welcome", sel: 0 }], modal = null;
+const cur = () => stack[stack.length - 1];
+const go = (id, sel = 0) => stack.push({ id, sel });
+const swap = (id, sel = 0) => { stack.pop(); go(id, sel); };
+const say = (text, o = {}) => { modal = { text, ...o }; };
+window.__eternalos = { S, stack: () => stack.map(f => f.id), modal: () => modal && modal.text };
+
+const stepDots = id => { const n = STEPS.indexOf(id); return n < 0 ? "" : `<div class="steps">${STEPS.map((_, k) => `<i class="${k === n ? "on" : k < n ? "done" : ""}"></i>`).join("")}</div>`; };
+const title = (icon, text, id) => `<div class="title">${icon}<span>${esc(text)}</span></div><div class="dots" style="top:58px"></div>`;
+const panel = (html, cls = "") => `<div class="panel ${cls}">${html}</div>`;
+const btn = (i, cls, x, y, w, h, html, act) => ({ i, cls, x, y, w, h, html, act });
+const list = (f, n) => ({ page: Math.floor(f.sel / 4), pages: Math.ceil(n / 4) });
+const dots = (page, pages) => pages < 2 ? "" : `<div class="pagedots">${Array.from({ length: pages }, (_, k) => `<i class="${k === page ? "on" : ""}" style="pointer-events:none">${k + 1}</i>`).join("")}</div>`;
+
+// ---- screens: each returns { top, area(html), btns[], tabs, B() } ----
+const SCREENS = {
+  welcome: f => ({
+    top: `<div class="hero">${MARK}<span class="name">Welcome to EternalOS</span><span class="tag">Let's set up your system · about two minutes</span></div>`,
+    btns: [btn(0, "primary", 21, 72, 278, 62, "Get Started", () => go("language", LANGS.findIndex(l => l[0] === S.lang)))],
+    tabs: [["l", "Power Off", "B"]], B: () => say("Turn the system off?", { cancel: true, ok: () => say("Powering off…") }),
+  }),
+  language: f => { const { page, pages } = list(f, LANGS.length), L = LANGS[f.sel];
+    return { top: title(ic("globe"), "Language") + panel(`<span>Menus, system apps and all three modes (3DS, DS and DSi) use this language.</span><span class="cv">Selected: <b>${esc(S.lang)}</b></span>`) + stepDots("language"),
+    area: dots(page, pages),
+    btns: LANGS.slice(page * 4, page * 4 + 4).map((l, k) => btn(page * 4 + k, "opt lang" + (S.lang === l[0] ? " chosen" : ""), 22, 34 + k * 42, 276, 36, `${esc(l[0])}<span class="nat">${esc(l[1])}</span>`, () => { S.lang = l[0]; })),
+    tabs: [["l", "Back", "B"], ["r", "Next", "X"]], B: () => stack.pop(), X: () => go("wifi"), nextKey: "X" }; },
+  wifi: f => { const n = S.wifi ? NETS : []; const { page, pages } = list(f, n.length);
+    return { top: title(ic("wifi"), "Wi-Fi") + panel(`<span>Connect to a network so we can set your time zone and find updates.</span><span class="cv">You can skip this and join later in Settings.</span>`) + stepDots("wifi"),
+    area: dots(page, pages) + (S.wifi ? "" : `<div class="msg">Wi-Fi is off.</div>`),
+    btns: n.slice(page * 4, page * 4 + 4).map((w, k) => btn(page * 4 + k, "pill net", 22, 34 + k * 42, 276, 36,
+      `${ic("wifi")}<span>${esc(w[0])}</span><span class="r">${w[1] !== "open" ? ic("lock") : ""}<span style="font-size:11.5px;color:var(--ink-soft)">${w[2]}%</span></span>`,
+      () => { S.net = w; S.pw = ""; if (w[1] === "open") connect(); else go("wifipw", 0); })),
+    tabs: [["l", "Back", "B"], ["r", "Skip", "X"]], B: () => stack.pop(), X: () => go("tz") }; },
+  wifipw: f => ({ top: title(ic("lock"), "Password") + panel(`<span>Enter the password for</span><b style="font-family:Outfit;font-size:18px">${esc(S.net[0])}</b><span class="cv">${S.net[1].toUpperCase()} · signal ${S.net[2]}%</span>`) + stepDots("wifi"),
+    area: keyboard(f), btns: keyboardBtns(f), kb: true, tabs: [["l", "Cancel", "B"]], B: () => stack.pop() }),
+  tz: f => S.auto ? ({ top: title(ic("clock"), "Time Zone") + panel(`<span>Detected from your network</span><b style="font-family:Outfit;font-size:20px;line-height:1.3">${esc(S.tz)}</b><span class="cv">${esc(ZONES.find(z => z[0] === S.tz)[1])}</span><span class="cv">Local time <b>10:42</b></span>`) + stepDots("tz"),
+    btns: [btn(0, "primary", 21, 18, 278, 58, `Use ${esc(S.tz)}`, () => go("files")), btn(1, "pill big", 32, 96, 256, 34, ic("pin") + "Choose another", () => go("tzlist", Math.max(0, ZONES.findIndex(z => z[0] === S.tz))))],
+    tabs: [["l", "Back", "B"]], B: () => stack.pop() })
+    : (() => { const { page, pages } = list(f, ZONES.length), z = ZONES[f.sel];
+    return { top: title(ic("clock"), "Time Zone") + panel(`<span>${S.net || !S.wifi ? "Pick the zone you are in." : "No network, so we can't detect it. Pick the zone you are in."}</span><span class="cv">${esc(z[0])} · ${esc(z[1])}</span>`) + stepDots("tz"),
+      area: dots(page, pages), btns: ZONES.slice(page * 4, page * 4 + 4).map((q, k) => btn(page * 4 + k, "opt lang" + (S.tz === q[0] ? " chosen" : ""), 22, 34 + k * 42, 276, 36, `${esc(q[0])}<span class="nat">${esc(q[1].split(" · ")[0])}</span>`, () => { S.tz = q[0]; })),
+      tabs: [["l", "Back", "B"], ["r", "Next", "X"]], B: () => stack.pop(), X: () => go("files"), nextKey: "X" }; })(),
+  tzlist: f => { const { page, pages } = list(f, ZONES.length), z = ZONES[f.sel];
+    return { top: title(ic("pin"), "Choose Time Zone") + panel(`<span>${esc(z[0])}</span><span class="cv">${esc(z[1])}</span><span class="cv">Current: <b>${esc(S.tz)}</b></span>`) + stepDots("tz"),
+      area: dots(page, pages), btns: ZONES.slice(page * 4, page * 4 + 4).map((q, k) => btn(page * 4 + k, "opt lang" + (S.tz === q[0] ? " chosen" : ""), 22, 34 + k * 42, 276, 36, `${esc(q[0])}<span class="nat">${esc(q[1].split(" · ")[0])}</span>`, () => { S.tz = q[0]; })),
+      tabs: [["l", "Cancel", "B"], ["r", "OK", "X"]], B: () => stack.pop(), X: () => { stack.pop(); } }; },
+  files: f => { const ok3 = have("3ds");
+    const grp = (m, g) => `<div class="grp">${m}<small>${g.need ? "needed" : "optional"}</small></div>` + g.items.map(([n, lvl]) => { const h = have(lvl);
+      return `<div class="it ${h ? "ok" : g.need ? "need" : "miss"}">${ic(h ? "ok" : g.need ? "no" : "dash")}<span>${esc(n)}</span><span class="st">${h ? "Found" : g.need ? "Missing" : "Not added"}</span></div>`; }).join("");
+    return { top: title(ic("load"), "Your System Files") + panel(Object.entries(FILES).map(([m, g]) => grp(m, g)).join(""), "files") + stepDots("files"),
+      area: `<div class="label" style="top:4px;font-size:14px">Add your files</div>`,
+      btns: [btn(0, "tile lg", 22, 28, 136, 58, ic("usb") + "<span>Connect over USB</span>", () => say("Connect over USB", { top: "usb" })),
+        btn(1, "tile lg", 162, 28, 136, 58, ic("card") + "<span>Copy to the card</span>", () => say("Copy to the card", { top: "card" })),
+        btn(2, "pill big", 32, 96, 256, 32, ic("again") + "Check again", () => { S.files = S.files === "none" ? "3ds" : S.files === "3ds" ? "all" : "none"; }),
+        btn(3, "primary" + (ok3 ? "" : " dim"), 21, 142, 278, 50, "Continue", () => { if (ok3) go("setup"); else say("The 3DS system files aren't here yet.\nAdd them, then check again.\n\nDS and DSi files are optional.", { ok: true }); })],
+      tabs: [["l", "Back", "B"]], B: () => stack.pop() }; },
+  setup: f => ({ top: title(ic("clock"), "Setting Up") + panel(`<span>Preparing your system files…</span><span class="cv">This takes a few minutes the first time.<br>Keep the system on.</span>`) + stepDots("setup"),
+    area: `<div class="label" style="top:78px">Installing 3DS system files</div><div class="prog"><i style="width:${f.pct ?? 62}%"></i></div><div class="label" style="top:128px;font-weight:400;font-size:14px;color:var(--ink-soft)">${f.pct ?? 62}%</div>`,
+    btns: [], tabs: [], B: () => {} }),
+  done: f => ({ top: `<div class="hero">${MARK}<span class="name">You're all set</span><span class="tag">${S.files === "all" ? "3DS, DS and DSi are ready" : S.files === "3ds" ? "3DS is ready · add DS or DSi files any time in Settings" : "Ready"}</span></div>`,
+    btns: [btn(0, "primary", 21, 72, 278, 62, "Start", () => say("Starting…", { ok: true }))], tabs: [], B: () => {} }),
+  missing: f => { const ok3 = have("3ds");
+    return { top: `<div class="hero warn">${ic("warn", "big")}<span class="name">System files missing</span><span class="tag" style="max-width:300px;text-align:center;line-height:1.35">The HOME Menu data isn't on the card.<br>It may have been removed or the card was swapped.</span></div>`,
+      btns: [btn(0, "tile lg", 22, 18, 136, 58, ic("usb") + "<span>Connect over USB</span>", () => say("Connect over USB", { top: "usb" })),
+        btn(1, "tile lg", 162, 18, 136, 58, ic("card") + "<span>Copy to the card</span>", () => say("Copy to the card", { top: "card" })),
+        btn(2, "primary" + (ok3 ? "" : " dim"), 21, 92, 278, 50, ic("again") + "Check Again", () => { S.files = S.files === "none" ? "3ds" : "none"; if (S.files === "3ds") say("Files found.\nStarting…", { ok: true }); }),
+        btn(3, "pill big", 32, 152, 256, 30, ic("power") + "Power Off", () => say("Turn the system off?", { cancel: true }))],
+      tabs: [], B: () => {} }; },
+};
+const HOWTO = {
+  usb: `<b>Connect over USB</b><ol><li>Plug the system into a computer.</li><li>In Chrome or Edge open <span class="url">eternal.mu/os/connect</span></li><li>Pick your system files folder.</li></ol><span class="path">Files copy straight onto the card. Nothing leaves your computer.</span>`,
+  card: `<b>Copy to the card</b><ol><li>Power off and take out the card.</li><li>On a computer open the <span class="url">eternalos/system</span> folder on it.</li><li>Copy your files in, put the card back and power on.</li></ol><span class="path">3DS: sysdata, firmware · DS: ds · DSi: dsi</span>`,
+};
+
+// ---- Wi-Fi flow ----
+function connect() {
+  const bad = S.net[1] !== "open" && S.pw === "wrong";
+  S.wifiOk = !bad;
+  say(bad ? "Couldn't connect to " + S.net[0] + ".\nCheck the password and try again." : "Connected to " + S.net[0] + ".\nSetting your time zone…", { ok: () => { if (!bad) { S.auto = true; S.tz = "Chicago"; modal = null; while (cur().id !== "wifi") stack.pop(); go("tz"); } else { modal = null; } } });
+}
+// keyboard on the lower screen
+function kbLayout(f) { const out = []; KB.forEach((row, r) => { const y = 36 + r * 34; if (r < 3) { const w = 28, x0 = (320 - (row[0].length * 30 - 2)) / 2; [...row[0]].forEach((ch, k) => out.push({ ch, x: x0 + k * 30, y, w, h: 30 })); }
+    else if (r === 3) { const x0 = 11; [...row[0]].forEach((ch, k) => out.push({ ch, x: x0 + k * 30 + (ch === "<" ? 8 : ch === "^" ? 0 : 8) - (k === 0 ? 0 : 0), y, w: ch === "^" || ch === "<" ? 36 : 28, h: 30 })); }
+    else { out.push({ ch: " ", x: 41, y, w: 168, h: 30 }, { ch: "OK", x: 215, y, w: 64, h: 30 }); } });
+  // row 3: shift, 7 letters, backspace laid out left to right
+  const r3 = out.filter(k => k.y === 36 + 3 * 34); let x = 8; r3.forEach(k => { k.x = x; x += k.w + 3; });
+  return out; }
+function keyBtns() { return kbLayout(); }
+function keyboard(f) { const st = 'style="top:2px;height:28px;left:12px;right:12px"';
+  return S.pw ? `<div class="field" ${st}>${"•".repeat(Math.min(S.pw.length, 20))}<span class="caret"></span></div>` : `<div class="field empty" ${st}>Password<span class="caret"></span></div>`; }
+function keyboardBtns(f) { return kbLayout().map((k, i) => { const fn = k.ch === "^" || k.ch === "<" || k.ch === " " || k.ch === "OK";
+  const html = k.ch === "^" ? ic("up") : k.ch === "<" ? ic("back") : k.ch === " " ? "space" : k.ch === "OK" ? "Join" : esc(S.shift ? k.ch.toUpperCase() : k.ch);
+  return btn(i, "key" + (fn ? " fn" : "") + (k.ch === "OK" ? " go" : ""), k.x, k.y, k.w, k.h, html, () => {
+    if (k.ch === "^") S.shift = !S.shift; else if (k.ch === "<") S.pw = S.pw.slice(0, -1); else if (k.ch === " ") S.pw += " ";
+    else if (k.ch === "OK") connect(); else { S.pw += S.shift ? k.ch.toUpperCase() : k.ch; S.shift = false; } }); }); }
+
+// ---- render ----
+const scr = () => SCREENS[cur().id](cur());
+function render(press) {
+  const f = cur(), s = scr(), top = document.getElementById("top"), bot = document.getElementById("bot");
+  const topHtml = modal && modal.top ? `<div class="title">${ic(modal.top === "usb" ? "usb" : "card")}<span>${esc(modal.text)}</span></div><div class="dots" style="top:58px"></div>${panel(HOWTO[modal.top], "how")}` : s.top;
+  top.innerHTML = STATUS + topHtml;
+  let area;
+  if (modal) area = `<div class="msg">${modal.top ? "Press OK to go back." : br(modal.text)}</div>`;
+  else area = (s.area || "") + s.btns.map(b => `<div class="btn ${b.cls}${b.i === f.sel ? " focus" : ""}${b.i === press ? " press" : ""}" data-i="${b.i}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px">${b.html}</div>`).join("");
+  const tabs = modal ? (modal.cancel ? [["l", "Cancel", "B"], ["r", "OK", "A"]] : [["r", "OK", "A"]]) : s.tabs;
+  bot.innerHTML = `<div class="area">${area}</div><div class="tabs">${tabs.map(([pos, l, k]) => `<div class="tab ${pos}${tabs.length === 1 && pos === "r" ? " full" : ""}" data-tab="${k}"><span class="k">${k}</span>${l}</div>`).join("")}</div>`;
+}
+function A(i) {
+  const f = cur(), s = scr();
+  if (modal) { const m = modal; modal = null; if (typeof m.ok === "function") m.ok(); render(); return; }
+  if (i !== undefined) f.sel = i;
+  const b = s.btns.find(b => b.i === f.sel); if (!b) return;
+  b.act && b.act(); render(f.sel); setTimeout(render, 90);
+}
+function B() { if (modal) { modal = null; render(); return; } const s = scr(); s.B && s.B(); render(); }
+function X() { if (modal) return; const s = scr(); s.X && s.X(); render(); }
+function move(dx, dy) {
+  if (modal) return; const f = cur(), s = scr(); const bs = s.btns; if (!bs.length) return;
+  const c = bs.find(b => b.i === f.sel) || bs[0];
+  if (s.kb) { const cx = c.x + c.w / 2, cy = c.y + c.h / 2; let best = null, bd = 1e9;
+    for (const b of bs) { if (b === c) continue; const bx = b.x + b.w / 2, by = b.y + b.h / 2; if (dx && (Math.sign(bx - cx) !== dx || Math.abs(by - cy) > 4)) continue; if (dy && Math.sign(by - cy) !== dy) continue;
+      const d = dx ? Math.abs(bx - cx) : Math.abs(by - cy) * 4 + Math.abs(bx - cx); if (d < bd) { bd = d; best = b; } }
+    if (best) f.sel = best.i; render(); return; }
+  const idx = bs.findIndex(b => b.i === f.sel), pagedList = s.area && s.area.includes("pagedots") || ["language", "wifi", "tz", "tzlist"].includes(f.id);
+  if (["language", "tzlist", "wifi"].includes(f.id) || (f.id === "tz" && !S.auto)) { const n = f.id === "wifi" ? NETS.length : f.id === "language" ? LANGS.length : ZONES.length; f.sel = (f.sel + (dy || dx) + n) % n; }
+  else if (f.id === "files" || f.id === "missing") { const g = [[0, 1], [2], [3]]; const r = g.findIndex(a => a.includes(f.sel)); if (dy) { const nr = Math.max(0, Math.min(g.length - 1, r + dy)); f.sel = g[nr][Math.min(g[nr].length - 1, g[r].indexOf(f.sel))]; } else if (dx && r === 0) f.sel = dx > 0 ? 1 : 0; }
+  else f.sel = Math.max(0, Math.min(bs.length - 1, idx + (dy || dx)));
+  render();
+}
+// input: shared tap/keys plus X (Next/Skip)
+document.getElementById("bot").addEventListener("pointerdown", e => {
+  const t = e.target.closest("[data-tab]"); if (t) return t.dataset.tab === "A" ? A() : t.dataset.tab === "B" ? B() : X();
+  const b = e.target.closest("[data-i]"); if (b) A(+b.dataset.i);
+});
+addEventListener("keydown", e => { const m = { Enter: () => A(), Backspace: () => B(), Escape: () => B(), x: () => X(), X: () => X(), ArrowUp: () => move(0, -1), ArrowDown: () => move(0, 1), ArrowLeft: () => move(-1, 0), ArrowRight: () => move(1, 0) }[e.key]; if (m) { e.preventDefault(); m(); } });
+{ const pv = new URLSearchParams(location.search).get("theme"); let saved; try { saved = localStorage.getItem("ui.appearance"); } catch {} setTheme(pv || saved);
+  document.getElementById("theme").onclick = () => { setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); render(); };
+  document.getElementById("zoom").onclick = () => { const s = getComputedStyle(document.documentElement).getPropertyValue("--s").trim() === "2" ? 1 : 2; document.documentElement.style.setProperty("--s", s); document.getElementById("zoom").textContent = s === 2 ? "1x" : "2x"; }; }
+
+// ?go=<screen>[,sel] & files=none|3ds|all & pw=... & net=<n> & wifi=off & auto=0 & modal=usb|card|fail|ok & theme=light
+{ const q = new URLSearchParams(location.search), g = q.get("go");
+  if (q.get("files")) S.files = q.get("files"); if (q.get("wifi") === "off") { S.wifi = false; } if (q.get("auto") === "0") S.auto = false; if (q.get("lang")) S.lang = q.get("lang");
+  if (q.get("net") !== null) S.net = NETS[+q.get("net")]; if (q.get("pw")) S.pw = q.get("pw");
+  if (g) { const [id, sel] = g.split(","); stack = [{ id, sel: +sel || 0, pct: +q.get("pct") || undefined }];
+    const m = q.get("modal"); if (m === "usb" || m === "card") say(m === "usb" ? "Connect over USB" : "Copy to the card", { top: m });
+    else if (m === "fail") { S.pw = "wrong"; connect(); } else if (m === "ok") connect(); else if (m === "off") say("Turn the system off?", { cancel: true }); } }
+render();
+</script>
+</body>
+</html>
