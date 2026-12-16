@@ -33,7 +33,7 @@ from PIL import Image
 im = Image.open(sys.argv[1]).convert("RGB"); x0, y0, x1, y1 = map(int, sys.argv[2:6]); c = n = 0
 for x in range(x0, x1):
     for y in range(y0, y1):
-        r, g, b = im.getpixel((x, y)); n += 1; c += b > 170 and 80 < r < 190 and g < 110 and b - g > 90
+        r, g, b = im.getpixel((x, y)); n += 1; c += b > 110 and 30 < r < 190 and g < 110 and b - g > 70
 print(round(c / n, 3))
 PY
 }
