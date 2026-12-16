@@ -9,4 +9,5 @@ pin rebases by fixing a few lines.
   0004-eternalos-dsi-launch-hook  DSi_SDHost::NANDReadHook (one call per NAND block read), a eternalosBootROM accessor, DsiNandCli at the top of main,
                           dsi_launch.cpp in CMake, default EternalOS.DsiLaunchHook=true (docs/ds-dsi-applets.md section 1)
   0005-ndsid-arm7        ARM7 reads of 0x04FFFA00..0F return "no$gba v2.6a  " (TWiLight Menu++ SD driver spins forever without it)
+Local play (`lan host|join|leave|status` on the control line) needed no patch: LAN/MPInterface are public API and the code is in eternalos/ (docs/local-play.md 3b).
 Design, wire formats and the test: docs/melonds-patch.md.
