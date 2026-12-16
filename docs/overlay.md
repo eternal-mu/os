@@ -46,8 +46,7 @@ Menu applet has registered, which is the case whenever HOME is the boot title an
 
 Notes: HOME shows a first-time "Software suspended" box (A to dismiss) and, after returning to the tile page, notification pop-ups (B or A); they eat input
 until dismissed. `unimplemented 'UpdatePlayingGame' / 'UpdateGameMode' (frd:a)` on Close is harmless (friends-list presence).
-`tests/home-cycle.sh` drives this cycle in the VM (HOME tile found with the right arrow: 4 pages from the card slot, then the neighbour tile). On this image
-it reaches every check, but on a fresh image HOME's pop-ups and the game's first-run dialogs make it flaky under llvmpipe (not yet 3x green). Overlay path: the row was not clicked
+`tests/home-cycle.sh` drives this cycle in the VM (the game's tile is touched and the launched title id is checked in the APT log). It needs the primed VM state and 6 GB guest RAM (docs/mac.md "Primed state for tests/home-cycle.sh"): the game is found from the installed title list, no pop-ups appear, 5 of 5 runs green in about 6 min. Overlay path: the row was not clicked
 through in the VM (the image built for the check had the overlay, row order and `host.return_home` are as above).
 
 ## Not done / limits

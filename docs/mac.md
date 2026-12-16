@@ -103,6 +103,18 @@ A single panel gets the mark. Boot is silent.
   state baked in; on the Mac, dismissing them (taps over QMP, poweroff) did not stick (cause not found; Azahar segfaulted once on Ctrl+Q).
   Easiest fix: copy the Linux image's `/home/kiosk/.local/share/azahar-emu` to `$ETERNALOS_WORK/primed/azahar-emu`; `build.sh` then
   bakes it in (`save-primed.sh` does the reverse, extracting that dir from the Mac image).
+- **Primed state for `tests/home-cycle.sh` (2026-12-16).** The test needs an image whose HOME and test-game first-run state is already dismissed, so
+  no run sees a pop-up. Recipe (done once per image, in a private copy of `$ETERNALOS_WORK`): `run.sh --headless --keep --persist`; on HOME tap the
+  Theme Shop tutorial away (X at the bottom left), close the "new notifications" box (Close), tap each gift tile and Unwrap (the test game and
+  the settings app), Open the test game and step through its dialogs (Next ..., Cancel on the SpotPass question, OK, Solo Play), press HOME and
+  A on "Software suspended", resume, HOME again, Close, OK; wait ~40 s so late notifications arrive and are dismissed; `gx.py poweroff`.
+  The persisted image is the primed state: tile page = the game's page (HOME remembers it), gifts unwrapped. **Run `e2fsck -fy` on its root
+  partition before booting it** (the image has no journal and `fsck.mode=skip`: after a persisted run the block-bitmap counts are off, udev
+  fails and the boot sits in emergency mode). `save-primed.sh` + `build.sh` bake the same state into a rebuilt image. The test finds the
+  game from the installed title list (sdmc `title/00040000/*` minus the settings app), touches tiles one at a time and accepts only the
+  `PrepareToStartApplication` line with that title id. `VM_MEM` (default 4096) sets the guest RAM: at 4 GB Azahar is OOM-killed when HOME opens over the game (anon-rss 3.68 GB at the kill).
+  Measured at 6 GB: game running VmHWM 3.45 GB, HOME over the game VmHWM 3.83 GB (anon 3.56 GB), HOME alone 2.23 GB; cage 0.13 GB, everything else <20 MB each; no swap, no zram.
+  This is a device risk (RG DS has 2956 MB), not fixed here: the test just uses 6144.
 - `tests/wifi.sh` on the Mac: the 7 sysbridge/hwsim checks pass (scan, status, wrong password, WPA3 refuse, rfkill, idle pill); the 7
   UI-driven ones (ScanAPs, save profile, join, pill, re-join) fail. Not diagnosed: the HOME dialogs above likely eat the first taps,
   and llvmpipe timing may need longer `TAPWAIT`. (The base branch already had 3 checks failing on Linux.)

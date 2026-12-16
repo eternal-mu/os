@@ -17,7 +17,7 @@ if [ $TWO = 1 ]; then
 else
   DISP=(-device virtio-gpu-pci,id=gpu0,max_outputs=1,xres=640,yres=480 -device virtio-keyboard-pci -device virtio-tablet-pci)
 fi
-qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host -smp 4 -m 4096 -name eternalos \
+qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host -smp 4 -m ${VM_MEM:-4096} -name eternalos \
   -drive if=pflash,format=raw,readonly=on,file=$FW/edk2-aarch64-code.fd \
   -drive if=pflash,format=raw,file=$R/out/vars.fd \
   -drive file=$R/out/eternalos.img,if=none,id=hd0,format=raw,snapshot=$SNAP -device virtio-blk-pci,drive=hd0 \
