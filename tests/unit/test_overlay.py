@@ -40,11 +40,11 @@ class Rows(unittest.TestCase):
         self.assertIn("screen.mode", ids)  # extra-quick: shown although the schema does not flag it
 
     def test_new_quick_key_appears_without_code(self):
-        s = schema(extra_keys=[{"key": "audio.mute", "type": "bool", "label": "Mute", "quick": True}])
+        s = schema(extra_keys=[{"key": "audio.treble", "type": "int", "min": 0, "max": 10, "label": "Treble", "quick": True}])
         ids = self.ids(s)
-        self.assertIn("audio.mute", ids)
+        self.assertIn("audio.treble", ids)
         self.assertEqual(ids[-1], "home.return")
-        self.assertLess(ids.index("audio.mute"), ids.index("wifi.enable"))
+        self.assertLess(ids.index("audio.treble"), ids.index("wifi.enable"))
 
     def test_per_screen_brightness_replaces_single(self):
         s = schema(extra_keys=[{"key": "display.brightness.top", "type": "int", "min": 1, "max": 100, "label": "x", "quick": True},
@@ -63,6 +63,10 @@ class Rows(unittest.TestCase):
         self.assertIn("confirm", r["home.return"])
         self.assertEqual(r["home.return"]["src"], "native")  # the overlay handles it; never a sysbridge command
 
+    def test_mute_is_not_a_row(self):
+        s = schema(extra_keys=[{"key": "audio.mute", "type": "bool", "label": "Mute", "quick": True}])
+        self.assertNotIn("audio.mute", self.ids(s))
+
     def test_no_full_settings_row(self):
         self.assertFalse([x for x in overlay.rows(schema()) if "settings" in x["id"] or "applet" in x["id"]])
 
@@ -79,6 +83,17 @@ class Wire(unittest.TestCase):
         self.assertEqual(res["reserved_keys"], ["f12"])
         self.assertEqual(res["rows"][0]["id"], "resume")
         self.assertIn("audio.volume", [r["id"] for r in res["rows"]])
+
+
+
+class Fixture(unittest.TestCase):
+    def test_cpp_fixture_matches_sysbridge(self):
+        """tests/azahar/overlay_rows.json (read by the C++ model test) is exactly what sysbridge returns; regenerate it if this fails."""
+        import json
+        b = Bridge(FakeWifi({}), profile={"name": "t", "reserved_keys": ["f12", "pad:guide"]})
+        want = {"v": 1, "id": 1, "ok": True, "result": b.handle({"cmd": "overlay.rows"})}
+        path = os.path.join(os.path.dirname(__file__), "..", "azahar", "overlay_rows.json")
+        self.assertEqual(json.load(open(path)), want)
 
 
 if __name__ == "__main__":

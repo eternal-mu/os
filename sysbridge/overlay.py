@@ -12,6 +12,7 @@ Row fields: id, kind (primary|slots|toggle|action|slider|choice), label, icon, h
 EXTRA_QUICK = ("screen.top.mode", "screen.bottom.mode", "gfx.resolution")
 
 SLIDER_STEPS = 5
+HIDDEN = ("audio.mute",)  # flagged quick in the schema, but the approved row list has no Mute (volume 0 is the same)
 ICONS = {"display.brightness": "light", "display.brightness.top": "light", "display.brightness.bottom": "light",
          "audio.volume": "volume", "audio.mute": "volume", "screen.swap": "swap", "gfx.resolution": "res",
          "wifi.enable": "wifi", "power.sleep": "sleep", "home.return": "home"}
@@ -62,7 +63,7 @@ def rows(schema):
     by_key = {e["key"]: e for e in schema["keys"]}
     labels = schema.get("choice_labels") or {}
     actions = {a["id"]: a for a in schema.get("actions", [])}
-    quick = {k for k, e in by_key.items() if e.get("quick") or k in EXTRA_QUICK}
+    quick = {k for k, e in by_key.items() if (e.get("quick") or k in EXTRA_QUICK) and k not in HIDDEN}
     if quick & {"display.brightness.top", "display.brightness.bottom"}:
         quick.discard("display.brightness")  # per-screen keys win over the single one
     out, used = [dict(r) for r in NATIVE_FIRST], set()
