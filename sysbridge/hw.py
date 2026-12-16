@@ -1,5 +1,6 @@
 """Hardware backends driven by the device profile (profiles/*.json). Real* touch the system, Fake* are for tests/host."""
 import os
+import re
 import struct
 import subprocess
 import time
@@ -213,8 +214,8 @@ class Screenshot:
     """Both 3DS screens (the whole compositor layout: one window in the VM, two outputs on a dual-screen device) as a PNG in
     `dir` through grim, run as the kiosk user against its Wayland session, plus a shutter cue through the first player found."""
 
-    def __init__(self, dir=SCREENSHOT_DIR, runner=None, user="kiosk", player=None, now=None, cue_path="/run/eternalos/shutter.wav"):
-        self.dir, self.run, self.user = dir, runner or subprocess.run, user
+    def __init__(self, dir=SCREENSHOT_DIR, runner=None, user="kiosk", player=None, now=None, cue_path="/run/eternalos/shutter.wav", runtime_base="/run/user/"):
+        self.dir, self.run, self.user, self.runtime_base = dir, runner or subprocess.run, user, runtime_base
         self.now, self.cue_path, self.player = now or time.time, cue_path, player
 
     def _png_size(self, path):
@@ -237,6 +238,14 @@ class Screenshot:
             pass
         return False
 
+    def wayland_display(self, uid):
+        """The user's compositor socket: the first wayland-N under its runtime dir (the RG DS kiosk's sway is wayland-1, the VM's wayland-0)."""
+        try:
+            names = sorted(n for n in os.listdir(os.path.join(self.runtime_base, uid)) if re.fullmatch(r"wayland-\d+", n))
+        except OSError:
+            names = []
+        return names[0] if names else "wayland-0"
+
     def take(self):
         os.makedirs(self.dir, exist_ok=True)
         self.run(["chown", self.user, self.dir], capture_output=True, text=True)  # grim runs as `user`, the dir was made by root
@@ -247,7 +256,7 @@ class Screenshot:
             path = os.path.join(self.dir, time.strftime("HNI_%Y%m%d_%H%M%S", t) + "_%d.png" % n)
             n += 1
         uid = self.run(["id", "-u", self.user], capture_output=True, text=True).stdout.strip() or "1000"
-        r = self.run(["runuser", "-u", self.user, "--", "env", "XDG_RUNTIME_DIR=/run/user/" + uid, "WAYLAND_DISPLAY=wayland-0",
+        r = self.run(["runuser", "-u", self.user, "--", "env", "XDG_RUNTIME_DIR=/run/user/" + uid, "WAYLAND_DISPLAY=" + self.wayland_display(uid),
                       "grim", "-t", "png", path], capture_output=True, text=True, timeout=30)
         if r.returncode != 0 or not os.path.exists(path):
             raise RuntimeError("screenshot_failed")
