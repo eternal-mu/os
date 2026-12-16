@@ -36,6 +36,7 @@ python3 "$HERE/tools/screens_conf.py" "$HERE/devices/rgds.screens.toml" "$L"
 printf '{"file_format_version":"1.0.0","ICD":{"library_path":"/usr/lib/eternalos-gpu/libMaliVulkan.so.1","api_version":"1.3.276"}}\n' > "$L/etc/vulkan/icd.d/mali.json"
 printf '[Service]\nEnvironment=LD_LIBRARY_PATH=/usr/lib/eternalos-gpu\nEnvironment=VK_ICD_FILENAMES=/etc/vulkan/icd.d/mali.json\n' > "$L/etc/systemd/system/kiosk.service.d/gpu.conf"
 echo 'L+ /dev/ttyS0 - - - - ttyS2' > "$L/etc/tmpfiles.d/eternalos-console.conf"; echo rgds > "$L/etc/eternalos/device"
+mkdir -p "$L/etc/systemd/system.conf.d"; printf '[Manager]\nRuntimeWatchdogSec=30\nRebootWatchdogSec=2min\n' > "$L/etc/systemd/system.conf.d/eternalos-watchdog.conf"   # systemd takes over the dw_wdt the initramfs armed
 mkdir -p "$L/etc/modules-load.d"; echo mali_kbase > "$L/etc/modules-load.d/eternalos-gpu.conf"   # libmali needs this kernel module (ROCKNIX loads it from its `gpudriver` script)
 make_devpack "$P/piece/devpack.sqfs" "$L"
 # 5. initramfs (modules not built into ROCKNIX's kernel, if any; see modules.txt) and the boot files
@@ -46,4 +47,10 @@ BOOT_MIB=${BOOT_MIB:-256}; make_fat "$OUT/boot-rgds.img" "$BOOT_MIB" ETERNALOSBO
 # 6. partition 1: boot.scr (slot logic) + the slot env file
 mkimage -A arm64 -O linux -T script -C none -n eternalos-boot -d "$D/boot.cmd" "$P/esp/boot.scr" >/dev/null
 printf 'boot_slot=a\nboot_try=3\nboot_ok=1\n' > "$P/esp/eternalos/env.txt"; make_fat "$OUT/esp-rgds.img" 64 ETERNALOSESP "$P/esp"
+# 7. file layout for a card that already runs ROCKNIX (devices/rgds.md "Own image next to ROCKNIX"): $OUT/rgds-card/flash/eternalos/ goes into the
+#    FAT partition (label ROCKNIX, /flash), $OUT/rgds-card/storage/eternalos/ into /storage (system-arm64.img is copied there by tools/rgds-card.sh).
+#    eternalos/boot.scr + eternalos/tryboot.sh: the one-shot (devices/rgds.md). Nothing here changes ROCKNIX's own files; tryboot.sh does, on the device, later.
+C=$OUT/rgds-card; [ -d "$C" ] && find "${C:?}" -mindepth 1 -delete; mkdir -p "$C/flash/eternalos" "$C/storage/eternalos"
+cp -a "$P/piece/Image" "$P/piece/initrd.img" "$P/piece/devpack.sqfs" "$P/piece/dtb" "$P/piece/kver" "$P/piece/eternalos-boot.conf" "$C/flash/eternalos/"
+mkimage -A arm64 -O linux -T script -C none -n eternalos-rocknix -d "$D/boot-rocknix.cmd" "$C/flash/eternalos/boot.scr" >/dev/null; cp "$D/tryboot.sh" "$C/flash/eternalos/"
 find "${P:?}" -mindepth 1 -delete; ls -l "$OUT"/boot-rgds.img "$OUT"/esp-rgds.img "$OUT"/uboot-rgds.bin
