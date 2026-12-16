@@ -97,9 +97,11 @@ class DsKeys(unittest.TestCase):
         open(self.mf, "w").write("dsi\n")
         self.assertEqual(self.call("about.get")["result"]["system"], "DSi")
 
-    def test_licences_name_melonds_and_blocksds(self):
-        names = [e["name"] for e in extras.LICENCES]
-        self.assertTrue(any("melonDS" in n for n in names) and any("BlocksDS" in n for n in names))
+    def test_licence_table_names_melonds_and_blocksds(self):
+        import tomllib
+        with open(os.path.join(os.path.dirname(__file__), "..", "..", "licences", "components.toml"), "rb") as f:
+            ids = [c["id"] for c in tomllib.load(f)["component"]]
+        self.assertTrue("melonds" in ids and "blocksds" in ids)
 
 
 class Report(unittest.TestCase):

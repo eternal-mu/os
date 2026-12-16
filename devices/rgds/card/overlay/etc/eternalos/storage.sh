@@ -30,4 +30,10 @@ grow() {
 grow
 mount -t exfat -o uid=1000,gid=1000,fmask=0133,dmask=0022,iocharset=utf8,noatime "$DEV" "$MNT" || { say "mount of games failed"; exit 0; }
 for d in system/3ds system/ds system/dsi games/3ds games/ds games/dsi saves updates screenshots reports; do mkdir -p "$MNT/$d"; done
+# the third-party licence texts, so a PC user can read them from the card (refreshed every boot; the system image is the source of truth)
+LIC=${LICENCES_SRC:-/usr/share/eternalos/licences}
+if [ -d "$LIC" ]; then
+  [ -d "$MNT/licences" ] && { find "$MNT/licences" -mindepth 1 -delete; rmdir "$MNT/licences"; }
+  cp -R "$LIC" "$MNT/licences" && say "licences copied to $MNT/licences" || say "licences copy failed"
+fi
 say "games mounted at $MNT"

@@ -1,5 +1,5 @@
 """Schema keys, overlay hotkey, report bundle, about: the sysbridge half of the settings app."""
-import os, sys, tarfile, tempfile, threading, unittest
+import json, os, sys, tarfile, tempfile, threading, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge"))
 sys.path.insert(0, os.path.dirname(__file__))
 from backends import FakeWifi  # noqa: E402
@@ -17,7 +17,12 @@ class SettingsKeys(unittest.TestCase):
         self.path = self.d + "/s.sock"
         report = {"dir": self.d + "/reports", "units": [], "files": [(self.d + "/logs/azahar_log.txt", "azahar_log.txt"),
                                                                    (self.d + "/logs/missing.txt", "missing.txt")]}
-        self.srv = make_server(self.path, Bridge(FakeWifi({}), store=self.store, report=report,
+        os.makedirs(self.d + "/lic")
+        open(self.d + "/lic/index.json", "w").write(json.dumps([
+            {"id": "azahar", "name": "Azahar", "version": "2127.1.1", "licence": "GPL-2.0-or-later", "source": "s", "dir": "azahar"},
+            {"id": "inter", "name": "Inter", "version": "4.0", "licence": "SIL OFL-1.1", "source": "s", "dir": "inter"}]))
+        open(self.d + "/lic/index.txt", "w").write("Azahar 2127.1.1 - GPL-2.0-or-later\nInter 4.0 - SIL OFL-1.1\n")
+        self.srv = make_server(self.path, Bridge(FakeWifi({}), store=self.store, report=report, licences_dir=self.d + "/lic",
                                                  profile={"name": "t", "reserved_keys": ["f12", "guide"]},
                                                  release={"version": "0.3.0", "build": 7}))
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
@@ -80,7 +85,14 @@ class SettingsKeys(unittest.TestCase):
     def test_about(self):
         r = self.call("about.get")["result"]
         self.assertEqual((r["version"], r["device"]), ("0.3.0", "t"))
-        self.assertIn("GPL", self.call("about.licences")["result"]["text"])
+        r = self.call("about.licences")["result"]
+        self.assertEqual(r["text"], "Azahar 2127.1.1 - GPL-2.0-or-later\nInter 4.0 - SIL OFL-1.1")
+        self.assertEqual([e["id"] for e in r["licences"]], ["azahar", "inter"])
+
+    def test_about_licences_without_the_folder(self):
+        os.remove(self.d + "/lic/index.json"); os.remove(self.d + "/lic/index.txt")
+        r = self.call("about.licences")["result"]
+        self.assertEqual(r["licences"], []); self.assertIn("not installed", r["text"])
 
 
 if __name__ == "__main__":

@@ -32,10 +32,14 @@ chmod 644 "$X/etc/eternalos/splash.conf" "$X"/usr/share/eternalos/splash-*.bin "
 mkdir -p "$X/opt/eternalos/tests"; cp "$HERE"/tests/guest/* "$X/opt/eternalos/tests/"; cp "$HERE/tests/guest/panelstat.py" "$HERE/tests/guest/swayfs.py" "$X/opt/eternalos/tests/"; chmod 755 "$X/opt/eternalos/sysbridge/sysbridge.py"
 ln -s /opt/eternalos/modes/eternalos-mode "$X/usr/local/bin/eternalos-mode"; ln -s /opt/eternalos/modes/common/sleep-hook "$X/usr/lib/systemd/system-sleep/eternalos-modes"
 [ -f "$EWDB_BIN" ] && { install -m755 "$EWDB_BIN" "$X/usr/local/bin/ewdbd"; for t in getprop logcat input screencap bugreportz; do ln -s ewdbd "$X/usr/local/bin/ewdb-$t"; done; }
+# third-party licences (docs/licences.md): one table, the build stops when a shipped package or card download has no entry; the folder rides in the image
+# at /usr/share/eternalos/licences and storage.sh copies it to the ETERNALOS volume as licences/
+python3 "$HERE/tools/gen-licences" --out "$X/usr/share/eternalos/licences" --packages "$HERE/image/packages.txt" --packages "$AZAHAR_DIR/runtime-packages.txt" \
+  ${MELONDS_DIR:+--packages "$MELONDS_DIR/runtime-packages.txt"} --pins "$HERE/devices/rgds/card/pins.txt"
 pk=$( (grep -v '^#' "$HERE/image/packages.txt"; cat "$AZAHAR_DIR/runtime-packages.txt"; [ -z "$MELONDS_DIR" ] || cat "$MELONDS_DIR/runtime-packages.txt") | tr ' ' '\n' | grep -v '^$' | sort -u | paste -sd, -)
 # hooks run inside the new root; overlay order: the repo's stage/overlay, then the shared-image overlay (fstab), Azahar, customize.sh
 sudo mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" --components=main --include="$pk" \
-  --dpkgopt='path-exclude=/usr/share/doc/*' --dpkgopt='path-exclude=/usr/share/man/*' --dpkgopt='path-exclude=/usr/share/info/*' \
+  --dpkgopt='path-exclude=/usr/share/doc/*' --dpkgopt='path-include=/usr/share/doc/*/copyright' --dpkgopt='path-exclude=/usr/share/man/*' --dpkgopt='path-exclude=/usr/share/info/*' \
   --dpkgopt='path-exclude=/usr/share/locale/*' --dpkgopt='path-include=/usr/share/locale/locale.alias' \
   --customize-hook="sync-in '$OVERLAY' /" \
   --customize-hook="sync-in '$HERE/image/overlay' /" \

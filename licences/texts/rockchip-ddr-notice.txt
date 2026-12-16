@@ -1,0 +1,10 @@
+Rockchip DDR initialisation blob (rk3568_ddr_1560MHz_v1.26.bin), inside the idbloader on the EternalOS card
+-----------------------------------------------------------------------------------------------------
+This is a binary supplied by Rockchip Electronics Co., Ltd. in its public "rkbin" repository
+(https://github.com/rockchip-linux/rkbin, commit 3e288fe814e059dd06833495f845cab04ac20a5c, branch linux-6.1-stan-rkr6).
+Copyright (c) Rockchip Electronics Co., Ltd. All rights reserved.
+
+The rkbin repository carries no licence file. The blob is redistributed here unmodified, only as part of the boot
+loader (idbloader.img) that starts the RK3568 and sets up its memory, which is how every distribution for this chip ships it
+(ROCKNIX labels it LicenseRef-nonfree). It is not open source and no source for it exists. No other use is granted or implied by
+this notice. The blob and its copyright belong to Rockchip.

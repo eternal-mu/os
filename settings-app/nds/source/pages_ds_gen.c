@@ -81,7 +81,7 @@ static const sb_row rows_8[] = {
     {SB_ROW_INFO, "EternalOS version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "System", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "system", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "System files", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "files", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Licences", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.licences", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_ACTION, "Open-source licences", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.licences", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0}
 };
 
 const sb_page sb_pages[] = {

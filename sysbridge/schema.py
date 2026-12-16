@@ -229,7 +229,7 @@ DS_PAGES = [
         {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version", "help": "The installed EternalOS release."},
         {"kind": "info", "cmd": "about.get", "field": "system", "label": "System", "help": "Name, language and the other settings of this system are in its own Settings."},
         {"kind": "info", "cmd": "about.get", "field": "files", "label": "System files", "help": "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only."},
-        {"kind": "action", "cmd": "about.licences", "label": "Licences", "show": "text", "help": "Open-source software and its licences."},
+        {"kind": "action", "cmd": "about.licences", "label": "Open-source licences", "show": "text", "help": "Open-source software and its licences."},
     ]},
 ]
 

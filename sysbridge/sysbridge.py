@@ -53,9 +53,11 @@ class Bridge:
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, screenshot=None, firstboot=None, sleeper=None,
-                 mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None):
+                 mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None,
+                 licences_dir="/usr/share/eternalos/licences"):
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
         self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
+        self.licences_dir = licences_dir
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
@@ -145,6 +147,17 @@ class Bridge:
             return "yours" if need and all(os.path.exists(base + p) for p in need.values()) else "built-in"
         except (OSError, ValueError):
             return "built-in"
+
+    def licences(self):
+        """The shipped third-party components (names, versions, licences) from the image's licences folder; empty when it is not there."""
+        try:
+            with open(os.path.join(self.licences_dir, "index.json"), encoding="utf-8") as f:
+                items = json.load(f)
+            with open(os.path.join(self.licences_dir, "index.txt"), encoding="utf-8") as f:
+                text = f.read().rstrip("\n")
+        except (OSError, ValueError):
+            return {"licences": [], "text": "The licence list is not installed on this system."}
+        return {"licences": [{k: e.get(k) for k in ("id", "name", "version", "licence")} for e in items], "text": text}
 
     def _check_hotkeys(self, key, v):
         """The overlay hotkey and the fast-forward key are two different reserved keys ("default" resolves per device, so it never clashes)."""
@@ -274,9 +287,8 @@ class Bridge:
                 return {"version": self.release.get("version", "dev"), "build": self.release.get("build", 0),
                         "device": self.profile.get("name"), "api": API, "files": self.files_probe(),
                         "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi"}[self._running_mode()]}
-            if cmd == "about.licences":
-                return {"licences": extras.LICENCES, "text": "\n".join(
-                    "%s - %s%s" % (e["name"], e["licence"], " (" + e["note"] + ")" if e.get("note") else "") for e in extras.LICENCES)}
+            if cmd == "about.licences":  # the generated folder (tools/gen-licences): index.json for the list, index.txt as the text page
+                return self.licences()
             if cmd == "mode.current":  # the running system (what eternalos-mode wrote to /run/eternalos/mode), else the stored last-used one
                 return {"mode": self._running_mode(), "modes": list(MODES)}
             if cmd == "applet.open":  # the running DS/DSi mode's settings applet, direct-booted as the cart (docs/ds-dsi-applets.md 1)
