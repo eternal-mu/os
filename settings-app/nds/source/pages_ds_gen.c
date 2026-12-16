@@ -34,38 +34,48 @@ static const sb_row rows_2[] = {
     {SB_ROW_SETTING, "Overlay", "overlay.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_SETTING, "Overlay Hotkey", "overlay.hotkey", SB_V_STR, 0, 0, 1, NULL, NULL, 0, 1, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_SETTING, "Fast forward key", "ff.key", SB_V_STR, 0, 0, 1, NULL, NULL, 0, 1, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Fast forward speed", "ff.speed", SB_V_STR, 0, 0, 1, ch_2_3, cl_2_3, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
-};
-
-static const sb_row rows_3[] = {
+    {SB_ROW_SETTING, "Fast forward speed", "ff.speed", SB_V_STR, 0, 0, 1, ch_2_3, cl_2_3, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "Account", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.status", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "Sign in", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.login", NULL, NULL, NULL, NULL, 0, 0, {"user", "password"}, 2},
     {SB_ROW_ACTION, "Sign out", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.logout", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0},
-    {SB_ROW_SETTING, "Achievements", "ra.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Hardcore mode", "ra.hardcore", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_SETTING, "Achievements", "ra.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
 };
 
-static const char *const ch_4_1[] = {"stable", "beta"};
-static const char *const cl_4_1[] = {"Stable", "Beta"};
-static const sb_row rows_4[] = {
+static const char *const ch_3_1[] = {"stable", "beta"};
+static const char *const cl_3_1[] = {"Stable", "Beta"};
+static const sb_row rows_3[] = {
     {SB_ROW_ACTION, "Check for updates", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.check", NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_CHOICE, "Channel", NULL, SB_V_BOOL, 0, 0, 1, ch_4_1, cl_4_1, 2, 0, "ota.channel", "channel", NULL, "ota.status", "channel", 0, 0, {NULL}, 0},
+    {SB_ROW_CHOICE, "Channel", NULL, SB_V_BOOL, 0, 0, 1, ch_3_1, cl_3_1, 2, 0, "ota.channel", "channel", NULL, "ota.status", "channel", 0, 0, {NULL}, 0},
     {SB_ROW_TOGGLE, "Automatic updates", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.auto", "enabled", NULL, "ota.status", "auto", 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "What's new", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.check", NULL, "notes", NULL, NULL, 1, 0, {NULL}, 0},
     {SB_ROW_ACTION, "Roll back", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.rollback", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0}
 };
 
+static const sb_row rows_4[] = {
+    {SB_ROW_ACTION, "Collect logs", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.collect", NULL, "path", NULL, NULL, 0, 1, {NULL}, 0},
+    {SB_ROW_ACTION, "Where is my report?", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.last", NULL, "path", NULL, NULL, 0, 0, {NULL}, 0}
+};
+
 static const sb_row rows_5[] = {
+    {SB_ROW_SETTING, "SSH over USB", "dev.ssh.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_SETTING, "SSH over Wi-Fi", "dev.ssh.wifi", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_SETTING, "USB debugging (adb)", "dev.adb.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "Addresses", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.status", NULL, "addresses", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "Show password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password", NULL, "password", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0}
+};
+
+static const sb_row rows_6[] = {
+    {SB_ROW_INFO, "EternalOS version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "System", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "system", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "System files", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "files", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "Open-source licences", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.licences", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "Backups", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.list", NULL, "summary", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "Back up now", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.backup", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "Restore backup", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.restore", NULL, "message", NULL, NULL, 0, 1, {"number"}, 1},
     {SB_ROW_ACTION, "Export to card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.export", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Import from card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.import", NULL, "message", NULL, NULL, 0, 1, {NULL}, 0}
-};
-
-static const sb_row rows_6[] = {
-    {SB_ROW_ACTION, "Collect logs", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.collect", NULL, "path", NULL, NULL, 0, 1, {NULL}, 0},
-    {SB_ROW_ACTION, "Where is my report?", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.last", NULL, "path", NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_ACTION, "Import from card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.import", NULL, "message", NULL, NULL, 0, 1, {NULL}, 0},
+    {SB_ROW_ACTION, "Crash reports", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "@page", "crashes", NULL, NULL, NULL, 0, 0, {NULL}, 0}
 };
 
 static const char *const ch_7_0[] = {"automatic", "ask", "never"};
@@ -81,44 +91,24 @@ static const sb_row rows_7[] = {
     {SB_ROW_ACTION, "Delete all", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.delete_all", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0}
 };
 
-static const sb_row rows_8[] = {
-    {SB_ROW_SETTING, "SSH over USB", "dev.ssh.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "SSH over Wi-Fi", "dev.ssh.wifi", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "USB debugging (adb)", "dev.adb.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_INFO, "Addresses", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.status", NULL, "addresses", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Show password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password", NULL, "password", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0}
-};
-
-static const sb_row rows_9[] = {
-    {SB_ROW_INFO, "EternalOS version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_INFO, "System", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "system", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_INFO, "System files", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "files", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Open-source licences", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.licences", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0}
-};
-
 const sb_page sb_pages[] = {
     {"display", "Display", rows_0, 5, NULL},
     {"audio", "Audio", rows_1, 2, NULL},
-    {"controls", "Controls", rows_2, 4, NULL},
-    {"achievements", "RetroAchievements", rows_3, 5, NULL},
-    {"updates", "Updates", rows_4, 5, NULL},
-    {"saves", "Saves", rows_5, 5, NULL},
-    {"report", "Report a problem", rows_6, 2, NULL},
+    {"controls", "Controls", rows_2, 8, NULL},
+    {"updates", "Updates", rows_3, 5, NULL},
+    {"report", "Report a problem", rows_4, 2, NULL},
+    {"developer", "Developer", rows_5, 6, NULL},
+    {"about", "About", rows_6, 10, NULL},
     {"crashes", "Crash reports", rows_7, 8, NULL},
-    {"developer", "Developer", rows_8, 6, NULL},
-    {"about", "About", rows_9, 4, NULL},
 };
-const int sb_npages = 10;
+const int sb_npages = 8;
 
 static const char *const help_0[] = {"How the upper screen's picture fits its panel: Original keeps 4:3, Fill stretches, Integer uses whole-number scaling.", "How the lower screen's picture fits its panel. Same choices as the upper screen.", "Draw 3D at a higher resolution than the original hardware. Auto picks 1x-4x from live frame times.", "Nearest keeps hard pixels. Smooth softens scaled pictures.", "Colour theme for Settings and the overlay, in every system."};
 static const char *const help_1[] = {"Smoothing for the original sound chip. Cubic sounds best; None is the original.", "What games hear when they use the microphone: the device's, a steady blow noise, or silence."};
-static const char *const help_2[] = {"Allow the overlay to open during games.", "Press these together to open the overlay.", "Hold to speed up. One of this device's reserved keys, not the overlay's.", "How fast the game runs while the key is held."};
-static const char *const help_3[] = {"Your RetroAchievements account and progress in the running game.", "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password.", "Forget this account on this card.", "Track RetroAchievements in DS and DSi games. Takes effect when the game starts.", "No save-state loading, rewind, slow motion or cheats. Points count as hardcore only once RetroAchievements has approved EternalOS; until then they count as softcore. Turning it on restarts the game."};
-static const char *const help_4[] = {"Look for a newer EternalOS on the current channel.", "Stable gets tested releases. Beta gets new features sooner and may have bugs.", "Download while charging. You are always asked before one is applied.", "What changed in the latest version. Choose Check for updates first.", "Go back to the version before the last update. Games and saves are kept."};
-static const char *const help_5[] = {"Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept.", "Copy all your saves into a new backup.", "Put a backup's saves back. Enter its number from the list. Your current saves are kept in a backup first.", "Write all your saves to one file, transfer/saves-export.zip on the card, to copy to a computer.", "Load saves from transfer/saves-import.zip on the card. Your current saves are kept in a backup first."};
-static const char *const help_6[] = {"Gather the system and emulator logs into one file. No game data, saves or system files.", "Shows where the latest report file is."};
+static const char *const help_2[] = {"Allow the overlay to open during games.", "Press these together to open the overlay.", "Hold to speed up. One of this device's reserved keys, not the overlay's.", "How fast the game runs while the key is held.", "Your RetroAchievements account and progress in the running game.", "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password.", "Forget this account on this card.", "Track RetroAchievements in DS and DSi games. Takes effect when the game starts."};
+static const char *const help_3[] = {"Look for a newer EternalOS on the current channel.", "Stable gets tested releases. Beta gets new features sooner and may have bugs.", "Download while charging. You are always asked before one is applied.", "What changed in the latest version. Choose Check for updates first.", "Go back to the version before the last update. Games and saves are kept."};
+static const char *const help_4[] = {"Gather the system and emulator logs into one file. No game data, saves or system files.", "Shows where the latest report file is."};
+static const char *const help_5[] = {"Listens only on the USB cable's network. On by default.", "Also listens on the Wi-Fi address. Off by default.", "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default.", "Where to connect: ssh root@<address>.", "Reveal this device's SSH password.", "Make a new random password. The old one stops working."};
+static const char *const help_6[] = {"The installed EternalOS release.", "Name, language and the other settings of this system are in its own Settings.", "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only.", "Open-source software and its licences.", "Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept.", "Copy all your saves into a new backup.", "Put a backup's saves back. Enter its number from the list. Your current saves are kept in a backup first.", "Write all your saves to one file, transfer/saves-export.zip on the card, to copy to a computer.", "Load saves from transfer/saves-import.zip on the card. Your current saves are kept in a backup first.", "Choose whether crashes and install errors are sent to the developers, and look at the ones waiting."};
 static const char *const help_7[] = {"When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose.", "", "", "What the next report says. Names, paths and addresses are already removed.", "", "", "", ""};
-static const char *const help_8[] = {"Listens only on the USB cable's network. On by default.", "Also listens on the Wi-Fi address. Off by default.", "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default.", "Where to connect: ssh root@<address>.", "Reveal this device's SSH password.", "Make a new random password. The old one stops working."};
-static const char *const help_9[] = {"The installed EternalOS release.", "Name, language and the other settings of this system are in its own Settings.", "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only.", "Open-source software and its licences."};
-const char *const *const sb_help[] = {help_0, help_1, help_2, help_3, help_4, help_5, help_6, help_7, help_8, help_9};
+const char *const *const sb_help[] = {help_0, help_1, help_2, help_3, help_4, help_5, help_6, help_7};

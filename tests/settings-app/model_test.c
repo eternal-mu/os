@@ -63,6 +63,7 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
         else snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"sent\", \"message\": \"Sent. Your report code is KR-AAAA-BBBB\"}}");
     }
     else if (!strcmp(cmd, "report.collect")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"path\": \"/var/lib/eternalos/reports/r.tar.gz\", \"bytes\": 10}}");
+    else if (!strcmp(cmd, "crashes.status")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"waiting_text\": \"None\", \"next\": \"-\"}}");
     else if (!strcmp(cmd, "saves.list"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"count\": %d, \"summary\": \"%s\"}}", saves_backups,
                  saves_backups ? "1  2027-01-15 08:00  0.3.1  1.2 MB" : "No backups yet.");
@@ -177,12 +178,6 @@ static void walk(void)
     choices(RESOLUTION);
     tap(REPORT,OPEN); tap(0,BACK);   /* no keyboard in the walk: the note prompt cancels */
     tap(3,OK); press(CANCEL,BACK); press(CANCEL,BACK);
-    /* Saves: the list, back up now; restore asks first, then for a number (no keyboard in the walk: cancelled) */
-    tap(SAVES,OPEN);
-    tap(0,OK); press(CANCEL,BACK);
-    tap(1,OK); press(CANCEL,BACK);
-    tap(2,OPEN); press(ACCEPT,BACK);
-    press(CANCEL,BACK);
     /* Developer: both toggles, addresses and host key (info), show password, new password (asks first) */
     tap(DEVELOPER,OPEN);
     choices(0); choices(1);
@@ -198,6 +193,18 @@ static void walk(void)
     tap(6,OPEN); press(CANCEL,BACK); CHECK(!strcmp(ssh_pw,"k7m3q9xt4pwd"));
     tap(6,OPEN); press(ACCEPT,OK); CHECK(!strcmp(ssh_pw,"n3wp4ssw0rd2")); press(ACCEPT,OK);
     tap(7,OK); press(ACCEPT,OK);
+    press(CANCEL,BACK);
+    tap(ABOUT,OPEN);
+    /* Saves live under About (rows 3-7), reachable by d-pad and touch: the list, back up now; restore asks first, then for a number (no keyboard: cancelled) */
+    CHECK(app_count(&app)==9);
+    tap(3,OK); press(CANCEL,BACK);
+    tap(4,OK); press(CANCEL,BACK);
+    tap(5,OPEN); press(ACCEPT,BACK);
+    app.row=0; for (int k=0;k<7;k++) press(DOWN,MOVE); CHECK(app.row==7);   /* the last Saves row by d-pad */
+    press(DOWN,MOVE); CHECK(app.row==8); press(ACCEPT,OPEN); CHECK(app.page==CRASHES);   /* About > Crash Reports: a sub-page, no home tile */
+    press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* B returns to About, not Home */
+    tap(8,OPEN); CHECK(app.page==CRASHES); press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* and by touch */
+    CHECK(app_count(&app)==9 && sb_npages==8);
     press(CANCEL,BACK);
     tap(ABOUT,OPEN);
     for (int i=0;i<3;i++) { tap(i,OK); press(ACCEPT,OK); }
@@ -222,16 +229,16 @@ int main(void)
     sbm_init(&m, tr, ui);
     CHECK(sbm_connect(&m) == 0 && !strcmp(m.device, "qemu-vm"));
 
-    CHECK(sb_npages == 9);
+    CHECK(sb_npages == 8);   /* no Saves or Crash Reports home tile: Saves rows end About, which links to the Crash Reports page */
     /* Saves: the list (info), back up, restore asks for a number, export, import (a missing file is an error shown as such) */
-    p = page_index("saves"); CHECK(p == SAVES); sbm_open_page(&m, p);
-    CHECK(!strcmp(sbm_row_value(&m, 0), "No backups yet."));
-    sbm_activate(&m, 1); CHECK(saves_backups == 1 && !strncmp(sbm_detail(&m), "Backed up 6 files", 17));
-    sbm_open_page(&m, p); CHECK(!strncmp(sbm_row_value(&m, 0), "1  2027-01-15 08:00", 19));
-    answer_confirm = 0; saves_cmds = 0; sbm_activate(&m, 2); CHECK(saves_cmds == 0 && !strcmp(sbm_status(&m), "Cancelled"));   /* declined: nothing sent */
-    answer_confirm = 1; sbm_activate(&m, 2); CHECK(saves_cmds == 1 && !strncmp(saves_number, "it broke (number)", 17) && !strncmp(sbm_detail(&m), "Restored 6 files", 16));
-    sbm_activate(&m, 3); CHECK(!strncmp(sbm_detail(&m), "Saved 6 files to transfer/", 26));
-    sbm_activate(&m, 4); CHECK(m.failed);
+    CHECK(page_index("saves") < 0); p = page_index("about"); sbm_open_page(&m, p);
+    CHECK(!strcmp(sbm_row_value(&m, 3), "No backups yet."));
+    sbm_activate(&m, 4); CHECK(saves_backups == 1 && !strncmp(sbm_detail(&m), "Backed up 6 files", 17));
+    sbm_open_page(&m, p); CHECK(!strncmp(sbm_row_value(&m, 3), "1  2027-01-15 08:00", 19));
+    answer_confirm = 0; saves_cmds = 0; sbm_activate(&m, 5); CHECK(saves_cmds == 0 && !strcmp(sbm_status(&m), "Cancelled"));   /* declined: nothing sent */
+    answer_confirm = 1; sbm_activate(&m, 5); CHECK(saves_cmds == 1 && !strncmp(saves_number, "it broke (number)", 17) && !strncmp(sbm_detail(&m), "Restored 6 files", 16));
+    sbm_activate(&m, 6); CHECK(!strncmp(sbm_detail(&m), "Saved 6 files to transfer/", 26));
+    sbm_activate(&m, 7); CHECK(m.failed);
     p = page_index("developer"); CHECK(p == DEVELOPER); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 0), "On") && !strcmp(sbm_row_value(&m, 1), "Off"));   /* USB on, Wi-Fi off by default */
     sbm_activate(&m, 1); CHECK(ssh_wifi == 1 && !strcmp(sbm_row_value(&m, 1), "On"));
