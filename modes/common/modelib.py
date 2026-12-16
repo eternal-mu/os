@@ -1,6 +1,6 @@
 """DS/DSi mode layer: config generator for melonDS and the mode-switch logic. Pure functions plus a small Switch driver with an
 injectable controller, so tests need neither a VM nor a running emulator. No Nintendo files, names or paths live here."""
-import json, os, re
+import json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LANGS = {"ja": 0, "en": 1, "fr": 2, "de": 3, "it": 4, "es": 5}
@@ -55,6 +55,36 @@ def file_path(storage, mode_def, role): return f"{files_dir(storage)}/{mode_def[
 def missing_files(mode, modes, storage, exists=os.path.exists):
     m = modes["modes"].get(mode, {})
     return [r for r in m.get("files", {}) if not exists(file_path(storage, m, r))]
+
+
+def homes_status(modes, storage, scan=None):
+    """homes.status for this storage: [{id,label,enabled,missing}] (modes/common/homes.py). On the device the 3DS set is checked by
+    sysbridge's firstboot scan (so eternalos-mode, sysbridge and the bridge always agree); without it 3DS counts as enabled."""
+    import homes
+    roots = [files_dir(storage)]
+    if scan is None:
+        try:
+            for d in ("/opt/eternalos/sysbridge", os.path.join(HERE, "..", "..", "sysbridge")):
+                if os.path.isdir(d) and d not in sys.path: sys.path.append(d)
+            import firstboot
+            scan = lambda: firstboot.scan(roots, modes)["homes"]
+        except Exception:
+            scan = lambda: homes.status(modes, roots)
+    try: return scan()
+    except Exception: return homes.status(modes, roots)
+
+
+def home_missing(mode, modes, storage):
+    """Roles missing for `mode`; [] when its home is on. An unknown mode has none (validate refuses it)."""
+    for h in homes_status(modes, storage):
+        if h["id"] == mode: return h["missing"]
+    return []
+
+
+def first_enabled(modes, storage):
+    for h in homes_status(modes, storage):
+        if h["enabled"]: return h["id"]
+    return None
 
 
 def _user_overrides(settings):
@@ -257,9 +287,8 @@ def validate(mode, modes, game=None, missing=None):
     if mode not in modes["modes"]: raise SwitchError(f"unknown mode {mode!r} (have {', '.join(modes['modes'])})")
     m = modes["modes"][mode]
     check_game(mode, modes, game)
-    if m["emulator"] == "melonds":
-        miss = (missing or (lambda mo: []))(mode)
-        if miss: raise SwitchError(f"{mode} mode needs your own files first: {', '.join(miss)}")
+    miss = (missing or (lambda mo: []))(mode)
+    if miss: raise SwitchError(f"{m.get('label', mode)} is off: it needs your own files first ({', '.join(miss)}). Add them from EternalOS Connect.")
 
 
 def switch(mode, modes, ctl, game=None, missing=None):

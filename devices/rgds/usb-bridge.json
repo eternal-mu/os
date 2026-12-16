@@ -10,7 +10,8 @@
       "states": {"path": "/storage/roms/3ds/azahar/states"},
       "screenshots": {"path": "/storage/eternalos/screenshots"},
       "reports": {"path": "/storage/eternalos/reports"},
-      "transfer": {"path": "/storage/eternalos/transfer"}
+      "transfer": {"path": "/storage/eternalos/transfer"},
+      "system": {"path": "/storage/eternalos/system"}
     },
     "gadget": {"adopt": "REPLACE-WITH-ROCKNIX-GADGET-NAME", "max_speed": "high-speed"}
   },

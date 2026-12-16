@@ -46,7 +46,7 @@ never a crash or an empty list.
 A client that crashes three times, or a phase that never moves on (8 loops), falls through to Azahar: a fault in setup is never a
 black screen. The HOME Menu is found by title (`00040030/<region id>`, HOME ids only), whatever its region.
 
-DS and DSi files are only checked and shown (optional). The mode switch reads `system/ds` and `system/dsi` directly.
+No home's files are required on their own: setup needs at least one complete home (3DS, DS or DSi, any one; `homes.status`, docs/sysbridge-api.md). Homes without files show "Not added (optional)" and are off until the files arrive (EternalOS Connect); the summary names them. A DS or DSi only card skips the 3DS install (phase `home`); the 3DS install runs once its files arrive. With no complete home the boot shows the missing-files screen.
 
 ## What is written, and where
 

@@ -91,6 +91,9 @@
       },
       "transfer": {
         "path": "/storage/eternalos/transfer"
+      },
+      "system": {
+        "path": "/storage/eternalos/system"
       }
     },
     "gadget": {

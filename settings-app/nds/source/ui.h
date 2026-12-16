@@ -19,6 +19,7 @@ typedef struct { int page, sel, pending, moved, row; } UiFrame;
 typedef struct {
     sb_model model;
     int dsi, light, quit, dirty;
+    char home_on[3];      /* 3ds, ds, dsi: is that home on (homes.status); read when the switch page opens */
     UiFrame st[UI_STACK];
     int sp;
     char sys[8], cur[8], version[40], clock[24];

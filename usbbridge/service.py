@@ -35,8 +35,8 @@ def _int(o, k, default=None, lo=0):
 
 
 class Bridge:
-    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, music=None):
-        self.files, self.info_fn, self.max_chunk, self.saves, self.music = files, info_fn, max_chunk, saves, music
+    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, music=None):
+        self.files, self.info_fn, self.max_chunk, self.saves, self.homes_fn, self.music = files, info_fn, max_chunk, saves, homes_fn, music
 
     def hello(self):
         free = UNKNOWN
@@ -83,6 +83,10 @@ class Bridge:
             return struct.pack("<Q", f.put_end(struct.unpack("<I", p)[0])["size"])
         if cmd == CMD["SAVES"]:
             return self.saves_cmd(p)
+        if cmd == CMD["HOMES"]:  # read-only; recomputed on every request, so a home whose files just arrived is already on
+            if self.homes_fn is None:
+                raise ProtocolError(ERR["UNSUPPORTED"], "no homes on this device")
+            return _jr(self.homes_fn())
         if cmd == CMD["MUSIC"]:
             if self.music is None:
                 raise ProtocolError(ERR["UNSUPPORTED"], "no music library on this device")

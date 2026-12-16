@@ -38,7 +38,7 @@ def put_ds(root):
 
 
 def put_dsi(root):
-    blob(root + "/dsi/bios7.bin", 65536); blob(root + "/dsi/bios9.bin", 65536); blob(root + "/dsi/firmware.bin", 131072)
+    blob(root + "/dsi/bios7i.bin", 65536); blob(root + "/dsi/bios9i.bin", 65536); blob(root + "/dsi/firmware.bin", 131072)
     blob(root + "/dsi/nand.bin", 240 * 1024 * 1024)
 
 
@@ -72,7 +72,7 @@ class Scan(T):
         self.assertTrue(r["ready"])
         self.assertEqual(self.found(r), {"3ds.home": True, "3ds.keys": True, "ds.files": False, "dsi.files": False, "dsi.nand": False})
         self.assertEqual({m: v["ok"] for m, v in r["modes"].items()}, {"3ds": True, "ds": False, "dsi": False})
-        self.assertTrue(r["modes"]["3ds"]["required"] and not r["modes"]["ds"]["required"])
+        self.assertFalse(any(i["required"] for i in r["items"]))
 
     def test_one_part_is_not_enough(self):
         keys(self.root + "/3ds/sysdata/aes_keys.txt")
@@ -101,7 +101,7 @@ class Scan(T):
         blob(self.root + "/ds/bios9.bin", 10)
         blob(self.root + "/dsi/nand.bin", 1024)
         f = self.found(fb.scan([self.root]))
-        self.assertFalse(f["ds.files"]); self.assertFalse(f["dsi.nand"]); self.assertTrue(f["dsi.files"])
+        self.assertFalse(f["ds.files"]); self.assertFalse(f["dsi.nand"]); self.assertFalse(f["dsi.files"])  # DSi shares the DS BIOS
 
     def test_symlinks_are_ignored(self):
         outside = self.tmp + "/outside"; keys(outside + "/aes_keys.txt"); cia(outside + "/x.cia")
@@ -125,6 +125,8 @@ class Phase(unittest.TestCase):
         self.assertEqual(P(done=True, installed=True, ready=True), "home")
         self.assertEqual(P(done=True, installed=False, ready=True), "install")
         self.assertEqual(P(done=True, installed=False, ready=False), "missing")
+        self.assertEqual(P(done=True, installed=False, ready=True, three_ds=False), "home")     # DS or DSi only: start that home
+        self.assertEqual(P(done=True, installed=False, ready=True, three_ds=True), "install")
 
 
 class Region(T):
@@ -506,6 +508,15 @@ class Socket(T):
 
     def test_hello_lists_the_capability(self):
         self.assertTrue(self.call("hello")["result"]["firstboot"])
+
+    def test_homes_status_verb_and_a_home_that_is_off_refuses_mode_switch(self):
+        r = self.call("homes.status")["result"]
+        self.assertEqual(r["ready"], False); self.assertEqual([h["id"] for h in r["homes"]], ["3ds", "ds", "dsi"])
+        self.assertEqual(r["homes"][1], {"id": "ds", "label": "DS", "enabled": False, "missing": ["bios9", "bios7", "firmware"]})
+        sw = self.call("mode.switch", mode="ds"); self.assertFalse(sw["ok"]); self.assertEqual(sw["error"], "home_off")
+        put_ds(self.root)                                   # files arrive (a bridge copy): on at once, no reboot
+        r = self.call("homes.status")["result"]
+        self.assertTrue(r["ready"]); self.assertEqual([h["enabled"] for h in r["homes"]], [False, True, False])
 
     def test_status_files_and_options(self):
         self.assertEqual(self.call("firstboot.status")["result"]["phase"], "wizard")

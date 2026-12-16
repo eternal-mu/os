@@ -64,7 +64,7 @@ a root is refused (`BAD_PATH`) and never followed out of it; symlinks and device
 | 0x17 DELETE | `{root, path}` | none |
 | 0x18 FREE | `{root}` | JSON `{total, free}` bytes |
 | 0x19 SAVES | `{cmd:"saves.export"|"saves.import"|"saves.list"|"saves.restore"|"saves.backup", ...}` | JSON reply of that command (`docs/saves.md`); only when INFO says `saves: true`, else `UNSUPPORTED` |
-| 0x1A MUSIC | `{cmd:"music.status"}` | JSON `{tracks, bytes, free_bytes, per_app:{"3ds":{visible, skipped}, "dsi":{visible, pending, skipped:[{path, reason}]}}}` (`docs/music.md`); only when INFO says `music: true`, else `UNSUPPORTED`; other `cmd` -> `BAD_REQUEST` |
+| 0x1B MUSIC | `{cmd:"music.status"}` | JSON `{tracks, bytes, free_bytes, per_app:{"3ds":{visible, skipped}, "dsi":{visible, pending, skipped:[{path, reason}]}}}` (`docs/music.md`); only when INFO says `music: true`, else `UNSUPPORTED`; other `cmd` -> `BAD_REQUEST` |
 
 **Music.** Files go to the `music` root with the ordinary verbs; a put is checked like a game (`GAME_REFUSED`, reasons `unknown_format`, `mismatch`, `bad_name`, `too_deep`, `no_space`). Accepted: `.mp3 .m4a .mp4 .3gp`.
 

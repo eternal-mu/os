@@ -7,7 +7,7 @@ export const HEADER = 16;
 export const VERSION = 2;
 export const CMD = {
   HELLO: 1, BEGIN: 2, CHUNK: 3, END_ENTRY: 4, DONE: 5, ABORT: 6,
-  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18, SAVES: 0x19, MUSIC: 0x1A,
+  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18, SAVES: 0x19, HOMES: 0x1A, MUSIC: 0x1B,
 };
 export const MODE = { INSTALL: 1, RUNNING: 2 };
 export const CAP = { INSTALL: 1, FILES: 2 };
@@ -279,6 +279,9 @@ export class BridgeClient extends InstallerClient {
     await this.request(CMD.PUT_END, (() => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, handle, true); return b; })());
     return { size: blob.size, resumedFrom, crc };
   }
+
+  /** Which homes are on (read-only): {ready, homes:[{id, label, enabled, missing:[role...]}]}. Copy a missing file into the `system` root, then ask again. */
+  homes() { return this.json(CMD.HOMES, {}); }
 
   /** One saves.* command (device `saves/api.py`): saves.list | saves.backup | saves.restore {number|id} | saves.export {id?} | saves.import {path}. */
   saves(cmd, args = {}) { return this.json(CMD.SAVES, { ...args, cmd }); }
