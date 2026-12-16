@@ -7,6 +7,7 @@ import struct
 import sys
 
 from saves.errors import SavesError
+from themes.errors import ThemesError
 
 from .files import FileService
 from .wire import (CAP_FILES, CMD, ERR, HEADER, MAGIC, MODE_RUNNING, REPLY_ERR, REPLY_OK, VERSION, ProtocolError,
@@ -46,8 +47,9 @@ def _int(o, k, default=None, lo=0):
 
 
 class Bridge:
-    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None):
+    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None, themes=None):
         self.files, self.info_fn, self.max_chunk, self.saves, self.homes_fn, self.music = files, info_fn, max_chunk, saves, homes_fn, music
+        self.themes = themes  # themes.api.ThemesApi or None (docs/themes.md)
         self.crash_fn = crash_fn  # callable(sysbridge cmd) -> dict: crashes.list / logs.bundle over sysbridge's socket (usbd.py), None = not offered
 
     def hello(self):
@@ -60,7 +62,7 @@ class Bridge:
             return self.hello()
         if cmd == CMD["INFO"]:
             info = dict(self.info_fn())
-            info.update(proto=VERSION, max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None,
+            info.update(proto=VERSION, max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None, themes=self.themes is not None,
                         roots=[{"name": n, "readonly": r["readonly"]} for n, r in f.roots.items()])
             return _jr(info)
         if cmd == CMD["LIST"]:
@@ -105,6 +107,8 @@ class Bridge:
             if _json(p).get("cmd") != "music.status":
                 raise ProtocolError(ERR["BAD_REQUEST"], "not a music command")
             return _jr(self.music.status())
+        if cmd == CMD["THEMES"]:
+            return self.themes_cmd(p)
         if cmd in (CMD["CRASHES"], CMD["LOGS"]):  # read-only; LOGS is only ever sent by Connect after the user said yes
             if self.crash_fn is None:
                 raise ProtocolError(ERR["UNSUPPORTED"], "no crash reports on this device")
@@ -145,6 +149,23 @@ class Bridge:
             return _jr(self.saves.handle(cmd, o))
         except SavesError as e:
             raise ProtocolError(ERR[self.SAVES_ERR.get(e.code, "IO")], "%s: %s" % (e.code, e.detail))
+
+    THEMES_ERR = {"not_found": "NOT_FOUND", "bad_request": "BAD_REQUEST", "bad_package": "BAD_REQUEST", "library_full": "BAD_REQUEST",
+                  "no_space": "NO_SPACE", "busy": "BAD_STATE", "no_home": "BAD_STATE", "no_theme_extdata": "BAD_STATE"}
+
+    def themes_cmd(self, p):
+        """{cmd: "themes.list" | "themes.install" | "themes.activate" | "themes.reset" | "themes.remove" | "themes.preview", ...args}: themes/api.py.
+        Packages go to the `transfer` root with the ordinary PUT verbs first."""
+        if self.themes is None:
+            raise ProtocolError(ERR["UNSUPPORTED"], "no themes on this device")
+        o = _json(p)
+        cmd = o.get("cmd")
+        if not isinstance(cmd, str) or not cmd.startswith("themes."):
+            raise ProtocolError(ERR["BAD_REQUEST"], "not a themes command")
+        try:
+            return _jr(self.themes.handle(cmd, o))
+        except ThemesError as e:
+            raise ProtocolError(ERR[self.THEMES_ERR.get(e.code, "IO")], str(e)[:200])
 
     def process(self, msg):
         """One request transfer -> one reply transfer (always: errors are replies too)."""

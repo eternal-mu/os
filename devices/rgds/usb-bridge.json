@@ -15,6 +15,13 @@
     },
     "gadget": {"adopt": "REPLACE-WITH-ROCKNIX-GADGET-NAME", "max_speed": "high-speed"}
   },
+  "themes": {
+    "note": "Custom 3DS HOME themes (themes/, docs/themes.md). azahar = the Azahar user dir (HOME and theme extdata are found under sdmc/Nintendo 3DS/*/*/extdata); library_dir = our copy of the installed themes; writes only while no process named `process` runs. Paths are assumptions to confirm on the device.",
+    "azahar": "/storage/roms/3ds/azahar",
+    "library_dir": "/storage/eternalos/themes",
+    "transfer_dir": "/storage/eternalos/transfer",
+    "process": "azahar"
+  },
   "saves": {
     "note": "Save backup/restore/export/import (saves/, docs/saves.md). azahar = ROCKNIX's Azahar user dir (the same tree as the games/saves roots above); eternalos-saves = melonDS DS/DSi saves (modes/common/modelib.py). nand/extdata patterns are assumptions to confirm on the device.",
     "backups_dir": "/storage/eternalos/backups",
