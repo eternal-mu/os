@@ -113,7 +113,7 @@ class Report(unittest.TestCase):
 class DsPages(unittest.TestCase):
     def test_pages_cover_section_2_and_use_real_keys_and_commands(self):
         ids = [p["id"] for p in schema.DS_PAGES]
-        self.assertEqual(ids, ["display", "audio", "controls", "achievements", "updates", "report", "developer", "about"])   # Switch System is native UI
+        self.assertEqual(ids, ["display", "audio", "controls", "achievements", "updates", "saves", "report", "developer", "about"])   # Switch System is native UI
         for p in schema.DS_PAGES:
             for r in p["rows"]:
                 if r["kind"] == "setting":

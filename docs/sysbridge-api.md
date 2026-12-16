@@ -99,6 +99,16 @@ not start another: it answers `running:true` with the owner and the same status,
 Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outside `reboot_required`. Failures during an update are reported in
 `status.error`, not as command errors.
 
+## Saves (`saves.*`, `saves/`, design in `docs/saves.md`)
+| cmd | args | reply |
+|---|---|---|
+| `saves.list` | | `{backups:[{id, created, version, kind, files, bytes}], count, summary}` newest first; `summary` = numbered lines for the Saves page |
+| `saves.backup` | | `{status:"created"\|"empty", id?, files?, bytes?, message}`; error `no_space` below 2x the saves |
+| `saves.restore` | `number` (1 = newest) or `id` | `{restored, safety, message}`; the current saves are kept in a `before-restore` backup first |
+| `saves.export` | `id?` | `{root:"transfer", path, size, files, message}` |
+| `saves.import` | `path?` (default `saves-import.zip`) | `{imported, safety, message}` |
+Errors: `no_space`, `damaged`, `bad_archive`, `not_found`, `busy`, `bad_request`, `saves_unavailable` (no `saves` block in the profile). The update glue backs up the saves before `ota.apply`: errors `saves_no_space` (`052-0942`) and `saves_backup_failed` (`052-0943`).
+
 ## app.beat (liveness)
 
 `{"cmd":"app.beat"}` — the emulator sends this every ~3 s from its emulation thread. sysbridge's supervisor arms on the first beat

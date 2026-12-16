@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 const RIG = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../usbbridge/rig.py');
 
 export class PipeTransport {
-  constructor(roots, { maxChunk } = {}) {
-    this.p = spawn('python3', ['-I', RIG, ...roots], { env: { ...process.env, ...(maxChunk ? { RIG_MAX_CHUNK: String(maxChunk) } : {}) }, stdio: ['pipe', 'pipe', 'inherit'] });
+  constructor(roots, { maxChunk, profile } = {}) {
+    this.p = spawn('python3', ['-I', RIG, ...roots], { env: { ...process.env, ...(maxChunk ? { RIG_MAX_CHUNK: String(maxChunk) } : {}), ...(profile ? { RIG_PROFILE: profile } : {}) }, stdio: ['pipe', 'pipe', 'inherit'] });
     this.buf = Buffer.alloc(0); this.waiters = []; this.frames = [];
     this.p.stdout.on('data', (d) => { this.buf = Buffer.concat([this.buf, d]); this.pump(); });
   }

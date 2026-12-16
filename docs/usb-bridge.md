@@ -7,10 +7,11 @@ the easy path there. No game, BIOS, firmware or key ships or is hosted by any of
 
 ## Parts
 - `usbbridge/files.py` file service (roots, path refusal, `.part` uploads, delete). Tests: `tests/unit/test_usbbridge_files.py` (written before the code).
+- `SAVES` verb (0x19): `service.py` hands `saves.*` to `saves/api.py` (`docs/saves.md`); tested in `tests/unit/test_saves_api.py` and, through the JS client, `installer/test/saves.test.mjs`.
 - `usbbridge/wire.py`, `service.py` framing and command dispatch (bytes in, bytes out; no USB inside). `rig.py` is the same service on a pipe for tests.
 - `usbbridge/gadget.py` configfs composite gadget + FunctionFS descriptors; `usbd.py` the daemon (`stage/overlay/etc/systemd/system/eternalos-usbd.service`, only where `/sys/class/udc` exists).
 - `installer/site/lib/protocol.mjs` `BridgeClient` (host side), `transport-webusb.mjs` (`RUNNING_IDS`, `DEVICE_FILTERS`).
-- Profile: `usb_bridge` in `device.json` (`stage/overlay/etc/eternalos/device.json`; RG DS block in `devices/rgds/usb-bridge.json`): `model`, `roots` (`games`, `saves`, `states`, `screenshots`, `reports` -> directory, optional `readonly`), `gadget` (`ncm`, `adopt`, `max_speed`, `serial`, `landing_url`).
+- Profile: `usb_bridge` in `device.json` (`stage/overlay/etc/eternalos/device.json`; RG DS block in `devices/rgds/usb-bridge.json`): `model`, `roots` (`games`, `saves`, `states`, `screenshots`, `reports`, `transfer` -> directory, optional `readonly`; `transfer` carries save exports/imports, `docs/saves.md`), `gadget` (`ncm`, `adopt`, `max_speed`, `serial`, `landing_url`).
   Version and channel in `INFO` come from the OTA release file and state (`/etc/eternalos/ota.json`).
 
 ## Descriptors, with sources

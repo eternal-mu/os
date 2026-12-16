@@ -3,6 +3,8 @@ the same code runs under the FunctionFS daemon, the unit tests and a socket test
 import json
 import struct
 
+from saves.errors import SavesError
+
 from .files import FileService
 from .wire import (CAP_FILES, CMD, ERR, HEADER, MAGIC, MODE_RUNNING, REPLY_ERR, REPLY_OK, VERSION, ProtocolError,
                    crc32, decode, encode, error_payload)
@@ -33,8 +35,8 @@ def _int(o, k, default=None, lo=0):
 
 
 class Bridge:
-    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK):
-        self.files, self.info_fn, self.max_chunk = files, info_fn, max_chunk
+    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None):
+        self.files, self.info_fn, self.max_chunk, self.saves = files, info_fn, max_chunk, saves
 
     def hello(self):
         free = UNKNOWN
@@ -46,7 +48,7 @@ class Bridge:
             return self.hello()
         if cmd == CMD["INFO"]:
             info = dict(self.info_fn())
-            info.update(proto=VERSION, max_chunk=self.max_chunk,
+            info.update(proto=VERSION, max_chunk=self.max_chunk, saves=self.saves is not None,
                         roots=[{"name": n, "readonly": r["readonly"]} for n, r in f.roots.items()])
             return _jr(info)
         if cmd == CMD["LIST"]:
@@ -79,9 +81,28 @@ class Bridge:
             if len(p) != 4:
                 raise ProtocolError(ERR["BAD_REQUEST"], "bad request")
             return struct.pack("<Q", f.put_end(struct.unpack("<I", p)[0])["size"])
+        if cmd == CMD["SAVES"]:
+            return self.saves_cmd(p)
         if cmd in (CMD["BEGIN"], CMD["CHUNK"], CMD["END_ENTRY"], CMD["DONE"], CMD["ABORT"]):
             raise ProtocolError(ERR["UNSUPPORTED"], "install commands are only served by the installer loader")
         raise ProtocolError(ERR["UNSUPPORTED"], "unknown command")
+
+    SAVES_ERR = {"no_space": "NO_SPACE", "not_found": "NOT_FOUND", "bad_request": "BAD_REQUEST", "bad_archive": "BAD_REQUEST",
+                 "damaged": "VERIFY", "busy": "BAD_STATE"}
+
+    def saves_cmd(self, p):
+        """{cmd: "saves.export" | "saves.import" | "saves.list" | "saves.restore" | "saves.backup", ...args}: saves/api.py. Export and
+        import move the zip through the `transfer` root with the ordinary GET / PUT verbs."""
+        if self.saves is None:
+            raise ProtocolError(ERR["UNSUPPORTED"], "no saves service on this device")
+        o = _json(p)
+        cmd = o.get("cmd")
+        if not isinstance(cmd, str) or not cmd.startswith("saves."):
+            raise ProtocolError(ERR["BAD_REQUEST"], "not a saves command")
+        try:
+            return _jr(self.saves.handle(cmd, o))
+        except SavesError as e:
+            raise ProtocolError(ERR[self.SAVES_ERR.get(e.code, "IO")], "%s: %s" % (e.code, e.detail))
 
     def process(self, msg):
         """One request transfer -> one reply transfer (always: errors are replies too)."""

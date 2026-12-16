@@ -15,6 +15,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from saves.api import from_profile as saves_from_profile  # noqa: E402
 from usbbridge import gadget as G  # noqa: E402
 from usbbridge.files import FileService  # noqa: E402
 from usbbridge.gamecheck import GAME_CHECKS  # noqa: E402
@@ -83,7 +84,8 @@ def make_bridge(profile, ota_path="/etc/eternalos/ota.json"):
         g = profile.get("games", {})
         hook = GamesSync(Library(g.get("storage") or os.path.dirname(os.path.realpath(roots["games"]["path"])),
                                  g.get("azahar") or "/home/kiosk/.local/share/azahar-emu"), lambda m: print("eternalos-usbd: " + m, flush=True))
-    return Bridge(FileService(roots, checks=GAME_CHECKS, on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK)
+    saves = saves_from_profile(profile, lambda: device_info(profile, ota_path)["os_version"])
+    return Bridge(FileService(roots, checks=GAME_CHECKS, on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK, saves=saves)
 
 
 def serve(read, write, bridge, lock, stop):

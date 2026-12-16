@@ -151,6 +151,13 @@ PAGES = [
         {"kind": "info", "cmd": "about.get", "field": "device", "label": "Device"},
         {"kind": "action", "cmd": "about.licences", "label": "Open-source licences", "show": "text"},
     ]},
+    {"id": "saves", "title": "Saves", "rows": [
+        {"kind": "info", "cmd": "saves.list", "field": "summary", "label": "Backups"},
+        {"kind": "action", "cmd": "saves.backup", "label": "Back up now", "show": "message"},
+        {"kind": "action", "cmd": "saves.restore", "label": "Restore backup", "confirm": True, "prompt": ["number"], "show": "message"},
+        {"kind": "action", "cmd": "saves.export", "label": "Export to card", "show": "message"},
+        {"kind": "action", "cmd": "saves.import", "label": "Import from card", "confirm": True, "show": "message"},
+    ]},
 ]
 
 # The DS and DSi applets' pages (docs/ds-dsi-applets.md 2); one table for both modes. Switch System is not here: it is native UI over
@@ -192,6 +199,17 @@ DS_PAGES = [
         {"kind": "toggle", "cmd": "ota.auto", "arg": "enabled", "read": ["ota.status", "auto"], "label": "Automatic updates", "help": "Download while charging. You are always asked before one is applied."},
         {"kind": "info", "cmd": "ota.check", "field": "notes", "label": "What's new", "lazy": True, "help": "What changed in the latest version. Choose Check for updates first."},
         {"kind": "action", "cmd": "ota.rollback", "label": "Roll back", "confirm": True, "help": "Go back to the version before the last update. Games and saves are kept."},
+    ]},
+    {"id": "saves", "title": "Saves", "rows": [
+        {"kind": "info", "cmd": "saves.list", "field": "summary", "label": "Backups",
+         "help": "Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept."},
+        {"kind": "action", "cmd": "saves.backup", "label": "Back up now", "show": "message", "help": "Copy all your saves into a new backup."},
+        {"kind": "action", "cmd": "saves.restore", "label": "Restore backup", "confirm": True, "prompt": ["number"], "show": "message",
+         "help": "Put a backup's saves back. Enter its number from the list. Your current saves are kept in a backup first."},
+        {"kind": "action", "cmd": "saves.export", "label": "Export to card", "show": "message",
+         "help": "Write all your saves to one file, transfer/saves-export.zip on the card, to copy to a computer."},
+        {"kind": "action", "cmd": "saves.import", "label": "Import from card", "confirm": True, "show": "message",
+         "help": "Load saves from transfer/saves-import.zip on the card. Your current saves are kept in a backup first."},
     ]},
     {"id": "report", "title": "Report a problem", "rows": [
         {"kind": "action", "cmd": "report.collect", "label": "Collect logs", "confirm": True, "show": "path",

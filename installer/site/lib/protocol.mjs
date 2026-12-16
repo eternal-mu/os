@@ -7,7 +7,7 @@ export const HEADER = 16;
 export const VERSION = 2;
 export const CMD = {
   HELLO: 1, BEGIN: 2, CHUNK: 3, END_ENTRY: 4, DONE: 5, ABORT: 6,
-  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18,
+  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18, SAVES: 0x19,
 };
 export const MODE = { INSTALL: 1, RUNNING: 2 };
 export const CAP = { INSTALL: 1, FILES: 2 };
@@ -278,6 +278,32 @@ export class BridgeClient extends InstallerClient {
     }
     await this.request(CMD.PUT_END, (() => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, handle, true); return b; })());
     return { size: blob.size, resumedFrom, crc };
+  }
+
+  /** One saves.* command (device `saves/api.py`): saves.list | saves.backup | saves.restore {number|id} | saves.export {id?} | saves.import {path}. */
+  saves(cmd, args = {}) { return this.json(CMD.SAVES, { ...args, cmd }); }
+
+  /**
+   * Export the saves (or backup `opts.backup`) as a zip. The device writes it to its `transfer` root; this reads it
+   * off and removes it. Returns { blob, files, size }. opts.onProgress({sent, total}).
+   */
+  async exportSaves(opts = {}) {
+    const r = await this.saves('saves.export', opts.backup ? { id: opts.backup } : {});
+    const parts = [];
+    try { await this.download(r.root, r.path, { write: (d, o) => { parts.push([o, Uint8Array.from(d)]); } }, { onProgress: opts.onProgress }); }
+    finally { try { await this.delete(r.root, r.path); } catch {} }
+    parts.sort((a, b) => a[0] - b[0]);
+    return { blob: new Blob(parts.map((p) => p[1]), { type: 'application/zip' }), files: r.files, size: r.size };
+  }
+
+  /**
+   * Import a zip made by exportSaves. It goes to the `transfer` root, then the device validates it (manifest, sha256, paths),
+   * backs up the current saves and places the files. Returns { imported, safety, message }. Nothing on the device changes if it is refused.
+   */
+  async importSaves(file, opts = {}) {
+    const name = 'saves-import.zip';
+    await this.put('transfer', name, file, { overwrite: true, resume: false, onProgress: opts.onProgress });
+    return this.saves('saves.import', { path: name });
   }
 
   async retry(fn, ctx) {
