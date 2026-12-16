@@ -3,6 +3,7 @@ import base64
 import binascii
 import json
 import re
+import urllib.parse
 
 from . import ed25519
 from .errors import OtaError
@@ -47,12 +48,27 @@ def verify_signature(raw, sig_b64, pubkeys):
         raise OtaError("bad_signature")
 
 
+MAX_URL = 2048
+
+
+def _url_ok(url):
+    """A relative path (resolved against the manifest's URL; no '..', no scheme) or an absolute http(s) URL with a host, no
+    credentials and no fragment. Which hosts and schemes are actually fetched is the engine's and the fetcher's policy."""
+    if not isinstance(url, str) or not url or len(url) > MAX_URL:
+        return False
+    sp = urllib.parse.urlsplit(url)
+    if sp.scheme:
+        return (sp.scheme.lower() in ("http", "https") and bool(sp.hostname) and "@" not in sp.netloc and not sp.fragment
+                and ".." not in sp.path.split("/"))
+    return not url.startswith(("/", "\\")) and ".." not in url.split("/") and ":" not in url.split("/")[0] and "#" not in url
+
+
 def _piece(p, what, need_rev=False):
     if not isinstance(p, dict):
         raise OtaError("bad_manifest", what)
     url, size, sha, kind = p.get("url"), p.get("size"), p.get("sha256"), p.get("kind", "raw")
-    if not isinstance(url, str) or not url or url.startswith(("/", "\\")) or ".." in url.split("/") or ":" in url.split("/")[0]:
-        raise OtaError("bad_manifest", f"{what}.url must be a relative path")
+    if not _url_ok(url):
+        raise OtaError("bad_manifest", f"{what}.url must be a relative path or an absolute http(s) URL")
     if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
         raise OtaError("bad_manifest", f"{what}.size")
     if not isinstance(sha, str) or not _HEX.match(sha):

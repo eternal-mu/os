@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import time
+import urllib.parse
 
 from . import API, manifest as mf
 from .bootctl import SLOTS, other
@@ -22,16 +23,21 @@ MAX_SIG = 4096
 
 
 class Config:
-    def __init__(self, state_dir, pubkeys, device, release, base_url=None, store_path=None, store_schema=1, channel="stable"):
-        """release: what the running image says about itself: {version, build, system_sha256, boot_sha256, boot_rev}."""
+    def __init__(self, state_dir, pubkeys, device, release, manifest_urls=None, store_path=None, store_schema=1, channel="stable",
+                 allow_http=False, hosts=()):
+        """release: what the running image says about itself: {version, build, system_sha256, boot_sha256, boot_rev}.
+        manifest_urls: {channel: absolute URL of that channel's signed manifest.json}; the signature is at <url>.sig and blob URLs in
+        the manifest resolve against it. hosts: extra host[:port] a manifest may name blobs on (default: the manifest's own host).
+        allow_http: tests only (a local server); a device is HTTPS only."""
         self.state_dir, self.pubkeys, self.device, self.release = state_dir, pubkeys, device, release
-        self.base_url, self.store_path, self.store_schema, self.channel = base_url, store_path, store_schema, channel
+        self.manifest_urls, self.store_path, self.store_schema, self.channel = dict(manifest_urls or {}), store_path, store_schema, channel
+        self.allow_http, self.hosts = allow_http, tuple(hosts)
 
 
 class Engine:
     def __init__(self, cfg, bootctl, fetcher=None, clock=time.time):
         self.cfg, self.bc, self.clock = cfg, bootctl, clock
-        self.fetcher = fetcher or HttpFetcher(cfg.base_url or "http://invalid/")
+        self.fetcher = fetcher or HttpFetcher(allow_http=cfg.allow_http)
         self.dir = cfg.state_dir
         os.makedirs(self.dir, exist_ok=True)
         self.path = os.path.join(self.dir, "state.json")
@@ -164,14 +170,31 @@ class Engine:
     def _manifest_paths(self):
         return os.path.join(self.dir, "manifest.json"), os.path.join(self.dir, "manifest.json.sig")
 
+    def _manifest_url(self, ch):
+        u = self.cfg.manifest_urls.get(ch)
+        if not u:
+            raise OtaError("bad_config", f"no manifest_url for channel {ch}")
+        return u
+
+    def _blob_url(self, p):
+        """Absolute URL of a piece: its (signed) url resolved against the channel's manifest URL. The host must be the manifest's own
+        or one the config lists: a signed manifest naming some other host is refused before any request."""
+        murl = self._manifest_url(self.st["channel"])
+        url = urllib.parse.urljoin(murl, p["url"])
+        ok = {urllib.parse.urlsplit(murl).netloc.lower(), *(h.lower() for h in self.cfg.hosts)}
+        if urllib.parse.urlsplit(url).netloc.lower() not in ok:
+            raise OtaError("bad_host", urllib.parse.urlsplit(url).netloc)
+        return url
+
     def _load_manifest(self, raw, sig):
         return mf.parse(raw, sig, self.cfg.pubkeys, self.st["channel"], self.cfg.device)
 
     def check(self):
         ch = self.st["channel"]
         try:
-            raw = self.fetcher.get(f"{ch}/manifest.json", mf.MAX_MANIFEST)
-            sig = self.fetcher.get(f"{ch}/manifest.json.sig", MAX_SIG).decode("ascii", "replace")
+            url = self._manifest_url(ch)
+            raw = self.fetcher.get(url, mf.MAX_MANIFEST)
+            sig = self.fetcher.get(url + ".sig", MAX_SIG).decode("ascii", "replace")
             m = self._load_manifest(raw, sig)
         except OtaError as e:
             self.st["last_error"] = e.code
@@ -282,7 +305,7 @@ class Engine:
                 if sink.capacity() < off:
                     off = 0
             while off < p["size"]:
-                resp = self.fetcher.open(f'{self.st["channel"]}/{p["url"]}', off)  # urls are relative to the manifest
+                resp = self.fetcher.open(self._blob_url(p), off)  # always the original URL: a redirect is followed afresh on resume
                 try:
                     if resp.status == 416:
                         off = 0

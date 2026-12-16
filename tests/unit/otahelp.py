@@ -27,7 +27,7 @@ class Env:
     def __init__(self, sys_size=400_000, boot_size=30_000, keys=(TEST_PUBLIC,)):
         self.tmp = tempfile.mkdtemp(prefix="ota-test-")
         self.host, self.imgs = os.path.join(self.tmp, "host"), os.path.join(self.tmp, "imgs")
-        os.makedirs(self.imgs)
+        os.makedirs(self.imgs); os.makedirs(self.host)
         self.data = os.path.join(self.tmp, "data")  # stands in for the data partition: updates must not touch it
         os.makedirs(os.path.join(self.data, "private"))
         self.user_file = os.path.join(self.data, "private", "user.bin")
@@ -63,14 +63,20 @@ class Env:
         return self.srv
 
     def cfg(self, **kw):
-        return Config(os.path.join(self.tmp, "state"), list(self.keys), DEV, dict(self.release), self.url, self.store, 1, **kw)
+        kw.setdefault("manifest_urls", {c: f"{self.url}{c}/manifest.json" for c in ("stable", "beta")})
+        kw.setdefault("allow_http", True)  # the local test server is plain http
+        return Config(os.path.join(self.tmp, "state"), list(self.keys), DEV, dict(self.release), kw.pop("manifest_urls"), self.store, 1, **kw)
 
-    def boot(self, wrap=None):
+    def boot(self, wrap=None, cfg_kw=None):
         """A fresh engine, as after a reboot."""
         from ota.transfer import HttpFetcher
-        f = HttpFetcher(self.url)
-        self.engine = Engine(self.cfg(), self.bc, wrap(f) if wrap else f)
+        f = HttpFetcher(allow_http=True)
+        self.engine = Engine(self.cfg(**(cfg_kw or {})), self.bc, wrap(f) if wrap else f)
         return self.engine
+
+    def close_srv(self):
+        if self.srv:
+            self.srv.shutdown(); self.srv.server_close(); self.srv = None
 
     def slot_bytes(self, kind, slot, n):
         return open(self.bc.target(kind, slot), "rb").read(n)

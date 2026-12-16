@@ -1,6 +1,6 @@
 """Release channels: layout, pre-publish checks and the upload plan. Used by tools/release and tests/unit/test_release.py.
 
-Static layout (the publish root is what a web server / R2 bucket serves; the device's base_url ends in /channels/):
+Static layout (the publish root is what a web server / R2 bucket serves; the device's manifest_url points at channels/<channel>/manifest.json):
   channels/<channel>/latest.json         unsigned index: version, build, notes, pointers (a convenience for the installer/web page;
                                          devices never trust it, they verify manifest.json.sig)
   channels/<channel>/manifest.json(.sig) the signed manifest the engine fetches (ota/manifest.py)

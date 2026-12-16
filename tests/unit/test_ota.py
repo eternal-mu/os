@@ -72,7 +72,7 @@ class ManifestTest(Base):
                dict(system={"url": "b/y", "size": 9, "sha256": "B" * 64}),
                dict(system={"url": "/etc/passwd", "size": 9, "sha256": "b" * 64}),
                dict(system={"url": "../x", "size": 9, "sha256": "b" * 64}),
-               dict(system={"url": "http://evil/x", "size": 9, "sha256": "b" * 64}),
+               dict(system={"url": "ftp://evil/x", "size": 9, "sha256": "b" * 64}),
                dict(system={"url": "b/y", "size": 9, "sha256": "b" * 64, "kind": "exe"}),
                dict(boot={DEV: {"url": "b/x", "size": 5, "sha256": "a" * 64}})]  # boot without rev
         for over in bad:
@@ -259,7 +259,7 @@ class ResumeTest(Base):
         class NoRange(HttpFetcher):
             def open(s, rel, offset):
                 return HttpFetcher.open(s, rel, 0)  # a host without Range support answers 200 from byte 0
-        e = self.env.boot(wrap=lambda f: NoRange(self.env.url)); e.check()
+        e = self.env.boot(wrap=lambda f: NoRange(allow_http=True)); e.check()
         self.assertEqual(self.code(e.stage), "network")
         e.stage()
         sysb = open(os.path.join(self.env.imgs, "s20"), "rb").read()
@@ -274,7 +274,7 @@ class ResumeTest(Base):
             def open(s, rel, offset):
                 r = HttpFetcher.open(s, rel, offset)
                 return Response(206, offset + 1, r.read, r.close) if offset else r
-        e = self.env.boot(wrap=lambda f: Wrong(self.env.url))
+        e = self.env.boot(wrap=lambda f: Wrong(allow_http=True))
         self.assertEqual(self.code(e.stage), "network")
 
     def test_cancel(self):

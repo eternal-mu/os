@@ -74,7 +74,7 @@ OTA errors: `network`, `empty_manifest`, `unsigned`, `bad_signature`, `bad_manif
 `no_boot_for_device`, `nothing_to_apply`, `too_old`, `busy`, `hash_mismatch`, `too_big`, `bad_blob`, `slot_unavailable`,
 `nothing_staged`, `no_previous`, `cancelled`, `bootctl_failed`, `bad_config`, `bad_keyfile`, `bad_value`, `ota_unavailable`.
 
-Device files: `/etc/eternalos/ota.json` `{base_url, pubkeys, release, state_dir?, channel_default?, bootctl:{type: android_ab|uboot|fake, targets|root}}`;
+Device files: `/etc/eternalos/ota.json` `{manifest_url:{stable,beta}, pubkeys, release, state_dir?, channel_default?, hosts?, allow_http?, bootctl:{type: android_ab|uboot|fake, targets|root}}`;
 `pubkeys` = file of hex ed25519 public keys; `release` = the image's own `{version, build, system_sha256, boot_sha256, boot_rev}`.
 `python3 -m ota status|check|apply|rollback|good|channel X|auto on|off` is the same engine for scripts and the boot-health timer.
 
