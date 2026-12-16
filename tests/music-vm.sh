@@ -9,7 +9,7 @@ export R=$ETERNALOS_WORK/music-vm; mkdir -p "$R"; FAILED=0
 check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; FAILED=1; fi; }
 gx() { python3 $HERE/tools/gx.py "$@"; }
 AZ=/home/kiosk/.local/share/azahar-emu; LIB=/storage/eternalos/music; DSI=/storage/eternalos/dsi-sd
-ffmpeg -v error -y -f lavfi -i sine=frequency=440:duration=1 -c:a aac "$R/tone.m4a" || exit 2
+ffmpeg -v error -y -f lavfi -i sine=frequency=440:duration=0.1 -c:a aac "$R/tone.m4a" || exit 2
 export DISK; tools/run-arm64.sh --headless --keep --two-screens | tail -1
 trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
 B64=$(base64 < "$R/tone.m4a" | tr -d '\n')

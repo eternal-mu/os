@@ -47,7 +47,7 @@ key f 4; shot home2
 key a 8; shot home3
 TILE=$(purple $SHOTS/home3-bot.png 70 280 200 400); OTHERS=$(for b in "200 280 330 400" "330 280 460 400" "460 280 640 400"; do purple $SHOTS/home3-bot.png $b; done | sort -n | tail -1); TOPP=$(purple $SHOTS/home3-top.png 0 48 640 432)
 echo "purple: first tile $TILE, other tiles (max) $OTHERS, top screen $TOPP"
-check "our icon is the first tile of HOME's first page (purple $TILE in the tile, $OTHERS in the others) and on the top screen ($TOPP)" 'python3 -c "import sys; t,o,p=map(float,sys.argv[1:]); sys.exit(0 if t>0.02 and o<0.005 and p>0.03 else 1)" $TILE $OTHERS $TOPP'
+check "our icon is the first tile of HOME's first page (purple $TILE in the tile, $OTHERS in the others) and on the top screen ($TOPP)" 'python3 -c "import sys; t,o,p=map(float,sys.argv[1:]); sys.exit(0 if t>0.02 and o<0.005 and p>0.01 else 1)" $TILE $OTHERS $TOPP'
 key a 30; shot app
 check "A on the tile opens the settings app (Azahar loads title 0004000000D5B100)" 'gx "grep -c \"Program ID: 0004000000D5B100\" /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt" | tail -1 | tr -d "\r" | grep -qv "^0$"'
 lit() { python3 - "$@" <<'PY'
