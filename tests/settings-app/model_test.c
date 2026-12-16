@@ -19,7 +19,7 @@ static char rep_cat[16] = "bug", rep_note[64];
 static char saves_number[32];
 static int saves_backups, saves_cmds;
 static char ra_user[40], ra_pass[40], ra_seen_user[40], ra_seen_pass[40];
-static int ra_logins, ra_logouts;
+static int ra_logins, ra_logouts, ra_fail;
 static int rep_shots = 1, rep_begins, rep_queued, rep_offline;
 static int hb_new = 1, hb_updates;
 static char home_cur[8] = "3ds", switched[8];   /* mode.current / the last mode.switch */
@@ -84,6 +84,7 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "saves.import")) { saves_cmds++; snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"not_found\"}"); }
     else if (!strcmp(cmd, "ra.status"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"%s\", \"text\": \"%s\"}}", *ra_user ? "signed_in" : "signed_out", *ra_user ? ra_user : "Not signed in");
+    else if (!strcmp(cmd, "ra.login") && ra_fail) { ra_logins++; snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"bad_credentials\", \"message\": \"Wrong user name or password.\"}"); }
     else if (!strcmp(cmd, "ra.login")) {
         sb_field(req, "user", ra_seen_user, sizeof ra_seen_user); sb_field(req, "password", ra_seen_pass, sizeof ra_seen_pass); ra_logins++;
         strcpy(ra_user, ra_seen_user); strcpy(ra_pass, ra_seen_pass);
@@ -371,6 +372,9 @@ int main(void)
     ra_logins = 0; sbm_activate(&m, row_index(p, "Sign in"));
     CHECK(ra_logins == 1 && !strcmp(ra_seen_user, "it broke (user)") && !strcmp(ra_seen_pass, "it broke (password)"));   /* the keyboard is asked for user, then password */
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Account")), "it broke (user)"));
+    ra_fail = 1; sbm_activate(&m, row_index(p, "Sign in"));
+    CHECK(!strcmp(sbm_status(&m), "Wrong user name or password.") && !strstr(sbm_status(&m), "bad_credentials"));   /* the message, not the code */
+    ra_fail = 0; sbm_activate(&m, row_index(p, "Sign in"));
     ra_logouts = 0; answer_confirm = 0; sbm_activate(&m, row_index(p, "Sign out")); CHECK(!ra_logouts);
     answer_confirm = 1; sbm_activate(&m, row_index(p, "Sign out")); CHECK(ra_logouts == 1 && !strcmp(sbm_row_value(&m, row_index(p, "Account")), "Not signed in"));
     sbm_init(&m, tr, ui); sbm_connect(&m);

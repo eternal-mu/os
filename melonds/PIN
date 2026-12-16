@@ -1,4 +1,4 @@
-# melonDS pin: repo and commit (master, 2026-12-10). Same scheme as Azahar's tag pin in host/mac/build.sh.
+# melonDS pin: repo and commit (master, 2026-12-10). Same scheme as azahar/PIN.
 repo=https://github.com/melonDS-emu/melonDS
 commit=068ef39083b4983819ee4ee25c748ff4be59f049
 # rcheevos (RetroAchievements client library, MIT): release tag, its commit, and the sha256 of GitHub's tag tarball. Fetched at build time by

@@ -111,7 +111,7 @@ Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outsi
 
 ## RetroAchievements (`ra.*`, `sysbridge/ra.py`, design in `docs/retroachievements.md`)
 `ra.status` -> `{state: signed_in|signed_out, user?, text}` · `ra.login {user, password}` (runs `ra_login.py`, password on its stdin only) -> `{state, user, text}` ·
-`ra.logout` -> `{state}`. Errors: `bad_credentials`, `ra_unreachable`, `ra_failed`, `bad_value`. The DS/DSi applets' `ra.*` is answered by melonDS instead.
+`ra.logout` -> `{state}`. Errors: `bad_credentials`, `ra_unreachable`, `ra_rate_limited`, `ra_server`, `ra_failed`, `bad_value`, each with a plain-text `message` beside the code (`ra.ERROR_TEXT`, the one table; the applet shows the message, never the code). The DS/DSi applets' `ra.*` is answered by melonDS instead.
 
 ## Saves (`saves.*`, `saves/`, design in `docs/saves.md`)
 | cmd | args | reply |

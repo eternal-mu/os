@@ -42,6 +42,9 @@ int main(void)
         CHECK(!sb_field(ok, "missing", v, sizeof v) && v[0] == 0);
         sb_reply_error(bad, v, sizeof v); CHECK(strcmp(v, "bad_value") == 0);
         sb_reply_error(ok, v, sizeof v); CHECK(v[0] == 0);
+        { const char *m = "{\"v\": 1, \"ok\": false, \"error\": \"bad_credentials\", \"message\": \"Wrong user name or password.\"}";
+          sb_reply_message(m, v, sizeof v); CHECK(strcmp(v, "Wrong user name or password.") == 0);
+          sb_reply_message(bad, v, sizeof v); CHECK(v[0] == 0); }
         CHECK(sb_field(ok, "value", v, 3) && strcmp(v, "fi") == 0); /* truncates, stays terminated */
     }
     {   /* a value equal to a key name is not a key */

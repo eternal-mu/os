@@ -124,6 +124,14 @@ void sb_reply_error(const char *reply, char *out, size_t cap)
     if (p) read_scalar(p, out, cap);
 }
 
+void sb_reply_message(const char *reply, char *out, size_t cap)
+{
+    const char *p = find_key(reply, "message");
+    if (!cap) return;
+    out[0] = 0;
+    if (p) read_scalar(p, out, cap);
+}
+
 int sb_field(const char *reply, const char *k, char *out, size_t cap)
 {
     const char *res = find_key(reply, "result");
