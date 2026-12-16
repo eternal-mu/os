@@ -4,7 +4,7 @@
 #   azahar/build.sh [JOBS]    run through the build wrapper:  azahar/build.sh 6
 set -euo pipefail
 R=${R:-/mnt/build/eternalos}; HERE=$(cd "$(dirname "$0")" && pwd); SRC=$R/azahar-src; B=$R/azahar-build; J=${1:-6}
-IMGNAME=opensauce04/azahar-build-environment:latest
+IMGNAME=${IMGNAME:-opensauce04/azahar-build-environment:latest}
 # 1. patches (idempotent; applied in order)
 for p in $HERE/patches/*.patch; do [ -f "$p" ] || continue
   if git -C $SRC apply --reverse --check "$p" 2>/dev/null; then echo "patch already applied: $(basename $p)"

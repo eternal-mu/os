@@ -8,7 +8,7 @@ Each handheld has different physical keys; the 3DS system keys must work on all 
 |---|---|
 | `home` | key tap on the daemon's virtual keyboard = Azahar's HOME binding (B). With a `[home]` table it fires on release (a tap shorter than the hold) |
 | `power` | short press -> sysbridge `power.sleep`; held `power_long_ms` (default 1000, like a 3DS) -> tap of Azahar's Power binding (V), which opens the HOME power menu (Power Off goes to `power.off`) |
-| `screenshot` | sysbridge `screenshot.take`: grim PNG of the whole layout (both screens) in `/storage/screenshots/HNI_<date>_<time>.png`, own shutter cue (synthesised, no Nintendo audio) through pw-play/paplay/aplay if present |
+| `screenshot` | sysbridge `screenshot.take`: grim PNG of the whole layout (both screens) in `/storage/eternalos/screenshots/HNI_<date>_<time>.png`, own shutter cue (synthesised, no Nintendo audio) through pw-play/paplay/aplay if present |
 | `overlay` | sysbridge `overlay.toggle` (counter; the overlay UI watches `overlay.state`) |
 | `volume_up/down`, `mute` | `audio.volume` +-5 (repeats while held), `audio.mute`; the store applies it to the mixer |
 

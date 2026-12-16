@@ -19,7 +19,7 @@ from supervisor import Supervisor  # noqa: E402
 from audio import Audio  # noqa: E402
 from dev import Dev  # noqa: E402
 from adb import Adb  # noqa: E402
-from hw import PowerCtl, Clock, FakeBattery, Mixer, Screenshot, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
+from hw import PowerCtl, Clock, FakeBattery, Mixer, Screenshot, SCREENSHOT_DIR, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
 from sleep import EmuLink, Marker, Sleeper  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
@@ -449,7 +449,7 @@ def main():
     bridge = Bridge(wifi, scan_every=6, firstboot=fbk, sleeper=sleeper, battery=battery, backlight=backlight,
                     mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, reports=reports,
                     profile=prof, report=report_src,
-                    screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", "/storage/screenshots")),
+                    screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),
                     release=release, supervisor=sup, ota=ota)
     if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back
         health = firstboot_mod.BootHealth(["/run/eternalos/home-frame", "/run/eternalos/firstboot-frame"], lambda: ota_hook.dispatch(bridge.ota, "ota.mark_good", {}), timeout=a.health_timeout)

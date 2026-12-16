@@ -51,7 +51,7 @@ DS and DSi files are only checked and shown (optional). The mode switch reads `s
 ## What is written, and where
 
 - Language: stored as `language_pending` in `/var/lib/eternalos/firstboot.json`. Azahar asks once (`firstboot.language_take`, patch 0005)
-  when a game starts and writes it into the 3DS config savegame, so System Settings stays the only source afterwards. Region stays on auto
+  when Azahar starts and writes it into the 3DS config savegame, so System Settings stays the only source afterwards. Region stays on auto
   (it must match the user's HOME titles).
 - Time zone: `time.zone` in the settings store, applied through the usual hook. The wizard's auto-detect is **one HTTP request** to
   `ipapi.co` (fallback `worldtimeapi.org`) that shows the user's IP to that service; it only runs after the user has joined Wi-Fi.
@@ -104,7 +104,7 @@ and `need_mount` is off in the VM's `/etc/eternalos/firstboot.json` except in th
 
 ## Open
 
-- Patch 0005 (language hand-off) applies cleanly and its patched `cfg.cpp` compiles (`clang -fsyntax-only`); Azahar was not rebuilt with it, so the hand-off itself is not run yet.
+- Patch 0005 (language hand-off) is run in the VM (`LANG_DOWN=1 tests/firstboot.sh walk`: Français picked, `language_pending` consumed, config block language byte 2, HOME in French). It hooks the `cfg` module constructor, not `UpdatePreferredRegionCode`: the image pins the region, so that function never runs. Only languages the pinned region offers take effect (USA: English, French, Spanish, Portuguese); others need a region change, not done yet.
 - The VM check of a failed boot rolling back is not scripted: the rollback rule is proved against the file-backed bootloader in the unit tests only.
 
 - The gamepad mapping (BTN_EAST = A, BTN_SOUTH = B, BTN_NORTH/WEST = X) is a default, not checked on the RG DS.
