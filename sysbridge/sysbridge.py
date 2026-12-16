@@ -53,7 +53,8 @@ class Bridge:
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, screenshot=None, firstboot=None, sleeper=None,
-                 mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None):
+                 mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, games=None):
+        self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
         self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
@@ -126,6 +127,13 @@ class Bridge:
             fb.reset()
             return {}
         raise ValueError("unknown_cmd")
+
+    def _games(self):
+        if self.games_view is None:
+            import gameslist
+            g = self.profile.get("games") or {}
+            self.games_view = gameslist.GamesView(g.get("storage") or "/storage/eternalos", g.get("azahar") or "/home/kiosk/.local/share/azahar-emu")
+        return self.games_view
 
     def _running_mode(self):
         try:
@@ -290,12 +298,19 @@ class Bridge:
                 d = self.report["dir"]
                 names = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else []) if n.startswith("eternalos-report-") and n.endswith(".tar.gz"))
                 return {"path": os.path.join(d, names[-1]) if names else ""}
-            if cmd == "mode.switch":  # {mode, origin?}: the session stops the running emulator, writes the next config and starts the new one
+            if cmd == "games.list":  # {systems: ["ds","dsi"] | "ds,dsi", offset?, limit?, icons?}: the card's games a home can run, sorted for a list (docs/games.md)
+                return self._games().list(req.get("systems"), req.get("offset", 0), req.get("limit", 8), bool(req.get("icons")))
+            if cmd == "games.icon":  # {game: id}: one game's icon scaled to the DS banner size ("" when it has none)
+                return {"icon": self._games().icon(req.get("game"))}
+            if cmd == "mode.switch":  # {mode, origin?, game?}: the session stops the running emulator, writes the next config and starts the new one
                 if req.get("mode") not in MODES:
                     raise ValueError("bad_value")
                 extra = {"origin": req["origin"]} if isinstance(req.get("origin"), str) and req["origin"] else {}
                 if "origin" in extra and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", extra["origin"]):
                     raise ValueError("bad_value")
+                if req.get("game") not in (None, ""):  # a game id from the index: boot that file (checked against what this mode can run) and stamp it played
+                    extra["game"] = self._games().launch_path(req["game"], req["mode"])
+                    self._games().mark_played(req["game"])
                 self.store.set("session.mode", req["mode"])
                 self.mode_runner(req["mode"], **extra)
                 return {}
