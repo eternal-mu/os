@@ -6,7 +6,7 @@
 # while the session is going down. Deep sleep (save a state, power off, load on boot) is the keeper's job (common/agent.py), not this hook's.
 # The 3DS mode is untouched: Azahar is frozen by the kernel like everything else (docs/sleep.md on branch eternalos-sys-sleep).
 case "$1" in
-  pre)  pkill -STOP -x melonDS 2>/dev/null; touch /run/eternalos-paused 2>/dev/null ;;
-  post) pkill -CONT -x melonDS 2>/dev/null; rm -f /run/eternalos-paused ;;
+  pre)  pkill -STOP -x melonDS 2>/dev/null; echo "pre $(ps -o stat= -C melonDS | head -1)" >> /run/eternalos-sleep.log ;;
+  post) pkill -CONT -x melonDS 2>/dev/null; echo "post $(ps -o stat= -C melonDS | head -1)" >> /run/eternalos-sleep.log ;;
 esac
 exit 0

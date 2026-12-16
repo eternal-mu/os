@@ -43,6 +43,8 @@ class Agent:
         self.gone_since = None
         self.last_home = 0
         self.last_beat = 0
+        self.last_arrange = 0
+        self.real = runtime.Real(MODES, self.storage)
 
     def kb(self):
         if not self.kbd:
@@ -126,6 +128,7 @@ class Agent:
                 for fd in fds: os.close(fd)
                 fds, rescan = self.home_fds(), time.time() + 5
             if not self.beat(): return
+            if time.time() - self.last_arrange > 3: self.last_arrange = time.time(); self.real.arrange(0)
             info = launch_info()
             if MODES["modes"][info["mode"]]["home"] == "relaunch":
                 if self.home_pressed(fds, 0.5) and time.time() - self.last_home > 3:

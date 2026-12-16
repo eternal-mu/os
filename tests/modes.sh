@@ -1,0 +1,91 @@
+#!/bin/bash
+# DS / DSi modes in the arm64 VM (macOS, HVF): each melonDS mode boots to its menu on both panels, eternalos-mode switches 3ds -> ds -> dsi -> 3ds,
+# sleep pause/resume keeps the process, a state save and reload round-trips, the generated config has the right paths and TZ.
+#   tests/modes.sh [--no-build-disk]      needs: melonds/build.sh + melonds/extra-libs.sh done, the 3DS image ($ETERNALOS_WORK/out/eternalos.img),
+#                                         and the user's own DS/DSi files (DS_FILES, tests/modes-disk.sh). Screenshots stay in $ETERNALOS_WORK/ds-vm/shots (private).
+# Output: one PASS/FAIL line per check, boot times, then "modes: ALL PASS". MENU_WAIT (s) bounds how long a menu may take (default 90).
+cd "$(dirname "$0")/.." && HERE=$PWD; source host/mac/env.sh
+V=$ETERNALOS_WORK/ds-vm; mkdir -p $V/out $V/shots; export R=$V; S=$R/shots; MENU_WAIT=${MENU_WAIT:-90}; FAILED=0
+check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; FAILED=1; fi; }
+gx() { python3 $HERE/tools/gx.py "$@"; }
+now() { python3 -c 'import time; print(f"{time.time():.1f}")'; }
+panel() { gx "/opt/eternalos/tests/panelstat.py $1 ${2:-}" | tail -1; }            # -> "Virtual-1 0.167 108 [sum]"
+frac() { echo "$1" | awk '{print $2}'; }
+nonblack() { awk -v f="$(frac "$1")" 'BEGIN{exit !(f>0.02)}'; }
+# wait until both panels show something; prints seconds since $1 (a timestamp) or 999
+both_up() { local t0=$1 a b; for _ in $(seq $((MENU_WAIT * 2))); do a=$(panel Virtual-1); b=$(panel Virtual-2)
+    if nonblack "$a" && nonblack "$b"; then python3 -c "import time; print(f'{time.time()-$t0:.1f}')"; return; fi; sleep 1; done; echo 999; }
+mel_env() { gx "tr '\\0' '\\n' < /proc/\$(pgrep -u kiosk -x melonDS | head -1)/environ | grep -E '^$1='" | tail -1 | tr -d '\r'; }
+shotpair() { python3 tools/guestshot.py $R/ser.sock $S/$1-top.png Virtual-1 && python3 tools/guestshot.py $R/ser.sock $S/$1-bot.png Virtual-2; }   # private, never committed
+bridge() { gx "printf '%s\\n' '$1' | python3 -c \"import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect('/run/sysbridge.sock'); s.send(sys.stdin.read().encode()); print(s.makefile().readline().strip())\""; }
+
+echo "== unit tests"; python3 -m unittest discover -s modes/tests 2>&1 | tail -3; check "unit tests" 'python3 -m unittest discover -s modes/tests >/dev/null 2>&1'
+[ "$1" = --no-build-disk ] || tests/modes-disk.sh >/dev/null 2>&1 || { echo "FAIL  data disk build"; exit 1; }
+[ -f $V/out/eternalos.img ] || /bin/cp -c $ETERNALOS_WORK/out/eternalos.img $V/out/eternalos.img
+export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on -device virtio-blk-pci,drive=hd1"
+host/mac/run.sh --headless --keep --two-screens | tail -1
+trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
+gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-install.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/' | tail -1
+gx 'sed -i "s#\"binary\": \"[^\"]*\"#\"binary\": \"/opt/melonds/melonDS\"#" /opt/eternalos/modes/modes.json'
+DM='ETERNALOS_LIBS=/opt/melonds/libs eternalos-mode'
+# sysbridge settings the generator reads
+bridge '{"id":1,"cmd":"settings.set","key":"time.zone","value":"Asia/Tokyo"}' >/dev/null
+bridge '{"id":2,"cmd":"settings.set","key":"gfx.resolution","value":"2x"}' >/dev/null
+echo "== 3DS baseline"; A=$(panel Virtual-1); check "3DS HOME on the top panel before any switch" 'nonblack "$A"'
+check "status lists the three modes and no missing files" 'gx "eternalos-mode status" | grep -q "\"running\": \"azahar\"" && ! gx "eternalos-mode status" | grep -q "\"missing\": {\"3ds\": \[\], \"ds\": \[\"" '
+echo "== generated config"
+gx "$DM config ds --storage /storage" > $S/cfg-ds.txt; gx "$DM config dsi --storage /storage" > $S/cfg-dsi.txt
+check "DS config: console type 0, DS BIOS/firmware paths under /storage/eternalos/files/ds" 'grep -q "ConsoleType = 0" $S/cfg-ds.txt && grep -q "FirmwarePath = \"/storage/eternalos/files/ds/firmware.bin\"" $S/cfg-ds.txt && grep -q "BIOS9Path = \"/storage/eternalos/files/ds/bios9.bin\"" $S/cfg-ds.txt'
+check "DSi config: console type 1, NAND + DSi BIOS/firmware paths" 'grep -q "ConsoleType = 1" $S/cfg-dsi.txt && grep -q "NANDPath = \"/storage/eternalos/files/dsi/nand.bin\"" $S/cfg-dsi.txt && grep -q "BIOS7Path = \"/storage/eternalos/files/dsi/bios7i.bin\"" $S/cfg-dsi.txt'
+check "config env carries the sysbridge zone (TZ Asia/Tokyo)" 'grep -q "\"TZ\": \"Asia/Tokyo\"" $S/cfg-ds.txt'
+check "render size follows gfx.resolution only on the OpenGL renderer (software stays 1x)" 'grep -q "ScaleFactor = 1" $S/cfg-ds.txt'
+
+echo "== DS mode"; T0=$(now); gx -t 120 "$DM ds" | tail -1; D=$(both_up $T0)
+echo "DS firmware menu on both panels: ${D}s"; check "DS mode reaches the firmware menu on both panels within ${MENU_WAIT}s" '[ "$D" != 999 ]'
+BOOT_DS=$D; shotpair ds
+check "melonDS runs as the session user with the process TZ from sysbridge" '[ "$(mel_env TZ)" = "TZ=Asia/Tokyo" ]'
+check "the generated config sits in the mode dir and names the DS files" 'gx "grep -c eternalos/files/ds /storage/eternalos/run/ds/xdg/melonDS/melonDS.toml" | tail -1 | grep -q "^3$"'
+PID_DS=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r')
+echo "== HOME in DS mode (key B, what the system-key daemon taps)"; python3 tools/qmp.py $R/qmp.sock key b 150; sleep 12
+PID_DS2=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r'); P=$(panel Virtual-1)
+check "HOME tap relaunches the DS firmware menu (new melonDS process, panel up)" '[ -n "$PID_DS2" ] && [ "$PID_DS2" != "$PID_DS" ] && nonblack "$P"'
+
+echo "== switch ds -> dsi"; T0=$(now); gx -t 180 "$DM dsi" | tail -1; D=$(both_up $T0); BOOT_DSI=$D
+echo "DSi Menu on both panels: ${D}s"; check "DSi mode reaches its menu on both panels within ${MENU_WAIT}s" '[ "$D" != 999 ]'; shotpair dsi
+check "ds -> dsi stopped the DS emulator (one melonDS, ConsoleType 1 config in use)" '[ "$(gx "pgrep -u kiosk -x melonDS | wc -l" | tail -1 | tr -d "\r")" = 1 ] && gx "grep -q \"ConsoleType = 1\" /storage/eternalos/run/dsi/xdg/melonDS/melonDS.toml"'
+check "melonDS did not report a missing file or a failed load" '! gx "grep -iE \"could not|not found|failed|error\" /storage/eternalos/log/melonds.log | grep -v ALSA | head -3" | grep -q .'
+echo "== HOME in DSi mode (key B -> DSi power button hotkey -> guest reset to the DSi Menu)"
+PID_A=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r'); sleep 5; R1=$(panel Virtual-1 "0 0 200 60"); python3 tools/qmp.py $R/qmp.sock key b 150; sleep 3; R2=$(panel Virtual-1 "0 0 640 480")
+PID_B=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r'); sleep 10; D=$(both_up $(now)); 
+check "HOME tap in DSi mode keeps the emulator (same pid) and returns to a lit DSi Menu" '[ "$PID_A" = "$PID_B" ] && [ "$D" != 999 ]'
+
+echo "== sleep: pause/resume around a real suspend"
+gx 'rm -f /run/eternalos-sleep.log'; PID=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r')
+gx 'systemctl suspend --no-block'; for _ in $(seq 60); do python3 tools/qmp.py $R/qmp.sock cmd '{"name":"query-status"}' | grep -q suspended && break; sleep 1; done
+check "suspend with melonDS running (QEMU suspended)" 'python3 tools/qmp.py $R/qmp.sock cmd "{\"name\":\"query-status\"}" | grep -q suspended'
+python3 tools/qmp.py $R/qmp.sock cmd '{"name":"system_wakeup"}' >/dev/null; sleep 8
+PID2=$(gx -t 90 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r'); LOG=$(gx 'cat /run/eternalos-sleep.log' | tr '\n' ' ')
+echo "sleep hook log: $LOG"
+check "the sleep hook stopped melonDS before suspend (state T) and continued it after" 'echo "$LOG" | grep -q "pre T" && echo "$LOG" | grep -qE "post [SR]"'
+check "melonDS is the same process after wake" '[ -n "$PID" ] && [ "$PID" = "$PID2" ]'
+U1=$(gx "awk '{print \$14+\$15}' /proc/$PID2/stat" | tail -1 | tr -d '\r'); sleep 4; U2=$(gx "awk '{print \$14+\$15}' /proc/$PID2/stat" | tail -1 | tr -d '\r')
+check "the emulator is running again (CPU time advances: $U1 -> $U2)" '[ "$U2" -gt "$U1" ]'
+
+echo "== state save and reload (the deep-sleep path: Shift+F8 / F8 through the virtual keyboard)"
+gx 'rm -f /storage/eternalos/states/dsi/*.ml8'; OUT=$(gx -t 90 "$DM state save" | tail -1); echo "save: $OUT"
+SZ=$(gx 'stat -c %s /storage/eternalos/states/dsi/firmware.ml8' | tail -1 | tr -d '\r')
+check "save state wrote the reserved slot file (${SZ:-0} bytes)" '[ "${SZ:-0}" -gt 1000000 ]'
+gx 'pkill -x melonDS' >/dev/null; sleep 3; T0=$(now); gx -t 180 "$DM dsi" | tail -1; both_up $T0 >/dev/null; sleep 6
+OUT=$(gx -t 60 "$DM state load" | tail -1); sleep 3; echo "load: $OUT"
+check "load state after a cold restart answers ok and melonDS stays up with no load error" '[ "$OUT" = ok ] && gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q "^[0-9]" && ! gx "grep -c \"Failed to\" /storage/eternalos/log/melonds.log" | tail -1 | grep -qv "^0$"'
+check "both panels are still lit after the load" 'nonblack "$(panel Virtual-1)" && nonblack "$(panel Virtual-2)"'
+
+echo "== game boot: eternalos-mode ds --game <homebrew>"
+gx -t 120 "$DM ds --game /storage/games/loop.nds" | tail -1; sleep 8
+check "a game passed with --game reaches melonDS as its argument and selects direct boot" 'gx "tr \"\\0\" \" \" < /proc/\$(pgrep -u kiosk -x melonDS | head -1)/cmdline" | grep -q "loop.nds" && gx "grep -q \"DirectBoot = true\" /storage/eternalos/run/ds/xdg/melonDS/melonDS.toml"'
+
+echo "== back to 3DS"; gx -t 120 "$DM 3ds" | tail -1; sleep 15; A=$(panel Virtual-1); B=$(panel Virtual-2)
+check "ds -> 3ds: melonDS gone, Azahar HOME on the top panel" '! gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q "^[0-9]" && gx "pgrep -u kiosk -x azahar" | tail -1 | grep -q "^[0-9]" && nonblack "$A"'
+check "sysbridge's supervisor did not restart the session during the switches" '! gx "journalctl -u kiosk --no-pager | grep -c Started" | tail -1 | grep -qv "^1$"'
+echo; echo "boot to menu in the VM: DS ${BOOT_DS}s, DSi ${BOOT_DSI}s (includes the emulator stop and config write)"
+[ $FAILED = 0 ] && echo "modes: ALL PASS" || { echo "modes: FAILURES"; exit 1; }

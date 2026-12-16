@@ -15,6 +15,6 @@ if [ -d "$DS_FILES" ]; then   # role names the installer will use; the sources a
   cp "$DS_FILES/biosdsi9.bin" $T/files/dsi/bios9i.bin; cp "$DS_FILES/biosdsi7.bin" $T/files/dsi/bios7i.bin
   cp "$DS_FILES/dsifirmware.bin" $T/files/dsi/firmware.bin; cp "$DS_FILES/dsinand.bin" $T/files/dsi/nand.bin
 fi
-cp $HERE/tests/guest/modes-install.sh $T/; python3 $HERE/tests/guest/mkhomebrew.py $T/games/loop.nds
+mkdir -p $T/tests-guest; cp $HERE/tests/guest/panelstat.py $T/tests-guest/; cp $HERE/tests/guest/modes-install.sh $T/; python3 $HERE/tests/guest/mkhomebrew.py $T/games/loop.nds
 rm -f $V/data.img
 docker run --rm -v $V:/d eternalos-tools bash -c 'mke2fs -q -t ext4 -d /d/data-tree -L dsdata /d/data.img 700M && echo disk ok'

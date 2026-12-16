@@ -46,7 +46,9 @@ def main(argv=None):
         except OSError: mode = modes["default"]
         if mode not in modes["modes"] or missing(mode): mode = modes["default"]
     try:
-        modelib.switch(mode, modes, runtime.Real(modes, storage), game=a.game, missing=missing)
+        real = runtime.Real(modes, storage)
+        modelib.switch(mode, modes, real, game=a.game, missing=missing)
+        if modes["modes"][mode]["emulator"] == "melonds": real.arrange()
     except modelib.SwitchError as e:
         print(f"eternalos-mode: {e}", file=sys.stderr); return 2
     print(f"mode: {mode}"); return 0

@@ -118,10 +118,34 @@ class Real(modelib.Controller):
             lib = os.environ.get("ETERNALOS_LIBS")
             if lib: e += f" LD_LIBRARY_PATH={shlex.quote(lib)}"
             log = f"{self.storage}/eternalos/log/melonds.log"
-            cmd = f"env {e} {shlex.quote(self.mel['binary'])} {shlex.quote(game) if game else ''} >> {shlex.quote(log)} 2>&1"
+            args = shlex.quote(game) if game else "-b always"   # no game: boot the firmware (DS menu / DSi Menu) straight away
+            cmd = f"env {e} {shlex.quote(self.mel['binary'])} {args} >> {shlex.quote(log)} 2>&1"
             with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": game, "title_id": os.path.basename(game or mode)}, f)
         r = swaymsg("exec", cmd)
         if r.returncode: raise modelib.SwitchError(f"could not start {mode}: {r.stderr.strip() or r.stdout.strip()}")
+
+    def arrange(self, wait=20):
+        """Put each melonDS window on its panel and fullscreen it. The for_window rules alone leave the second window windowed
+        (it is re-titled after it maps), so this checks the tree and fixes what is off; safe to call repeatedly."""
+        t = time.time() + wait
+        while True:
+            r = swaymsg("-t", "get_tree", "-r")
+            try: tree = json.loads(r.stdout)
+            except ValueError: tree = {}
+            wins = []
+            def walk(n, ws=None):
+                if n.get("type") == "workspace": ws = n.get("name")
+                if n.get("app_id") == self.mel["app_id"]: wins.append((n, ws))
+                for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, ws)
+            walk(tree)
+            want = 2 if outputs() >= 2 else 1
+            for n, ws in wins:
+                top = not n.get("name", "").startswith("[w2]")
+                crit = f'[con_id={n["id"]}]'
+                if want == 2 and ws != ("1" if top else "2"): swaymsg(crit, "move", "container", "to", "workspace", "1" if top else "2")
+                if n.get("fullscreen_mode") != 1: swaymsg(crit, "fullscreen", "enable")
+            if len(wins) >= want or time.time() > t: return len(wins)
+            time.sleep(0.5)
 
     def set_mode(self, mode):
         os.makedirs(f"{self.storage}/eternalos", exist_ok=True)
