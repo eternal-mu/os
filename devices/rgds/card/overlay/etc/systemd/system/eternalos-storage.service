@@ -1,0 +1,12 @@
+[Unit]
+Description=EternalOS user storage (exFAT partition "games" at /storage/eternalos)
+After=local-fs.target systemd-udev-settle.service
+Before=multi-user.target kiosk.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /etc/eternalos/storage.sh
+
+[Install]
+WantedBy=multi-user.target
