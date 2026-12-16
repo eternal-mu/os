@@ -56,6 +56,22 @@ _QUOTED = re.compile(r"'([^'\n]{1,64})'")
 _WIN_PATH = re.compile(r"[A-Za-z]:\\\S*")
 _UNIX_PATH = re.compile(r"(?:/[^\s/]+){2,}")
 _LONG = re.compile(r"[A-Za-z0-9_\-]{24,}")
+# RetroAchievements (docs/retroachievements.md): the token, the password, and the user name in a request line or a JSON field. The exact token value
+# is also removed wherever it appears (`deny`, read from the token file).
+_RA_FIELD = re.compile(r"""(?i)(["']?\b(?:token|password|passwd|apitoken)\b["']?\s*[:=]\s*["']?)[^\s"'&,;}]+""")
+_RA_REQ = re.compile(r"\br=(?:login2|achievementsets|startsession|awardachievement|ping|gameid|patch|unlocks)\b")
+_RA_PARAM = re.compile(r"(?<![\w])(?:u|t|p)=[^&\s\"']+")
+RA_DIR = os.environ.get("ETERNALOS_RA_DIR", "/storage/eternalos/ra")
+
+
+def ra_secrets(ra_dir=None):
+    """The values a log must never show: the stored RetroAchievements token (and nothing else; the password is never stored)."""
+    try:
+        with open(os.path.join(ra_dir or RA_DIR, "token.json")) as f:
+            tok = json.load(f).get("token")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [tok] if isinstance(tok, str) and len(tok) >= 4 else []
 
 
 def _names(text, names, tag):
@@ -64,12 +80,17 @@ def _names(text, names, tag):
     return text
 
 
-def scrub(text, games=(), ssids=()):
+def scrub(text, games=(), ssids=(), deny=()):
     """Removes what a log must never carry: the user's games (library names, game and system folders, file names, title ids), Wi-Fi
     names, IP and MAC addresses, e-mail addresses. Our own paths (/var/lib/eternalos, /usr, ...) stay: a developer needs them."""
     if not text:
         return ""
-    t = _names(text, ssids, "[ssid]")
+    t = text
+    for sec in sorted({x for x in deny or () if isinstance(x, str) and len(x) >= 4}, key=len, reverse=True):
+        t = t.replace(sec, "[secret]")
+    t = _RA_FIELD.sub(lambda m: m.group(1) + "[secret]", t)
+    t = "\n".join(_RA_PARAM.sub("[secret]", ln) if _RA_REQ.search(ln) else ln for ln in t.split("\n"))
+    t = _names(t, ssids, "[ssid]")
     t = _SSID_KV.sub(lambda m: m.group(1) + m.group(2) + "[ssid]", t)
     t = "\n".join(_QUOTED.sub("'[ssid]'", ln) if _WIFI_LINE.search(ln) else ln for ln in t.split("\n"))
     t = _names(t, games, "[game]")
@@ -84,10 +105,10 @@ def scrub(text, games=(), ssids=()):
     return t
 
 
-def scrub_note(text, games=(), ssids=()):
+def scrub_note(text, games=(), ssids=(), deny=()):
     """A user's note: everything `scrub` removes plus any path, file name and long token, cut to 500 characters."""
     s = (text or "").strip()[:NOTE_MAX * 2]
-    s = _WIN_PATH.sub("[path]", scrub(s, games, ssids))
+    s = _WIN_PATH.sub("[path]", scrub(s, games, ssids, deny))
     s = _UNIX_PATH.sub("[path]", s)
     s = _LONG.sub("[token]", s)
     return s.strip()[:NOTE_MAX]
@@ -246,13 +267,14 @@ def read_mode(path="/run/eternalos/mode"):
 # ---- the reporter ----------------------------------------------------------------------------------------------------------------
 class Reports:
     def __init__(self, store, profile, release, dir, units=(), files=(), journal=None, grab=None, outputs=(), http=None, now=time.time,
-                 names=None, ssids=None, channel=None, mode=None, url=DEFAULT_URL, key="", tail=500, max_bytes=MAX_BYTES):
+                 names=None, ssids=None, deny=None, channel=None, mode=None, url=DEFAULT_URL, key="", tail=500, max_bytes=MAX_BYTES):
         self.store, self.profile, self.release, self.dir = store, profile or {}, release or {}, dir
         self.units, self.files = list(units), list(files)
         self.journal = journal or (lambda u, n: "")
         self.grab, self.outputs = grab or (lambda o, p: None), list(outputs)
         self.http, self.now = http or UrlHttp(), now
         self.names, self.ssids = names or (lambda: []), ssids or (lambda: [])
+        self.deny = deny or ra_secrets
         self.channel, self.mode = channel or (lambda: ""), mode or (lambda: "3ds")
         self.url, self.key, self.tail, self.max_bytes = url.rstrip("/"), key, tail, max_bytes
         self.category, self.screenshots = "bug", True
@@ -329,8 +351,8 @@ class Reports:
         """(zip bytes, meta). Screenshots are left out when `shots` is false, none were taken, or the bundle would pass the size cap."""
         if category not in CATEGORIES:
             raise ValueError("bad_category")
-        games, ssids = self.names(), self.ssids()
-        sc = lambda s: scrub(s, games, ssids)  # noqa: E731
+        games, ssids, deny = self.names(), self.ssids(), self.deny()
+        sc = lambda s: scrub(s, games, ssids, deny)  # noqa: E731
         code = new_code()
         entries = {}  # section -> {name: bytes}
         logs = {}
@@ -346,7 +368,7 @@ class Reports:
         entries["device"] = {"device.json": json.dumps(dev, indent=1).encode()}
         vals = {k: v for k, v in self.store.values.items() if isinstance(v, (bool, int))}
         entries["settings"] = {"settings.json": json.dumps({"keys": sorted(self.store.values), "values": vals}, indent=1).encode()}
-        clean = scrub_note(note, games, ssids)
+        clean = scrub_note(note, games, ssids, deny)
         entries["note"] = {"note.txt": clean.encode()} if clean else {}
         pics = {"screenshots/%s.jpg" % k: v for k, v in sorted(self.shots.items())} if shots else {}
         entries["screenshots"] = pics

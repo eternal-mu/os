@@ -29,7 +29,7 @@
 #include "NDS.h"
 #include "NDSCart.h"
 
-#include "core/eternalos/mini_json.h"
+#include "core/eternalos/overlay_json.h"
 #include "core/eternalos/overlay_style.h"
 #include "ra_client.h"
 #include "ra_mem.h"
@@ -288,7 +288,7 @@ struct RaHooks::Impl {
         const double now = Secs();
         c->Pump();
         // a new cart (or none): identify it. The ROM buffer is the emulator's own; rcheevos hashes it before returning.
-        const NDSCart::CartCommon* cc = nds->NDSCartSlot.GetCart();
+        const melonDS::NDSCart::CartCommon* cc = nds->NDSCartSlot.GetCart();
         const uint32_t len = cc ? cc->GetROMLength() : 0;
         if (cc != cart || len != cart_len) {
             cart = cc, cart_len = len, last_frames = nds->NumFrames;

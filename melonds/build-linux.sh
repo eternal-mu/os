@@ -1,0 +1,17 @@
+#!/bin/bash
+# Build the pinned melonDS (+ patches) for the host's own arch in docker, on a Linux machine (dev and tests: the shipped build is build.sh on the Mac).
+#   melonds/build-linux.sh [--jobs N]     output: $ETERNALOS_LINUX_WORK/out/melonDS (default work dir ~/.cache/eternalos/melonds-linux)
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); . "$HERE/PIN"
+W=${ETERNALOS_LINUX_WORK:-$HOME/.cache/eternalos/melonds-linux}; JOBS=$(nproc)
+while [ $# -gt 0 ]; do case $1 in --jobs) JOBS=$2; shift;; esac; shift; done
+S=$W/ctx; mkdir -p "$W/out" "$S"; find "${S:?}" -mindepth 1 -delete
+cp -R "$HERE/patches" $S/patches; mkdir -p $S/eternalos/core; cp "$HERE"/eternalos/* $S/eternalos/
+cp -R "$HERE/../azahar/overlay/src/core/eternalos" $S/eternalos/core/eternalos; cp "$HERE/../azahar/overlay/src/citra_qt/eternalos_overlay_icons.h" $S/eternalos/
+"$HERE/fetch-rcheevos.sh" $S/eternalos/rcheevos; cp "$HERE/container-build.sh" $S/
+docker build -q -t eternalos-melonds-builder-linux -f "$HERE/Dockerfile" "$HERE" >/dev/null
+if [ ! -d $W/src/.git ]; then git init -q $W/src; git -C $W/src remote add origin "$repo"; fi
+git -C $W/src cat-file -e "$commit" 2>/dev/null || git -C $W/src fetch -q --depth 1 origin "$commit"
+git -C $W/src checkout -q -f "$commit"; git -C $W/src clean -fdq
+docker volume create eternalos-melonds-linux-build >/dev/null
+docker run --rm -v $W/src:/src -v eternalos-melonds-linux-build:/build -v $W/out:/out -v $S:/ctx:ro -w /build eternalos-melonds-builder-linux /ctx/container-build.sh "$JOBS"
