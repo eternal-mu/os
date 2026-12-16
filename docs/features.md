@@ -35,6 +35,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 | Web installer (below) | Prototype: site, loader and protocol proven without a device (`installer/`, `docs/installer.md`); device run pending | |
 | OS base: Debian + donor kernel via OpenABL (Qualcomm), per-SoC image split (Rockchip RG DS separate) | Researched, device checks pending | `docs/os-base.md` |
 | Shared system image (squashfs, read-only, A/B-ready) + per-device boot pieces | **arm64 VM boots to HOME**: first boots 25.4 / 23.1 s, then 13.5 / 13.9 / 13.6 s (median 13.6 s), `system-arm64.img` 244 MB; `rgds` piece built (ROCKNIX kernel + libmali + U-Boot), not flashed; `duo` recipe only, unverified; amd64 unbuilt, tap tests need a primed HOME | `docs/image.md`, `tools/build-vm.sh`, `devices/*/boot/` |
+| Our own image on the RG DS, one-shot next to ROCKNIX (`devices/rgds.md` "Own image next to ROCKNIX") | **Kernel to `boot_ok` in 8-13 s, ssh and both panels (sway DSI-2 top, DSI-1 bottom, Azahar running) on 2026-12-15**; the one-shot and its watchdog fallback are proven (broken kernel: back in ~20 s; hang: back in ~110 s). **HOME not yet shown** (state binds and libmali fixed, last device try pending), clean reboot out of our image did not return within 3 min | `devices/rgds/preflight.sh` (must pass before any copy), `devices/rgds.md` |
 | DSi and DS modes | Later | Share sysbridge and the settings app |
 
 ## OTA updates
