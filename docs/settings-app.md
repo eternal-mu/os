@@ -9,6 +9,8 @@ choose a value, then press OK to save or Cancel to discard. B goes back and STAR
 Screen > Appearance changes the palette immediately on OK. The app reads the saved value on startup.
 The quick overlay has no shortcut to launch the full applet. This branch includes the overlay mockup only.
 
+The preview also includes Game options and configurable quick rows. These controls and slot previews are mockup-only pending review.
+
 ## Shared assets and sound
 
 The CSS tokens, inline SVGs and embedded Latin WOFF2 subsets in `mockups/eternalos-shared` feed both mockups
@@ -37,8 +39,7 @@ keys, ranges, defaults, labels and page layout is `sysbridge/schema.py`; `tools/
 | Page | Rows | sysbridge | Range / default | Read by |
 |---|---|---|---|---|
 | Updates | version, state, changelog, channel, auto-update, check, install, roll back | `ota.status`, `ota.check`, `ota.apply`, `ota.rollback`, `ota.channel`, `ota.auto` | channel stable\|beta; auto on | the OTA engine (`ota/`) |
-| Overlay | enable, hotkey | `overlay.enabled`, `overlay.hotkey` | bool, **off**; a reserved key from the device profile or `default` (= the profile's first one) | the quick overlay (sibling agent; it only reads) |
-| RetroAchievements | signed in as, sign in, sign out, hardcore | `ra.status`, `ra.login{user,password}`, `ra.logout`, `ra.hardcore` | hardcore bool, off | Azahar once it has RA hooks |
+| Overlay | enable, hotkey | `overlay.enabled`, `overlay.hotkey` | bool, **on**; a reserved key from the device profile or `default` (= the profile's first one) | the quick overlay (sibling agent; it only reads) |
 | Screen | top, bottom | `screen.top.mode`, `screen.bottom.mode` | original\|fill\|integer, **original** | Azahar, live (`azahar/overlay/.../eternalos/display.cpp`) |
 | Screen | Appearance | `ui.appearance` | dark or light, default **dark** | Settings and quick overlay |
 | Internal resolution | resolution | `gfx.resolution` | auto\|1x\|2x\|3x\|4x, **auto** | Azahar, live |
@@ -54,9 +55,6 @@ Boot mode (DSi/DS) is hidden until those modes exist. `screen.swap` (panel swap)
   `EternalOS::AutoRes` (`azahar/overlay/src/core/eternalos/autores.h`, pure, host-tested): 1 s windows; down after 2 windows above 90 %
   of the frame budget (at once above 125 %); up only after 10 windows where the predicted next-level load (`load * ((n+1)/n)^2`) stays
   under 72 %; a level that failed within 30 s of being entered is not retried for 120 s. Steps 1x-4x, starts at 2x.
-- **RetroAchievements.** Azahar has no RA hooks, so sign-in is a **stub backend** (`backend:"stub"` in `ra.status`): the password is
-  handed to the backend and dropped; only `{user, token}` is kept, in `ra.json` (mode 0600, never in `settings.json`, never in
-  `settings.all`, never sent to a client). A real backend (retroachievements.org login) replaces `StubRA` without touching the app.
 - **Report a problem.** Tars the sysbridge and kiosk journals, Azahar's log (`log/azahar_log*`), the settings, device profile and
   version. It takes only the files `sysbridge.py` lists; nothing from NAND, keys or games. No upload yet; the app shows the path.
 
@@ -83,7 +81,7 @@ and writes the one reply line back. It does not parse either line. Command 2 ret
 implements `sb_transport` over its own mailbox and sends the same lines.
 
 **Same messages as Azahar's own patches.** The app speaks the documented sysbridge API (`hello` first; the model checks `api == 1`).
-New commands in this change are additive (no `api` bump): `settings.schema`, `profile.reserved_keys`, `ra.*`, `report.collect`,
+New commands in this change are additive (no `api` bump): `settings.schema`, `profile.reserved_keys`, `report.collect`,
 `about.get`, `about.licences`. New store keys are additive (no store-schema bump; defaults fill in). `settings.schema` returns every
 key with type, range, default, label, `quick`, plus the pages, and the quick-overlay actions (`wifi.enable`, `power.sleep`,
 `home.return`). Settings with `quick: true`: `display.brightness`, `audio.volume`, `audio.mute`, `screen.swap`.
@@ -95,7 +93,7 @@ The CIA contains no Nintendo code or assets.
 
 ## Tests
 `tests/settings-app/run.sh` (codec, page model against a fake sysbridge, generated file fresh), `tests/azahar/run.sh` (AutoRes, layout
-fit, JSON reader), `tests/unit/test_settings_keys.py` (keys, schema, RA, report, about), `tests/settings-app.sh` (VM, below).
+fit, JSON reader), `tests/unit/test_settings_keys.py` (keys, schema, report, about), `tests/settings-app.sh` (VM, below).
 
 `tests/settings-app.sh` boots the image, then (A) starts the app in selftest mode: it sends three requests through `eos:sb`, the replies
 land in `sdmc:/eternalos-selftest.out`, and sysbridge holds the value that was set; (B) starts the app UI, opens Screen, sets Top screen to
@@ -109,7 +107,6 @@ llvmpipe to automate.
 - Live display: Azahar logs `ds-os: internal resolution Nx (auto)` as the controller steps 2 -> 3 -> 4 -> 3 -> 2 -> 1 under the slow
   software renderer, and `3x (3x)` after a fixed 3x is set. Screen modes apply on the 250 ms tick.
 - The Updates page shows `ota_unavailable` in the VM: the guest has no OTA release config, which is the sysbridge's own reply.
-- Retro Achievements: **stub backend** (a random placeholder token); the real service is not wired.
 - A title with no logo section makes HOME stop with a CardRemoved error at launch; the app's RSF uses makerom's built-in homebrew logo.
 
 ## RG DS device check

@@ -64,16 +64,20 @@ export async function overflowAt(page) {
   });
 }
 export const SETTINGS_STATES = ["home,0", "home,1", "home,2", "home,4", "home,5", "updates,0", "updates,0,a", "updates,3,a", "updates,4,a", "channel,1", "auto,0",
-  "overlay,0", "overlay,1", "ovl,0", "hotkey,2", "ra,0", "ra,1", "ra,1,a", "hardcore,0", "screen,0", "screen,2", "appearance,0", "appearance,1", "scrTop,1", "scrBot,2", "res,0", "res,4",
+  "overlay,0", "overlay,1", "ovl,0", "hotkey,2", "screen,0", "screen,2", "appearance,0", "appearance,1", "scrTop,1", "scrBot,2", "res,0", "res,4",
   "report,0", "report,0,a", "report,1", "report,1,a", "about,0", "about,1", "about,2", "about,2,a"];
-export const OVERLAY_STATES = ["0,0", "0,1", "0,2", "0,3", "1,0", "1,1", "1,2", "1,3", "1,0,a", "1,1,a", "1,2,a", "1,3,a", "closed"];
+SETTINGS_STATES.push("home,6","games,0","defaults,1","mode,2","filter,1","fast,0","speed,2","hold,1",
+  "states,1","autoSave,1","library,0","slots0,0","slots0,0,a","slots1,2","slots2,1","overlay,2","rows,0",
+  ...[0,1,2].flatMap(g=>[0,1,2,3].map(i=>`group${g},${i}`)));
+export const OVERLAY_STATES = [ ...[4,4,3,3].flatMap((n,g)=>Array.from({length:n},(_,i)=>`${g},${i}`)),
+  "0,1,a","0,2,a","0,3,a","1,0,a","2,0,a","2,1,a","2,2,a","3,1,a","3,2,a","closed"];
 export async function sweepOverflow(page, url, states, h, label) {
   for (const theme of ["dark", "light"]) for (const s of [1, 2]) {
     const bad = [];
     for (const st of states) {
       await page.goto(`${url}?go=${st}&theme=${theme}`);
       await page.evaluate(z => document.documentElement.style.setProperty("--s", z), s);
-      await page.waitForTimeout(200);
+      await page.waitForTimeout(st.endsWith(",a") ? 165 : 15);
       for (const b of await overflowAt(page)) bad.push(`${st}: ${b}`);
     }
     await h.check(`${label}: no text overflows its box (${theme}, ${s}x, ${states.length} states)`, async () => { if (bad.length) throw new Error(bad.slice(0, 6).join(" | ")); });
@@ -90,7 +94,7 @@ export async function walkSettings(page, url) {
   await h.tab("Cancel");
   await h.check("Cancel stays on home", async () => h.eq((await h.stack()).join(), "home"));
 
-  for (const [tile, title] of [["Updates", "Updates"], ["Overlay", "Overlay"], ["Achievements", "RetroAchievements"], ["Screen", "Screen"],
+  for (const [tile, title] of [["Updates", "Updates"], ["Overlay", "Overlay"], ["Screen", "Screen"],
     ["Internal", "Internal Resolution"], ["Report", "Report a Problem"], ["About", "About"]]) {
     await h.tap(tile);
     await h.check(`tile ${tile} opens ${title}`, async () => h.eq(await h.title(), title));
@@ -131,20 +135,6 @@ export async function walkSettings(page, url) {
   await h.tap("Overlay"); await h.tap("ON"); await h.tab("OK");
   await h.tap("Hotkey"); await h.tap("Start + Select"); await h.tab("OK");
   await h.check("overlay: hotkey Start + Select shown", async () => h.eq(await h.pill("Hotkey"), "Start + Select"));
-  await h.tab("Back");
-
-  // RetroAchievements
-  await h.tap("Achievements");
-  await h.tap("Hardcore Mode");
-  await h.check("ra: hardcore needs sign-in", async () => h.has(await h.bot(), "Sign in to RetroAchievements first"));
-  await h.tab("OK");
-  await h.tap("Sign In");
-  await h.check("ra: signed in message", async () => h.has(await h.bot(), "Signed in as player1"));
-  await h.tab("OK");
-  await h.tap("Hardcore Mode"); await h.tap("ON"); await h.tab("OK");
-  await h.check("ra: hardcore ON shown", async () => h.eq(await h.pill("Hardcore Mode"), "ON"));
-  await h.tap("Sign Out"); await h.tab("OK");
-  await h.check("ra: sign out resets hardcore and the button", async () => { h.eq(await h.pill("Hardcore Mode"), "OFF"); h.has(await h.bot(), "Sign In"); });
   await h.tab("Back");
 
   // Screen
@@ -197,6 +187,40 @@ export async function walkSettings(page, url) {
   await h.check("about: licences", async () => h.has(await h.top(), "GPLv2"));
   await h.tab("OK"); await h.tab("Back");
 
+  await h.tap("Game"); await h.tap("Game defaults");
+  for(const [row,v] of [["Screen mode","Integer"],["Internal resolution","3x"],["Texture filtering","Nearest"]]){
+    await h.tap(row); await h.tap(v); await h.tab("OK");
+    await h.check(row+" saved",async()=>h.eq(await h.pill(row),v));
+  }
+  await h.tab("Back"); await h.tap("Fast forward");
+  await h.tap("Speed"); await h.tap("Unlimited"); await h.tab("OK");
+  await h.check("unlimited speed",async()=>h.eq(await h.pill("Speed"),"Unlimited"));
+  await h.tap("Hold key"); await h.tap("Start + Select"); await h.tab("OK");
+  await h.check("reserved buttons cannot collide", async()=>h.has(await h.bot(),"already in use"));
+  await h.tab("OK"); await h.tap("Select + R"); await h.tab("OK");
+  await h.check("hold key saved",async()=>h.eq(await h.pill("Hold key"),"Select + R"));
+  await h.tab("Back"); await h.tap("Save states");
+  await h.check("auto-save defaults off",async()=>h.eq(await h.pill("Auto-save"),"OFF"));
+  await h.tap("Auto-save"); await h.tap("ON"); await h.tab("OK");
+  await h.check("auto-save enabled",async()=>h.eq(await h.pill("Auto-save"),"ON"));
+  await h.tap("Saved games"); await h.tap("Game 2");
+  await h.tap("Slot 1"); await h.tab("Cancel");
+  await h.check("cancel preserves slot",async()=>h.has(await h.bot(),"Dec 12"));
+  await h.tap("Slot 1"); await h.tab("OK"); await h.tab("Back");
+  await h.check("deletes only the selected slot",async()=>{
+    h.eq(await h.pill("Game 2"),"1 / 3"); h.eq(await h.pill("Current game"),"2 / 3");
+  });
+  await h.tab("Back"); await h.tab("Back"); await h.tab("Back");
+  await h.tap("Overlay"); await h.tap("Quick rows"); await h.tap("Play controls"); await h.tap("Fast forward");
+  await h.check("quick row hidden",async()=>h.eq(await h.pill("Fast forward"),"Hidden"));
+  const preview=await page.context().newPage();
+  await preview.goto(new URL("../overlay/index.html",url).href);
+  await h.check("hidden row removed from overlay",async()=>h.eq(await preview.getByText("Fast forward",{exact:true}).count(),0));
+  await h.tap("Fast forward");
+  await h.check("quick row restored live",async()=>preview.getByText("Fast forward",{exact:false}).first().waitFor({timeout:2500}));
+  await preview.close();
+  await page.evaluate(()=>localStorage.clear());
+
   console.log("settings: by keys");
   await page.goto(url);
   await h.key("ArrowDown");
@@ -206,7 +230,7 @@ export async function walkSettings(page, url) {
   await h.key("Enter"); await h.key("ArrowDown"); await h.key("Enter");
   await h.check("keys: overlay OFF via D-pad + A", async () => h.eq(await h.pill("Overlay"), "OFF"));
   await h.key("Backspace");
-  await h.key("ArrowDown"); await h.key("ArrowRight");
+  await h.key("ArrowDown");
   await h.check("keys: D-pad reaches Internal Resolution", async () => h.eq(await h.title(), "Internal Resolution"));
   await h.key("Enter"); await h.key("ArrowDown", 4); await h.key("Enter");
   await h.check("keys: res 4x", async () => h.eq((await h.S()).res, "4x"));
@@ -232,54 +256,62 @@ export async function walkOverlay(page, url) {
   console.log("overlay: by tap");
   await h.check("opens paused with the hotkey hint", async () => { h.has(await h.top(), "Paused"); h.has(await h.top(), "Select + R"); });
   await h.check("game is dimmed on both screens", async () => h.eq(await page.locator(".shade").count(), 2));
-  await page.locator('#bot .btn:has-text("Upper Brightness") .plus').click(); await page.waitForTimeout(140);
-  await h.check("upper brightness + goes to 5", async () => { h.eq((await O()).upper, 5); h.eq(await bars("Upper Brightness"), 5); });
-  await page.locator('#bot .btn:has-text("Lower Brightness") .minus').click(); await page.waitForTimeout(140);
-  await h.check("lower brightness - goes to 2", async () => h.eq(await bars("Lower Brightness"), 2));
-  await h.check("brightness applies live to the game", async () => h.has(await page.locator("#bot .game").getAttribute("style"), "brightness(0.7)"));
-  await page.locator('#bot .btn:has-text("Volume") .minus').click(); await page.waitForTimeout(140);
-  await h.check("volume - goes to 2", async () => h.eq((await O()).volume, 2));
-  await page.locator("#bot [data-page='1']").click(); await page.waitForTimeout(140);
-  await h.check("page dot 2 shows the second page", async () => h.has(await h.bot(), "Screen Mode"));
-  await h.tap("Screen Mode"); await h.tap("Integer"); await h.tab("OK");
-  await h.check("screen mode Integer shown", async () => h.eq(await h.pill("Screen Mode"), "Integer"));
-  await h.tap("Internal Resolution"); await h.tap("3x");
-  await h.check("res: upper screen explains the option", async () => h.has(await h.top(), "1200x720"));
+  await page.evaluate(()=>localStorage.clear());
+  await page.reload();
+  const dot=async i=>page.locator(`#bot [data-page="${i}"]`).click();
+  const labels=[];
+  for(let i=0;i<4;i++) {
+    await dot(i);
+    labels.push(...await page.locator("#bot .btn").evaluateAll(ns=>ns.map(n=>[...n.childNodes].find(c=>c.nodeType===3).textContent)));
+  }
+  await h.check("all fourteen actions in order",async()=>h.eq(labels.join("|"),
+    "Resume|Save state|Load state|Fast forward|Screenshot|Upper brightness|Lower brightness|Volume|Screen mode|Internal resolution|Swap screens|Wi-Fi|Sleep|Return to HOME"));
+  await dot(0);
+  await h.tap("Fast forward");
+  await h.check("fast forward on",async()=>h.eq((await O()).fast,"ON"));
+  await h.tap("Save state");
+  await h.check("three thumbnails and timestamps",async()=>{
+    h.eq(await page.locator("#bot .photo").count(),3); h.has(await h.bot(),"10:42");
+  });
+  await h.tap("Slot 1"); await h.tab("OK");
+  await h.check("overwrite asks first",async()=>h.has(await h.bot(),"Replace"));
+  await h.tab("Cancel"); await h.tap("Slot 3"); await h.tab("OK"); await h.tab("OK");
+  await h.tap("Load state");
+  await h.check("new state is loadable",async()=>h.eq(await page.locator("#bot .empty").count(),0));
+  await h.tap("Slot 3"); await h.tab("OK"); await h.tab("OK");
+  await h.check("load resumes play",async()=>h.eq((await O()).open,false));
+  await h.key("o"); await dot(1); await h.tap("Screenshot");
+  await h.check("screenshot feedback",async()=>h.has(await h.bot(),"Screenshot saved"));
   await h.tab("OK");
-  await h.check("res 3x shown", async () => h.eq(await h.pill("Internal Resolution"), "3x"));
-  await h.tap("FPS Readout"); await h.tap("ON"); await h.tab("OK");
-  await h.check("FPS readout ON shows the counter", async () => { h.eq(await h.pill("FPS Readout"), "ON"); h.has(await h.top(), "60 FPS"); });
-  await h.tap("Return to HOME");
-  await h.check("return to HOME asks first", async () => h.has(await h.bot(), "Return to the HOME Menu?"));
-  await h.tab("Cancel");
-  await h.check("Cancel keeps the overlay open", async () => h.eq((await O()).open, true));
-  await page.locator("#bot [data-page='0']").click(); await page.waitForTimeout(140);
-  await h.tap("Resume");
-  await h.check("Resume closes the overlay, FPS stays", async () => { h.eq((await O()).open, false); h.has(await h.top(), "60 FPS"); h.has(await h.top(), "Quick Settings"); });
-  await page.locator("#top").click(); await page.waitForTimeout(140);
-  await h.check("tapping the game with the hotkey reopens", async () => h.eq((await O()).open, true));
-  await page.locator("#bot [data-page='1']").click(); await page.waitForTimeout(140);
+  for (const [name,pm,expected] of [["Upper brightness","plus",5],["Lower brightness","minus",2],["Volume","minus",2]]) {
+    await page.locator("#bot .btn").filter({hasText:name}).locator("."+pm).click();
+    await h.check(name+" changes",async()=>h.eq(await bars(name),expected));
+  }
+  await dot(2);
+  for (const [name,v] of [["Screen mode","Integer"],["Internal resolution","3x"]]) {
+    await h.tap(name); await h.tap(v); await h.tab("OK");
+    await h.check(name+" applies",async()=>h.eq(await h.pill(name),v));
+  }
+  await h.tap("Swap screens");
+  await h.check("screen swap",async()=>h.eq(await page.locator("#top .game.bot").count(),1));
+  await dot(3); await h.tap("Wi-Fi");
+  await h.check("Wi-Fi toggles",async()=>h.eq((await O()).wifi,"OFF"));
+  await h.tap("Sleep"); await h.tab("OK");
+  await h.check("sleep and wake",async()=>h.has(await h.bot(),"Sleeping")); await h.tab("OK");
+  await h.tap("Return to HOME"); await h.tab("Cancel");
+  await h.check("cancel stays paused",async()=>h.eq((await O()).open,true));
   await h.tap("Return to HOME"); await h.tab("OK");
-  await h.check("OK returns to HOME", async () => h.has(await h.top(), "Returning to the HOME Menu"));
-
-  console.log("overlay: by keys");
+  await h.check("confirm returns to HOME",async()=>h.has(await h.top(),"Returning"));
   await page.goto(url);
-  await h.key("ArrowDown"); await h.key("ArrowRight", 2);
-  await h.check("keys: right on a slider raises it", async () => h.eq((await O()).upper, 5));
-  await h.key("ArrowLeft", 3);
-  await h.check("keys: left lowers it", async () => h.eq((await O()).upper, 2));
-  await h.key("ArrowDown", 3);
-  await h.check("keys: down past the last item turns the page", async () => h.eq((await O()).page, 1));
-  await h.key("Enter"); await h.key("ArrowDown"); await h.key("Enter");
-  await h.check("keys: screen mode Fill", async () => h.eq((await O()).mode, "Fill"));
-  await h.key("Enter"); await h.key("ArrowDown"); await h.key("Backspace");
-  await h.check("keys: B cancels a choice", async () => { h.eq((await O()).mode, "Fill"); h.eq((await O()).sub, null); });
-  await h.key("Backspace");
-  await h.check("keys: B resumes", async () => h.eq((await O()).open, false));
-  await h.key("o");
-  await h.check("keys: hotkey reopens on page 1", async () => { h.eq((await O()).open, true); h.eq((await O()).page, 0); });
-  await h.key("o");
-  await h.check("keys: hotkey closes again", async () => h.eq((await O()).open, false));
+  await h.key("ArrowDown",4);
+  await h.check("D-pad moves to next page",async()=>h.eq((await O()).page,1));
+  await h.key("ArrowDown"); await h.key("ArrowLeft");
+  await h.check("D-pad adjusts slider",async()=>h.eq((await O()).upper,3));
+  await h.key("ArrowDown",3); await h.key("Enter"); await h.key("ArrowDown"); await h.key("Backspace");
+  await h.check("B cancels pending mode",async()=>h.eq((await O()).mode,"Original"));
+  await h.key("Backspace"); await h.key("o"); await h.tap("Resume");
+  await h.check("hotkey reopens and Resume closes",async()=>h.eq((await O()).open,false));
+  await page.evaluate(()=>localStorage.clear());
   await sweepOverflow(page, url, OVERLAY_STATES, h, "overlay");
   return h.counts;
 }
@@ -288,6 +320,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const browser = await chromium.launch({ executablePath: findChrome(), args: ["--allow-file-access-from-files"] });
   const context = await browser.newContext({ viewport: { width: 900, height: 1180 } });
   const page = await context.newPage();
+  page.setDefaultTimeout(4000);
   const errors = []; page.on("pageerror", e => errors.push(e.message));
   const c = await walkSettings(page, new URL("./index.html", import.meta.url).href);
   console.log(`settings: ${c.pass} passed, ${c.fail} failed`);

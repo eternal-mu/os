@@ -24,7 +24,7 @@ int main(void)
     CHECK(strstr(b, "\"value\":-5}") != NULL);
 
     /* escaping: quote, backslash, control char; a password with those must survive */
-    sb_req_begin(&r, b, sizeof b, 3, "ra.login"); sb_req_str(&r, "password", "a\"b\\c\n"); n = sb_req_end(&r);
+    sb_req_begin(&r, b, sizeof b, 3, "test.escape"); sb_req_str(&r, "password", "a\"b\\c\n"); n = sb_req_end(&r);
     CHECK(n > 0 && strstr(b, "\"password\":\"a\\\"b\\\\c\\u000a\"}") != NULL);
 
     /* too small: reports failure, never writes past the buffer */

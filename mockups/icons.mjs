@@ -3,7 +3,10 @@ import { readFileSync, writeFileSync, copyFileSync } from "node:fs";
 const shared = new URL("./eternalos-shared/", import.meta.url);
 const src = new URL("./node_modules/lucide-static/", import.meta.url);
 const names = {
-  updates: "download", overlay: "layers", ra: "trophy", screen: "monitor",
+  games: "gamepad-2", fast: "fast-forward", states: "save", load: "folder-open", shot: "camera",
+  swap: "arrow-down-up", wifi: "wifi", sleep: "moon", home: "house", volume: "volume-2",
+  resume: "play", light: "sun", rows: "sliders-horizontal", remove: "trash-2",
+  updates: "download", overlay: "layers", screen: "monitor",
   res: "scaling", report: "bug", about: "info", settings: "settings",
   signal: "signal", offline: "signal-zero", empty: "battery", low: "battery-low",
   medium: "battery-medium", full: "battery-full",

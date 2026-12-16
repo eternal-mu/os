@@ -7,7 +7,7 @@
 </head>
 <body>
 <div class="bar">
-  <span>eternalos-os · Settings applet mockup (v1 pages)</span>
+  <span>eternalos-os · Settings applet mockup</span>
   <button id="zoom">1x</button>
   <button id="theme">Light</button>
   <span>Tap the lower screen · Enter = A · Backspace = B · arrows = D-pad</span>
@@ -24,7 +24,7 @@ document.getElementById("homeicon").src = ICON;
 // ---- state ----
 const S = { get appearance() { return document.documentElement.dataset.theme === "light" ? "Light" : "Dark"; },
   set appearance(value) { setTheme(value.toLowerCase(), true); }, version: "0.4.2", channel: "Stable", autoUpdate: "ON", overlay: "ON", hotkey: "Select + R",
-  raUser: "", hardcore: "OFF", scrTop: "Original", scrBot: "Original", res: "Auto", lastBundle: "" };
+  scrTop: "Original", scrBot: "Original", res: "Auto", lastBundle: "" };
 const BUNDLE = "/sdcard/eternalos/reports/report-2026-12-15-1042.zip";
 
 // ---- pages ----
@@ -35,10 +35,10 @@ const P = {
   home: { kind: "home", title: "Settings", items: [
     { id: "updates", l: "Updates", d: "Update the system, choose a release channel, or go back to the previous version.", go: "updates" },
     { id: "overlay", l: "Overlay", d: "Save states, screenshots and quick options during a game.", go: "overlay" },
-    { id: "ra", l: "Achievements", t: "RetroAchievements", d: "Sign in to RetroAchievements to earn achievements in supported games.", go: "ra" },
     { id: "screen", l: "Screen", d: "How each screen's picture fits the panel.", go: "screen" },
     { id: "res", l: "Internal\nResolution", d: "Render 3D games at a higher resolution than the original hardware.", go: "res" },
     { id: "report", l: "Report a\nProblem", d: "Collect the system logs into one file for a bug report.", go: "report" },
+    { id: "games", l: "Game\noptions", d: "Set game defaults, fast forward and save states.", go: "games" },
     { id: "about", l: "About", d: "Version, device and software licences.", go: "about" },
   ]},
   updates: { kind: "menu", title: "Updates", icon: "updates", items: [
@@ -61,14 +61,6 @@ const P = {
   ovl: { kind: "choice", title: "Overlay", icon: "overlay", key: "overlay", label: "Overlay", desc: "Allow the overlay to open during games.", opts: [{ l: "ON" }, { l: "OFF" }] },
   hotkey: { kind: "choice", title: "Overlay Hotkey", icon: "overlay", key: "hotkey", label: "Open the overlay with", desc: "Choose the buttons that open the overlay.",
     opts: [{ l: "Select + R" }, { l: "Select + L" }, { l: "Start + Select" }, { l: "L + R + Down" }] },
-  ra: { kind: "menu", title: "RetroAchievements", icon: "ra", items: [
-    { id: "sign", l: () => S.raUser ? "Sign Out" : "Sign In", primary: true,
-      d: () => S.raUser ? "Signed in as " + S.raUser + ".\nSign out to stop earning achievements here." : "Sign in with your retroachievements.org account.\nOnly a login token is stored.",
-      act() { if (S.raUser) msg("Sign out of RetroAchievements?", { cancel: true, ok() { S.raUser = ""; S.hardcore = "OFF"; } }); else { S.raUser = "player1"; msg("Signed in as player1."); } } },
-    { id: "hardcore", l: "Hardcore Mode", v: () => S.hardcore, d: "Earn hardcore achievements. Save states, cheats\nand slow motion are off while it is on.",
-      dim: () => !S.raUser, act() { if (!S.raUser) msg("Sign in to RetroAchievements first."); else go("hardcore"); } },
-  ]},
-  hardcore: { kind: "choice", title: "Hardcore Mode", icon: "ra", key: "hardcore", label: "Hardcore Mode", desc: "Save states, cheats and slow motion are off while it is on.", opts: [{ l: "ON" }, { l: "OFF" }] },
   screen: { kind: "menu", title: "Screen", icon: "screen", items: [
     { id: "top", l: "Upper Screen", v: () => S.scrTop, d: "How the upper screen's picture fits the panel.", go: "scrTop" },
     { id: "bot", l: "Lower Screen", v: () => S.scrBot, d: "How the lower screen's picture fits the panel.", go: "scrBot" },
@@ -100,6 +92,70 @@ function modes() { return [
   { l: "Fill", d: "Stretch to fill the whole panel. The shape changes slightly." },
   { l: "Integer", d: "Whole-number scaling for the sharpest pixels. May leave a border." } ]; }
 
+// Mockup-only menus for game preferences.
+function option(title,icon,key,desc,labels) {
+  return {kind:"choice",title,icon,key,label:title,desc,opts:labels.map(l=>({l}))};
+}
+function row(l,d,go,key,icon) {
+  return {l,d,go,icon,v:key ? ()=>S[key] : undefined};
+}
+const enabled = ["ON","OFF"];
+Object.assign(S, {
+  mode:readPreview("mode","Original"), res:readPreview("res","Auto"), filter:readPreview("filter","Linear"),
+  speed:readPreview("speed","2x"), hold:readPreview("hold","Select + L"), autoSave:readPreview("autoSave","OFF"),
+  hotkey:readPreview("hotkey","Select + R"), overlay:readPreview("overlay","ON")
+});
+Object.assign(P,{
+  games:{kind:"menu",title:"Game options",icon:"games",items:[
+    row("Game defaults","Choose display settings for new sessions.","defaults",null,"games"),
+    row("Fast forward","Choose the speed and a reserved button combination.","fast",null,"fast"),
+    row("Save states","Review saved moments by game and set auto-save on quit.","states",null,"states")
+  ]},
+  defaults:{kind:"menu",title:"Game defaults",icon:"games",items:[
+    row("Screen mode","Choose how the picture fits each display.","mode","mode","screen"),
+    row("Internal resolution","Choose the default rendering resolution.","res","res","res"),
+    row("Texture filtering","Choose how textures look when enlarged.","filter","filter","overlay")
+  ]},
+  mode:{kind:"choice",title:"Screen mode",icon:"screen",key:"mode",label:"Screen mode",opts:modes()},
+  filter:option("Texture filtering","games","filter","Nearest keeps hard edges. Linear smooths enlarged textures.",["Nearest","Linear"]),
+  fast:{kind:"menu",title:"Fast forward",icon:"fast",items:[
+    row("Speed","Choose how quickly the game runs while fast forward is active.","speed","speed"),
+    row("Hold key","Hold this reserved shortcut to speed up. Release it to return to normal.","hold","hold")
+  ]},
+  speed:option("Speed","fast","speed","Unlimited runs as fast as this device allows.",["2x","3x","Unlimited"]),
+  hold:option("Hold key","fast","hold","Choose a reserved combination. The overlay shortcut is unavailable.",P.hotkey.opts.map(o=>o.l)),
+  states:{kind:"menu",title:"Save states",icon:"states",items:[
+    row("Saved games","Select a game to view and delete individual slots.","library",null,"load"),
+    row("Auto-save on quit","Keep a separate automatic state when you quit.","autoSave","autoSave")
+  ]},
+  autoSave:option("Auto-save on quit","states","autoSave","Save progress in a separate slot on quit. Manual states stay intact.",enabled),
+  library:{kind:"menu",title:"Saved games",icon:"load",items:saves.map((slots,g)=>({
+    l:g ? "Game "+(g+1) : "Current game",d:"Choose a slot to review or delete.",go:"slots"+g,
+    v:()=>slots.filter(Boolean).length+" / 3"
+  }))},
+  rows:{kind:"menu",title:"Quick rows",icon:"rows",items:[]}
+});
+saves.forEach((slots,g)=>{
+  P["slots"+g]={kind:"menu",icon:"states",title:g?"Game "+(g+1):"Current game",items:slots.map((_,i)=>({
+    l:"Slot "+(i+1),slot:g, dim:()=>!slots[i],
+    d:()=>slots[i] ? "Slot "+(i+1)+" · "+slots[i]+"\nPress A or tap to delete this state." : "This slot is empty.",
+    act(){ if(slots[i]) msg("Delete slot "+(i+1)+"?\nThis cannot be undone.",{cancel:true,ok(){
+      slots[i]=""; savePreview("slots",saves);
+    }}); }
+  }))};
+});
+P.overlay.items.push({...row("Quick rows","Choose which rows appear in the overlay. Resume and Return to HOME always stay.","rows",null,"rows"),dim:()=>S.overlay==="OFF"});
+const hidden = new Set(readPreview("hidden",[]));
+["Play controls","Display and audio","System"].forEach((title,g)=>{
+  const key="group"+g;
+  const items=quickRows.slice(g*4,g*4+4).map(([id,l,icon])=>({
+    l,icon,d:"Press A or tap to show or hide this row.",v:()=>hidden.has(id)?"Hidden":"Shown",
+    act(){ if(hidden.has(id)) hidden.delete(id); else hidden.add(id); savePreview("hidden",[...hidden]); }
+  }));
+  P[key]={kind:"menu",title,icon:"rows",items};
+  P.rows.items.push(row(title,items.map(x=>x.l).join(" · "),key));
+});
+
 // ---- navigation state ----
 let stack = [{ id: "home", sel: 0 }];
 let modal = null;             // { text, cancel, ok, top, path }
@@ -129,7 +185,10 @@ function layout() {
       if (it.primary) { out.push({ i, cls: "primary", x: 21, y: 16, w: 278, h: 58, html: esc(ev(it.l)) }); y = 86; }
       else { out.push({ i, cls: "pill", x: 32, y, w: 256, h: 25, html: esc(ev(it.l)) + (it.v ? `<span class="v">${esc(ev(it.v))}</span>` : "") }); y += 30; }
     });
-    if (!p.items.some(i => i.primary)) { out.forEach((b, k) => { b.y = 46 + k * 40; b.h = 30; b.x = 30; b.w = 260; b.cls = "pill big"; b.html = IC[p.icon](COL[p.icon]) + b.html; }); out.unshift({ tray: true, y: 38, h: out.length * 40 + 6 }); }
+    if (p.items[0].slot !== undefined) {
+      return p.items.map((it,i)=>({i,cls:"slot"+(it.dim()?" dim":""),x:26,y:23+i*60,w:268,h:50,html:slotCard(it.slot,i)}));
+    }
+    if (!p.items.some(i => i.primary)) { out.forEach((b, k) => { b.y = 46 + k * 40; b.h = 30; b.x = 30; b.w = 260; b.cls = "pill big"; b.html = IC[p.items[k].icon || p.icon]("currentColor") + b.html; }); out.unshift({ tray: true, y: 38, h: out.length * 40 + 6 }); }
   } else if (p.kind === "choice") {
     const n = p.opts.length, h = n > 4 ? 27 : n > 2 ? 30 : 31, gap = n > 4 ? 5 : n > 2 ? 7 : 7, total = n * h + (n - 1) * gap, y0 = n > 2 ? 40 : 46;
     p.opts.forEach((o, i) => out.push({ i, cls: "opt" + (o.l === f.pending ? " chosen" : ""), x: 25, y: y0 + i * (h + gap), w: 270, h, html: esc(o.l) }));
@@ -191,7 +250,14 @@ function A(i) {
   if (modal) { const m = modal; return flash("A", () => { modal = null; m.ok && m.ok(); }); }
   if (p.kind === "choice") {
     if (i !== undefined) { f.sel = i; f.pending = p.opts[i].l; return render(); }   // tap picks, OK confirms
-    return flash("A", () => { S[p.key] = f.pending; stack.pop(); });
+    if ((p.key==="hold" && f.pending===S.hotkey) || (p.key==="hotkey" && f.pending===S.hold)) {
+      msg("That shortcut is already in use."); return render();
+    }
+    return flash("A", () => {
+      S[p.key] = f.pending;
+      if (["overlay","hotkey","mode","res","filter","hold","speed","autoSave"].includes(p.key)) savePreview(p.key,f.pending);
+      stack.pop();
+    });
   }
   if (i !== undefined) f.sel = i;
   f.moved = true;

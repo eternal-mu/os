@@ -115,3 +115,20 @@ svg { color: var(--icon); }
 .btn.slider .bars i.on { background: var(--violet); }
 .btn.slider .pm { position: absolute; top: 4px; width: 20px; height: 20px; line-height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--ink); font-size: 15px; font-weight: 600; }
 .btn.slider .pm.minus { right: 94px; } .btn.slider .pm.plus { right: 8px; }
+
+/* Slot thumbnails are small original landscapes, composed from gradients. */
+.btn.slot { justify-content: flex-start; padding: 5px 10px; gap: 14px; text-align: left; font-size: 15px; }
+.slot small { display: block; font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+.photo { width: 62px; height: 37px; border-radius: 6px; background: var(--surface-3); display: grid; place-items: center; }
+.photo svg { width: 16px; height: 16px; }
+.scene0 { background: radial-gradient(circle at 72% 27%,#fff5ca 9%,transparent 10%),linear-gradient(157deg,transparent 49%,#567569 50% 66%,#3d5759 67%),linear-gradient(34deg,#859ac6 45%,transparent 46%),linear-gradient(#9daff1,#ffe5bc); }
+.scene1 { background: radial-gradient(circle at 29% 32%,#ffe9b4 10%,transparent 11%),linear-gradient(169deg,transparent 62%,#393256 63%),linear-gradient(28deg,#985277 43%,transparent 44%),linear-gradient(#a35499,#ffc184 68%,#674074 69%); }
+.scene2 { background: radial-gradient(circle at 68% 28%,#e2f7ff 8%,transparent 9%),linear-gradient(15deg,#223667 31%,transparent 32%),linear-gradient(143deg,transparent 52%,#4565a0 53%),linear-gradient(#294a89,#74c8eb); }
+.slot.chosen small, .slot.chosen svg { color: white; }
+.btn.pill.quick { justify-content: flex-start; padding-left: 12px; gap: 9px; font-size: 14px; }
+.btn.quick svg { width: 17px; height: 17px; }
+.btn.quick.dim .v, .slot.dim small { color: var(--ink-dim); }
+.btn.primary svg { width: 20px; height: 20px; color: white; margin-right: 7px; }
+.tab.next { width: 162px; gap: 6px; }
+.tab.next svg { width: 18px; height: 18px; color: var(--lilac); }
+.bar { flex-wrap: wrap; justify-content: center; }

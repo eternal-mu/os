@@ -271,6 +271,9 @@ class StoreTest(unittest.TestCase):
         s = Store(self.p); self.assertEqual(s.get("display.brightness"), 100)
         s.set("display.brightness", 40); s.set("audio.mute", True)
         self.assertEqual(Store(self.p).get("display.brightness"), 40)
+        self.assertTrue(s.get("overlay.enabled"))
+        s.set("overlay.enabled", False)
+        self.assertFalse(Store(self.p).get("overlay.enabled"))
         s.set("ui.appearance", "light")
         self.assertEqual(Store(self.p).get("ui.appearance"), "light")
         for k, v in (("display.brightness", 0), ("display.brightness", True), ("audio.volume", 101), ("audio.mute", 1), ("time.zone", ""), ("nope", 1)):

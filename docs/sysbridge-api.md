@@ -17,8 +17,6 @@ Clients call `hello` first and check `api`.
 | `power.off` / `power.reboot` / `power.sleep` | | `{}`; runs `systemctl poweroff/reboot/suspend --no-block` |
 | `settings.schema` | | `keys` (`key,type,min?,max?,default,label,page,quick,choices?,help?`), `pages` (the settings app's page model), `actions` (quick-overlay commands), `choice_labels`. Same source as the store (`sysbridge/schema.py`) |
 | `profile.reserved_keys` | | `keys`: `["default", <the profile's reserved keys>]` (choices for `overlay.hotkey`) |
-| `ra.status` | | `signed_in`, `user`, `backend` (`stub`), `hardcore` |
-| `ra.login` / `ra.logout` | `user`,`password` / | `ra.status` shape. The password is passed to the backend and dropped; only `{user, token}` is kept in `ra.json` (0600). The token is never returned |
 | `report.collect` | | `path`, `bytes`, `files`: a tar.gz of the sysbridge/kiosk journals, Azahar log, settings, profile, version. Never NAND, keys or games |
 | `about.get` / `about.licences` | | `version`,`build`,`device`,`api` / `licences`,`text` |
 | `time.get` / `time.set` | / `epoch` | `epoch`, `zone` / `{}` (disables NTP, sets clock) |
@@ -33,8 +31,8 @@ Errors: `bad_request`, `bad_value`, `unknown_cmd`, `internal`, and wifi: `bad_pa
 
 ## Settings keys (store schema 1, `/var/lib/eternalos/settings.json`)
 `display.brightness` int 1-100 (quick) · `audio.volume` int 0-100 (quick) · `audio.mute` bool (quick) · `time.zone` tz name ·
-`ui.appearance` `dark` (default) or `light` for Settings and the overlay · `overlay.enabled` bool, default false · `overlay.hotkey` `default` or a profile `reserved_keys` name · `screen.top.mode` / `screen.bottom.mode`
-`original`\|`fill`\|`integer` · `screen.swap` bool (quick) · `gfx.resolution` `auto`\|`1x`..`4x` · `ra.hardcore` bool. Additive: no schema bump, defaults fill in.
+`ui.appearance` `dark` (default) or `light` for Settings and the overlay · `overlay.enabled` bool, default true · `overlay.hotkey` `default` or a profile `reserved_keys` name · `screen.top.mode` / `screen.bottom.mode`
+`original`\|`fill`\|`integer` · `screen.swap` bool (quick) · `gfx.resolution` `auto`\|`1x`..`4x`. Additive: no schema bump, defaults fill in.
 `quick: true` marks what the quick overlay shows (see `settings.schema`). Enum keys reject other strings (`bad_value`). Azahar applies `screen.*`, `gfx.resolution` live (`docs/settings-app.md`).
 A file with a newer `schema` is read-only (never overwritten). Older schemas are migrated on load.
 

@@ -1,13 +1,10 @@
-"""Commands for the settings app's pages that are not plain stored settings: RetroAchievements sign-in, the problem report
-bundle, About. Backends are injectable so tests touch no real system."""
+"""Problem reports, software licences and version information for Settings."""
 import json
 import os
-import secrets
 import subprocess
 import tarfile
 import time
 
-from backends import WifiError
 
 # short notices; the full texts ship with each package under /usr/share/doc
 LICENCES = [
@@ -22,58 +19,6 @@ LICENCES = [
     {"name": "libctru, citro2d, citro3d", "licence": "zlib", "note": "used by the settings app"},
     {"name": "ds-os (sysbridge, OTA, settings app)", "licence": "see the project's LICENSE"},
 ]
-
-
-class RA:
-    """RetroAchievements sign-in. Keeps only {user, token} in a 0600 file next to the settings; the password goes to the backend
-    once and is never stored or logged. `backend` is the part that talks to retroachievements.org: Azahar has no RA hooks yet, so the
-    default StubRA hands out a local token and says so (backend 'stub')."""
-
-    def __init__(self, path=None, backend=None):
-        self.path, self.backend = path, backend or StubRA()
-
-    def _load(self):
-        try:
-            return json.load(open(self.path)) if self.path else getattr(self, "_mem", {})
-        except (OSError, ValueError):
-            return {}
-
-    def _save(self, doc):
-        if not self.path:
-            self._mem = doc
-            return
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        tmp = self.path + ".tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            json.dump(doc, f)
-        os.replace(tmp, self.path)
-
-    def status(self):
-        d = self._load()
-        return {"signed_in": bool(d.get("token")), "user": d.get("user", ""), "backend": self.backend.name}
-
-    def login(self, user, password):
-        if not isinstance(user, str) or not isinstance(password, str) or not 0 < len(user) < 64 or not 0 < len(password) < 256:
-            raise WifiError("bad_value")
-        token = self.backend.login(user, password)  # password leaves our hands here
-        self._save({"user": user, "token": token})
-        return self.status()
-
-    def logout(self):
-        self._save({})
-        return self.status()
-
-    def token(self):
-        """For the emulator side only (never sent over the socket)."""
-        return self._load().get("token", "")
-
-
-class StubRA:
-    name = "stub"
-
-    def login(self, user, password):
-        return "stub-" + secrets.token_hex(16)
 
 
 def collect_report(out_dir, files, now=None, extra=None):

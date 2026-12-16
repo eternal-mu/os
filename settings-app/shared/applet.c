@@ -6,7 +6,6 @@
 static const Item home[] = {
     {"Updates","Update the system, choose a release channel, or go back to the previous version.",-1},
     {"Overlay","Save states, screenshots and quick options during a game.",-1},
-    {"Achievements","Sign in to RetroAchievements to earn achievements in supported games.",-1},
     {"Screen","How each screen's picture fits the panel.",-1},
     {"Internal\nResolution","Render 3D games at a higher resolution than the original hardware.",-1},
     {"Report a\nProblem","Collect the system logs into one file for a bug report.",-1},
@@ -24,9 +23,6 @@ static const Item menus[][5] = {
     [OVERLAY] = {
         {"Overlay","Allow the overlay to open during games.",0},
         {"Hotkey","Press these buttons together during a game to open the overlay.",1}},
-    [ACHIEVEMENTS] = {
-        {"Sign In","Sign in with your retroachievements.org account.\nOnly a login token is stored.",1},
-        {"Hardcore Mode","Earn hardcore achievements. Save states, cheats and slow motion are off while it is on.",3}},
     [SCREEN] = {
         {"Upper Screen","How the upper screen's picture fits the panel.",0},
         {"Lower Screen","How the lower screen's picture fits the panel.",1},
@@ -41,13 +37,9 @@ static const Item menus[][5] = {
         {"Software Licences","Open-source software in this system and its licences.",2}}
 };
 
-static int logged_in(const Applet *a) { return strcmp(a->model.values[0],"-") != 0; }
-
 Item app_item(const Applet *a, int i)
 {
     if (a->page == HOME) return home[i];
-    if (a->page == ACHIEVEMENTS && i == 0 && logged_in(a))
-        return (Item){"Sign Out","Sign out to stop earning achievements here.",2};
     if (a->page == UPDATES && i == 0 && a->install)
         return (Item){"Install Update","An update is available. Install it now?",6};
     return menus[a->page][i];
@@ -55,8 +47,7 @@ Item app_item(const Applet *a, int i)
 
 int app_disabled(const Applet *a, int i)
 {
-    return i == 1 && ((a->page == OVERLAY && strcmp(a->model.values[0],"On")) ||
-                      (a->page == ACHIEVEMENTS && !logged_in(a)));
+    return i == 1 && a->page == OVERLAY && strcmp(a->model.values[0],"On");
 }
 
 static const sb_row *current(const Applet *a)
@@ -66,8 +57,8 @@ static const sb_row *current(const Applet *a)
 
 int app_count(const Applet *a)
 {
-    if (a->page == HOME) return 7;
-    if (!a->choice) return (int[]){5,2,2,3,1,2,3}[a->page];
+    if (a->page == HOME) return sb_npages;
+    if (!a->choice) return (int[]){5,2,3,1,2,3}[a->page];
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -91,6 +82,7 @@ Box app_box(const Applet *a, int i)
 {
     if (a->page == HOME) {
         if (!i) return (Box){4,0,312,30};
+        if (i==ABOUT) return (Box){16,154,288,51};
         return (Box){16+(i-1)%2*148,38+(i-1)/2*58,140,51};
     }
     if (a->choice) {
@@ -98,7 +90,7 @@ Box app_box(const Applet *a, int i)
         int h = n>5 ? 158/n-4 : n>4 ? 27 : n>2 ? 30 : 31;
         return (Box){25,(n>2 ? 40 : 46)+i*(h+(n>5 ? 4 : n>4 ? 5 : 7)),270,h};
     }
-    if (a->page == UPDATES || a->page == ACHIEVEMENTS || a->page == REPORT) {
+    if (a->page == UPDATES || a->page == REPORT) {
         if (!i) return (Box){21,16,278,58};
         return (Box){32,86+(i-1)*30,256,25};
     }
@@ -178,7 +170,7 @@ static void activate(Applet *a, int confirmed)
     }
     if (a->choice) { save(a); return; }
     if (app_disabled(a,a->row)) {
-        message(a,a->page == OVERLAY ? "Enable the overlay first." : "Sign in to RetroAchievements first.",0,ERROR_CUE);
+        message(a,"Enable the overlay first.",0,ERROR_CUE);
         return;
     }
     int row = app_item(a,a->row).model_row;
@@ -202,7 +194,6 @@ static void activate(Applet *a, int confirmed)
     if (!confirmed) {
         const char *prompt = NULL;
         if (a->page == REPORT) prompt = "Collect the logs now?";
-        if (a->page == ACHIEVEMENTS && logged_in(a)) prompt = "Sign out of RetroAchievements?";
         if (a->page == UPDATES) prompt = r->confirm ? "Roll back to the previous version?" :
             a->install ? "Install the update now?" : "Connect to the Internet and\ncheck for an update?";
         if (prompt) { message(a,prompt,1,OPEN); return; }
@@ -277,9 +268,9 @@ void app_input(Applet *a, Input key, int x, int y)
     }
     int i = *cursor;
     if (a->page == HOME) {
-        if (key == DOWN) i += i ? 2 : 1;
+        if (key == DOWN && i!=ABOUT) i = i>=RESOLUTION ? ABOUT : i ? i+2 : 1;
         else if (key == UP) i = i<=2 ? 0 : i-2;
-        else if (i) i += i%2 ? 1 : -1;
+        else if (i && i!=ABOUT) i += i%2 ? 1 : -1;
     } else if ((key == LEFT || key == RIGHT) && !a->choice) {
         if (app_item(a,i).model_row < 0 || current(a)->kind != SB_ROW_SETTING ||
             current(a)->vtype != SB_V_INT) { a->play(ERROR_CUE); return; }

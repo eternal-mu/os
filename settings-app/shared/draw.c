@@ -93,7 +93,7 @@ static void solid(Box b, uint32_t c)
     blit((Sprite){card.x+14,card.y+14,1,1},b,c);
 }
 
-static const char *title[] = {"Updates","Overlay","RetroAchievements","Screen","Internal Resolution","Report a Problem","About"};
+static const char *title[] = {"Updates","Overlay","Screen","Internal Resolution","Report a Problem","About"};
 static const char *description(const Applet *a, Item it)
 {
     if (a->choice && a->page==RESOLUTION)
@@ -105,7 +105,6 @@ static const char *description(const Applet *a, Item it)
             "Stretch to fill the whole panel. The shape changes slightly.",
             "Whole-number scaling for the sharpest pixels. May leave a border."}[a->pending];
     if (a->choice && a->page==OVERLAY && a->row==1) return "Choose the buttons that open the overlay.";
-    if (a->choice && a->page==ACHIEVEMENTS) return "Save states, cheats and slow motion are off while it is on.";
     if (a->choice && a->page==UPDATES && a->row==2) return "Download updates in the background while charging.";
     if (a->choice && a->page==UPDATES && a->row==1) return "Choose which releases this system receives.";
     return it.description;
@@ -120,14 +119,14 @@ static const char *value(const Applet *a, int row)
 static void upper(const Applet *a, const char *clock, int battery, int signal)
 {
     char text[160];
-    blit(icons[signal?8:9],(Box){8,0,20,20},p.lilac);
+    blit(icons[signal?7:8],(Box){8,0,20,20},p.lilac);
     line(SMALL,clock,150,10,218,p.soft,1,1);
-    blit(icons[battery<=0?10:battery<=1?11:battery<=3?12:13],(Box){374,0,20,20},p.lilac);
+    blit(icons[battery<=0?9:battery<=1?10:battery<=3?11:12],(Box){374,0,20,20},p.lilac);
     if (a->page==HOME && !a->moved && !a->message) {
         Box b = {17,30,366,164};
         box(card,b,0,p.surface);
         blit(wash,b,0);
-        blit(icons[14],(Box){140,26,120,120},0);
+        blit(icons[13],(Box){140,26,120,120},0);
         center(HERO,"Settings",17,140,366,p.ink);
         center(SMALL,"eternalos-os \x7f upstream",17,167,366,p.soft);
         snprintf(text,sizeof text,"Version %s",a->version);
@@ -140,7 +139,7 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
     if (a->choice && a->page==OVERLAY && a->row==1) name="Overlay Hotkey";
     if (a->page==HOME && a->message) name="Settings";
     int w = width(TITLE,name);
-    blit(icons[15+(a->page==HOME && a->message?7:page)],(Box){186-w/2,28,20,20},p.icon);
+    blit(icons[14+(a->page==HOME && a->message?6:page)],(Box){186-w/2,28,20,20},p.icon);
     center(TITLE,name,30,38,368,p.ink);
     solid((Box){17,58,366,1},(p.ink&0xffffff)|0x19000000);
     box(card,(Box){17,64,366,161},0,p.surface);
@@ -152,10 +151,6 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
         d=text;
     }
     else if (a->page==HOME && a->message) d="Close Settings?";
-    else if (a->page==ACHIEVEMENTS && a->row==0 && it.model_row==2) {
-        snprintf(text,sizeof text,"Signed in as %s.\n%s",a->model.values[0],d);
-        d=text;
-    }
     if (detail) paragraph(a->message,145,330,6,1,1);
     else paragraph(d,a->choice?129:145,330,a->choice?4:6,d==text,0);
     if (a->choice) {
@@ -204,7 +199,10 @@ static void button(const Applet *a, int i)
     Item it=app_item(a,i);
     if (home && !i) {
         solid((Box){4,0,312,14},p.surface);
-        blit(icons[23+i],(Box){117,y-9,18,18},p.icon);
+        blit(icons[21+i],(Box){117,y-9,18,18},p.icon);
+        center(UI,it.label,26,y,294,p.ink);
+    } else if (home && i==ABOUT) {
+        blit(icons[i],(Box){125,y-11,22,22},p.icon);
         center(UI,it.label,26,y,294,p.ink);
     } else if (home) {
         blit(icons[i],(Box){b.x+10,y-11,22,22},p.icon);
@@ -220,7 +218,7 @@ static void button(const Applet *a, int i)
         int disabled=app_disabled(a,i);
         const char *v=it.model_row>=0 ? value(a,it.model_row) : "";
         if (a->page==UPDATES && i==3) v="";
-        if (big) blit(icons[23+a->page],(Box){b.x+12,y-9,18,18},disabled?p.dim:p.icon);
+        if (big) blit(icons[21+a->page],(Box){b.x+12,y-9,18,18},disabled?p.dim:p.icon);
         int left=b.x+(big?39:(b.w-width(UI,it.label))/2);
         int right=b.x+b.w-12;
         int space=right-left-width(UI,it.label)-6;

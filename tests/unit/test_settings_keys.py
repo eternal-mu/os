@@ -1,5 +1,5 @@
-"""Schema keys, overlay hotkey, RA token handling, report bundle, about: the sysbridge half of the settings app."""
-import json, os, stat, sys, tarfile, tempfile, threading, unittest
+"""Schema keys, overlay hotkey, report bundle, about: the sysbridge half of the settings app."""
+import os, sys, tarfile, tempfile, threading, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge"))
 sys.path.insert(0, os.path.dirname(__file__))
 from backends import FakeWifi  # noqa: E402
@@ -17,9 +17,7 @@ class SettingsKeys(unittest.TestCase):
         self.path = self.d + "/s.sock"
         report = {"dir": self.d + "/reports", "units": [], "files": [(self.d + "/logs/azahar_log.txt", "azahar_log.txt"),
                                                                    (self.d + "/logs/missing.txt", "missing.txt")]}
-        from extras import RA
-        self.ra = RA(self.d + "/ra.json")
-        self.srv = make_server(self.path, Bridge(FakeWifi({}), store=self.store, ra=self.ra, report=report,
+        self.srv = make_server(self.path, Bridge(FakeWifi({}), store=self.store, report=report,
                                                  profile={"name": "t", "reserved_keys": ["f12", "guide"]},
                                                  release={"version": "0.3.0", "build": 7}))
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
@@ -33,8 +31,7 @@ class SettingsKeys(unittest.TestCase):
 
     def test_defaults(self):
         v = self.call("settings.all")["result"]["values"]
-        self.assertEqual((v["overlay.enabled"], v["overlay.hotkey"], v["screen.top.mode"], v["screen.bottom.mode"], v["gfx.resolution"],
-                          v["ra.hardcore"]), (False, "default", "original", "original", "auto", False))
+        self.assertEqual((v["overlay.enabled"], v["overlay.hotkey"], v["screen.top.mode"], v["screen.bottom.mode"], v["gfx.resolution"]), (True, "default", "original", "original", "auto"))
 
     def test_appearance(self):
         self.assertEqual(self.call("settings.all")["result"]["values"]["ui.appearance"], "dark")
@@ -62,7 +59,7 @@ class SettingsKeys(unittest.TestCase):
         self.assertEqual(k["display.brightness"]["max"], 100)
         self.assertTrue(k["display.brightness"]["quick"] and k["audio.volume"]["quick"] and k["screen.swap"]["quick"])
         self.assertFalse(k["overlay.enabled"]["quick"])
-        self.assertEqual([p["id"] for p in r["pages"]], ["updates", "overlay", "ra", "screen", "resolution", "report", "about"])
+        self.assertEqual([p["id"] for p in r["pages"]], ["updates", "overlay", "screen", "resolution", "report", "about"])
         for p in r["pages"]:  # every setting row names a real key
             for row in p["rows"]:
                 if row["kind"] == "setting":
@@ -71,20 +68,6 @@ class SettingsKeys(unittest.TestCase):
 
     def test_reserved_keys_command(self):
         self.assertEqual(self.call("profile.reserved_keys")["result"]["keys"], ["default", "f12", "guide"])
-
-    def test_ra_stores_token_not_password(self):
-        self.assertFalse(self.call("ra.status")["result"]["signed_in"])
-        r = self.call("ra.login", user="kyle", password="hunter2-secret")["result"]
-        self.assertEqual((r["signed_in"], r["user"], r["backend"]), (True, "kyle", "stub"))
-        self.assertNotIn("token", json.dumps(r))
-        raw = open(self.d + "/ra.json").read()
-        self.assertNotIn("hunter2", raw); self.assertIn("token", raw)
-        self.assertEqual(stat.S_IMODE(os.stat(self.d + "/ra.json").st_mode), 0o600)
-        self.assertNotIn("hunter2", open(self.d + "/st.json").read() if os.path.exists(self.d + "/st.json") else "")
-        self.assertTrue(self.call("ra.status")["result"]["signed_in"])
-        self.assertFalse(self.call("ra.logout")["result"]["signed_in"])
-        self.assertEqual(json.load(open(self.d + "/ra.json")), {})
-        self.assertEqual(self.call("ra.login", user="", password="x")["error"], "bad_value")
 
     def test_report_bundle(self):
         r = self.call("report.collect")["result"]

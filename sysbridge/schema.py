@@ -16,7 +16,7 @@ KEYS = {
     "audio.mute": (bool, None, None, False),
     "time.zone": (str, None, None, "UTC"),
     # overlay (read by the quick overlay, written by the settings app)
-    "overlay.enabled": (bool, None, None, False),
+    "overlay.enabled": (bool, None, None, True),
     "overlay.hotkey": (str, None, None, "default"),  # "default" = the device profile's first reserved key
     "ui.appearance": (str, None, None, "dark"),
     # screen layout and render resolution, applied live by the emulator
@@ -24,8 +24,6 @@ KEYS = {
     "screen.bottom.mode": (str, None, None, "original"),
     "screen.swap": (bool, None, None, False),
     "gfx.resolution": (str, None, None, "auto"),
-    # RetroAchievements (the token is not a setting: ra.* commands keep it in its own 0600 file)
-    "ra.hardcore": (bool, None, None, False),
 }
 
 META = {
@@ -33,7 +31,7 @@ META = {
     "audio.volume": {"label": "Volume", "page": None, "quick": True},
     "audio.mute": {"label": "Mute", "page": None, "quick": True},
     "time.zone": {"label": "Time zone", "page": None},
-    "overlay.enabled": {"label": "Quick overlay", "page": "overlay", "help": "Off by default."},
+    "overlay.enabled": {"label": "Quick overlay", "page": "overlay", "help": "On by default."},
     "overlay.hotkey": {"label": "Hotkey", "page": "overlay", "choices_from": "profile.reserved_keys",
                        "help": "One of this device's reserved keys."},
     "screen.top.mode": {"label": "Top screen", "page": "screen", "choices": SCREEN_MODES,
@@ -43,7 +41,6 @@ META = {
     "screen.swap": {"label": "Swap screens", "page": None, "quick": True},
     "gfx.resolution": {"label": "Internal resolution", "page": "resolution", "choices": RESOLUTIONS,
                        "help": "Auto picks 1x-4x from live frame times."},
-    "ra.hardcore": {"label": "Hardcore mode", "page": "ra"},
 }
 CHOICE_LABELS = {"original": "Original", "fill": "Fill", "integer": "Integer", "auto": "Auto",
                  "1x": "1x", "2x": "2x", "3x": "3x", "4x": "4x"}
@@ -66,12 +63,6 @@ PAGES = [
     {"id": "overlay", "title": "Overlay", "rows": [
         {"kind": "setting", "key": "overlay.enabled"},
         {"kind": "setting", "key": "overlay.hotkey"},
-    ]},
-    {"id": "ra", "title": "RetroAchievements", "rows": [
-        {"kind": "info", "cmd": "ra.status", "field": "user", "label": "Signed in as"},
-        {"kind": "action", "cmd": "ra.login", "label": "Sign in", "prompt": ["user", "password"]},
-        {"kind": "action", "cmd": "ra.logout", "label": "Sign out"},
-        {"kind": "setting", "key": "ra.hardcore"},
     ]},
     {"id": "screen", "title": "Screen", "rows": [
         {"kind": "setting", "key": "screen.top.mode"},

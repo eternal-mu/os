@@ -19,21 +19,68 @@
 </div>
 <script src="../eternalos-shared/applet.js"></script>
 <script>
-// The overlay is off by default and enabled in Settings > Overlay; this mock starts as if it is on and the hotkey was pressed.
-const HOTKEY = "Select + R";
-const S = { open: true, upper: 4, lower: 3, volume: 3, fps: "OFF", mode: "Original", res: "Auto" };
-const MODES = [{ l: "Original", d: "The original shape, as large as fits." }, { l: "Fill", d: "Stretch to fill the whole panel." }, { l: "Integer", d: "Whole-number scaling, sharpest pixels." }];
-const RES = [{ l: "Auto", d: "Highest that keeps full speed." }, { l: "1x", d: "400x240, original." }, { l: "2x", d: "800x480." }, { l: "3x", d: "1200x720." }, { l: "4x", d: "1600x960." }];
-const PAGES = [
-  [ { id: "resume", l: "Resume", primary: true, d: "Close the overlay and continue the game.", act: () => resume() },
-    { id: "upper", l: "Upper Brightness", slider: "upper", d: "Brightness of the upper screen. Changes right away." },
-    { id: "lower", l: "Lower Brightness", slider: "lower", d: "Brightness of the lower screen. Changes right away." },
-    { id: "volume", l: "Volume", slider: "volume", d: "Game volume." } ],
-  [ { id: "mode", l: "Screen Mode", v: () => S.mode, d: "How both screens' pictures fit the panels.", choice: { key: "mode", opts: MODES } },
-    { id: "res", l: "Internal Resolution", v: () => S.res, d: "Render resolution for 3D. Takes effect at once.", choice: { key: "res", opts: RES } },
-    { id: "fps", l: "FPS Readout", v: () => S.fps, d: "Show frames per second in the corner of the upper screen.", choice: { key: "fps", opts: [{ l: "ON" }, { l: "OFF" }] } },
-    { id: "home", l: "Return to HOME", d: "Close the game and return to the HOME Menu.", act: () => msg("Return to the HOME Menu?\nUnsaved progress will be lost.", { cancel: true, ok() { S.home = true; } }) } ],
-];
+// Enabled by default. Start with the overlay open.
+const query = new URLSearchParams(location.search);
+let HOTKEY = readPreview("hotkey","Select + R");
+const S = {
+  open:true, upper:4, lower:3, volume:3, mode:readPreview("mode","Original"), res:readPreview("res","Auto"),
+  fast:"OFF", swap:"OFF", wifi:"ON",
+};
+const choices = {
+  mode: ["Original","Fill","Integer"].map((l,i)=>({l,d:["Keep the original shape.","Fill the whole panel.","Use whole numbers for sharp pixels."][i]})),
+  res: ["Auto","1x","2x","3x","4x"].map((l,i)=>({l,d:i ? (i*400)+"x"+(i*240)+" pixels." : "Highest resolution that keeps full speed."})),
+};
+const help = {
+  save:"Save progress in one of three slots.", load:"Continue from a saved moment.",
+  fast:"Run at "+readPreview("speed","2x")+" speed. Hold "+readPreview("hold","Select + L")+" during play.", shot:"Capture both screens.",
+  upper:"Adjust the upper screen now.", lower:"Adjust the lower screen now.", volume:"Adjust the volume now.",
+  mode:"Choose how both pictures fit.", res:"Change the rendering resolution.",
+  swap:"Switch the upper and lower pictures.", wifi:"Turn the wireless connection on or off.",
+  sleep:"Suspend the system until you wake it."
+};
+function openSlots(item) {
+  const opts=saves[0].map((time,i)=>({l:"Slot "+(i+1),d:time || "Empty slot"}));
+  sub={item:{...item,choice:{opts}},slots:true,sel:0,pending:opts[0].l};
+}
+function acceptSlot() {
+  const i=sub.sel, load=sub.item.id==="load", existing=saves[0][i];
+  if (load && !existing) return msg("This slot is empty.");
+  const finish = () => {
+    sub=null;
+    if (load) return resume();
+    saves[0][i]="Today · "+new Date().toTimeString().slice(0,5);
+    savePreview("slots",saves);
+    msg("Saved to slot "+(i+1)+".");
+  };
+  if (!existing) finish();
+  else msg(load ? "Load slot "+(i+1)+"?\nUnsaved progress will be lost." : "Replace the state in slot "+(i+1)+"?", {cancel:true,ok:finish});
+}
+function quickItem([id,l,icon]) {
+  const it={id,l,icon,d:help[id]};
+  if (choices[id]) it.choice={key:id,opts:choices[id]};
+  if (["mode","res","fast","swap","wifi"].includes(id)) it.v=()=>S[id];
+  if (["upper","lower","volume"].includes(id)) it.slider=id;
+  it.act=()=>{
+    if (id==="save" || id==="load") return openSlots(it);
+    if (id==="shot") return msg("Screenshot saved.");
+    if (id==="sleep") return msg("Enter sleep mode?",{cancel:true,ok:()=>msg("Sleeping · Press OK to wake.")});
+    S[id]=S[id]==="ON" ? "OFF" : "ON";
+  };
+  return it;
+}
+function pages() {
+  const hidden=readPreview("hidden",[]);
+  const rows=[
+    {id:"resume",l:"Resume",primary:true,d:"Close the overlay and continue.",act:resume},
+    ...quickRows.filter(([id])=>!hidden.includes(id)).map(quickItem),
+    {id:"home",l:"Return to HOME",icon:"home",d:"Close the game and return to the HOME Menu.",
+      act:()=>msg("Return to the HOME Menu?\nUnsaved progress will be lost.",{cancel:true,ok(){S.home=true;}})}
+  ];
+  const result=[];
+  while(rows.length) result.push(rows.splice(0,rows.length===6?3:4));
+  return result;
+}
+let PAGES=pages();
 let pg = 0, sel = 0, sub = null, modal = null;  // sub = { item, sel, pending }
 const items = () => PAGES[pg];
 function msg(text, o = {}) { modal = { text, ...o }; }
@@ -43,6 +90,10 @@ window.__eternalos = { S, page: () => pg, sub: () => sub && sub.item.id, modal: 
 function layout() {
   const out = [];
   if (sub) {
+    if (sub.slots) return saves[0].map((time,i)=>({
+      i,cls:"slot opt"+(sub.sel===i?" chosen":"")+(sub.item.id==="load" && !time?" dim":""),
+      x:22,y:39+i*56,w:264,h:48,html:slotCard(0,i)
+    }));
     const o = sub.item.choice.opts, n = o.length, h = n > 4 ? 25 : 30, gap = n > 4 ? 5 : 7, y0 = n > 2 ? 44 : 60;
     out.push({ tray: true, y: y0 - 6, h: n * h + (n - 1) * gap + 14 });
     o.forEach((x, i) => out.push({ i, cls: "opt" + (x.l === sub.pending ? " chosen" : ""), x: 28, y: y0 + i * (h + gap), w: 252, h, html: esc(x.l) }));
@@ -50,13 +101,16 @@ function layout() {
   }
   let y = 30;
   items().forEach((it, i) => {
-    if (it.primary) { out.push({ i, cls: "primary", x: 18, y, w: 272, h: 42, html: esc(it.l) }); y += 52; return; }
+    if (it.primary) { out.push({ i, cls: "primary", x: 18, y, w: 272, h: 42, html: IC.resume("currentColor")+esc(it.l) }); y += 52; return; }
     if (it.slider) {
       const v = S[it.slider];
       out.push({ i, cls: "slider", x: 18, y, w: 272, h: 28, html: esc(it.l) + `<span class="pm minus" data-pm="-1">−</span><span class="bars">${[1, 2, 3, 4, 5].map(k => `<i class="${k <= v ? "on" : ""}"></i>`).join("")}</span><span class="pm plus" data-pm="1">+</span>` });
       y += 36; return;
     }
-    out.push({ i, cls: "pill", x: 18, y, w: 272, h: 25, html: esc(it.l) + (it.v ? `<span class="v">${esc(ev(it.v))}</span>` : "") }); y += 32;
+    const label=it.v ? it.v() : "";
+    out.push({ i, cls: "pill quick", x:18, y, w:272, h:30,
+      html:IC[it.icon]("currentColor")+esc(it.l)+(label ? `<span class="v">${esc(label)}</span>` : "") });
+    y+=38;
   });
   return out;
 }
@@ -64,17 +118,18 @@ function layout() {
 function render(press) {
   const top = document.getElementById("top"), bot = document.getElementById("bot");
   const bright = k => `filter: brightness(${0.4 + S[k] * 0.15})`;
-  const fps = S.fps === "ON" ? `<div class="fps">60 FPS</div>` : "";
+
   if (!S.open || S.home) {
-    top.innerHTML = `<div class="game top" style="${bright("upper")}"></div>${fps}` +
+    top.innerHTML = `<div class="game ${S.swap==="ON"?"bot":"top"}" style="${bright(S.swap==="ON"?"lower":"upper")}"></div>` +
       (S.home ? `<div class="shade" style="background:#000"></div><div class="hint"><span>Returning to the HOME Menu…</span></div>` : `<div class="hint" data-hint><span>${HOTKEY}: Quick Settings</span></div>`);
-    bot.innerHTML = `<div class="game bot" style="${bright("lower")}"></div>` + (S.home ? `<div class="shade" style="background:#000"></div>` : "");
+    bot.innerHTML = `<div class="game ${S.swap==="ON"?"top":"bot"}" style="${bright(S.swap==="ON"?"upper":"lower")}"></div>` + (S.home ? `<div class="shade" style="background:#000"></div>` : "");
     return;
   }
   const it = sub ? (sub.item.choice.opts[sub.sel] || {}) : items()[sel];
   const head = modal ? "Quick Settings" : sub ? sub.item.l : "Quick Settings";
-  const desc = modal ? "" : sub ? (it.d || sub.item.d) + `<span class="cv">Current setting: <b>${esc(S[sub.item.choice.key])}</b></span>` : br(it.d) + (it.slider ? `<span class="cv">Level <b>${S[it.slider]}</b> of 5</span>` : "");
-  top.innerHTML = `<div class="game top" style="${bright("upper")}"></div>${fps}<div class="shade"></div>
+  const desc = modal ? "" : sub?.slots ? thumbnail(0,sub.sel) + "<span>" + it.l + " · " + it.d + "</span>" :
+    sub ? (it.d || sub.item.d) + `<span class="cv">Current setting: <b>${esc(S[sub.item.choice.key])}</b></span>` : br(it.d) + (it.slider ? `<span class="cv">Level <b>${S[it.slider]}</b> of 5</span>` : "");
+  top.innerHTML = `<div class="game ${S.swap==="ON"?"bot":"top"}" style="${bright(S.swap==="ON"?"lower":"upper")}"></div><div class="shade"></div>
     <div class="paused"><div class="title">${MARK}<span>${esc(head)}</span></div><div class="dots"></div>
     <div class="panel">${modal ? "Paused" : desc}</div></div>
     <div class="hint"><span>Paused · ${HOTKEY} or B to resume</span></div>`;
@@ -91,7 +146,7 @@ function render(press) {
     }).join("");
   }
   const tabs = modal ? (modal.cancel ? [["l", "Cancel", "B"], ["r", "OK", "A"]] : [["r", "OK", "A"]]) : sub ? [["l", "Cancel", "B"], ["r", "OK", "A"]] : [["r", "Resume", "B"]];
-  bot.innerHTML = `<div class="game bot" style="${bright("lower")}"></div><div class="shade"></div><div class="sheet"><div class="area">${area}</div>
+  bot.innerHTML = `<div class="game ${S.swap==="ON"?"top":"bot"}" style="${bright(S.swap==="ON"?"upper":"lower")}"></div><div class="shade"></div><div class="sheet"><div class="area">${area}</div>
     <div class="tabs">${tabs.map(([p, l, k]) => `<div class="tab ${p} ${press === k ? "press" : ""}" data-tab="${k}"><span class="k">${k}</span>${l}</div>`).join("")}</div></div>`;
 }
 
@@ -102,6 +157,7 @@ function A(i, pm) {
   if (modal) { const m = modal; return flash("A", () => { modal = null; m.ok && m.ok(); }); }
   if (sub) {
     if (i !== undefined) { sub.sel = i; sub.pending = sub.item.choice.opts[i].l; return render(); }
+    if (sub.slots) return flash("A",acceptSlot);
     return flash("A", () => { S[sub.item.choice.key] = sub.pending; sub = null; });
   }
   if (i !== undefined) sel = i;
@@ -141,8 +197,13 @@ const toggle = () => { if (S.home) return; if (S.open) { modal = null; sub = nul
 addEventListener("keydown", e => { if (e.key === "o" || e.key === "O") { e.preventDefault(); toggle(); } });
 document.getElementById("top").addEventListener("pointerdown", () => { if (!S.open) toggle(); });
 document.getElementById("bot").addEventListener("pointerdown", () => { if (!S.open) toggle(); });
+addEventListener("storage",e=>{
+  if(e.key==="upstream.preview.hotkey") { HOTKEY=readPreview("hotkey","Select + R"); render(); }
+  if(e.key==="upstream.preview.slots") { saves.splice(0,saves.length,...readPreview("slots",saves)); render(); }
+  if(e.key==="upstream.preview.hidden") { PAGES=pages(); pg=sel=0; sub=modal=null; render(); }
+});
 const q = new URLSearchParams(location.search).get("go");
-if (q) { const [p, s, a] = q.split(","); if (p === "closed") S.open = false; else { pg = +p || 0; sel = +s || 0; if (a) A(); } }
+if (q) { const [p, s, a] = q.split(","); if (p === "closed") S.open = false; else { pg = Math.min(+p || 0,PAGES.length-1); sel = Math.min(+s || 0,items().length-1); if (a) A(); } }
 render();
 </script>
 </body>

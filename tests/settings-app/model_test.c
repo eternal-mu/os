@@ -10,8 +10,7 @@ static int fails, runs;
 
 static char appearance[16]="dark";
 static char top[16] = "original", res[8] = "auto", hot[16] = "default", channel[8] = "stable";
-static int overlay = 0, auto_upd = 1, hardcore = 0, signed_in = 0;
-static char last_password[64], last_req[600];
+static int overlay = 0, auto_upd = 1;
 static int calls;
 static int answer_confirm = 1;
 
@@ -20,13 +19,12 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     char cmd[40], v[64], k[64];
     (void)ctx; (void)n;
     calls++;
-    snprintf(last_req, sizeof last_req, "%s", req);
     /* crude: the request is our own codec's output */
     { const char *p = strstr(req, "\"cmd\":\""); size_t i = 0; p += 7; while (*p != '"' && i < sizeof cmd - 1) cmd[i++] = *p++; cmd[i] = 0; }
     if (!strcmp(cmd, "hello")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"api\": 1, \"device\": \"qemu-vm\"}}");
     else if (!strcmp(cmd, "settings.all"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"values\": {\"overlay.enabled\": %s, \"overlay.hotkey\": \"%s\", \"screen.top.mode\": \"%s\", "
-                 "\"screen.bottom.mode\": \"original\", \"ui.appearance\": \"%s\", \"gfx.resolution\": \"%s\", \"ra.hardcore\": %s}}}", overlay ? "true" : "false", hot, top, appearance, res, hardcore ? "true" : "false");
+                 "\"screen.bottom.mode\": \"original\", \"ui.appearance\": \"%s\", \"gfx.resolution\": \"%s\"}}}", overlay ? "true" : "false", hot, top, appearance, res);
     else if (!strcmp(cmd, "settings.set")) {
         sb_field(req, "key", k, sizeof k); sb_field(req, "value", v, sizeof v);
         if (!strcmp(k, "screen.top.mode")) { if (strcmp(v, "original") && strcmp(v, "fill") && strcmp(v, "integer")) goto bad; strcpy(top, v); }
@@ -34,7 +32,6 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
         else if (!strcmp(k, "gfx.resolution")) strcpy(res, v);
         else if (!strcmp(k, "overlay.enabled")) overlay = !strcmp(v, "true");
         else if (!strcmp(k, "overlay.hotkey")) strcpy(hot, v);
-        else if (!strcmp(k, "ra.hardcore")) hardcore = !strcmp(v, "true");
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {}}");
     }
     else if (!strcmp(cmd, "profile.reserved_keys")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"keys\": [\"default\", \"f12\"]}}");
@@ -43,8 +40,6 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "ota.auto")) { sb_field(req, "enabled", v, sizeof v); auto_upd = !strcmp(v, "true"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"enabled\": %s}}", v); }
     else if (!strcmp(cmd, "ota.check")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"available\": true, \"version\": \"0.4.0\", \"notes\": \"Fixes\\nMore fixes\"}}");
     else if (!strcmp(cmd, "ota.rollback")) snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"no_previous\"}");
-    else if (!strcmp(cmd, "ra.status")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"signed_in\": %s, \"user\": \"%s\"}}", signed_in ? "true" : "false", signed_in ? "kyle" : "");
-    else if (!strcmp(cmd, "ra.login")) { sb_field(req, "password", last_password, sizeof last_password); signed_in = 1; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"signed_in\": true, \"user\": \"kyle\"}}"); }
     else if (!strcmp(cmd, "report.collect")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"path\": \"/var/lib/eternalos/reports/r.tar.gz\", \"bytes\": 10}}");
     else if (!strcmp(cmd, "about.licences")) snprintf(reply,cap,"{\"ok\":true,\"result\":{\"text\":\"Licences\"}}");
     else if (!strcmp(cmd, "about.get")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"version\": \"0.3.0\", \"device\": \"qemu-vm\"}}");
@@ -55,12 +50,6 @@ bad:
     return 0;
 }
 
-static int prompt(void *ui, const char *label, int secret, char *out, size_t cap)
-{
-    (void)ui; (void)secret;
-    snprintf(out, cap, "%s", !strcmp(label, "user") ? "kyle" : "hunter2");
-    return 1;
-}
 static int confirm(void *ui, const char *msg) { (void)ui; (void)msg; return answer_confirm; }
 
 static int page_index(const char *id) { int i; for (i = 0; i < sb_npages; i++) if (!strcmp(sb_pages[i].id, id)) return i; return -1; }
@@ -118,13 +107,13 @@ static void choices(int index)
 }
 static void walk(void)
 {
-    signed_in=overlay=hardcore=0;
+    overlay=0;
     auto_upd=1;
-    app_start(&app,(sb_transport){fake,NULL},(sb_ui){prompt,NULL,NULL},record);
+    app_start(&app,(sb_transport){fake,NULL},(sb_ui){NULL,NULL,NULL},record);
     CHECK(played==1 && cues[0]==OPEN && !app.light);
     draw();
     press(UP,ERROR_CUE);
-    press(DOWN,MOVE); press(RIGHT,MOVE); press(LEFT,MOVE); press(DOWN,MOVE);
+    press(DOWN,MOVE); press(RIGHT,MOVE);
     CHECK(app.home==SCREEN);
     press(ACCEPT,OPEN);
     choices(0); choices(1); choices(2);
@@ -145,10 +134,6 @@ static void walk(void)
     tap(1,ERROR_CUE); press(CANCEL,BACK);
     tap(0,OPEN); press(UP,MOVE); press(ACCEPT,ON);
     choices(1); press(CANCEL,BACK);
-    tap(ACHIEVEMENTS,OPEN);
-    tap(1,ERROR_CUE); press(ACCEPT,OK);
-    tap(0,OK); press(ACCEPT,OK);
-    choices(1); tap(0,OPEN); press(CANCEL,BACK); press(CANCEL,BACK);
     choices(RESOLUTION);
     tap(REPORT,OPEN); tap(0,OPEN); press(ACCEPT,OK); press(ACCEPT,OK);
     tap(1,OK); press(CANCEL,BACK); press(CANCEL,BACK);
@@ -170,12 +155,12 @@ int main(void)
 {
     static sb_model m;
     sb_transport tr = { fake, NULL };
-    sb_ui ui = { prompt, confirm, NULL };
+    sb_ui ui = { NULL, confirm, NULL };
     int p, r;
     sbm_init(&m, tr, ui);
     CHECK(sbm_connect(&m) == 0 && !strcmp(m.device, "qemu-vm"));
 
-    CHECK(sb_npages == 7);
+    CHECK(sb_npages == 6);
     p = page_index("screen"); CHECK(p >= 0);
     sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 0), "Original"));
@@ -207,13 +192,6 @@ int main(void)
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Changelog")), "Fixes")); /* first line in the row */
     r = row_index(p, "Roll back"); answer_confirm = 0; calls = 0; sbm_activate(&m, r); CHECK(calls == 0 && !strcmp(sbm_status(&m), "Cancelled"));
     answer_confirm = 1; sbm_activate(&m, r); CHECK(!strcmp(sbm_status(&m), "Error: no_previous"));
-
-    p = page_index("ra"); sbm_open_page(&m, p);
-    CHECK(!strcmp(sbm_row_value(&m, 0), "-"));
-    sbm_activate(&m, row_index(p, "Sign in"));
-    CHECK(!strcmp(last_password, "hunter2") && !strcmp(sbm_row_value(&m, 0), "kyle"));
-    CHECK(strstr(sbm_status(&m), "hunter2") == NULL && strstr(sbm_detail(&m), "hunter2") == NULL);
-    sbm_activate(&m, row_index(p, "Hardcore mode")); CHECK(hardcore == 1);
 
     p = page_index("report"); sbm_open_page(&m, p);
     sbm_activate(&m, 0); CHECK(!strcmp(sbm_detail(&m), "/var/lib/eternalos/reports/r.tar.gz") && !strcmp(sbm_status(&m), "Report saved"));

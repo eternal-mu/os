@@ -42,7 +42,7 @@ run_app 60
 tapseq ui-pages >/dev/null
 check "app UI is up (dark background)" "[ \"\$(dark_bar ui-pages)\" = bar ]"
 W0=$(topw ui-pages)
-key g 4; key g 4; key a 6                            # Screen page
+key g 4; key h 4; key a 6                            # Screen page
 key a 4; key g 4; key a 8                            # Upper Screen: Original -> Fill, OK
 tapseq ui-fill >/dev/null; W1=$(topw ui-fill)
 check "sysbridge screen.top.mode == fill" "[ \"\$(getv screen.top.mode)\" = fill ]"

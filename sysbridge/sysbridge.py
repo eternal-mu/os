@@ -29,11 +29,11 @@ class Bridge:
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
-                 ra=None, report=None, release=None, supervisor=None):
+                 report=None, release=None, supervisor=None):
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
-        self.ra, self.release = ra or extras.RA(), release or {}
+        self.release = release or {}
         self.report = report or {"dir": "/var/lib/eternalos/reports", "files": [], "units": []}
         self.supervisor = supervisor or Supervisor()
         self.clock, self.store, self.profile = clock or Clock(), store or Store(), profile or {"profile": 1, "name": "none"}
@@ -76,15 +76,6 @@ class Bridge:
             keys.append(e)
         return {"version": 1, "keys": keys, "pages": PAGES, "actions": ACTIONS, "choice_labels": CHOICE_LABELS}
 
-    def ra_cmd(self, cmd, req):
-        if cmd == "ra.status":
-            return {**self.ra.status(), "hardcore": self.store.get("ra.hardcore")}
-        if cmd == "ra.login":
-            return self.ra.login(req["user"], req["password"])
-        if cmd == "ra.logout":
-            return self.ra.logout()
-        raise ValueError("unknown_cmd")
-
     def collect_report(self):
         r, ex = self.report, {}
         for u in r["units"]:
@@ -126,8 +117,6 @@ class Bridge:
                 return {"keys": ["default"] + self.reserved_keys()}
             if cmd == "settings.schema":
                 return self.schema()
-            if cmd.startswith("ra."):
-                return self.ra_cmd(cmd, req)
             if cmd == "report.collect":
                 return self.collect_report()
             if cmd == "about.get":
@@ -236,7 +225,7 @@ def main():
     threading.Thread(target=sup.loop, daemon=True).start()
     make_server(a.socket, Bridge(wifi, scan_every=6, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
                                  mixer=Mixer((prof.get("audio") or {}).get("backend", "none")), store=Store(a.state),
-                                 profile=prof, ra=extras.RA(os.path.join(os.path.dirname(a.state), "ra.json")), report=report,
+                                 profile=prof, report=report,
                                  release=release, supervisor=sup,
                                  ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))).serve_forever()
 

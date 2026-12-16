@@ -19,36 +19,29 @@ static const sb_row rows_1[] = {
     {SB_ROW_SETTING, "Hotkey", "overlay.hotkey", SB_V_STR, 0, 0, 1, NULL, NULL, 0, 1, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
 };
 
+static const char *const ch_2_0[] = {"original", "fill", "integer"};
+static const char *const cl_2_0[] = {"Original", "Fill", "Integer"};
+static const char *const ch_2_1[] = {"original", "fill", "integer"};
+static const char *const cl_2_1[] = {"Original", "Fill", "Integer"};
+static const char *const ch_2_2[] = {"dark", "light"};
+static const char *const cl_2_2[] = {"Dark", "Light"};
 static const sb_row rows_2[] = {
-    {SB_ROW_INFO, "Signed in as", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.status", NULL, "user", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Sign in", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.login", NULL, NULL, NULL, NULL, 0, 0, {"user", "password"}, 2},
-    {SB_ROW_ACTION, "Sign out", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.logout", NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Hardcore mode", "ra.hardcore", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_SETTING, "Top screen", "screen.top.mode", SB_V_STR, 0, 0, 1, ch_2_0, cl_2_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_SETTING, "Bottom screen", "screen.bottom.mode", SB_V_STR, 0, 0, 1, ch_2_1, cl_2_1, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_SETTING, "Appearance", "ui.appearance", SB_V_STR, 0, 0, 1, ch_2_2, cl_2_2, 2, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
 };
 
-static const char *const ch_3_0[] = {"original", "fill", "integer"};
-static const char *const cl_3_0[] = {"Original", "Fill", "Integer"};
-static const char *const ch_3_1[] = {"original", "fill", "integer"};
-static const char *const cl_3_1[] = {"Original", "Fill", "Integer"};
-static const char *const ch_3_2[] = {"dark", "light"};
-static const char *const cl_3_2[] = {"Dark", "Light"};
+static const char *const ch_3_0[] = {"auto", "1x", "2x", "3x", "4x"};
+static const char *const cl_3_0[] = {"Auto", "1x", "2x", "3x", "4x"};
 static const sb_row rows_3[] = {
-    {SB_ROW_SETTING, "Top screen", "screen.top.mode", SB_V_STR, 0, 0, 1, ch_3_0, cl_3_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Bottom screen", "screen.bottom.mode", SB_V_STR, 0, 0, 1, ch_3_1, cl_3_1, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Appearance", "ui.appearance", SB_V_STR, 0, 0, 1, ch_3_2, cl_3_2, 2, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_SETTING, "Internal resolution", "gfx.resolution", SB_V_STR, 0, 0, 1, ch_3_0, cl_3_0, 5, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
 };
 
-static const char *const ch_4_0[] = {"auto", "1x", "2x", "3x", "4x"};
-static const char *const cl_4_0[] = {"Auto", "1x", "2x", "3x", "4x"};
 static const sb_row rows_4[] = {
-    {SB_ROW_SETTING, "Internal resolution", "gfx.resolution", SB_V_STR, 0, 0, 1, ch_4_0, cl_4_0, 5, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
-};
-
-static const sb_row rows_5[] = {
     {SB_ROW_ACTION, "Collect logs", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.collect", NULL, "path", NULL, NULL, 0, 0, {NULL}, 0}
 };
 
-static const sb_row rows_6[] = {
+static const sb_row rows_5[] = {
     {SB_ROW_INFO, "ds-os version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "Device", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "device", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "Open-source licences", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.licences", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0}
@@ -57,10 +50,9 @@ static const sb_row rows_6[] = {
 const sb_page sb_pages[] = {
     {"updates", "Updates", rows_0, 8},
     {"overlay", "Overlay", rows_1, 2},
-    {"ra", "RetroAchievements", rows_2, 4},
-    {"screen", "Screen", rows_3, 3},
-    {"resolution", "Internal resolution", rows_4, 1},
-    {"report", "Report a problem", rows_5, 1},
-    {"about", "About", rows_6, 3},
+    {"screen", "Screen", rows_2, 3},
+    {"resolution", "Internal resolution", rows_3, 1},
+    {"report", "Report a problem", rows_4, 1},
+    {"about", "About", rows_5, 3},
 };
-const int sb_npages = 7;
+const int sb_npages = 6;
