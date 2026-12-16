@@ -61,11 +61,11 @@ ssh_case() { # name append-extra: boots with a virtio NIC (slirp, host 127.0.0.1
 echo "-- S1/S2: ssh must work after boot (the 2026-12-16 wdt try had a running board with no ssh)"
 PUTFLAG=1 ssh_case S1 "systemd.mask=kiosk.service systemd.mask=sysbridge.service"   # mode wdt, and sysbridge never wrote /run/eternalos-ssh/env (eternalos-ssh.service not started: the 2026-12-16 failure)
 mcopy -i "$PF/S1-flash.img" ::eternalos/bench-report.log - 2>/dev/null | grep -q -- '^-- listeners' && ok "S1 bench flag on the card: eternalos-bench-report wrote a snapshot to the FAT (visible from ROCKNIX)" || bad "S1 no bench-report.log on the FAT"
-grep -aq 'eternalos-bench-mute: flag present' "$PF/S1.serial" && ok "S1 bench flag on the card: eternalos-bench-mute ran" || bad "S1 eternalos-bench-mute did not run"
+grep -aq 'bench-mute: flag present' "$PF/S1.serial" && ok "S1 bench flag on the card: eternalos-bench-mute ran" || bad "S1 eternalos-bench-mute did not run"
 ssh_case S2 ""                              # mode real (kiosk, sway, Azahar on lavapipe running)
 echo "-- F: bench failsafe (flag with 20 s on the card): the guest reboots itself, nobody asked it to"
 PUTFS=20 runvm F "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage.img "systemd.mask=kiosk.service" 150
-if [ $ALIVE = 0 ] && has F "eternalos-bench-failsafe: deadline (20 s)" && [ "$T_EXIT" -ge 15 ]; then ok "F rebooted itself after ${T_EXIT} s (failsafe 20 s, no one touched it)"; else bad "F no self-reboot (alive at limit: $ALIVE, exit after ${T_EXIT} s; see $PF/F.serial)"; fi
+if [ $ALIVE = 0 ] && has F "bench-failsafe: deadline (20 s)" && [ "$T_EXIT" -ge 15 ]; then ok "F rebooted itself after ${T_EXIT} s (failsafe 20 s, no one touched it)"; else bad "F no self-reboot (alive at limit: $ALIVE, exit after ${T_EXIT} s; see $PF/F.serial)"; fi
 mcopy -i "$PF/F-flash.img" ::eternalos/last-boot.log - 2>/dev/null | grep -q 'eternalos-bench-failsafe:.*rebooting to ROCKNIX' && ok "F last-boot.log on the FAT names the failsafe" || bad "F last-boot.log lacks the failsafe line"
 echo "-- D/E: the hardware watchdog resets a hung userspace and a dead kernel"
 wdt_case() { # name mode panic-arg marker

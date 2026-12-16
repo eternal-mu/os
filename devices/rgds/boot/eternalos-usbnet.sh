@@ -20,7 +20,7 @@ printf 'interface %s\nstart 169.254.170.1\nend 169.254.170.1\nopt subnet 255.255
 busybox udhcpd -S /run/udhcpd.conf
 case " $(cat /proc/cmdline) " in *" eternalos.testnet=1 "*) # preflight only (qemu -M virt has no USB gadget): the first NIC at slirp's guest address; ssh below is the same dropbear path
   for n in /sys/class/net/*; do [ "$(basename "$n")" = lo ] || { TIF=$(basename "$n"); break; }; done
-  ip address add 10.0.2.15/24 dev "$TIF"; ip link set "$TIF" up; echo "eternalos-usbnet: test net on $TIF" > /dev/kmsg;; esac
+  ip address add 10.0.2.15/24 dev "$TIF"; ip link set "$TIF" up; echo "usbnet: test net on $TIF" > /dev/kmsg;; esac
 # ssh: root, key only, authorized_keys copied from ROCKNIX's root; host key persists in /data
 mkdir -p /run/eternalos/ssh /data/ssh; chmod 700 /run/eternalos/ssh; cp $ST/.ssh/authorized_keys /run/eternalos/ssh/authorized_keys 2>/dev/null; chmod 600 /run/eternalos/ssh/authorized_keys
 [ -f /data/ssh/host_ed25519 ] || dropbearkey -t ed25519 -f /data/ssh/host_ed25519 >/dev/null
@@ -36,12 +36,12 @@ USBA=${ETERNALOS_USB_ADDR:-169.254.170.2}; [ -n "${TIF:-}" ] && USBA=10.0.2.15; 
 listening() { ss -ltn 2>/dev/null | awk -v a="$USBA:22" '$4==a || $4=="0.0.0.0:22" || $4=="*:22" || $4=="[::]:22" {f=1} END{exit !f}'; }
 bad=0
 while :; do
-  ip -4 -o addr show dev "$UIF" 2>/dev/null | grep -q " $USBA/" || { ip address add "$USBA/${ETERNALOS_USB_PLEN:-16}" dev "$UIF" 2>/dev/null; ip link set "$UIF" up 2>/dev/null; echo "eternalos-usbnet: re-added $USBA on $UIF" > /dev/kmsg; }
+  ip -4 -o addr show dev "$UIF" 2>/dev/null | grep -q " $USBA/" || { ip address add "$USBA/${ETERNALOS_USB_PLEN:-16}" dev "$UIF" 2>/dev/null; ip link set "$UIF" up 2>/dev/null; echo "usbnet: re-added $USBA on $UIF" > /dev/kmsg; }
   if listening; then bad=0
   else
     bad=$((bad+1))
     if [ $bad -ge 4 ] && ! { [ -f /run/eternalos/dropbear.pid ] && kill -0 "$(cat /run/eternalos/dropbear.pid)" 2>/dev/null; }; then
-      echo "eternalos-usbnet: nothing listens on $USBA:22 after 20 s (eternalos-ssh: $(systemctl is-active eternalos-ssh.service 2>&1)): own dropbear" > /dev/kmsg
+      echo "usbnet: nothing listens on $USBA:22 after 20 s (ssh unit: $(systemctl is-active eternalos-ssh.service 2>&1)): own dropbear" > /dev/kmsg
       dropbear -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -P /run/eternalos/dropbear.pid -p "$USBA:22" 2>/dev/kmsg
     fi
   fi

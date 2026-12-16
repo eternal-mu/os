@@ -11,16 +11,16 @@ REBOOT=${ETERNALOS_FAILSAFE_REBOOT:-systemctl --no-block reboot}
 FORCE=${ETERNALOS_FAILSAFE_FORCE:-"sh -c 'echo 1 > /proc/sys/kernel/sysrq; echo s > /proc/sysrq-trigger; sleep 2; echo b > /proc/sysrq-trigger'"}
 [ -e "$FLAG" ] || exit 0
 secs() { m=$(tr -dc '0-9' < "$FLAG" 2>/dev/null | head -c 5); case $m in ""|0*) m=120;; esac; echo "$m"; }
-say() { echo "eternalos-bench-failsafe: $*" 2>/dev/null > /dev/kmsg; }
+say() { echo "bench-failsafe: $*" 2>/dev/null > /dev/kmsg; }
 say "armed: reboot to ROCKNIX at $(secs) s of uptime unless $DISARM exists"
 while :; do
   [ -e "$FLAG" ] || { say "flag gone: inert"; exit 0; }
   up=$(cut -d. -f1 "$UPT"); m=$(secs)
   if [ "$up" -ge "$m" ] && [ ! -e "$DISARM" ]; then
     say "deadline ($m s) reached and not disarmed: rebooting"
-    { echo "eternalos-bench-failsafe: $(date -u +%FT%TZ) uptime ${up}s >= ${m}s, not disarmed: rebooting to ROCKNIX"; } >> "$LOG" 2>/dev/null; sync
+    { echo "bench-failsafe: $(date -u +%FT%TZ) uptime ${up}s >= ${m}s, not disarmed: rebooting to ROCKNIX"; } >> "$LOG" 2>/dev/null; sync
     eval "$REBOOT"; sleep "$GRACE"
-    say "still up ${GRACE}s after the reboot request: sysrq reboot"; { echo "eternalos-bench-failsafe: still up, forced (sysrq) reboot"; } >> "$LOG" 2>/dev/null; sync
+    say "still up ${GRACE}s after the reboot request: sysrq reboot"; { echo "bench-failsafe: still up, forced (sysrq) reboot"; } >> "$LOG" 2>/dev/null; sync
     eval "$FORCE"; sleep "$GRACE"; exit 1
   fi
   sleep "$POLL"

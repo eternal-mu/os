@@ -14,5 +14,5 @@ mute_all() {
   [ -S /run/user/1000/pipewire-0 ] && XDG_RUNTIME_DIR=/run/user/1000 runuser -u kiosk -- wpctl set-volume @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1
   return 0
 }
-echo "eternalos-bench-mute: flag present, muting every playback control" 2>/dev/null > /dev/kmsg
+echo "bench-mute: flag present, muting every playback control" 2>/dev/null > /dev/kmsg
 i=0; while [ $i -lt "$ROUNDS" ]; do mute_all; i=$((i+1)); sleep "$PAUSE"; done

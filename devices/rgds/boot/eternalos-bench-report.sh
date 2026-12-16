@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bench tries only (same flag as eternalos-bench-mute: /flash/eternalos/bench-mute): a snapshot of the network, listeners, units and logs is written to the card's FAT
+# Bench tries only (same flag as bench-mute: /flash/eternalos/bench-mute): a snapshot of the network, listeners, units and logs is written to the card's FAT
 # (/flash/eternalos/bench-report.log, seen from ROCKNIX afterwards) at 15, 45, 90 and 180 s of uptime, because the journal and ssh may both be unreachable on the
 # device (2026-12-16: eternalos-ssh active, port 22 closed, journals empty). Overwritten each time, bounded in size, private (it is not copied anywhere).
 FLAG=${ETERNALOS_BENCH_MUTE_FLAG:-/run/eternalos/boot/eternalos/bench-mute}; OUT=${ETERNALOS_BENCH_REPORT:-/run/eternalos/boot/eternalos/bench-report.log}
