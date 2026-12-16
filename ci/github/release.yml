@@ -7,6 +7,9 @@ on:
   push:
     tags: ['v*']
 permissions: {}
+defaults:
+  run:
+    shell: bash   # = bash -eo pipefail: a failing step before a `| tee` must fail the job
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -238,3 +241,19 @@ jobs:
             --extra "$I/source-bundle/eternalos-source-$V.tar.xz" --extra "$I/source-bundle/eternalos-source-$V.tar.xz.sha256"
       - name: Download it back and verify
         run: tools/ci-release verify --repo "$GITHUB_REPOSITORY" --tag "$TAG" --channel-tag "$CTAG" --channel "$CHANNEL" --kind "$KIND" --version "$V" --build "$BUILD" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  cleanup:
+    # Artifacts of a public repo are downloadable by any signed-in user: drop this run's as soon as the run is over (success, failure or a rejected approval).
+    needs: [plan, build, source, sign, publish]
+    if: always() && needs.plan.outputs.kind != 'ignore'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.run_id }}
+    steps:
+      - run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[].id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" >/dev/null
+          done

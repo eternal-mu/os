@@ -130,6 +130,34 @@ class Chain(unittest.TestCase):
                           "--signed", f"{signed}/manifest.json", "--extra", self.card, "--dry-run")
         self.assertIn("dry run: nothing uploaded", p.stdout)
 
+    def test_verify_downloads_the_release_back_and_checks_it(self):
+        """The whole chain with a fake gh that stores uploads in a directory per release: prepare, sign, publish, then `verify` (a failure there once passed CI)."""
+        m = self.prepare()
+        self.run_tool(*self.sign_args(m), key=TEST_SEED.hex())
+        sig = f"{self.tmp}/manifest.json.sig"; shutil.copy(m + ".sig", sig)   # the sign job's output (prepare below clears the one next to the manifest)
+        remote = f"{self.tmp}/remote"; os.makedirs(f"{remote}/v0.0.0-citest.1"); os.makedirs(f"{remote}/ch-citest")
+        src = f"{self.tmp}/srcsum"; os.makedirs(src)
+        subprocess.run(f"cp {self.card} {self.card}.sha256 {src}/ && echo x > {src}/b.tar.xz && (cd {src} && sha256sum b.tar.xz > b.tar.xz.sha256)", shell=True, check=True)
+        plan = github.prepare(self.out, "beta", "o/r", tag="v0.0.0-citest.1", channel_tag="ch-citest", extra_assets=[f"{src}/{n}" for n in os.listdir(src)])
+        for f in [*plan["files"].values(), *plan["extras"].values()]:
+            shutil.copy(f, f"{remote}/v0.0.0-citest.1/")
+        shutil.copy(plan["manifest"], f"{remote}/ch-citest/"); shutil.copy(sig, f"{remote}/ch-citest/")
+        os.makedirs(f"{self.tmp}/bin")
+        with open(f"{self.tmp}/bin/gh", "w") as f:
+            f.write(f'#!/bin/bash\n# fake gh: release download TAG -R repo -D DIR\nt=$3; while [ $# -gt 0 ]; do [ "$1" = -D ] && d=$2; shift; done; cp {remote}/$t/* "$d"/\n')
+        os.chmod(f"{self.tmp}/bin/gh", 0o755)
+        env = dict(os.environ, PATH=f"{self.tmp}/bin:" + os.environ["PATH"]); env.pop("OTA_SIGNING_KEY", None)
+        args = [sys.executable, TOOL, "verify", "--repo", "o/r", "--tag", "v0.0.0-citest.1", "--channel-tag", "ch-citest", "--channel", "beta",
+                "--kind", "citest", "--version", "0.0.0-citest.1", "--build", "1"]
+        p = subprocess.run(args, capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("manifest verified with the TEST key", p.stdout)
+        blob = next(iter(plan["files"]))
+        with open(f"{remote}/v0.0.0-citest.1/{blob}", "ab") as f:
+            f.write(b"x")   # a blob changed after publishing: verify must fail loudly
+        p = subprocess.run(args, capture_output=True, text=True, env=env)
+        self.assertNotEqual(p.returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

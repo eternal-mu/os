@@ -41,7 +41,7 @@ The OTA piece set is the system image plus the `rgds` boot piece (the card's `bo
   that signs has it in its environment. `ci.sign` also refuses the wrong key for the run: a test run signs with the **test key only** and refuses any key the
   image trusts; a real run signs only with a key listed in `stage/overlay/etc/eternalos/ota-pubkeys` (so the release image trusts what signed it).
 - The approved artifact is what ships: the signed manifest must equal what `publish` prepares from the build job's blobs.
-- Logs of a public repo are public: no `set -x`, builds write to a file and print step markers only, no listings of the source.
+- Artifacts of a public repo are public: the `cleanup` job deletes the run's artifacts at the end (retention is 1 day anyway). Logs of a public repo are public too: no `set -x`, builds write to a file and print step markers only, no listings of the source.
 - No Nintendo files, ever: the image build excludes them, `rc-build.sh check` runs `tools/release check` (forbidden names and key material) over every
   piece, and CI never receives 3DS files (there is no private input; the build reads only pinned public sources).
 

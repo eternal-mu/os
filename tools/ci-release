@@ -100,7 +100,7 @@ def verify(a):
         with open(f"{cd}/manifest.json", "rb") as f, open(f"{cd}/manifest.json.sig") as g:
             m = mf.parse(f.read(), g.read(), keys, a.channel, "rgds")
         assert m["version"] == a.version and m["build"] == a.build, "the channel serves another version than this tag"
-        for k, p in [("system", m["system"]), ("boot rgds", m["boot"]["rgds"])]:
+        for k, p in [("system", m["system"]), ("boot rgds", m["boot"])]:   # parse() resolves boot to this device's piece
             name = os.path.basename(p["url"])
             assert p["url"] == f"https://github.com/{a.repo}/releases/download/{a.tag}/{name}", p["url"]
             h = hashlib.sha256()
