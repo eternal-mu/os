@@ -3,7 +3,7 @@
 #   tests/preflight/run.sh        (runs inside the builder image: docker run ... eternalos-rgds-card; builds it with devices/rgds/card/build.sh first)
 set -u
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
-if ! command -v sfdisk >/dev/null 2>&1 || ! command -v mkfs.exfat >/dev/null 2>&1; then
+if ! command -v sfdisk >/dev/null 2>&1 || ! command -v mkfs.exfat >/dev/null 2>&1 || ! command -v mkimage >/dev/null 2>&1 || ! command -v mcopy >/dev/null 2>&1; then
   exec docker run --rm -v "$HERE":/work eternalos-rgds-card bash /work/tests/preflight/run.sh
 fi
 export PATH=$PATH:/usr/sbin:/sbin; PF=$HERE/devices/rgds/card/preflight.sh; FX=$HERE/tests/preflight/fixture.sh
