@@ -24,6 +24,7 @@ RestartSec=1
 TimeoutStopSec=5
 # a SIGSTOPped/hung Azahar lives in the login session scope, not this cgroup: reap it explicitly
 ExecStopPost=-/usr/bin/pkill -KILL -u kiosk -x azahar
+ExecStopPost=-/usr/bin/pkill -KILL -u kiosk -x melonDS
 
 [Install]
 WantedBy=graphical.target
