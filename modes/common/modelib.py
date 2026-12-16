@@ -117,8 +117,8 @@ def azahar_ff_ini(settings, profile):
     out = ["[Renderer]", "turbo_limit\\default=false", f"turbo_limit={0 if sp == 'unlimited' else FF_MULT[sp] * 100}"]
     k = ff_key(settings, profile)
     if k and qt_key(k):
-        g = "Main%20Window\\Turbo%20Mode%20%28Hold%29\\KeySeq"
-        out += ["", "[Shortcuts]", f"{g}\\default=false", f"{g}={k.upper()}"]
+        g = "Shortcuts\\Main%20Window\\Turbo%20Mode%20%28Hold%29\\KeySeq"   # Azahar keeps shortcuts in [UI] as Shortcuts\<group>\<action>\KeySeq
+        out += ["", "[UI]", f"{g}\\default=false", f"{g}={k.upper()}"]
     return "\n".join(out) + "\n"
 
 

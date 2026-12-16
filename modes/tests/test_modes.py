@@ -194,7 +194,7 @@ class FastForward(unittest.TestCase):
     def test_azahar_ini(self):
         t = ml.azahar_ff_ini({}, self.PROF)
         self.assertIn("[Renderer]\nturbo_limit\\default=false\nturbo_limit=200", t)
-        self.assertIn("[Shortcuts]\nMain%20Window\\Turbo%20Mode%20%28Hold%29\\KeySeq\\default=false\nMain%20Window\\Turbo%20Mode%20%28Hold%29\\KeySeq=F10", t)
+        self.assertIn("[UI]\nShortcuts\\Main%20Window\\Turbo%20Mode%20%28Hold%29\\KeySeq\\default=false\nShortcuts\\Main%20Window\\Turbo%20Mode%20%28Hold%29\\KeySeq=F10", t)
         self.assertIn("turbo_limit=300", ml.azahar_ff_ini({"ff.speed": "3x"}, self.PROF))
         self.assertIn("turbo_limit=0", ml.azahar_ff_ini({"ff.speed": "unlimited"}, self.PROF))
         self.assertNotIn("KeySeq", ml.azahar_ff_ini({}, {"reserved_keys": ["f12"]}))

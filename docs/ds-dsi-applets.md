@@ -53,7 +53,7 @@ the 3DS applet does from HOME. Closing it (B on the home page, "Close") exits to
 | Switch System | Switch to each other system (DS: 3DS, DSi; DSi: 3DS, DS), confirm "Save your game first" | **`mode.current`**, **`mode.switch {mode}`** (session stops melonDS gracefully, writes the next config, relaunches; `ds-dsi-integration.md` 5) |
 | Report a Problem | Collect Logs, Where Is My Report? | `report.collect` (melonDS log + `melonDS.toml` added, row 16 of the integration map) |
 | Developer | SSH over USB / Wi-Fi, USB Debugging (adb), Addresses, Show Password, New Password | `dev.*` |
-| About | EternalOS Version, System (DS/DSi), System Files (yours / built-in), Licences | `about.get` (+ **`files`** field: which BIOS/firmware/NAND set is in use, roles only), `about.licences` (+ melonDS, BlocksDS) |
+| About | EternalOS Version, System (DS/DSi), System Files (yours / built-in), Open-source licences | `about.get` (+ **`files`** field: which BIOS/firmware/NAND set is in use, roles only), `about.licences` (the generated list, docs/licences.md) |
 
 Left out on purpose: nickname, birthday, colour, language, touch calibration, alarm, Wi-Fi connections, parental controls (the
 DS firmware settings and DSi System Settings own them; the guest-state writer syncs the shared fields at switch, integration map
