@@ -127,6 +127,54 @@ class Phase(unittest.TestCase):
         self.assertEqual(P(done=True, installed=False, ready=False), "missing")
 
 
+class Region(T):
+    """The installed HOME Menu's region decides the console region and which languages the wizard offers (docs/firstboot.md)."""
+    def home(self, tid, nand="n"):
+        d = "%s/%s/0/title/00040030/%s/content" % (self.tmp, nand, tid)
+        os.makedirs(d); open(d + "/0000008a.app", "w").close()
+        return self.tmp + "/" + nand
+
+    def test_table_matches_azahars_region_languages(self):  # azahar-src src/core/hle/service/cfg/cfg.cpp AdjustLanguageInfoBlock; ids from cfg.h SystemLanguage
+        want = {"jpn": [0], "usa": [1, 2, 5, 9], "eur": [1, 2, 3, 4, 5, 8, 9, 10], "kor": [7], "chn": [6], "twn": [11]}
+        self.assertEqual({r: sorted(fb.region_language_ids(r)) for r in want}, want)
+
+    def test_azahar_region_values(self):  # azahar-src src/common/settings.h: 0 JPN 1 USA 2 EUR 3 AUS 4 CHN 5 KOR 6 TWN
+        self.assertEqual({r: fb.region_value(r) for r in ("jpn", "usa", "eur", "chn", "kor", "twn")}, {"jpn": 0, "usa": 1, "eur": 2, "chn": 4, "kor": 5, "twn": 6})
+
+    def test_region_follows_the_installed_home_title(self):
+        for tid, r in (("00008202", "jpn"), ("00008F02", "usa"), ("00009802", "eur"), ("0000a102", "chn"), ("0000a902", "kor"), ("0000b102", "twn")):
+            self.assertEqual(fb.home_region(self.home(tid, "n" + tid)), r)
+
+    def test_no_home_installed_keeps_the_usa_default(self):
+        self.assertIsNone(fb.home_region(self.tmp + "/none"))
+        self.assertEqual(fb.region_value(fb.home_region(self.tmp + "/none") or fb.DEFAULT_REGION), 1)
+        self.assertEqual(fb.DEFAULT_REGION, "usa")
+
+    def test_wizard_lists_only_the_regions_languages(self):
+        f = fb.FirstBoot(self.tmp + "/fb.json", None, roots=[self.root], nand=self.home("00008F02"))
+        self.assertEqual([l["english"] for l in f.languages()], ["English", "French", "Spanish", "Portuguese"])
+        g = fb.FirstBoot(self.tmp + "/fb2.json", None, roots=[self.root], nand=self.home("00009802", "e"))
+        self.assertEqual(len(g.languages()), 8); self.assertNotIn("Japanese", [l["english"] for l in g.languages()])
+        h = fb.FirstBoot(self.tmp + "/fb3.json", None, roots=[self.root], nand=self.home("00008202", "j"))
+        self.assertEqual([l["english"] for l in h.languages()], ["Japanese"])
+
+    def test_no_home_lists_the_usa_languages(self):
+        f = fb.FirstBoot(self.tmp + "/fb.json", None, roots=[self.root], nand=self.tmp + "/none")
+        self.assertEqual([l["id"] for l in f.languages()], [1, 2, 5, 9])
+
+    def test_options_command_carries_the_filtered_list(self):
+        f = fb.FirstBoot(self.tmp + "/fb.json", None, roots=[self.root], nand=self.home("00008F02"))
+        self.assertEqual(f.options()["region"], "usa")
+        self.assertEqual(len(f.options()["languages"]), 4)
+
+    def test_cli_region_value(self):
+        import subprocess
+        self.home("00009802", "nand")
+        json.dump({"nand": self.tmp + "/nand"}, open(self.tmp + "/cfg.json", "w"))
+        r = subprocess.run([sys.executable, fb.__file__, "region-value"], capture_output=True, text=True, env={**os.environ, "ETERNALOS_FIRSTBOOT_CONFIG": self.tmp + "/cfg.json"})
+        self.assertEqual(r.stdout.strip(), "2")
+
+
 class Home(T):
     def test_installed_probe_finds_the_home_menu_of_any_region(self):
         nand = self.tmp + "/nand"
@@ -465,7 +513,7 @@ class Socket(T):
         r = self.call("firstboot.files")["result"]
         self.assertTrue(r["ready"]); self.assertEqual(len(r["items"]), 5)
         o = self.call("firstboot.options")["result"]
-        self.assertEqual(len(o["languages"]), 12); self.assertIn("America/Chicago", [z["zone"] for z in o["zones"]])
+        self.assertEqual(len(o["languages"]), 4)  # no HOME installed: the USA default; self.assertIn("America/Chicago", [z["zone"] for z in o["zones"]])
 
     def test_complete_sets_zone_through_the_store_and_applies_it(self):
         self.assertTrue(self.call("firstboot.complete", language="Deutsch", zone="Europe/Berlin")["ok"])

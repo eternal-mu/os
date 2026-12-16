@@ -18,6 +18,9 @@ APP=$(python3 "$FBPY" home-app 2>/dev/null)
 # hybrid sleep (docs/sleep.md): a resume-pending marker names the boot file of the saved session; sysbridge then has Azahar load the state
 RP=$(python3 -c 'import json;print(json.load(open("/var/lib/eternalos/resume-pending")).get("boot_file") or "")' 2>/dev/null)
 [ -n "$RP" ] && [ -r "$RP" ] && APP=$RP
+# pin Azahar's region to the installed HOME Menu's: a mismatch crashes Azahar, and only that region's languages show (docs/firstboot.md)
+RV=$(python3 "$FBPY" region-value 2>/dev/null)
+case "$RV" in [0-6]) sed -i "s/^region_value=.*/region_value=$RV/" /home/kiosk/.config/azahar-emu/qt-config.ini;; esac
 if [ "$1" = dual ]; then
   export XDG_CONFIG_HOME
   XDG_CONFIG_HOME=/run/user/$(id -u)/eternalos-xdg
