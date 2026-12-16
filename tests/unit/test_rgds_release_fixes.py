@@ -48,7 +48,7 @@ class TouchPerPanel(unittest.TestCase):
 
     def test_bad_top_value_is_refused(self):
         with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
-            f.write(RGDS_TOML.read_text().replace('ignore = []', 'ignore = []\ntop = "both"'))
+            f.write(RGDS_TOML.read_text().replace('top = "ignore"', 'top = "both"'))
         with self.assertRaises(SystemExit):
             sc.load(f.name)
 
