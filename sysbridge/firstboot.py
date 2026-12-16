@@ -33,6 +33,34 @@ LANGUAGES = [{"id": i, "name": n, "english": e} for i, n, e in [
     (8, "Nederlands", "Dutch"), (9, "Português", "Portuguese"), (10, "Русский", "Russian"), (0, "日本語", "Japanese"), (7, "한국어", "Korean"),
     (6, "简体中文", "Chinese (Simplified)"), (11, "繁體中文", "Chinese (Traditional)")]]
 
+# Language id -> the region that offers it, for the image's pinned region (USA offers English, French, Spanish and Portuguese, which
+# need no change: None). Azahar region ids: JPN 0, USA 1, EUR 2, CHN 4, KOR 5, TWN 6 (cfg.cpp region_languages).
+LANG_REGION = {0: 0, 1: None, 2: None, 3: 2, 4: 2, 5: None, 6: 4, 7: 5, 8: 2, 9: None, 10: 2, 11: 6}
+QT_CONFIG = "/home/kiosk/.config/azahar-emu/qt-config.ini"
+_REGION_LINE = re.compile(r"^region_value=-?\d+\s*$", re.M)
+
+
+def region_for(language):
+    """The region id a language needs, or None to keep the pinned region."""
+    return LANG_REGION.get(language)
+
+
+def set_region_config(path, region):
+    """Pin `region` in Azahar's qt-config.ini so it survives a restart (in place: the file stays the kiosk's). Only a pinned region is
+    changed (an automatic one, region_value=-1, follows the user's titles); a missing file or no region is left alone."""
+    if region is None or not os.path.isfile(path):
+        return False
+    with open(path) as f:
+        text = f.read()
+    if re.search(r"^region_value\\default=true\s*$", text, re.M) or not _REGION_LINE.search(text):
+        return False
+    new = _REGION_LINE.sub("region_value=%d" % region, text, count=1)
+    if new != text:
+        with open(path, "w") as f:
+            f.write(new)
+    return True
+
+
 ZONES = [{"zone": z, "city": c, "label": l} for z, c, l in [
     ("America/Chicago", "Chicago", "UTC-6 · Central Time"), ("America/New_York", "New York", "UTC-5 · Eastern Time"),
     ("America/Denver", "Denver", "UTC-7 · Mountain Time"), ("America/Los_Angeles", "Los Angeles", "UTC-8 · Pacific Time"),
@@ -289,7 +317,7 @@ def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3",
 class FirstBoot:
     def __init__(self, state_path, store=None, roots=None, nand=DEFAULT_NAND, on_zone=None, storage=STORAGE, need_mount=True):
         self.path, self.store, self.roots, self.nand, self.on_zone = state_path, store, list(roots or DEFAULT_ROOTS), nand, on_zone
-        self.storage, self.need_mount = storage, need_mount
+        self.storage, self.need_mount, self.qt_config = storage, need_mount, QT_CONFIG
         self.progress, self.result = None, None  # install(): {"pct","label"} while running, then its result, for firstboot.status
         self._lock = threading.Lock()
 
@@ -360,6 +388,17 @@ class FirstBoot:
             d["language_pending"] = None
             self._save(d)
         return v
+
+    def take_language_region(self):
+        """take_language() plus the region that language needs: pinned into qt-config.ini for later boots, and returned for this one."""
+        lang = self.take_language()
+        region = region_for(lang)
+        if region is not None:
+            try:
+                set_region_config(self.qt_config, region)
+            except OSError:
+                pass  # this boot still gets the region from the hand-off
+        return lang, region
 
     def reset(self):
         self._save({"schema": STATE_SCHEMA, "done": False, "language_pending": None})

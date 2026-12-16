@@ -38,11 +38,14 @@ d=open(f[0],\"rb\").read() if f else b\"\"
 print(len(f), *(struct.unpack(\">II\", d[16:24]) if d[:4]==b\"\\x89PNG\" else (0,0)), len(d))"' | tail -1 | tr -d '\r')
 read -r SN SW SHH SB < <(echo "$SH" | awk '{print $(NF-3),$(NF-2),$(NF-1),$NF}')   # not set --: check() eval sees its own $1..
 check "screenshot key saved one PNG of both screens in /storage/eternalos/screenshots (count/w/h/bytes: $SH)" '[ "$SN" = 1 ] && [ "$SW" -ge 640 ] && [ "$SHH" -ge 480 ] && [ "$SB" -gt 20000 ]'
-# power long: opens the HOME power menu (dark screen), and does not also sleep
-tapseq bt-home >/dev/null; HB=$(topmean bt-home)
+# power long: opens the HOME power menu (dark screen), and does not also sleep. The overlay must be closed first (an odd toggle count
+# = open = dim top screen) and HOME must have drawn (a loaded VM lags), and the menu is judged against HOME's own brightness, not a
+# fixed level: the first power-menu run saw 205 -> 94 on a loaded host, and 47 -> 47 when it started dark.
+O=$(bget overlay.state | jq_ 'd["result"]["toggles"]'); [ $((O % 2)) = 1 ] && key f12 120 2
+HB=0; for _ in 1 2 3 4 5 6; do tapseq bt-home >/dev/null; HB=$(topmean bt-home); [ "$HB" -gt 120 ] && break; sleep 3; done
 key f10 1500 8; tapseq bt-menu >/dev/null; MB=$(topmean bt-menu)
 ST=$(python3 tools/qmp.py $R/qmp.sock cmd '{"name":"query-status"}')
-check "power long press opens the power menu (top brightness $HB -> $MB) without sleeping" '[ "$HB" -gt 120 ] && [ "$MB" -lt 90 ] && echo "$ST" | grep -q running'
+check "power long press opens the power menu (top brightness $HB -> $MB) without sleeping" '[ "$HB" -gt 120 ] && [ "$MB" -lt $((HB * 7 / 10)) ] && echo "$ST" | grep -q running'
 check "power long was logged as power_long, not power_short" '[ "$(blog power_long)" = 1 ] && [ "$(blog power_short)" = 0 ]'
 # power short: sleeps (S3), same boot resumes. Last: the guest screenshots (ui.sh) do not come back after S3 in this VM.
 BID=$(gx -t 30 'cat /proc/sys/kernel/random/boot_id' | tail -1 | tr -d '\r')

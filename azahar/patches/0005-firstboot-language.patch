@@ -1,16 +1,17 @@
 diff --git a/src/core/hle/service/cfg/cfg.cpp b/src/core/hle/service/cfg/cfg.cpp
 --- a/src/core/hle/service/cfg/cfg.cpp
 +++ b/src/core/hle/service/cfg/cfg.cpp
-@@ -4,6 +4,8 @@
+@@ -4,6 +4,9 @@
  
  #include <algorithm>
  #include <array>
 +#include <cstdlib>
++#include <cstring>
 +#include <string>
  #include <tuple>
  #include <boost/serialization/array.hpp>
  #include <boost/serialization/unique_ptr.hpp>
-@@ -12,6 +14,7 @@
+@@ -12,6 +15,7 @@
  #include <fmt/ranges.h>
  #include "common/archives.h"
  #include "common/file_util.h"
@@ -18,26 +19,34 @@ diff --git a/src/core/hle/service/cfg/cfg.cpp b/src/core/hle/service/cfg/cfg.cpp
  #include "common/hacks/hack_manager.h"
  #include "common/logging/log.h"
  #include "common/settings.h"
-@@ -1060,6 +1063,25 @@ Module::Module(Core::System& system_) : system(system_) {
+@@ -1060,6 +1064,33 @@ Module::Module(Core::System& system_) : system(system_) {
          SetEULAVersion(default_version);
          UpdateConfigNANDSavegame();
      }
-+    // EternalOS: the first-boot setup's language, handed over once by sysbridge (answers "language": <id> or null). Done here, at start-up,
-+    // because UpdatePreferredRegionCode only runs with an automatic region and the image pins one. The 3DS config block stays the
-+    // only copy afterwards, so a later change in System Settings is never overridden; no answer leaves the pending id for next boot.
++    // EternalOS: the first-boot setup's language, handed over once by sysbridge (answers "language": <id> or null, and "region": <id> or null).
++    // Done here, at start-up, because UpdatePreferredRegionCode only runs with an automatic region and the image pins one. The 3DS config
++    // block stays the only copy afterwards, so a later change in System Settings is never overridden; no answer leaves the pending id
++    // for next boot. The pinned region (USA) only offers English, French, Spanish and Portuguese: sysbridge names the region that
++    // carries the chosen language and also pins it in qt-config.ini for later boots; here it applies to this one.
 +    {
 +        const std::string reply = EternalOS::SbRoundTrip(R"({"v":1,"cmd":"firstboot.language_take"})", 500);
-+        const auto key = reply.find("\"language\":");
-+        if (key != std::string::npos) {
-+            auto p = key + 11;
++        const auto number = [&reply](const char* key) -> int {
++            const auto at = reply.find(key);
++            if (at == std::string::npos)
++                return -1;
++            auto p = at + std::strlen(key);
 +            while (p < reply.size() && reply[p] == ' ')
 +                ++p;
-+            if (p < reply.size() && reply[p] >= '0' && reply[p] <= '9') {
-+                const int id = std::atoi(reply.c_str() + p);
-+                if (id >= 0 && id <= 11) {
-+                    SetSystemLanguage(static_cast<SystemLanguage>(id));
-+                    UpdateConfigNANDSavegame();
-+                }
++            return (p < reply.size() && reply[p] >= '0' && reply[p] <= '9') ? std::atoi(reply.c_str() + p) : -1;
++        };
++        const int id = number("\"language\":");
++        if (id >= 0 && id <= 11) {
++            SetSystemLanguage(static_cast<SystemLanguage>(id));
++            UpdateConfigNANDSavegame();
++            const int region = number("\"region\":");
++            if (region >= 0 && region <= 6 &&
++                Settings::values.region_value.GetValue() != Settings::REGION_VALUE_AUTO_SELECT) {
++                Settings::values.region_value.SetValue(region);
 +            }
 +        }
 +    }
