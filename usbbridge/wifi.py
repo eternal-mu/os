@@ -8,6 +8,7 @@ message) through service.py, after a password login (sysbridge/connectwifi.py).
           [--webroot /usr/share/eternalos/connect] [--port N]
 Exit 3: the setting is off (state file says so, or is missing); the unit then does nothing."""
 import argparse
+import ipaddress
 import json
 import mimetypes
 import os
@@ -59,9 +60,12 @@ class Registry:
 
 class Session:
     """One connection's protocol state. Before login only HELLO and the two AUTH verbs are answered."""
-    def __init__(self, bridge, auth, lock, registry=None):
+    def __init__(self, bridge, auth, lock, registry=None, trusted=False):
         self.bridge, self.auth, self.lock, self.registry = bridge, auth, lock, registry or Registry()
-        self.authed = False
+        self.authed, self.trusted = False, trusted
+        if trusted:                              # a peer proven to be on the USB link: logged in from the start (docs/connect-wifi.md, "USB link")
+            self.registry.take(self)
+            self.authed = True
 
     @staticmethod
     def _err(seq, name, text="", aux=0):
@@ -83,6 +87,8 @@ class Session:
             return self.bridge.process(msg)
 
     def _begin(self, seq):
+        if self.authed and self.trusted:
+            return encode(CMD["AUTH_BEGIN"] | REPLY_OK, seq, _jr({"authenticated": True, "link": "usb"}))
         try:
             return encode(CMD["AUTH_BEGIN"] | REPLY_OK, seq, _jr(self.auth.challenge()))
         except connectwifi.Locked as e:
@@ -91,6 +97,8 @@ class Session:
             return self._err(seq, "UNSUPPORTED", "no password set")
 
     def _login(self, seq, payload):
+        if self.authed and self.trusted:
+            return encode(CMD["AUTH"] | REPLY_OK, seq, b"")
         try:
             o = json.loads(payload.decode("utf-8")) if payload else None
         except (ValueError, UnicodeDecodeError):
@@ -121,9 +129,10 @@ class Session:
 
 
 class Context:
-    def __init__(self, bridge, auth, lock, webroot, registry=None, idle_s=30, max_idle=3, hosts_fn=None):
+    def __init__(self, bridge, auth, lock, webroot, registry=None, idle_s=30, max_idle=3, hosts_fn=None, trust_fn=None):
         self.bridge, self.auth, self.lock, self.webroot = bridge, auth, lock, webroot
         self.registry, self.idle_s, self.max_idle, self.hosts_fn = registry or Registry(), idle_s, max_idle, hosts_fn
+        self.trust_fn = trust_fn   # peer ip -> True when that peer is provably on the USB link (no password); None on the Wi-Fi listener
         self.max_message = bridge.max_chunk + 4096
 
 
@@ -208,7 +217,7 @@ def serve_connection(sock, ctx, peer=("", 0)):
             return _reply(sock, 400, body=b"unknown host name\n")
         path = urllib.parse.urlsplit(target).path
         if path == "/bridge":
-            return _bridge(sock, ctx, method, headers)
+            return _bridge(sock, ctx, method, headers, peer)
         if method not in ("GET", "HEAD"):
             return _reply(sock, 405, {"Allow": "GET, HEAD"}, b"method not allowed\n")
         f = _static_path(ctx.webroot, target)
@@ -228,7 +237,7 @@ def serve_connection(sock, ctx, peer=("", 0)):
             pass
 
 
-def _bridge(sock, ctx, method, headers):
+def _bridge(sock, ctx, method, headers, peer=("", 0)):
     if method != "GET" or "upgrade" not in headers:
         return _reply(sock, 426, {"Upgrade": "websocket"}, b"WebSocket only\n")
     origin = headers.get("origin")
@@ -239,7 +248,7 @@ def _bridge(sock, ctx, method, headers):
     except W.HandshakeError as e:
         return _reply(sock, e.status, {"Upgrade": "websocket"} if e.status == 426 else None, (e.text + "\n").encode())
     sock.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n" % accept).encode())
-    session = Session(ctx.bridge, ctx.auth, ctx.lock, ctx.registry)
+    session = Session(ctx.bridge, ctx.auth, ctx.lock, ctx.registry, trusted=bool(ctx.trust_fn and ctx.trust_fn(peer[0])))
     try:
         _ws_loop(sock, ctx, session)
     finally:
@@ -287,9 +296,19 @@ class _Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, addr, ctx):
+    def __init__(self, addr, ctx, device=None, bind_device=None):
         self.ctx, self.conns, self.conn_lock = ctx, set(), threading.Lock()
+        self.device, self.bind_device, self.device_bound = device, bind_device or _bind_device, False
         super().__init__(addr, _Handler)
+
+    def server_bind(self):
+        if self.device:   # only packets that arrive on this interface reach the socket: a Wi-Fi host cannot talk to the USB listener by routing to its address
+            try:
+                self.bind_device(self.socket, self.device)
+                self.device_bound = True
+            except OSError:
+                self.device_bound = False
+        super().server_bind()
 
     def drop_all(self):
         with self.conn_lock:
@@ -299,6 +318,10 @@ class _Server(socketserver.ThreadingTCPServer):
                 c.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+
+
+def _bind_device(sock, device):
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, device.encode() + b"\0")
 
 
 class _Handler(socketserver.BaseRequestHandler):
@@ -314,9 +337,14 @@ class _Handler(socketserver.BaseRequestHandler):
 
 class Listener:
     """Keeps one listening socket matching (setting on, Wi-Fi address). Never 0.0.0.0, never another interface."""
-    def __init__(self, ctx, enabled_fn, addr_fn, port=0, bind=None, log=lambda m: None):
+    def __init__(self, ctx, enabled_fn, addr_fn, port=0, bind=None, log=lambda m: None, device=None, bind_device=None):
         self.ctx, self.enabled_fn, self.addr_fn, self.port, self.log = ctx, enabled_fn, addr_fn, port, log
+        self.device, self.bind_device = device, bind_device
         self.server, self.thread, self.bound = None, None, None
+
+    @property
+    def device_bound(self):
+        return bool(self.server and self.server.device_bound)
 
     def reconcile(self):
         """True when the listener changed."""
@@ -326,14 +354,14 @@ class Listener:
         self.close()
         if want:
             try:
-                self.server = _Server((want, self.port), self.ctx)
+                self.server = _Server((want, self.port), self.ctx, self.device, self.bind_device)
             except OSError as e:
                 self.log("cannot listen on %s:%s: %s" % (want, self.port, e))
                 return True
             self.bound = want
             self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True)
             self.thread.start()
-            self.log("listening on %s:%d" % (want, self.server.server_address[1]))
+            self.log("listening on %s:%d%s" % (want, self.server.server_address[1], " (bound to " + self.device + ")" if self.device_bound else ""))
         return True
 
     def close(self):
@@ -342,6 +370,18 @@ class Listener:
             srv.shutdown()
             srv.server_close()
             srv.drop_all()
+
+
+def link_trust(listener_fn, network_fn):
+    """trust_fn for the USB-network listener. A peer is trusted only when the socket is bound to the usb0 device (so the packet came in on that
+    interface) AND its address is inside the network usb0 is configured with. Anything else must log in with the password."""
+    def trusted(ip):
+        try:
+            net = network_fn()
+            return bool(net) and bool(listener_fn().device_bound) and ipaddress.ip_address(ip) in net
+        except ValueError:
+            return False
+    return trusted
 
 
 # --- daemon ---
@@ -364,43 +404,64 @@ def main(argv=None):
     ap.add_argument("--port", type=int)
     a = ap.parse_args(argv)
     log = lambda m: print("eternalos-connect: " + m, flush=True)
+
+    def on(key):
+        return read_state(a.state_dir).get(key) is True
+
     st = read_state(a.state_dir)
-    if st.get("enabled") is not True:
-        log("Connect over Wi-Fi is off: not starting")
+    if not (st.get("enabled") is True or st.get("usb") is True):
+        log("Connect over Wi-Fi is off and the USB network is not served: not starting")
         return 3
     from usbbridge import usbd
     profile = usbd.load_json(a.profile, {}) or {}
     from dev import iface_addr
-    iface = connectwifi.wifi_iface(profile)
-    ip = lambda: iface_addr(iface)
+    wifi_if, usb_if = connectwifi.wifi_iface(profile), connectwifi.usb_iface(profile)
+    wifi_ip, usb_ip = (lambda: iface_addr(wifi_if)), (lambda: iface_addr(usb_if))
     name = lambda: read_state(a.state_dir).get("name") or connectwifi.DEFAULT_NAME
 
     def cred():
         s = read_state(a.state_dir)
         return {k: s[k] for k in ("salt", "iterations", "key")} if all(k in s for k in ("salt", "iterations", "key")) else None
 
-    bridge = usbd.make_bridge(profile, a.ota, transport="wifi")
-    ctx = Context(bridge, connectwifi.Auth(cred), threading.Lock(), a.webroot,
-                  hosts_fn=lambda: {x for x in (ip(), name() + ".local", name()) if x})
-    lis = Listener(ctx, lambda: read_state(a.state_dir).get("enabled") is True, ip, port=a.port or int(st.get("port", connectwifi.DEFAULT_PORT)), log=log)
+    import copy
+    base = usbd.make_bridge(profile, a.ota, transport="wifi")
+    lock, auth, registry = threading.Lock(), connectwifi.Auth(cred), Registry()
+
+    def bridge_for(transport, link, ip):   # one file service and one upload table behind both links
+        b = copy.copy(base)
+        b.transport, b.manage_fn = transport, connectwifi.manage_fn(a.state_dir, link, lambda _i: ip())
+        return b
+
+    def hosts(ip):
+        return lambda: {x for x in (ip(), name() + ".local", name()) if x}
+
+    port = a.port or int(st.get("port", connectwifi.DEFAULT_PORT))
+    wctx = Context(bridge_for("wifi", "wifi", wifi_ip), auth, lock, a.webroot, registry, hosts_fn=hosts(wifi_ip))
+    uctx = Context(bridge_for("usbnet", "usb", usb_ip), auth, lock, a.webroot, registry, hosts_fn=hosts(usb_ip))
+    wl = Listener(wctx, lambda: on("enabled"), wifi_ip, port=port, log=log)
+    ul = Listener(uctx, lambda: on("usb"), usb_ip, port=port, log=log, device=usb_if)
+    uctx.trust_fn = link_trust(lambda: ul, lambda: connectwifi.iface_network(usb_if))
     stop = threading.Event()
-    for s in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(s, lambda *_: stop.set())
-    if st.get("own_mdns"):
-        threading.Thread(target=_mdns_loop, args=(name, ip, stop, log), daemon=True).start()
+    for sg in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sg, lambda *_: stop.set())
+    if st.get("own_mdns"):   # one responder per link, each answering with that link's address
+        threading.Thread(target=_mdns_loop, args=(name, wifi_ip, lambda: on("enabled"), stop, log), daemon=True).start()
+        threading.Thread(target=_mdns_loop, args=(name, usb_ip, lambda: on("usb"), stop, log), daemon=True).start()
     while not stop.is_set():
-        lis.reconcile()
-        if read_state(a.state_dir).get("enabled") is not True:
+        wl.reconcile()
+        ul.reconcile()
+        if not (on("enabled") or on("usb")):
             break
         stop.wait(3)
-    lis.close()
+    wl.close()
+    ul.close()
     return 0
 
 
-def _mdns_loop(name, ip, stop, log):
+def _mdns_loop(name, ip, active, stop, log):
     sock, joined = None, None
     while not stop.is_set():
-        cur = ip()
+        cur = ip() if active() else None
         if cur != joined:
             if sock:
                 sock.close()
@@ -409,7 +470,7 @@ def _mdns_loop(name, ip, stop, log):
             if cur:
                 try:
                     sock = mdns.open_socket(cur)
-                    log("answering %s.local" % name())
+                    log("answering %s.local on %s" % (name(), cur))
                 except OSError as e:
                     log("mDNS unavailable: %s" % e)
                     joined = None

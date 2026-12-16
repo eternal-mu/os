@@ -133,7 +133,7 @@ def music_from_profile(profile):
                  m.get("dsi_sd") or os.path.join(storage, "dsi-sd"), melonds_running, lambda s: print("eternalos-music: " + s, flush=True))
 
 
-def make_bridge(profile, ota_path="/etc/eternalos/ota.json", transport="usb"):
+def make_bridge(profile, ota_path="/etc/eternalos/ota.json", transport="usb", manage_fn=None):
     roots = profile.get("usb_bridge", {}).get("roots", {})
     hook = None
     if "games" in roots:
@@ -145,7 +145,7 @@ def make_bridge(profile, ota_path="/etc/eternalos/ota.json", transport="usb"):
     hook = chain(hook, MusicSync(music, lambda m: print("eternalos-usbd: " + m, flush=True)) if music else None)
     saves = saves_from_profile(profile, lambda: device_info(profile, ota_path)["os_version"])
     return Bridge(FileService(roots, checks=dict(GAME_CHECKS, **MUSIC_CHECKS), on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK, saves=saves,
-                  homes_fn=homes_from_profile(roots), crash_fn=sysbridge_call, music=music, transport=transport)
+                  homes_fn=homes_from_profile(roots), crash_fn=sysbridge_call, music=music, transport=transport, manage_fn=manage_fn)
 
 
 def sysbridge_call(cmd, args=None, path="/run/sysbridge.sock", timeout=15):
@@ -239,7 +239,11 @@ def main(argv=None):
     profile = load_json(a.profile, {}) or {}
     cfg = profile.get("usb_bridge", {}).get("gadget", {})
     log = lambda m: print("eternalos-usbd: " + m, flush=True)
-    bridge, lock, stop = make_bridge(profile, a.ota), threading.Lock(), threading.Event()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sysbridge"))
+    import connectwifi  # noqa: E402
+    from dev import iface_addr  # noqa: E402
+    manage = connectwifi.manage_fn((profile.get("connect") or {}).get("dir") or "/var/lib/eternalos/connect", "usb", iface_addr)   # HELLO tells the page where Connect is served over the cable's network
+    bridge, lock, stop = make_bridge(profile, a.ota, manage_fn=manage), threading.Lock(), threading.Event()
     for s in (signal.SIGTERM, signal.SIGINT):
         signal.signal(s, lambda *_: stop.set())
     gad = G.Gadget(cfg, G.Configfs(a.configfs))

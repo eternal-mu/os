@@ -106,9 +106,12 @@ class WifiClient:
 
     def hello(self):
         p = self.request(CMD["HELLO"], ok=True)
-        v, chunk, target, free, mode, caps = struct.unpack("<IIQQII", p)
-        return {"version": v, "max_chunk": chunk, "target_bytes": target, "free": free, "mode": mode, "caps": caps,
-                "transport": "wifi" if caps & CAP_WIFI else "usb"}
+        v, chunk, target, free, mode, caps = struct.unpack_from("<IIQQII", p)
+        out = {"version": v, "max_chunk": chunk, "target_bytes": target, "free": free, "mode": mode, "caps": caps,
+               "manage_urls": []}
+        if len(p) > 32:   # the JSON after the fixed fields: where Connect is served
+            out["manage_urls"] = json.loads(p[32:].decode("utf-8")).get("manage_urls", [])
+        return out
 
     def login(self, password):
         ch = self.call(CMD["AUTH_BEGIN"], {})

@@ -68,6 +68,10 @@ def open_socket(ip):
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
     except (AttributeError, OSError):
         pass
+    try:
+        s.setsockopt(socket.IPPROTO_IP, 49, 0)   # IP_MULTICAST_ALL off: this socket hears only the group it joined on its own interface (one responder per link)
+    except OSError:
+        pass
     s.bind(("", PORT))
     s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(GROUP) + socket.inet_aton(ip))
     s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))

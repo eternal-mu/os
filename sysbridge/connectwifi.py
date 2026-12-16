@@ -13,6 +13,7 @@ Profile (all optional): "connect": {"port": 8731, "hostname": "eternalos", "dir"
 page uses (`dev.wifi.iface`, `wifi.interface`, else wlan0)."""
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -159,8 +160,47 @@ def wifi_iface(profile):
     return ((p.get("dev") or {}).get("wifi") or {}).get("iface") or (p.get("wifi") or {}).get("interface") or "wlan0"
 
 
-def _out(argv):
-    return subprocess.run(argv, capture_output=True, text=True, timeout=30).returncode
+def usb_iface(profile):
+    return (((profile or {}).get("dev") or {}).get("usb") or {}).get("iface") or "usb0"
+
+
+def iface_network(iface, runner=None):
+    """The IPv4 network `iface` is on (ipaddress.IPv4Network, host bits cleared) or None. Decides which peers are on the USB link."""
+    if not iface:
+        return None
+    try:
+        out = (runner or (lambda argv: subprocess.run(argv, capture_output=True, text=True, timeout=10).stdout))(["ip", "-4", "-o", "addr", "show", "dev", iface])
+        m = re.search(r"\binet (\d+\.\d+\.\d+\.\d+/\d+)", out or "")
+        return ipaddress.ip_network(m.group(1), strict=False) if m else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def manage_urls(state, link, addr):
+    """The URLs the Connect manage app answers on over `link` ("wifi" or "usb"): the shared .local name first, then that link's own IP.
+    Empty when nothing is served on that link right now (setting off, cable out, no address). `state` is connect.json, `addr(iface)` -> ip or None."""
+    if not isinstance(state, dict) or not state:
+        return []
+    if link == "usb":
+        on, iface = state.get("usb") is True, state.get("usb_iface") or "usb0"
+    else:
+        on, iface = state.get("enabled") is True, state.get("iface") or "wlan0"
+    ip = addr(iface) if on else None
+    if not ip:
+        return []
+    port = int(state.get("port", DEFAULT_PORT))
+    return ["http://%s.local:%d/" % (state.get("name") or DEFAULT_NAME, port), "http://%s:%d/" % (ip, port)]
+
+
+def manage_fn(state_dir, link, addr):
+    """A callable for Bridge(manage_fn=...): reads connect.json each time, so it follows the setting and the addresses."""
+    def fn():
+        try:
+            with open(os.path.join(state_dir, "connect.json")) as f:
+                return manage_urls(json.load(f), link, addr)
+        except (OSError, ValueError):
+            return []
+    return fn
 
 
 class Connect:
@@ -171,7 +211,8 @@ class Connect:
         p = self.profile.get("connect") or {}
         self.dir = state_dir if state_dir is not None else p.get("dir")
         self.run_dir, self.port = run_dir, int(p.get("port", DEFAULT_PORT))
-        self.iface = wifi_iface(self.profile)
+        self.iface, self.usb_iface = wifi_iface(self.profile), usb_iface(self.profile)
+        self.usb = p.get("usb", True) is not False   # also serve on the USB network (docs/connect-wifi.md); a profile can turn it off
         self.run = runner or self._run
         if addr is None:
             from dev import iface_addr
@@ -180,7 +221,7 @@ class Connect:
         self.avahi = avahi or avahi_running
         self.hostname = hostname
         self.lock = threading.RLock()
-        self.cred, self.pending, self.up, self.ok = None, None, None, False
+        self.cred, self.pending, self.up, self.ok, self.wifi_on = None, None, None, False, None
         if self.dir:
             os.makedirs(self.dir, mode=0o700, exist_ok=True)
             self.cred = self._read_cred()
@@ -211,7 +252,7 @@ class Connect:
         if not self.dir:
             return
         name, own = self._name()
-        doc = {"enabled": enabled, "port": self.port, "name": name, "own_mdns": own, "iface": self.iface}
+        doc = {"enabled": enabled, "usb": self.usb, "port": self.port, "name": name, "own_mdns": own, "iface": self.iface, "usb_iface": self.usb_iface}
         if self.cred:
             doc.update(self.cred)
         tmp = self._file() + ".tmp"
@@ -246,20 +287,22 @@ class Connect:
     def reconcile(self, force=False):
         """Make the unit match the setting. True when something was started, stopped or rewritten."""
         with self.lock:
-            want = self.enabled()
-            if want and not self.cred:
+            wifi = self.enabled()
+            want = wifi or self.usb                  # the unit runs for either link
+            if wifi and not self.cred:
                 self._generate()
             if not self.dir:
-                self.up, self.ok = want, want
+                self.up, self.ok, self.wifi_on = want, want, wifi
                 return True
-            if want == self.up and self.ok == want and not force:
+            if (want, wifi) == (self.up, self.wifi_on) and self.ok and not force:
                 return False
-            self._write(want)
+            self._write(wifi)
             os.makedirs(self.run_dir, mode=0o755, exist_ok=True)
             marker = os.path.join(self.run_dir, "enabled")
             if want:
                 open(marker, "w").close()
-                rc, _ = self.run(["systemctl", "start", UNIT])
+                # the Wi-Fi setting changed while the unit runs for usb0: restart, so Wi-Fi sessions end when it goes off (and the listener is re-read when it comes on)
+                rc, _ = self.run(["systemctl", "restart" if self.up and self.wifi_on != wifi else "start", UNIT])
             else:
                 try:
                     os.unlink(marker)
@@ -268,6 +311,7 @@ class Connect:
                 rc, _ = self.run(["systemctl", "stop", UNIT])
             self.ok = rc == 0
             self.up = want if rc == 0 else None      # None: try again at the next poll
+            self.wifi_on = wifi if rc == 0 else None
             return True
 
     def loop(self, every=5):
@@ -290,7 +334,9 @@ class Connect:
                 a_name = a_ip = "Not on Wi-Fi"
             else:
                 a_name, a_ip = "http://%s.local:%d" % (name, self.port), "http://%s:%d" % (ip, self.port)
-            return {"enabled": on, "running": bool(on and self.ok and self.up), "port": self.port, "name": name + ".local", "address": ip,
+            uip = self.addr(self.usb_iface) if self.usb else None
+            return {"enabled": on, "running": bool(on and self.ok and self.up), "usb": self.usb, "usb_address": uip,
+                    "usb_url": "http://%s:%d" % (uip, self.port) if uip else None, "port": self.port, "name": name + ".local", "address": ip,
                     "address_name": a_name, "address_ip": a_ip,
                     "addresses": a_name + " or " + a_ip if ip and on else a_name}
 

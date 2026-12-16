@@ -54,7 +54,7 @@ class Rig:
         th = threading.Thread(target=wifi.serve_connection, args=(b, self.ctx), daemon=True)
         th.start()
         self.threads.append(th)
-        a.settimeout(5)
+        a.settimeout(30)   # PUT_END fsyncs and re-reads: a busy disk can take seconds
         return a
 
     def client(self, login=True, **kw):
@@ -129,7 +129,7 @@ class HostChecks(unittest.TestCase):
             for host in ("192.168.1.23:8731", "eternalos.local:8731", "ETERNALOS.local"):
                 self.assertEqual(r.http(("GET / HTTP/1.1\r\nHost: %s\r\n\r\n" % host).encode())[0], 200, host)
             ok = r.client(host="192.168.1.23:8731", origin="http://192.168.1.23:8731")
-            self.assertEqual(ok.hello()["transport"], "wifi")
+            self.assertTrue(ok.hello()["caps"] & CAP_WIFI)
             for origin in ("https://eternal.mu", "http://evil.example", "http://192.168.1.23:9999", "null"):
                 with self.assertRaises(WifiClient.HandshakeFailed) as c:
                     r.client(login=False, host="192.168.1.23:8731", origin=origin)
