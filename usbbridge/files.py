@@ -1,0 +1,335 @@
+"""Root-scoped file service of the USB bridge. Every path is relative to a named root; nothing outside a root is
+reachable: components are validated, then walked one by one with openat-style dir fds and O_NOFOLLOW, so a symlink
+anywhere under a root (even one swapped in mid-request) cannot lead out of it. Writes go to `<name>.part` and are
+renamed on completion, never over an existing file unless the caller says so.
+
+Destructive paths (delete, overwrite) are covered by tests/unit/test_usbbridge_files.py, which was written first."""
+import errno
+import os
+import stat
+import zlib
+
+from .wire import ERR, ProtocolError
+
+PART = ".part"
+MAX_NAME, MAX_PATH = 255, 1024
+MAX_OPEN_UPLOADS = 4
+LIST_PAGE = 128
+
+
+def _err(code, msg=""):
+    return ProtocolError(ERR[code], msg)
+
+
+def split_path(path, allow_empty=False):
+    """Validate a relative path and return its components. BAD_PATH on anything that could leave the root."""
+    if not isinstance(path, str):
+        raise _err("BAD_PATH", "path must be a string")
+    if path == "":
+        if allow_empty:
+            return []
+        raise _err("BAD_PATH", "empty path")
+    if len(path.encode("utf-8", "surrogatepass")) > MAX_PATH:
+        raise _err("BAD_PATH", "path too long")
+    comps = path.split("/")
+    for c in comps:
+        if c in ("", ".", "..") or "\0" in c or "\\" in c or any(ord(ch) < 32 for ch in c):
+            raise _err("BAD_PATH", "bad path component")
+        if len(c.encode("utf-8", "surrogatepass")) > MAX_NAME:
+            raise _err("BAD_PATH", "name too long")
+    return comps
+
+
+def _free(path):
+    s = os.statvfs(path)
+    return s.f_blocks * s.f_frsize, s.f_bavail * s.f_frsize
+
+
+class Upload:
+    def __init__(self, fd, dirfd, root, comps, size, crc, overwrite, committed):
+        self.fd, self.dirfd, self.root, self.comps = fd, dirfd, root, comps
+        self.size, self.crc, self.overwrite, self.committed = size, crc, overwrite, committed
+
+    @property
+    def name(self):
+        return self.comps[-1]
+
+
+class FileService:
+    def __init__(self, roots, free_fn=None):
+        """roots: {name: {"path": dir, "readonly": bool}}. Root directories are resolved once, here."""
+        self.roots = {}
+        for n, r in roots.items():
+            self.roots[n] = {"path": os.path.realpath(r["path"]), "readonly": bool(r.get("readonly"))}
+        self.free_fn = free_fn or _free
+        self.uploads, self.next_handle = {}, 1
+
+    # ---- plumbing ----
+    def _root(self, root, write=False):
+        r = self.roots.get(root) if isinstance(root, str) else None
+        if r is None:
+            raise _err("BAD_ROOT", "unknown root")
+        if write and r["readonly"]:
+            raise _err("READONLY", "root is read-only")
+        return r
+
+    def _open_dir(self, r, comps, create=False, missing_ok=False):
+        """Directory fd for `comps` under the root. Never follows a symlink; with create, makes missing directories."""
+        try:
+            fd = os.open(r["path"], os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        except FileNotFoundError:
+            raise _err("NOT_FOUND", "root directory missing")
+        except OSError as e:
+            raise _err("IO", e.strerror or "open root")
+        try:
+            for c in comps:
+                try:
+                    nfd = os.open(c, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+                except FileNotFoundError:
+                    if not create:
+                        raise _err("NOT_FOUND", "no such directory")
+                    try:
+                        os.mkdir(c, 0o755, dir_fd=fd)
+                        nfd = os.open(c, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+                    except OSError as e:
+                        raise _err("IO", e.strerror or "mkdir")
+                except OSError as e:
+                    if e.errno in (errno.ELOOP, errno.ENOTDIR):
+                        raise _err("BAD_PATH", "path leaves the root or is not a directory")
+                    raise _err("IO", e.strerror or "open dir")
+                os.close(fd)
+                fd = nfd
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
+
+    def _lstat(self, dirfd, name):
+        try:
+            return os.stat(name, dir_fd=dirfd, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            raise _err("IO", e.strerror or "stat")
+
+    def _entry(self, name, st):
+        if stat.S_ISREG(st.st_mode):
+            return {"name": name, "type": "file", "size": st.st_size, "mtime": int(st.st_mtime)}
+        if stat.S_ISDIR(st.st_mode):
+            return {"name": name, "type": "dir", "size": 0, "mtime": int(st.st_mtime)}
+        return None  # symlinks and devices are not exposed
+
+    # ---- read side ----
+    def list(self, root, path="", offset=0, limit=LIST_PAGE, missing_ok=False):
+        r = self._root(root)
+        comps = split_path(path, allow_empty=True)
+        try:
+            fd = self._open_dir(r, comps)
+        except ProtocolError as e:
+            if missing_ok and e.code == ERR["NOT_FOUND"]:
+                return {"entries": [], "next": None}
+            raise
+        try:
+            names = sorted(os.listdir(fd))
+            out, i = [], int(offset)
+            limit = max(1, min(int(limit), LIST_PAGE))
+            while i < len(names) and len(out) < limit:
+                st = self._lstat(fd, names[i])
+                e = self._entry(names[i], st) if st else None
+                if e:
+                    out.append(e)
+                i += 1
+            return {"entries": out, "next": i if i < len(names) else None}
+        finally:
+            os.close(fd)
+
+    def stat(self, root, path):
+        r = self._root(root)
+        comps = split_path(path, allow_empty=True)
+        if not comps:
+            return {"name": "", "type": "dir", "size": 0, "mtime": 0}
+        fd = self._open_dir(r, comps[:-1])
+        try:
+            st = self._lstat(fd, comps[-1])
+            if st is None:
+                raise _err("NOT_FOUND", "no such file")
+            e = self._entry(comps[-1], st)
+            if e is None:
+                raise _err("BAD_PATH", "not a regular file or directory")
+            return e
+        finally:
+            os.close(fd)
+
+    def read(self, root, path, offset, length):
+        """-> (data, total_size). Empty data at or past the end."""
+        r = self._root(root)
+        comps = split_path(path)
+        dfd = self._open_dir(r, comps[:-1])
+        try:
+            try:
+                fd = os.open(comps[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=dfd)
+            except FileNotFoundError:
+                raise _err("NOT_FOUND", "no such file")
+            except OSError as e:
+                if e.errno == errno.ELOOP:
+                    raise _err("BAD_PATH", "symlink")
+                raise _err("IO", e.strerror or "open")
+            try:
+                st = os.fstat(fd)
+                if stat.S_ISDIR(st.st_mode):
+                    raise _err("IS_DIR", "is a directory")
+                if not stat.S_ISREG(st.st_mode):
+                    raise _err("BAD_PATH", "not a regular file")
+                return os.pread(fd, max(0, int(length)), int(offset)), st.st_size
+            finally:
+                os.close(fd)
+        finally:
+            os.close(dfd)
+
+    def free(self, root):
+        r = self._root(root)
+        try:
+            total, free = self.free_fn(r["path"])
+        except FileNotFoundError:
+            raise _err("NOT_FOUND", "root directory missing")
+        return {"total": total, "free": free}
+
+    # ---- delete ----
+    def delete(self, root, path):
+        """One regular file. Directories, symlinks and anything outside the root are refused and left alone."""
+        r = self._root(root, write=True)
+        comps = split_path(path)
+        dfd = self._open_dir(r, comps[:-1])
+        try:
+            st = self._lstat(dfd, comps[-1])
+            if st is None:
+                raise _err("NOT_FOUND", "no such file")
+            if stat.S_ISDIR(st.st_mode):
+                raise _err("IS_DIR", "is a directory")
+            if not stat.S_ISREG(st.st_mode):
+                raise _err("BAD_PATH", "not a regular file")
+            try:
+                os.unlink(comps[-1], dir_fd=dfd)
+            except OSError as e:
+                raise _err("IO", e.strerror or "unlink")
+        finally:
+            os.close(dfd)
+
+    # ---- put ----
+    def put_begin(self, root, path, size, crc, overwrite=False, resume=False):
+        """-> (handle, committed). Opens `<name>.part`; with resume, keeps what an earlier session left there."""
+        r = self._root(root, write=True)
+        comps = split_path(path)
+        if len(comps[-1].encode("utf-8", "surrogatepass")) + len(PART) > MAX_NAME:
+            raise _err("BAD_PATH", "name too long")
+        if not (isinstance(size, int) and size >= 0):
+            raise _err("BAD_REQUEST", "bad size")
+        if len(self.uploads) >= MAX_OPEN_UPLOADS:
+            raise _err("BAD_STATE", "too many uploads in flight")
+        dfd = self._open_dir(r, comps[:-1], create=True)
+        try:
+            st = self._lstat(dfd, comps[-1])
+            if st is not None:
+                if stat.S_ISDIR(st.st_mode):
+                    raise _err("IS_DIR", "is a directory")
+                if not stat.S_ISREG(st.st_mode):
+                    raise _err("BAD_PATH", "not a regular file")
+                if not overwrite:
+                    raise _err("EXISTS", "file exists")
+            pname = comps[-1] + PART
+            pst = self._lstat(dfd, pname)
+            if pst is not None and not stat.S_ISREG(pst.st_mode):
+                raise _err("BAD_PATH", "part name is not a regular file")
+            have = pst.st_size if pst is not None and resume and pst.st_size <= size else 0
+            try:
+                _total, free = self.free_fn(r["path"])
+            except OSError:
+                free = None
+            if free is not None and size - have > free:
+                raise _err("NO_SPACE", "not enough free space")
+            try:
+                fd = os.open(pname, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644, dir_fd=dfd)
+                if have == 0:
+                    os.ftruncate(fd, 0)
+                else:
+                    os.ftruncate(fd, have)
+            except OSError as e:
+                raise _err("IO", e.strerror or "open part")
+        except BaseException:
+            os.close(dfd)
+            raise
+        h = self.next_handle
+        self.next_handle += 1
+        self.uploads[h] = Upload(fd, dfd, root, comps, size, crc & 0xFFFFFFFF, bool(overwrite), have)
+        return h, have
+
+    def _up(self, h):
+        u = self.uploads.get(h)
+        if u is None:
+            raise _err("BAD_STATE", "no such upload")
+        return u
+
+    def put_chunk(self, h, offset, data):
+        u = self._up(h)
+        if offset > u.committed:
+            raise ProtocolError(ERR["GAP"], "gap", u.committed)
+        if offset + len(data) > u.size:
+            raise _err("TOO_BIG", "past the declared size")
+        if offset + len(data) <= u.committed:
+            return u.committed  # a resend of data already held
+        data = data[u.committed - offset:]
+        try:
+            n = os.pwrite(u.fd, data, u.committed)
+        except OSError as e:
+            raise _err("NO_SPACE" if e.errno == errno.ENOSPC else "IO", e.strerror or "write")
+        if n != len(data):
+            raise _err("IO", "short write")
+        u.committed += n
+        return u.committed
+
+    def put_end(self, h):
+        u = self._up(h)
+        if u.committed != u.size:
+            raise _err("BAD_STATE", "upload incomplete")
+        os.fsync(u.fd)
+        crc, off = 0, 0
+        while off < u.size:
+            b = os.pread(u.fd, 1 << 20, off)
+            if not b:
+                break
+            crc, off = zlib.crc32(b, crc), off + len(b)
+        pname = u.name + PART
+        if crc & 0xFFFFFFFF != u.crc or off != u.size:
+            try:
+                os.unlink(pname, dir_fd=u.dirfd)
+            except OSError:
+                pass
+            self._drop(h)
+            raise _err("VERIFY", "checksum mismatch; upload discarded")
+        try:
+            st = self._lstat(u.dirfd, u.name)
+            if st is not None and (not u.overwrite or not stat.S_ISREG(st.st_mode)):
+                raise _err("EXISTS", "file exists")
+            os.rename(pname, u.name, src_dir_fd=u.dirfd, dst_dir_fd=u.dirfd)
+            try:
+                os.fsync(u.dirfd)
+            except OSError:
+                pass
+        except OSError as e:
+            raise _err("IO", e.strerror or "rename")
+        self._drop(h)
+        return {"size": u.size}
+
+    def _drop(self, h):
+        u = self.uploads.pop(h, None)
+        if u:
+            for fd in (u.fd, u.dirfd):
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+    def abandon_all(self):
+        """The host went away: close every upload, keep the .part files so a later put_begin(resume) can continue."""
+        for h in list(self.uploads):
+            self._drop(h)

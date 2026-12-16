@@ -1,0 +1,98 @@
+"""Protocol v2 command dispatch for the running OS (installer/PROTOCOL.md). Pure bytes in, bytes out: no USB here, so
+the same code runs under the FunctionFS daemon, the unit tests and a socket test rig."""
+import json
+import struct
+
+from .files import FileService
+from .wire import (CAP_FILES, CMD, ERR, HEADER, MAGIC, MODE_RUNNING, REPLY_ERR, REPLY_OK, VERSION, ProtocolError,
+                   crc32, decode, encode, error_payload)
+
+MAX_CHUNK = 256 * 1024
+UNKNOWN = 0xFFFFFFFFFFFFFFFF
+
+
+def _json(payload):
+    try:
+        o = json.loads(payload.decode("utf-8")) if payload else {}
+    except (ValueError, UnicodeDecodeError):
+        raise ProtocolError(ERR["BAD_REQUEST"], "request is not JSON")
+    if not isinstance(o, dict):
+        raise ProtocolError(ERR["BAD_REQUEST"], "request must be an object")
+    return o
+
+
+def _jr(o):
+    return json.dumps(o, separators=(",", ":")).encode("utf-8")
+
+
+def _int(o, k, default=None, lo=0):
+    v = o.get(k, default)
+    if isinstance(v, bool) or not isinstance(v, int) or v < lo:
+        raise ProtocolError(ERR["BAD_REQUEST"], "bad field " + k)
+    return v
+
+
+class Bridge:
+    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK):
+        self.files, self.info_fn, self.max_chunk = files, info_fn, max_chunk
+
+    def hello(self):
+        free = UNKNOWN
+        return struct.pack("<IIQQII", VERSION, self.max_chunk, 0, free, MODE_RUNNING, CAP_FILES)
+
+    def handle(self, cmd, p):
+        f = self.files
+        if cmd == CMD["HELLO"]:
+            return self.hello()
+        if cmd == CMD["INFO"]:
+            info = dict(self.info_fn())
+            info.update(proto=VERSION, max_chunk=self.max_chunk,
+                        roots=[{"name": n, "readonly": r["readonly"]} for n, r in f.roots.items()])
+            return _jr(info)
+        if cmd == CMD["LIST"]:
+            o = _json(p)
+            return _jr(f.list(o.get("root"), o.get("path", ""), _int(o, "offset", 0), _int(o, "limit", 128, 1)))
+        if cmd == CMD["STAT"]:
+            o = _json(p)
+            return _jr(f.stat(o.get("root"), o.get("path", "")))
+        if cmd == CMD["FREE"]:
+            return _jr(f.free(_json(p).get("root")))
+        if cmd == CMD["GET"]:
+            o = _json(p)
+            data, size = f.read(o.get("root"), o.get("path"), _int(o, "offset", 0), min(_int(o, "length", self.max_chunk), self.max_chunk))
+            return struct.pack("<Q", size) + data
+        if cmd == CMD["DELETE"]:
+            o = _json(p)
+            f.delete(o.get("root"), o.get("path"))
+            return b""
+        if cmd == CMD["PUT_BEGIN"]:
+            o = _json(p)
+            h, c = f.put_begin(o.get("root"), o.get("path"), _int(o, "size"), _int(o, "crc"), o.get("overwrite") is True,
+                               resume=o.get("resume") is True)
+            return struct.pack("<IQ", h, c)
+        if cmd == CMD["PUT_CHUNK"]:
+            if len(p) < 12 or len(p) - 12 > self.max_chunk:
+                raise ProtocolError(ERR["BAD_REQUEST"], "bad chunk")
+            h, off = struct.unpack_from("<IQ", p)
+            return struct.pack("<Q", f.put_chunk(h, off, p[12:]))
+        if cmd == CMD["PUT_END"]:
+            if len(p) != 4:
+                raise ProtocolError(ERR["BAD_REQUEST"], "bad request")
+            return struct.pack("<Q", f.put_end(struct.unpack("<I", p)[0])["size"])
+        if cmd in (CMD["BEGIN"], CMD["CHUNK"], CMD["END_ENTRY"], CMD["DONE"], CMD["ABORT"]):
+            raise ProtocolError(ERR["UNSUPPORTED"], "install commands are only served by the installer loader")
+        raise ProtocolError(ERR["UNSUPPORTED"], "unknown command")
+
+    def process(self, msg):
+        """One request transfer -> one reply transfer (always: errors are replies too)."""
+        seq = struct.unpack_from("<H", msg, 6)[0] if len(msg) >= HEADER and struct.unpack_from("<I", msg)[0] == MAGIC else 0
+        try:
+            cmd, seq, payload = decode(msg)
+            return encode(cmd | REPLY_OK, seq, self.handle(cmd, payload))
+        except ProtocolError as e:
+            return encode(REPLY_ERR, seq, error_payload(e.code, e.message, e.aux))
+        except OSError as e:
+            return encode(REPLY_ERR, seq, error_payload(ERR["IO"], e.strerror or "i/o error"))
+
+    def disconnect(self):
+        self.files.abandon_all()

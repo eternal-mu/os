@@ -1,0 +1,7 @@
+{
+  "note": "Shared by tests/unit/test_usbbridge_wire.py and installer/test/unit.test.mjs: both halves must produce these exact bytes.",
+  "vectors": [
+    {"name": "empty HELLO", "cmd": 1, "seq": 7, "payload": "", "hex": "44534931010007000000000000000000"},
+    {"name": "reply with payload, seq wraps", "cmd": 144, "seq": 65535, "payload": "7b7d", "hex": "445349319000ffff0200000043bfa6a37b7d"}
+  ]
+}
