@@ -8,6 +8,8 @@ PAGES  the v1 settings-app pages, in order; rows are setting keys or actions (a 
 ACTIONS quick-overlay actions that are commands, not stored values."""
 
 SCREEN_MODES = ["original", "fill", "integer"]
+MODES = ["3ds", "ds", "dsi"]
+USER_LANGUAGES = ["ja", "en", "fr", "de", "it", "es"]
 RESOLUTIONS = ["auto", "1x", "2x", "3x", "4x"]
 
 KEYS = {
@@ -30,6 +32,11 @@ KEYS = {
     "screen.bottom.mode": (str, None, None, "original"),
     "screen.swap": (bool, None, None, False),
     "gfx.resolution": (str, None, None, "auto"),
+    # which system runs (3DS or a melonDS mode) and the DS/DSi user fields (the guest firmware is written from these, never the other way round)
+    "session.mode": (str, None, None, "3ds"),
+    "user.language": (str, None, None, "en"),
+    "user.nickname": (str, None, None, "EternalOS"),
+    "user.birthday": (str, None, None, "1-1"),   # month-day, "M-D"
 }
 
 META = {
@@ -51,6 +58,10 @@ META = {
     "screen.swap": {"label": "Swap screens", "page": None, "quick": True},
     "gfx.resolution": {"label": "Internal resolution", "page": "resolution", "choices": RESOLUTIONS,
                        "help": "Auto picks 1x-4x from live frame times."},
+    "session.mode": {"label": "System", "page": None, "choices": MODES, "help": "The system that starts at power-on: the last one used."},
+    "user.language": {"label": "Language", "page": None, "choices": USER_LANGUAGES},
+    "user.nickname": {"label": "Nickname", "page": None, "help": "Up to 10 characters."},
+    "user.birthday": {"label": "Birthday", "page": None, "help": "Month-day, e.g. 3-14."},
 }
 CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "Controller", "wont_start": "Game won't start",
                  "crash": "Crash", "other": "Something else",

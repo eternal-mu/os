@@ -168,6 +168,7 @@ class Real(modelib.Controller):
         os.makedirs(f"{self.storage}/eternalos", exist_ok=True)
         with open(f"{self.storage}/eternalos/mode", "w") as f: f.write(mode + "\n")
         write_run_mode(mode)
+        sbclient.call("settings.set", key="session.mode", value=mode)   # best effort: the stored last-used system
 
 
     def agent(self, on):

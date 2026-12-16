@@ -45,7 +45,7 @@ the 3DS applet does from HOME. Closing it (B on the home page, "Close") exits to
 | Audio | Sound Quality (None/Linear/Cosine/Cubic), Microphone (Device mic/Blow/Off) | **`audio.interp`**, `audio.mic` widened from bool to **`device|blow|off`** (or a new **`audio.mic.input`** to keep `audio.mic` bool) |
 | Controls | Overlay on/off, Overlay Hotkey, Fast Forward Key, Fast Forward Speed | `overlay.enabled`, `overlay.hotkey`, **`ff.key`**, **`ff.speed`** (also needed by the 3DS mockup's game options), `profile.reserved_keys` |
 | Updates | Check, Channel, Automatic Updates, What's New, Roll Back | `ota.status/check/apply/rollback/channel/auto` |
-| Switch System | Switch to each other system (DS: 3DS, DSi; DSi: 3DS, DS), confirm "Save your game first" | **`mode.current`**, **`mode.switch {id}`** (session stops melonDS gracefully, writes the next config, relaunches; `ds-dsi-integration.md` 5) |
+| Switch System | Switch to each other system (DS: 3DS, DSi; DSi: 3DS, DS), confirm "Save your game first" | **`mode.current`**, **`mode.switch {mode}`** (session stops melonDS gracefully, writes the next config, relaunches; `ds-dsi-integration.md` 5) |
 | Report a Problem | Collect Logs, Where Is My Report? | `report.collect` (melonDS log + `melonDS.toml` added, row 16 of the integration map) |
 | Developer | SSH over USB / Wi-Fi, USB Debugging (adb), Addresses, Show Password, New Password | `dev.*` |
 | About | EternalOS Version, System (DS/DSi), System Files (yours / built-in), Licences | `about.get` (+ **`files`** field: which BIOS/firmware/NAND set is in use, roles only), `about.licences` (+ melonDS, BlocksDS) |

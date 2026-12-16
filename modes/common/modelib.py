@@ -44,7 +44,7 @@ def to_toml(flat):
     return "\n".join(out).lstrip("\n")
 
 
-def files_dir(storage): return f"{storage}/eternalos/files"
+def files_dir(storage): return f"{storage}/eternalos/system"
 def state_dir(storage, mode): return f"{storage}/eternalos/states/{mode}"
 def run_dir(storage, mode): return f"{storage}/eternalos/run/{mode}"
 
@@ -60,7 +60,7 @@ def missing_files(mode, modes, storage, exists=os.path.exists):
 def _user_overrides(settings):
     """Optional settings keys (not in the schema yet: additive later). Bad values are ignored, never fatal."""
     o = {}
-    n = settings.get("user.name")
+    n = settings.get("user.nickname", settings.get("user.name"))
     if isinstance(n, str) and n.strip(): o["Username"] = n.strip()[:10]
     l = settings.get("user.language")
     if isinstance(l, str) and l.lower() in LANGS: o["Language"] = LANGS[l.lower()]

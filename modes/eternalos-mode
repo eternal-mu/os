@@ -4,7 +4,7 @@
    eternalos-mode config <ds|dsi> [--out DIR]  print (or write) the generated melonDS.toml and environment, start nothing
    eternalos-mode state save|load              the reserved sleep slot of the running melonDS mode (same path the sleep hook uses)
    eternalos-mode --boot                       session start: the last mode (default 3ds); a melonDS mode whose files are gone falls back to 3ds
-Only the settings store survives a switch (docs/ds-dsi-integration.md, 5). Config: modes/modes.json. Files: <storage>/eternalos/files/."""
+Only the settings store survives a switch (docs/ds-dsi-integration.md, 5). Config: modes/modes.json. Files: <storage>/eternalos/system/<mode>/."""
 import argparse, json, os, sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -42,8 +42,10 @@ def main(argv=None):
         ap.error("state save|load")
     mode = a.mode
     if a.boot:
-        try: mode = open(f"{storage}/eternalos/mode").read().strip() or modes["default"]
-        except OSError: mode = modes["default"]
+        mode = sbclient.settings().get("session.mode")          # sysbridge's stored last-used system; the file is the fallback
+        if mode not in modes["modes"]:
+            try: mode = open(f"{storage}/eternalos/mode").read().strip() or modes["default"]
+            except OSError: mode = modes["default"]
         if mode not in modes["modes"] or missing(mode): mode = modes["default"]
     try:
         real = runtime.Real(modes, storage)
