@@ -154,6 +154,32 @@ class Build(unittest.TestCase):
                 self.build(**kw)
 
 
+class ThreeDsxInfo(unittest.TestCase):
+    """A .3dsx carries its SMDH after the header (3dbrew 3DSX: extended header: SMDH offset and size at 0x20 and 0x24): the tile gets its title and icon."""
+    def make(self, smdh_bytes, ext=True):
+        hdr = struct.pack("<4sHHIIIIII", b"3DSX", 0x2C if ext else 0x20, 0x24, 0, 0, 16, 0, 0, 0)[:0x20]
+        hdr = hdr.ljust(0x20, b"\0") + (struct.pack("<III", 0x2C, len(smdh_bytes), 0) if ext else b"")
+        return hdr + smdh_bytes + b"\0" * 64
+
+    def inspect(self, data):
+        d = tempfile.mkdtemp()
+        try:
+            p = os.path.join(d, "Hello World.3dsx"); open(p, "wb").write(data)
+            return fmt.inspect(p, "3ds")
+        finally:
+            shutil.rmtree(d)
+
+    def test_title_and_icon_come_from_the_smdh(self):
+        info = self.inspect(self.make(mkcart.smdh("Hello Brew", 0x001F)))
+        self.assertEqual((info["title"], info["homebrew"]), ("Hello Brew", True))
+        self.assertEqual(F.png_rgba(info["icon"])[2][:4], bytes([0, 0, 255, 255]))
+
+    def test_without_an_smdh_or_with_a_damaged_one_it_is_the_file_name(self):
+        for data in (self.make(b"", ext=False), self.make(b"\0" * 100), self.make(mkcart.smdh("x")[:0x100]), b"3DSX", b"3DSX" + b"\xff" * 40):
+            info = self.inspect(data)
+            self.assertEqual((info["title"], info["icon"], info["homebrew"]), ("Hello World", None, True))
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
