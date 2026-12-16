@@ -14,10 +14,11 @@ import modelib, runtime, sbclient
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="eternalos-mode", add_help=True)
-    ap.add_argument("mode"); ap.add_argument("arg", nargs="?")
+    ap.add_argument("mode", nargs="?"); ap.add_argument("arg", nargs="?")
     ap.add_argument("--game"); ap.add_argument("--out"); ap.add_argument("--storage")
     ap.add_argument("--boot", action="store_true")
     a = ap.parse_args(argv)
+    if not a.mode and not a.boot: ap.error("mode required")
     modes = modelib.load_modes(); storage = a.storage or os.environ.get("ETERNALOS_STORAGE") or modes.get("storage", "/storage")
     missing = lambda m: modelib.missing_files(m, modes, storage)
     if a.mode == "status":
