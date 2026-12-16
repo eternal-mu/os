@@ -32,7 +32,8 @@ def main(argv=None):
     if a.mode == "azahar-ff":      # qt-config.ini fragment (turbo_limit + hold hotkey) that eternalos-azahar merges into its per-boot config
         frag = modelib.azahar_ff_ini(sbclient.settings(), modelib.load_profile())
         if a.arg and a.game:       # eternalos-mode azahar-ff IN --game OUT: merge into IN, write OUT
-            open(a.game, "w").write(modelib.merge_ini(open(a.arg).read(), frag))
+            with open(a.arg) as f: merged = modelib.merge_ini(f.read(), frag)      # read before the output is opened: IN may be OUT
+            with open(a.game, "w") as f: f.write(merged)
         else: sys.stdout.write(frag)
         return 0
     if a.mode == "config":

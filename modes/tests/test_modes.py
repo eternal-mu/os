@@ -205,6 +205,15 @@ class FastForward(unittest.TestCase):
         self.assertEqual(out.count("turbo_limit"), 1); self.assertIn("turbo_limit=300", out); self.assertIn("foo=1", out)
         self.assertIn("[Shortcuts]\nk=v", out); self.assertIn("[Layout]\na=b", out)
 
+    def test_azahar_ff_cli_merges_in_place_and_keeps_the_rest(self):
+        import subprocess, tempfile
+        f = tempfile.mktemp(suffix=".ini"); open(f, "w").write("[Core]\nuse_cpu_jit=true\n\n[Renderer]\nturbo_limit=500\nresolution_factor=1\n")
+        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(ml.__file__), "..", "eternalos-mode"), "azahar-ff", f, "--game", f],
+                           capture_output=True, text=True, env=dict(os.environ, ETERNALOS_SOCK="/nonexistent"))
+        t = open(f).read()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("use_cpu_jit=true", t); self.assertIn("resolution_factor=1", t); self.assertIn("turbo_limit=200", t); self.assertNotIn("turbo_limit=500", t)
+
 
 class FakeCtl:
     """Records what the switcher asks the system to do."""
