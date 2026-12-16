@@ -1,0 +1,258 @@
+"""update.* commands: the glue between the two update menus (Nintendo's System Settings > System Update through the NIM HLE in
+Azahar, and our own settings app) and the OTA engine (../ota, `ota.*`). docs/system-update.md.
+
+Rules:
+  * One update at a time, whichever menu starts it. `update.start` while one runs does not start a second; it answers
+    `{started:false, running:true, owner}` and the caller just shows `update.status` (the second menu sees the first one's progress).
+  * The state is derived from the engine's own status plus the one step the engine has no state for ("checking"), so an update
+    started straight through `ota.apply` (no glue) shows up in both menus as well.
+  * Every failure leaves `status.error` = {ota, code, result, text}: the engine's error code, the short code the 3DS error screen
+    shows, the 32-bit result the NIM HLE returns, and a plain-English line. ERRORS below is the one table (also in the doc).
+"""
+import os
+import threading
+import time
+
+from backends import WifiError
+
+try:
+    from ota.errors import OtaError
+except ImportError:  # sysbridge is also run from its own directory
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    from ota.errors import OtaError
+
+NIM_MODULE = 52  # Azahar's ErrorModule::NIM
+LEVEL_PERMANENT, SUMMARY_INVALID_STATE, SUMMARY_NOT_FOUND, SUMMARY_OUT_OF_RESOURCE, SUMMARY_INTERNAL, SUMMARY_CANCELED = 27, 5, 4, 3, 11, 9
+
+# ota error -> (description, summary, text). The 3DS error screen shows "<module>-<description>" built from the result's
+# fields (module 52 = NIM), so the code a user reads out is `052-<description>`.
+ERRORS = {
+    "network":             (2001, SUMMARY_NOT_FOUND, "Could not reach the update server."),
+    "no_connection":       (2002, SUMMARY_NOT_FOUND, "No Internet connection."),
+    "empty_manifest":      (2003, SUMMARY_NOT_FOUND, "The update server has no release yet."),
+    "bad_signature":       (2010, SUMMARY_INVALID_STATE, "The update is not signed by a trusted key."),
+    "unsigned":            (2011, SUMMARY_INVALID_STATE, "The update has no signature."),
+    "bad_manifest":        (2012, SUMMARY_INVALID_STATE, "The update description is damaged."),
+    "unsupported_format":  (2013, SUMMARY_INVALID_STATE, "This update needs a newer system."),
+    "wrong_channel":       (2014, SUMMARY_INVALID_STATE, "The update is for a different channel."),
+    "hash_mismatch":       (2020, SUMMARY_INVALID_STATE, "The downloaded update is damaged."),
+    "bad_blob":            (2021, SUMMARY_INVALID_STATE, "The downloaded update is damaged."),
+    "empty_image":         (2022, SUMMARY_INVALID_STATE, "The downloaded update is empty."),
+    "low_battery":         (2030, SUMMARY_OUT_OF_RESOURCE, "Battery too low to update. Plug in the charger."),
+    "no_space":            (2040, SUMMARY_OUT_OF_RESOURCE, "Not enough free space for the update."),
+    "too_big":             (2041, SUMMARY_OUT_OF_RESOURCE, "The update does not fit this system."),
+    "no_boot_for_device":  (2050, SUMMARY_NOT_FOUND, "This update is not for this device."),
+    "too_old":             (2051, SUMMARY_INVALID_STATE, "This system is too old to update directly."),
+    "slot_unavailable":    (2060, SUMMARY_INVALID_STATE, "The other system slot is not available."),
+    "bootctl_failed":      (2061, SUMMARY_INTERNAL, "The bootloader refused the update."),
+    "busy":                (2062, SUMMARY_INVALID_STATE, "Another update step is running."),
+    "nothing_staged":      (2063, SUMMARY_INVALID_STATE, "Nothing downloaded to install."),
+    "cancelled":           (2070, SUMMARY_CANCELED, "The update was cancelled."),
+    "ota_unavailable":     (2090, SUMMARY_NOT_FOUND, "Updates are not set up on this system."),
+    "bad_config":          (2091, SUMMARY_INTERNAL, "The update settings are damaged."),
+    "bad_keyfile":         (2092, SUMMARY_INTERNAL, "The update keys are damaged."),
+    "internal":            (2099, SUMMARY_INTERNAL, "The update failed."),
+}
+ALIASES = {"nothing_to_apply": "internal", "no_previous": "internal", "bad_value": "internal"}
+
+
+def result_code(description, summary, module=NIM_MODULE, level=LEVEL_PERMANENT):
+    """The 3DS 32-bit result: description bits 0..9, module 10..17, summary 21..26, level 27..31."""
+    return (description & 0x3FF) | (module & 0xFF) << 10 | (summary & 0x3F) << 21 | (level & 0x1F) << 27
+
+
+def error_info(ota_code, detail=""):
+    key = ALIASES.get(ota_code, ota_code)
+    desc, summ, text = ERRORS.get(key) or ERRORS["internal"]
+    return {"ota": ota_code, "code": "%03d-%04d" % (NIM_MODULE, desc), "result": result_code(desc, summ), "text": text}
+
+
+class UpdateBridge:
+    """ota: ota.api.OtaApi. battery(): {percent, charging}. free_bytes(): free space on the data partition. reboot(): system reboot.
+    All of these are injected so the unit tests drive every error without a device."""
+
+    def __init__(self, ota, battery=None, free_bytes=None, reboot=None, min_battery=30, min_free=32 << 20, clock=time.time):
+        self.ota, self.battery, self.free_bytes, self.do_reboot = ota, battery, free_bytes, reboot
+        self.min_battery, self.min_free, self.clock = min_battery, min_free, clock
+        self.lock = threading.RLock()
+        self.worker = None      # the thread running check -> precheck -> ota.apply
+        self.owner = None       # who started the update glue is tracking: "nim" | "app"
+        self.result = None      # "up_to_date" | "available" after a check with nothing running
+        self.error = None
+        self.applying = False   # ota.apply was started by us and its outcome is not yet reported
+        self.sys_total = 0
+        self.seq = 0            # bumps on every new run (a client can tell a fresh result from a stale one)
+
+    # ---- the engine, through its own API ----------------------------------------------------------------------
+    def _ota(self, cmd, **args):
+        return self.ota.handle(cmd, args)
+
+    def _engine_status(self):
+        s = self._ota("ota.status")
+        return s
+
+    def _running(self, s=None):
+        s = s or self._engine_status()
+        return (self.worker is not None and self.worker.is_alive()) or bool(s.get("busy"))
+
+    # ---- commands ----------------------------------------------------------------------------------------------
+    def status(self):
+        with self.lock:
+            s = self._engine_status()
+            out = {"seq": self.seq, "owner": self.owner, "version": s["version"], "build": s["build"], "channel": s["channel"],
+                   "update": None, "progress": None, "error": None, "reboot_required": s["state"] == "reboot_required"}
+            upd = s.get("update") or {}
+            if upd.get("available"):
+                out["update"] = {k: upd.get(k) for k in ("version", "build", "notes", "released", "download_bytes")}
+            prog = s.get("progress")
+            if prog:
+                if prog["piece"] == "system":
+                    self.sys_total = prog["total"]
+                done = prog["done"] + (self.sys_total if prog["piece"] == "boot" else 0)
+                total = max(upd.get("download_bytes") or 0, done, prog["total"])
+                out["progress"] = {"done": done, "total": total, "pct": int(100 * done / total) if total else 0}
+            if s["state"] == "reboot_required":
+                phase = "reboot_required"
+            elif self._running(s):
+                phase = "downloading" if s.get("busy") else "checking"  # the engine thread only runs apply/prepare; check runs on ours
+                if phase == "downloading" and out["progress"] is None:
+                    out["progress"] = {"done": 0, "total": upd.get("download_bytes") or 0, "pct": 0}
+            elif self.error:
+                phase, out["error"] = "error", self.error
+            elif self.applying and s["last_error"]:  # the engine thread failed after we handed it the job
+                self.applying, self.error = False, error_info(s["last_error"])
+                phase, out["error"] = "error", self.error
+            elif self.applying and s["state"] in ("ready", "unconfirmed"):
+                phase = "reboot_required" if s["state"] == "ready" else "idle"
+            elif self.result == "up_to_date":
+                phase = "up_to_date"
+            elif self.result == "available" or s["state"] == "available":
+                phase = "available"
+            else:
+                phase = "idle"
+            if phase == "reboot_required":
+                self.applying = False
+            out["phase"] = phase
+            return out
+
+    def check(self, owner="app"):
+        """Check only (no download). Blocking; used by 'IsSystemUpdateAvailable' and the app's 'Check now'."""
+        with self.lock:
+            if self._running():
+                return {"started": False, "running": True, "owner": self.owner, "status": self.status()}
+            self._reset(owner)
+        try:
+            return {"started": True, "result": self._do_check(), "status": self.status()}
+        except OtaError as e:
+            with self.lock:
+                self.error = error_info(e.code)
+            return {"started": True, "result": "error", "status": self.status()}
+
+    def start(self, owner="app"):
+        with self.lock:
+            s = self._engine_status()
+            if self._running(s) or s["state"] in ("reboot_required",):
+                return {"started": False, "running": True, "owner": self.owner, "status": self.status()}
+            self._reset(owner)
+            self.worker = threading.Thread(target=self._run, daemon=True)
+            self.worker.start()
+        return {"started": True, "owner": owner, "seq": self.seq}
+
+    def cancel(self):
+        self._ota("ota.cancel")
+        return {}
+
+    def dismiss(self):
+        """Forget a finished result/error (the menu that showed it is done with it)."""
+        with self.lock:
+            if not self._running():
+                self.error, self.result, self.owner = None, None, None
+        return {}
+
+    def reboot(self):
+        with self.lock:
+            if self._engine_status()["state"] != "reboot_required":
+                raise OtaError("nothing_staged", "no update waiting for a reboot")
+        if self.do_reboot:
+            self.do_reboot()
+        return {}
+
+    # ---- internals ---------------------------------------------------------------------------------------------
+    def _reset(self, owner):
+        self.seq += 1
+        self.owner, self.error, self.result, self.applying, self.sys_total = owner, None, None, False, 0
+
+    def _do_check(self):
+        info = self._ota("ota.check")
+        if info.get("blocked") == "too_old":
+            raise OtaError("too_old")
+        self.result = "available" if info.get("available") else "up_to_date"
+        return self.result
+
+    def _precheck(self):
+        b = self.battery() if self.battery else None
+        if b and b.get("present", True) and not b.get("charging") and b.get("percent", 100) < self.min_battery:
+            raise OtaError("low_battery", "%d%% < %d%%" % (b["percent"], self.min_battery))
+        if self.free_bytes is not None and self.free_bytes() < self.min_free:
+            raise OtaError("no_space", "free space below %d bytes" % self.min_free)
+
+    def _run(self):
+        try:
+            if self._do_check() == "up_to_date":
+                return
+            self._precheck()
+            with self.lock:
+                self.applying = True
+                try:
+                    self._ota("ota.apply")
+                except OtaError:
+                    self.applying = False
+                    raise
+            # ota.apply runs on the engine's thread from here; status() reports it until it ends
+            while self._engine_status().get("busy"):
+                time.sleep(0.2)
+        except OtaError as e:
+            with self.lock:
+                self.error, self.applying = error_info(e.code), False
+        except OSError as e:
+            with self.lock:
+                self.error, self.applying = error_info("no_space" if getattr(e, "errno", 0) == 28 else "internal"), False
+        except Exception:  # never leave the menu spinning on a glue bug
+            with self.lock:
+                self.error, self.applying = error_info("internal"), False
+
+    def handle(self, cmd, req):
+        if cmd == "update.status":
+            return self.status()
+        if cmd == "update.check":
+            return self.check(req.get("source", "app"))
+        if cmd == "update.start":
+            return self.start(req.get("source", "app"))
+        if cmd == "update.cancel":
+            return self.cancel()
+        if cmd == "update.dismiss":
+            return self.dismiss()
+        if cmd == "update.reboot":
+            return self.reboot()
+        raise ValueError("unknown_cmd")
+
+
+def build(ota, battery, power, state_dir="/var/lib/eternalos"):
+    """UpdateBridge for sysbridge, or None when this build has no OTA."""
+    if ota is None:
+        return None
+
+    def free():
+        st = os.statvfs(state_dir if os.path.isdir(state_dir) else "/")
+        return st.f_bavail * st.f_frsize
+    return UpdateBridge(ota, battery=battery.status, free_bytes=free, reboot=lambda: power.act("reboot"))
+
+
+def dispatch(api, cmd, req):
+    if api is None:
+        raise WifiError("ota_unavailable")
+    try:
+        return api.handle(cmd, req)
+    except OtaError as e:
+        raise WifiError(e.code)

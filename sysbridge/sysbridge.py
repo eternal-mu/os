@@ -28,6 +28,7 @@ import report  # noqa: E402
 import overlay  # noqa: E402
 import firstboot as firstboot_mod  # noqa: E402
 from schema import MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
+import update_bridge  # noqa: E402
 
 API = 1  # socket protocol version; bump only on breaking changes. Additive commands/fields do not bump it.
 
@@ -67,6 +68,7 @@ class Bridge:
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self.adb = adb or Adb(self.store, self.profile)  # no state_dir: in-memory, no configfs or systemd (docs/dev.md, adb)
         self.sleeper = sleeper  # sleep.Sleeper or None: without it power.sleep is a plain suspend (docs/sleep.md)
+        self.update = update_bridge.build(ota, self.battery, self.power)  # update.* glue (docs/system-update.md)
         self._apply_all()
         if scan_every:
             threading.Thread(target=self._scan_loop, args=(scan_every,), daemon=True).start()
@@ -236,6 +238,8 @@ class Bridge:
                 return ota_hook.dispatch(self.ota, cmd, req)
             if cmd.startswith("firstboot."):
                 return self._firstboot(cmd, req)
+            if cmd.startswith("update."):
+                return update_bridge.dispatch(self.update, cmd, req)
             if cmd == "settings.all":
                 return {"values": dict(self.store.values)}
             if cmd == "settings.get":
