@@ -1,8 +1,8 @@
 # Fold on HOME
 
 `settings-app/3ds/build.sh` stages `assets/banner/fold.bnr` for makerom. The
-four-second animation is a skeletal CGFX exported from the same two panels
-and hinge as boot. It starts open so the selected tile reads immediately.
+four-second animation is a skeletal CGFX exported from the same two panels as
+boot. It starts open so the selected tile reads immediately.
 A short silent PCM track satisfies bannertool's required audio argument.
 
 Regenerate with Blender 5.2.2, Python 3.12 with gltflib and Pillow,

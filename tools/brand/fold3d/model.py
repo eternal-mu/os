@@ -1,34 +1,51 @@
-"""Blender 5.2, run with -- OUTDIR [render]. Generate the rig, HOME loop and boot poses."""
+"""Blender 5.2, run with -- OUTDIR [render|mask]. Build the Fold from fold.svg, the HOME
+loop and the boot poses. The open pose reproduces the SVG; see geometry.py."""
 import math
 from pathlib import Path
 import sys
-import xml.etree.ElementTree as ET
 
 import bpy
-from mathutils import Matrix, Vector
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import geometry  # noqa: E402
 
 args = sys.argv[sys.argv.index('--') + 1:]
 out = Path(args[0]).resolve()
 out.mkdir(parents=True, exist_ok=True)
-svg = ET.parse(Path(__file__).resolve().parents[3] / 'assets/brand/fold/fold.svg')
+fold = geometry.Fold()
+GRADIENTS = geometry.gradients()
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.fps = 60
 scene.frame_start, scene.frame_end = 1, 241
 
+# World units: an orthographic camera of scale 32 frames the 200-unit SVG exactly.
+UNIT = 32 / 200
+DEPTH = 80  # SVG units of depth per model unit along the view direction
+
+
+def world(X):
+    """Model points to world: x right, y into the screen, z up."""
+    screen = fold.project(X)
+    return np.column_stack([(screen[:, 0] - 100) * UNIT, (X @ fold.view) * DEPTH * UNIT,
+                            (100 - screen[:, 1]) * UNIT])
+
 
 def finish(name):
-    # Sample the master gradients into power-of-two HOME textures.
-    gradient = svg.find(f'.//*[@id="{name}"]')
-    stops = [(float(s.get('offset', 0)), bytes.fromhex(s.get('stop-color')[1:])) for s in gradient]
+    # Sample the master gradient (objectBoundingBox units) into a HOME-sized texture.
+    x1, y1, x2, y2, stops = GRADIENTS[name]
     pixels = []
-    for y in range(64):
-        for x in range(64):
-            t = (.78 * y + .22 * x) / 63
+    for row in range(64):
+        for col in range(64):
+            u, v = col / 63, 1 - row / 63
+            t = ((u-x1)*(x2-x1) + (v-y1)*(y2-y1)) / ((x2-x1)**2 + (y2-y1)**2)
+            t = min(max(t, stops[0][0]), stops[-1][0])
             for (a, c), (b, d) in zip(stops, stops[1:]):
                 if t <= b:
-                    pixels.extend((i + (j-i)*(t-a)/(b-a))/255 for i, j in zip(c, d))
-                    pixels.append(1)
+                    k = (t-a) / (b-a) if b > a else 0
+                    pixels.extend([(i + (j-i)*k) / 255 for i, j in zip(c, d)] + [1])
                     break
     # A byte-backed Blender image stores sRGB samples directly.
     image = bpy.data.images.new(name, 64, 64)
@@ -47,82 +64,84 @@ def finish(name):
 
 
 edge = finish('side')
+MODEL = fold.meshes()
 
 
-def panel(name, z):
-    # Local origin at the hinge. Concentric rings form the soft edge and inset face.
-    verts, faces = [], []
-    for inset, height in [(1, -1.2), (.25, -.94), (0, -.5), (0, .5), (.25, .94), (1, 1.2)]:
-        for k in range(4):
-            for step in range(9):
-                angle = math.pi/2 * (k + step/8)
-                x = (9 if k in (0, 3) else -9) + (2.5-inset)*math.cos(angle)
-                y = (-3.5 if k < 2 else -13.5) + (2.5-inset)*math.sin(angle)
-                verts.append((x, y, z + height))
-    for ring in range(5):
-        for i in range(36):
-            a, b = 36*ring + i, 36*ring + (i+1)%36
-            faces.append((a,b,b+36,a+36))
-    faces.extend([tuple(reversed(range(36))), tuple(range(180,216))])
+def panel(name, face):
+    verts, faces, mats, uvs = MODEL[name]
     mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata(verts, [], faces)
+    mesh.from_pydata(world(verts).tolist(), [], faces)
     mesh.materials.append(edge)
-    mesh.materials.append(finish(name))
-    # The inner face of the lid points down when closed.
-    inner = 180 if name == 'face' else 181
+    mesh.materials.append(finish(face))
     uv = mesh.uv_layers.new()
-    for poly in mesh.polygons:
-        poly.use_smooth = poly.index < 180
-        poly.material_index = int(poly.index == inner or
-                                  (poly.index < 36 if name == 'face' else 144 <= poly.index < 180))
-        for j in poly.loop_indices:
-            x, y, _ = verts[mesh.loops[j].vertex_index]
-            v = (-y-1)/15
-            uv.data[j].uv = ((x+12)/24, 1-v if name == 'face' else v)
+    for poly, mat, corners in zip(mesh.polygons, mats, uvs):
+        poly.material_index = mat
+        poly.use_smooth = len(poly.vertices) == 4      # soft sides, flat caps
+        for j, (u, v) in zip(poly.loop_indices, corners):
+            uv.data[j].uv = (u, 1 - v)
     obj = bpy.data.objects.new(name, mesh)
     scene.collection.objects.link(obj)
     return obj
 
 
-lid, deck = panel('face', 1.65), panel('deck', -1.65)
-bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=.88, depth=12, rotation=(0, math.pi/2, 0))
-hinge = bpy.context.object
-hinge.name = 'Hinge'
-bpy.ops.object.transform_apply(rotation=True)
-hinge.data.materials.append(edge)
+deck, lid = panel('deck', 'deck'), panel('lid', 'face')
+PANELS = (deck, lid)
+REST = {obj: world(MODEL[obj.name][0]) for obj in PANELS}
 
 
-def pose(opening, yaw=0):
-    def rot(angle, axis):
-        return Matrix.Rotation(math.radians(angle), 3, axis)
-    view = rot(-11, 'Y') @ rot(19, 'X') @ rot(-14+yaw, 'Z')
-    for obj in (deck, lid, hinge):
-        obj.location = (0, 0, -2.5*opening)
-        obj.rotation_mode = 'QUATERNION'
-        transform = view @ rot(-12-122*opening, 'X') if obj == lid else view
-        obj.rotation_quaternion = transform.to_quaternion()
+def posed(opening, yaw):
+    """World vertices per panel. opening 1 and yaw 0 is the drawing."""
+    T, t = geometry.turn(yaw, fold.center())
+    R, s = fold.lid_pose(opening)
+    deck_v, lid_v = MODEL['deck'][0], MODEL['lid'][0]
+    return {deck: world(deck_v @ T.T + t), lid: world((lid_v @ R.T + s) @ T.T + t)}
 
 
-# Leave space for HOME's status and title strips. Bake scale into vertices
-# so CGFX only has rigid translation and rotation channels.
-HOME_SCALE = .56
-for obj in (lid, deck, hinge):
+def set_pose(opening, yaw):
+    for obj, verts in posed(opening, yaw).items():
+        obj.data.vertices.foreach_set('co', verts.ravel())
+        obj.data.update()
+
+
+def rigid(a, b):
+    """Least-squares rotation and translation taking points a to b (Kabsch)."""
+    ca, cb = a.mean(0), b.mean(0)
+    u, _, vt = np.linalg.svd((a - ca).T @ (b - cb))
+    d = np.sign(np.linalg.det(vt.T @ u.T))
+    R = vt.T @ np.diag([1, 1, d]) @ u.T
+    return R, cb - R @ ca
+
+
+def opening_curve(t):
+    return 1 - (1-t)**3, 22*(1-t)**2
+
+
+# HOME: CGFX carries only rigid channels, so each panel's oblique pose is fitted with
+# a rotation and translation about the drawn (rest) mesh. Scale is baked into vertices.
+HOME_SCALE, HOME_LIFT = .56, .55
+for obj in PANELS:
     original = obj.data
     obj.data = original.copy()
     obj.data.transform(Matrix.Scale(HOME_SCALE, 4))
     obj["studio_mesh"] = original.name
+    obj.rotation_mode = 'QUATERNION'
+worst = 0
 for frame in range(1, 242, 3):
     phase = math.tau * (frame-1)/240
-    pose(.58 + .42*math.cos(phase), 16*math.sin(phase))
-    for obj in (deck, lid, hinge):
-        obj.location.z = obj.location.z * HOME_SCALE + .55
+    for obj, verts in posed(.58 + .42*math.cos(phase), 16*math.sin(phase)).items():
+        R, t = rigid(REST[obj], verts)
+        worst = max(worst, np.abs(REST[obj] @ R.T + t - verts).max() / UNIT)
+        obj.rotation_quaternion = Matrix(R.tolist()).to_quaternion()
+        obj.location = Vector(t * HOME_SCALE) + Vector((0, 0, HOME_LIFT))
         # Project into HOME's 40 x 24 perspective frustum. Retain 3 units
         # above and below the animated geometry for the status strips.
         for v in obj.data.vertices:
             x, y, z = obj.rotation_quaternion @ v.co + obj.location
-            assert abs((z - 1) * 44.786 / (44.786 + y)) < 9
+            assert abs((z - 1) * 44.786 / (44.786 + y)) < 9, (frame, z)
+            assert abs(x * 44.786 / (44.786 + y)) < 19, (frame, x)
         for prop in ('rotation_quaternion', 'location'):
             obj.keyframe_insert(data_path=prop, frame=frame)
+print(f'HOME rigid fit: worst vertex {worst:.2f} SVG units')
 # HOME's frontal specular light clips the violet at studio roughness.
 for mat in bpy.data.materials:
     mat.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = .94
@@ -140,7 +159,6 @@ scene.cycles.use_denoising = True
 scene.cycles.sample_clamp_indirect = 3
 scene.render.use_persistent_data = True
 scene.render.film_transparent = True
-scene.render.resolution_x = scene.render.resolution_y = 320
 scene.view_settings.view_transform = 'Khronos PBR Neutral'
 scene.world = bpy.data.worlds.new('Studio')
 scene.world.use_nodes = True
@@ -177,16 +195,35 @@ scene.camera.data.lens = scene.camera.data.sensor_width * 44.786 / 40
 scene.render.resolution_x, scene.render.resolution_y = 400, 240
 scene.frame_set(1)
 bpy.ops.wm.save_as_mainfile(filepath=str(out/'fold.blend'))
-if 'render' in args:
+if 'home' in args:
+    # HOME preview stills at the loop's open, mid and most-closed frames.
+    for frame in (1, 61, 121):
+        scene.frame_set(frame)
+        scene.render.filepath = str(out/f'home{frame:03}.png')
+        bpy.ops.render.render(write_still=True)
+if 'render' in args or 'mask' in args:
     scene.camera.location = (0, -60, 0)
     scene.camera.data.type = 'ORTHO'
     scene.camera.data.ortho_scale = 32
-    scene.render.resolution_x = scene.render.resolution_y = 320
-    for obj in (lid, deck, hinge):
+    scene.camera.data.clip_end = 200
+    for obj in PANELS:
         obj.data = bpy.data.meshes[obj["studio_mesh"]]
         obj.animation_data_clear()
+        obj.location, obj.rotation_quaternion = (0, 0, 0), Quaternion()
+if 'mask' in args:
+    # Flat, unlit silhouette of the drawn pose for the overlay check.
+    scene.render.engine = 'BLENDER_WORKBENCH'
+    scene.display.shading.light = 'FLAT'
+    scene.display.shading.color_type = 'SINGLE'
+    scene.display.shading.single_color = (1, 1, 1)
+    scene.view_settings.view_transform = 'Standard'
+    scene.render.resolution_x = scene.render.resolution_y = 512
+    set_pose(1, 0)
+    scene.render.filepath = str(out/'mask.png')
+    bpy.ops.render.render(write_still=True)
+elif 'render' in args:
+    scene.render.resolution_x = scene.render.resolution_y = 320
     for i in range(24):
-        t = i/23
-        pose(1-(1-t)**3, 22*(1-t)**2)
+        set_pose(*opening_curve(i/23))
         scene.render.filepath = str(out/f'pose{i:02}.png')
         bpy.ops.render.render(write_still=True)
