@@ -47,11 +47,12 @@ def keycode(k):
 
 def parse_profile(doc, pid):
     """Validate a parsed TOML document into {id, name, verified, inputs:[{names, grab}], keys:{code: action}, home:{hold, hold_ms, with:{code: action}}|None, timing}."""
-    p = {"id": pid, "name": doc.get("name", pid), "verified": bool(doc.get("verified", False)),
+    p = {"id": pid, "name": doc.get("name", pid), "verified": doc.get("verified", False),
          "inherit": doc.get("inherit"), "inputs": [], "keys": {}, "home": None, "timing": dict(DEFAULT_TIMING)}
     p["timing"].update(doc.get("timing", {}))
     for inp in doc.get("input", []):
-        p["inputs"].append({"names": [n.lower() for n in inp["names"]], "grab": bool(inp.get("grab", False))})
+        p["inputs"].append({"names": [n.lower() for n in inp["names"]], "grab": bool(inp.get("grab", False)),
+                            "exclude": [n.lower() for n in inp.get("exclude", [])]})
     for action, keys in doc.get("keys", {}).items():
         if action not in ACTIONS:
             raise ValueError("%s: unknown action %r" % (pid, action))
@@ -97,6 +98,12 @@ def load_profiles(root):
     return out
 
 
+def input_matches(inp, name):
+    """Does evdev device `name` belong to profile input `inp` (a name substring, unless it is in `exclude`)?"""
+    name = name.lower()
+    return any(n in name for n in inp["names"]) and not any(x in name for x in inp["exclude"])
+
+
 def choose(profiles, present, device_id=None, log=print):
     """Pick the profile: an explicit id, else the first whose input names match an evdev device that is present, else the VM
     profile (with a log line). `present` = lowercase evdev device names."""
@@ -107,10 +114,10 @@ def choose(profiles, present, device_id=None, log=print):
     for pid, p in sorted(profiles.items()):
         if pid == FALLBACK or pid == "qemu-arm64":
             continue
-        if any(n in name for i in p["inputs"] for n in i["names"] for name in present):
+        if any(input_matches(i, name) for i in p["inputs"] for name in present):
             return p
     q = profiles[FALLBACK]
-    if any(n in name for i in q["inputs"] for n in i["names"] for name in present):
+    if any(input_matches(i, name) for i in q["inputs"] for name in present):
         return q
     log("buttons: unknown device (inputs %s): falling back to the %r profile" % (sorted(present), FALLBACK))
     return profiles[FALLBACK]
@@ -321,7 +328,7 @@ def main():
             pass
     present = {n.lower() for n in scan_inputs().values()}
     prof = choose(profiles, present, did, log)
-    log("buttons: profile %s (%s)%s" % (prof["id"], prof["name"], "" if prof["verified"] else " [unverified]"))
+    log("buttons: profile %s (%s)%s" % (prof["id"], prof["name"], "" if prof["verified"] is True else " [%s]" % (prof["verified"] or "unverified")))
     mapper = Mapper(prof)
     kb = Uinput("eternalos-system", [KEY_B, KEY_V])
     actions = Actions(lambda r: bridge_call(a.socket, r), kb.tap, prof["timing"]["volume_step"], log)
@@ -335,7 +342,7 @@ def main():
                 if path in open_devs or name == "eternalos-system" or name.startswith("eternalos-clone"):
                     continue
                 for inp in prof["inputs"]:
-                    if any(n in name.lower() for n in inp["names"]):
+                    if input_matches(inp, name):
                         try:
                             fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
                             clone = None

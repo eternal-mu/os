@@ -27,7 +27,8 @@ class ProfileTest(unittest.TestCase):
     def test_verified_flags(self):
         ps = B.load_profiles(DEVICES)
         self.assertTrue(ps["qemu"]["verified"])
-        for pid in ("rgds", "duo", "thor", "dds"):
+        self.assertEqual(ps["rgds"]["verified"], "names")  # names read from the device, keys not pressed
+        for pid in ("duo", "thor", "dds"):
             self.assertFalse(ps[pid]["verified"], pid)
 
     def test_inherit(self):
@@ -73,6 +74,19 @@ class ProfileTest(unittest.TestCase):
         for pid, p in B.load_profiles(DEVICES).items():
             for c in (C["BTN_START"], C["BTN_SELECT"], C["BTN_SOUTH"], C["BTN_EAST"], C["BTN_NORTH"], C["BTN_WEST"]):
                 self.assertNotIn(c, p["keys"], pid)
+
+    def test_rgds_inputs_match_only_the_real_nodes(self):
+        """Names from the device (cat /proc/bus/input/devices, 2026-12): the DualSense pad is grabbed, its touchpad/motion/headset nodes
+        and the physical gpio-keys-control/adc-keys-home (owned by InputPlumber) must not be."""
+        inputs = B.load_profiles(DEVICES)["rgds"]["inputs"]
+        hit = lambda n: [i["grab"] for i in inputs if B.input_matches(i, n)]
+        ds = "Sony Interactive Entertainment DualSense Wireless Controller"
+        self.assertEqual(hit(ds), [True])
+        for n in (ds + " Motion Sensors", ds + " Touchpad", ds + " Headset Jack", "gpio-keys-control", "adc-keys-home",
+                  "InputPlumber Keyboard", "gpio-keys-hall", "Goodix Capacitive TouchScreen"):
+            self.assertEqual(hit(n), [], n)
+        self.assertEqual(hit("gpio-keys-volume"), [False])
+        self.assertEqual(hit("rk805 pwrkey"), [False])
 
     def test_choose(self):
         ps, logs = B.load_profiles(DEVICES), []

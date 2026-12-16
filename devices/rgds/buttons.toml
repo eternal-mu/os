@@ -1,16 +1,17 @@
-# Anbernic RG DS. UNVERIFIED: no one has pressed the physical keys (devices/rgds.md: "The physical buttons and InputPlumber were
-# not pressed"). Names below come from that log (the InputPlumber DualSense pad) and from the usual RK3568 gpio-keys / pwrkey nodes;
-# confirm on the device with:   adb shell getevent -lp     (or on Linux: evtest, `cat /proc/bus/input/devices`)
-# then fix names/keys here. Nothing else changes.
+# Anbernic RG DS. Names read from the device (`cat /proc/bus/input/devices`, ROCKNIX, 2026-12); keys not physically pressed
+# (verified = "names"). InputPlumber (01-rg-ds.yaml) owns gpio-keys-control (face/shoulder/dpad), adc-joystick and adc-keys-home
+# (HOME, KEY 278) and republishes them as one DualSense pad (BTN_MODE = HOME via capability map anbernic_rgds, BTN_TR = R).
+# Power and volume are not InputPlumber sources, so they are read directly: rk805 pwrkey (KEY_POWER), gpio-keys-volume (114/115).
 name = "Anbernic RG DS"
-verified = false
+verified = "names"
 
-[[input]]                       # the pad (InputPlumber DualSense). grab: HOME's BTN_MODE must not reach the game.
-names = ["DualSense", "Sony Interactive Entertainment"]
+[[input]]                       # the pad. grab: HOME's BTN_MODE and the R that goes with it must not reach the game.
+names = ["DualSense Wireless Controller"]
+exclude = ["motion", "touchpad", "headset"]
 grab = true
 
-[[input]]                       # side keys: volume (gpio-keys), power (PMIC pwrkey)
-names = ["gpio-keys", "rk805 pwrkey", "pwrkey", "adc-keys"]
+[[input]]                       # power (PMIC pwrkey), volume (gpio-keys-volume)
+names = ["rk805 pwrkey", "gpio-keys-volume"]
 grab = false
 
 [keys]
