@@ -54,8 +54,12 @@ overwrite the user's copy: settings migration belongs to sysbridge); `/etc` is a
 survive a reboot; machine-id is regenerated each boot, persist it later if a service needs it).
 Also in the image (2026-12-16): sysbridge, OTA engine and USB bridge under `/opt/eternalos`, the first-boot client (`firstboot/build.sh`), `modes/` under
 `/opt/eternalos` (`eternalos-mode` and the sleep hook linked), melonDS (`melonds/build.sh`) at `/opt/melonds/melonDS` with its runtime packages, the adb
-daemon (`ewdbd`), and `python3`, NetworkManager, Wi-Fi tools. The settings app CIA is **not** in it: `tools/release check` forbids `*.cia` and installed-title
-paths, so it is installed from data (`image/build-data.sh` for the test disk). Inputs by env (`tools/build-vm.sh`): `AZAHAR_OUT`, `MELONDS_OUT`, `EWDB_OUT`, `FIRSTBOOT_BIN`, `APP_CIA`.
+daemon (`ewdbd`), and `python3`, NetworkManager, Wi-Fi tools. Our own settings-app CIA **is** in it, under provenance rules (next section). Inputs by env (`tools/build-vm.sh`): `AZAHAR_OUT`, `MELONDS_OUT`, `EWDB_OUT`, `FIRSTBOOT_BIN`, `APP_CIA` (its `.manifest.json` beside it), `APPLETS_OUT`.
+The boot splash (`stage/splash`) is built by `image/build-system.sh` on the builder (gcc, libdrm-dev, libwlroots-0.18-dev, python3-pil, installed by `tools/build-vm.sh`): `/usr/local/bin/eternalos-splash`,
+`/usr/local/lib/eternalos-splash.so` (the LD_PRELOAD hand-over library `eternalos-session` sets), `/etc/eternalos/splash.conf` and `/usr/share/eternalos/splash-{top,bottom}.bin` for the
+qemu two-head map (`devices/qemu.screens.toml`, override with `SPLASH_DEVICE`). The screen map itself (`screens.json`, `sway.conf`) is **not** in the image; a device layer that
+has another output layout puts its own `/etc/eternalos/splash.conf` over the default. `eternalos-splash.service` is enabled; `firstframe` then prints its `FF <uptime> <n>` marker, which `tools/boottime.py` and
+`tools/run-arm64.sh` read. The RG DS devpack (`devices/rgds/boot/build.sh`) still masks the splash unit: nobody has driven the splash on that panel's DRM, which stays a device test.
 The test disk (`image/assemble-disk.sh`) has the same 7 partitions as the card (`games` last, exFAT `ETERNALOS`, 128 MiB); `tests/storage-grow.sh` proves the first-boot grow in the VM.
 DS/DSi modes: `modes/` goes to `/opt/eternalos/modes` and, when `MELONDS_DIR` (melonDS binary + `runtime-packages.txt`, from `melonds/build.sh`) is set, the pinned melonDS to
 `/opt/melonds/melonDS` with its runtime packages. The session starts through `eternalos-boot` (`eternalos-mode --boot`); user files live on the card under
@@ -98,6 +102,24 @@ its kernel exactly (libmali's out-of-tree `mali_kbase.ko` makes that matter in p
   live on the shared `esp`, which the OTA never overwrites. The ESP itself (boot loader) is updated only by the installer or a
   separate, rare "boot loader" update.
 - Slot B is empty on the test disk (`SLOT_B=copy image/assemble-disk.sh` fills it with a copy to test a flip; flip not run).
+
+## Applets: our own titles on the card
+`tools/release check` refuses every `*.cia` and every `sdmc`/`nand` installed-title path, because that is what Nintendo titles look like. Our own titles pass by **provenance**, never by a name list:
+- `settings-app/3ds/build.sh` writes `eternalos-settings.manifest.json` next to the CIA (`tools/applet-manifest`): title id (from the CIA's ticket), sha256, source commit (`-dirty` when the tree was), and the sha256 of every file
+  the installer will write (`title/<hi>/<lo>/content/*`, `dbs/ticket.db/*.tik`).
+- The title-id range is defined once, with a comment, in `settings-app/titles.conf` (unique ids `0D5B0`..`0D5BF`, high word `00040000`; the settings app is `0D5B1`, a unit test ties `app.rsf` to it).
+  `build_manifest` refuses a CIA outside it, and the check re-applies the range, so a hand-edited manifest cannot widen it.
+- `check_artifact(..., manifest=)` / `tools/release check --manifest M` (and `release build --manifest M`) accept a `.cia`, a CIA found by its header under any name, or an installed-title file only when its sha256
+  is in the manifest of the same build, the file name is the manifest's, and the title id is in range. Everything else stays FORBIDDEN, including the other patterns beside our CIA (`*.3ds`, keys, `sysdata`).
+  Tests: `tests/unit/test_applets.py` (Nintendo-range id, hash not in the manifest, renamed CIA, our CIA, installed files, the installer).
+
+**Where it is installed: first boot from the system image, not pre-installed into the card's data partition.** The CIA and manifest ride in the system image at `/usr/share/eternalos/applets/3ds/`;
+`eternalos-applets.service` (oneshot, as `kiosk`, before `kiosk.service`) runs `tools/install_applets.py`, which re-verifies sha256, title id and range, installs into
+`/home/kiosk/.local/share/azahar-emu` (the data partition, `/data/home`) and records the installed sha256 in `eternalos-applets.json` there. Why this and not a card-build-time install:
+(1) the app is then exactly the build the running system image carries, so an OTA that ships a new settings app updates it on its next boot (the data partition is the user's and an OTA never touches it, so a pre-installed copy would stay old forever);
+(2) the install lives in `data`, which survives a system-slot swap, and the stamp makes later boots a no-op until the image ships a different build; a rollback to the old slot reinstalls the old build;
+(3) the card build needs no mount or root for the data partition and the card image holds no installed-title tree at all, so the check on the system image and on the card has nothing to exempt but one CIA.
+A refused title (hash, id or range wrong) is logged and skipped; HOME still starts. The DS/DSi applets are `.nds` files read from `/usr/share/eternalos/applets` by melonDS mode, not titles, so they need no install and no manifest.
 
 ## Sizes (arm64, this build)
 | Piece | Size |
