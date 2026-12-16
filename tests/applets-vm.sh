@@ -19,9 +19,9 @@ check "eternalos-applets.service installed the settings app on first boot" 'gx "
 check "install stamp records the build the image ships" '[ "$(gx "python3 -c \"import json; print(list(json.load(open(\\\"/home/kiosk/.local/share/azahar-emu/eternalos-applets.json\\\")).values())[0] == json.load(open(\\\"/usr/share/eternalos/applets/3ds/manifest.json\\\"))[\\\"titles\\\"][0][\\\"sha256\\\"])\"" | tail -1 | tr -d "\r")" = True ]'
 gx -t 60 'python3 -c "import sys,json; sys.path.insert(0,\"/opt/eternalos/sysbridge\"); import firstboot as f; json.dump({\"schema\": f.STATE_SCHEMA, \"done\": True, \"language_pending\": None}, open(f.DEFAULT_STATE, \"w\"))" && systemctl restart kiosk && echo marked' | tail -1
 # HOME starts and writes Launcher.dat; eternalos-home-layout.service then primes the layout and restarts HOME once (stamp "home_layout" in eternalos-applets.json)
-STAMPED=
-for _ in $(seq 100); do STAMPED=$(gx 'grep -o "\"home_layout\": *{[^}]*}" /home/kiosk/.local/share/azahar-emu/eternalos-applets.json' | tr -d '\r\n '); [ -n "$STAMPED" ] && break; sleep 5; done; echo "layout stamp: $STAMPED"
-check "eternalos-home-layout.service primed HOME's layout once after HOME's first start" 'echo "$STAMPED" | grep -q "primed"'
+STAMPED=0
+for _ in $(seq 100); do STAMPED=$(gx 'grep -c "\"primed\"" /home/kiosk/.local/share/azahar-emu/eternalos-applets.json' | tail -1 | tr -d '\r\n '); [ "$STAMPED" = 1 ] && break; sleep 5; done; echo "layout stamp primed: $STAMPED"
+check "eternalos-home-layout.service primed HOME's layout once after HOME's first start" '[ "$STAMPED" = 1 ]'
 for _ in $(seq 60); do [ "$(gx 'pgrep -u kiosk -x azahar | head -1' | tr -d '\r\n')" != "" ] && break; sleep 3; done; sleep 75
 shot() { python3 tools/guestshot.py $R/ser.sock $SHOTS/$1-top.png Virtual-1 && python3 tools/guestshot.py $R/ser.sock $SHOTS/$1-bot.png Virtual-2; }
 tap() { python3 tools/qmp.py $R/qmp.sock mtap gpu0 1 "$1" "$2" >/dev/null; sleep "${3:-5}"; }       # a tap on the bottom panel, fractions of it
@@ -50,11 +50,16 @@ echo "purple: first tile $TILE, other tiles (max) $OTHERS, top screen $TOPP"
 check "our icon is the first tile of HOME's first page (purple $TILE in the tile, $OTHERS in the others) and on the top screen ($TOPP)" 'python3 -c "import sys; t,o,p=map(float,sys.argv[1:]); sys.exit(0 if t>0.02 and o<0.005 and p>0.03 else 1)" $TILE $OTHERS $TOPP'
 key a 30; shot app
 check "A on the tile opens the settings app (Azahar loads title 0004000000D5B100)" 'gx "grep -c \"Program ID: 0004000000D5B100\" /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt" | tail -1 | tr -d "\r" | grep -qv "^0$"'
-check "the settings UI shows (top and bottom screens lit)" '[ "$(python3 -c "
-from PIL import Image
+lit() { python3 - "$@" <<'PY'
 import sys
-d=sys.argv[1]
-def lit(n):
-    im=Image.open(d+\"/\"+n+\".png\").convert(\"RGB\"); return sum(1 for x in range(0,im.width,8) for y in range(0,im.height,8) if sum(im.getpixel((x,y)))>90)/((im.width//8)*(im.height//8))
-print(1 if lit(\"app-top\")>0.1 and lit(\"app-bot\")>0.1 else 0)" $SHOTS)" = 1 ]'
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB")
+print(round(sum(1 for x in range(0, im.width, 8) for y in range(0, im.height, 8) if sum(im.getpixel((x, y))) > 90) / ((im.width // 8) * (im.height // 8)), 2))
+PY
+}
+LT=$(lit $SHOTS/app-top.png); LB=$(lit $SHOTS/app-bot.png); echo "lit fraction app-top $LT app-bot $LB"
+check "the settings UI shows (both screens lit: $LT / $LB)" 'python3 -c "import sys; sys.exit(0 if float(sys.argv[1])>0.1 and float(sys.argv[2])>0.1 else 1)" $LT $LB'
+# the HOME "menu" exception (Azahar's error dialog after HOME dies): any fatal/ErrDisp/abort line in Azahar's log (the Critical graphics-API/audio lines are benign VM noise) is shown and fails the run
+EXC=$(gx "grep -iE 'fatal|errdisp|unhandled|undefined instruction|data abort|prefetch abort|ERR:f' /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt /home/kiosk/.local/share/azahar-emu/log/azahar_log.old.txt 2>/dev/null | cut -c1-240 | head -6" | tr -d '\r'); [ -z "$EXC" ] || echo "$EXC"
+check "no fatal/abort lines in Azahar's log (HOME menu exception)" '[ -z "$EXC" ]'
 [ $FAILED = 0 ] && echo "applets-vm: ALL PASS" || echo "applets-vm: FAILURES"
