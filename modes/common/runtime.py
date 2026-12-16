@@ -19,6 +19,15 @@ def write_run_mode(mode):
     os.chmod(tmp, 0o644); os.replace(tmp, f"{RUN}/mode")
 
 
+def write_run_origin(origin):
+    """The home a game was launched from (mode.switch {mode, origin}); only recorded here, the return logic is the homes work."""
+    try:
+        os.makedirs(RUN, exist_ok=True); tmp = f"{RUN}/origin.tmp"
+        with open(tmp, "w") as f: f.write(origin + "\n")
+        os.chmod(tmp, 0o644); os.replace(tmp, f"{RUN}/origin")
+    except OSError: pass
+
+
 def sway_env():
     u = uid(); d = f"/run/user/{u}"
     socks = sorted(glob.glob(f"{d}/sway-ipc.*.sock"), key=os.path.getmtime)
