@@ -15,6 +15,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backends import FakeWifi, NMWifi, WifiError  # noqa: E402
 from supervisor import Supervisor  # noqa: E402
+from audio import Audio  # noqa: E402
 from hw import PowerCtl, Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
@@ -29,7 +30,7 @@ class Bridge:
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
-                 report=None, release=None, supervisor=None):
+                 report=None, release=None, supervisor=None, audio=None):
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
@@ -38,6 +39,7 @@ class Bridge:
         self.supervisor = supervisor or Supervisor()
         self.clock, self.store, self.profile = clock or Clock(), store or Store(), profile or {"profile": 1, "name": "none"}
         self.ota = ota  # ota.OtaApi or None (docs/ota.md)
+        self.audio = audio or Audio(self.store, self.mixer, self.profile)
         self._apply_all()
         if scan_every:
             threading.Thread(target=self._scan_loop, args=(scan_every,), daemon=True).start()
@@ -50,7 +52,9 @@ class Bridge:
     def _apply(self, key, v):
         if key == "display.brightness":
             self.backlight.set(v)
-        elif key in ("audio.volume", "audio.mute"):
+        elif key in ("audio.volume", "audio.mute", "audio.mic"):
+            self.audio.on_setting(key)
+        if key in ("audio.volume", "audio.mute"):
             self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
         elif key == "time.zone":
             self.clock.set_zone(v)
@@ -131,6 +135,10 @@ class Bridge:
                 self.store.set(req["key"], req["value"])
                 self._apply(req["key"], req["value"])
                 return {}
+            if cmd == "audio.status":  # jack, active output, per-output volume, mic (docs/sysbridge-api.md)
+                return self.audio.status()
+            if cmd == "audio.events":
+                return self.audio.events_since(int(req.get("since", 0)))
             if cmd == "power.status":
                 return self.battery.status()
             if cmd == "app.beat":  # frontend liveness; see supervisor.py
@@ -222,9 +230,13 @@ def main():
     report = {"dir": os.path.join(os.path.dirname(a.state), "reports"), "units": ["sysbridge", "kiosk"],
               "files": [(home + "/log/azahar_log.txt", "azahar_log.txt"), (home + "/log/azahar_log.txt.old", "azahar_log.old.txt")]}
     sup = Supervisor(timeout=a.watchdog)
+    au = prof.get("audio") or {}
+    mixer, store = Mixer(au.get("backend", "none"), card=(au.get("mixer") or {}).get("card", "0"), control=(au.get("mixer") or {}).get("control", "Master")), Store(a.state)
+    audio = Audio(store, mixer, prof)
+    threading.Thread(target=audio.loop, daemon=True).start()
     threading.Thread(target=sup.loop, daemon=True).start()
     make_server(a.socket, Bridge(wifi, scan_every=6, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
-                                 mixer=Mixer((prof.get("audio") or {}).get("backend", "none")), store=Store(a.state),
+                                 mixer=mixer, store=store, audio=audio,
                                  profile=prof, report=report,
                                  release=release, supervisor=sup,
                                  ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))).serve_forever()

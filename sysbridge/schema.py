@@ -14,6 +14,9 @@ KEYS = {
     "display.brightness": (int, 1, 100, 100),
     "audio.volume": (int, 0, 100, 50),
     "audio.mute": (bool, None, None, False),
+    "audio.volume.speaker": (int, 0, 100, 50),  # per-output levels; audio.volume is the active output's
+    "audio.volume.headphones": (int, 0, 100, 30),
+    "audio.mic": (bool, None, None, True),      # microphone available to 3DS games
     "time.zone": (str, None, None, "UTC"),
     # overlay (read by the quick overlay, written by the settings app)
     "overlay.enabled": (bool, None, None, True),
@@ -30,6 +33,7 @@ META = {
     "display.brightness": {"label": "Brightness", "page": None, "quick": True},
     "audio.volume": {"label": "Volume", "page": None, "quick": True},
     "audio.mute": {"label": "Mute", "page": None, "quick": True},
+    "audio.mic": {"label": "Microphone", "page": None, "help": "Let 3DS games use the microphone."},
     "time.zone": {"label": "Time zone", "page": None},
     "overlay.enabled": {"label": "Quick overlay", "page": "overlay", "help": "On by default."},
     "overlay.hotkey": {"label": "Hotkey", "page": "overlay", "choices_from": "profile.reserved_keys",

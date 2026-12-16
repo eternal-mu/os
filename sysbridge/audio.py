@@ -1,0 +1,155 @@
+"""Audio routing and microphone for sysbridge: headphone jack state, per-output volume, mic source, events.
+
+The jack is an input-subsystem switch (SW_HEADPHONE_INSERT) as ALSA jack-detect and ROCKNIX expose it. Routing runs the
+profile's mixer commands for the active output ("speaker" / "headphones"). `audio.volume` in the store is always the volume
+of the ACTIVE output; each output's own level is kept in audio.volume.<output> and swapped in on a route change.
+Profile (profiles/*.json), all optional:
+  "audio": {"backend": "wpctl|none",
+            "jack":  {"name": "<substring of the input device name>"} | {"path": "/dev/input/eventN"},
+            "route": {"speaker": [[argv...], ...], "headphones": [[argv...], ...]},   # mixer commands per output
+            "mic":   {"source": "<cubeb/pulse source name>" | "" (default source) | null (device has no mic)}}"""
+import fcntl
+import glob
+import os
+import subprocess
+import threading
+import time
+
+OUTPUTS = ("speaker", "headphones")
+SW_HEADPHONE_INSERT = 2
+
+
+def _eviocgsw(n):  # _IOR('E', 0x1b, n bytes)
+    return (2 << 30) | (n << 16) | (ord("E") << 8) | 0x1B
+
+
+class FakeJack:
+    def __init__(self, plugged=False):
+        self.plugged = plugged
+
+    def read(self):
+        return self.plugged
+
+
+class EvdevJack:
+    """Reads SW_HEADPHONE_INSERT of an input device (EVIOCGSW). Finds the device by name each poll until it exists."""
+
+    def __init__(self, name=None, path=None, sysfs="/sys/class/input", dev="/dev/input"):
+        self.name, self.path, self.sysfs, self.dev = name, path, sysfs, dev
+
+    def _find(self):
+        if self.path:
+            return self.path
+        for n in sorted(glob.glob(os.path.join(self.sysfs, "input*", "name"))):
+            try:
+                if self.name and self.name in open(n).read():
+                    ev = glob.glob(os.path.join(os.path.dirname(n), "event*"))
+                    if ev:
+                        return os.path.join(self.dev, os.path.basename(ev[0]))
+            except OSError:
+                pass
+        return None
+
+    def read(self):
+        p = self._find()
+        if not p:
+            return None
+        try:
+            fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK)
+        except OSError:
+            return None
+        try:
+            buf = bytearray(8)
+            fcntl.ioctl(fd, _eviocgsw(len(buf)), buf)
+            return bool(buf[SW_HEADPHONE_INSERT // 8] >> (SW_HEADPHONE_INSERT % 8) & 1)
+        except OSError:
+            return None
+        finally:
+            os.close(fd)
+
+
+class Audio:
+    def __init__(self, store, mixer, profile=None, jack=None, runner=None, now=None):
+        self.store, self.mixer = store, mixer
+        a = (profile or {}).get("audio") or {}
+        self.route_cmds = a.get("route") or {}
+        self.run = runner or subprocess.run
+        mic = a.get("mic")
+        self.mic_present = isinstance(mic, dict) and mic.get("source") is not None
+        self.mic_source = (mic or {}).get("source") or ""
+        j = a.get("jack") or {}
+        self.jack = jack or (EvdevJack(j.get("name"), j.get("path")) if j else FakeJack())
+        self.lock = threading.Lock()
+        self.plugged, self.output = False, "speaker"
+        self.events, self.seq = [], 0
+        self.plugged = bool(self.jack.read())
+        self.apply_route(first=True)
+
+    # --- state ---
+    def status(self):
+        with self.lock:
+            ev_seq = self.seq
+        return {"jack": self.plugged, "output": self.output,
+                "volume": {o: self.store.get("audio.volume." + o) for o in OUTPUTS},
+                "mic": {"present": self.mic_present, "enabled": bool(self.store.get("audio.mic")),
+                        "active": self.mic_present and bool(self.store.get("audio.mic")), "source": self.mic_source},
+                "seq": ev_seq}
+
+    def events_since(self, since=0):
+        with self.lock:
+            return {"seq": self.seq, "events": [e for e in self.events if e["seq"] > since]}
+
+    def _emit(self, typ, value):
+        self.seq += 1
+        self.events = (self.events + [{"seq": self.seq, "type": typ, "value": value}])[-64:]
+
+    # --- routing ---
+    def poll(self):
+        """Read the jack; on a change flip the route. Called by the poll thread (and directly by tests)."""
+        st = self.jack.read()
+        if st is None or st == self.plugged:
+            return False
+        self.plugged = st
+        self.apply_route()
+        return True
+
+    def apply_route(self, first=False):
+        new = "headphones" if self.plugged else "speaker"
+        with self.lock:
+            old = self.output
+            if not first and new == old:
+                return
+            if old != new:  # keep the level the user left the old output at
+                self.store.set("audio.volume." + old, self.store.get("audio.volume"))
+            self.output = new
+            if first:  # start-up: the stored audio.volume is the user's level; adopt it for this output
+                self.store.set("audio.volume." + new, self.store.get("audio.volume"))
+            else:
+                self.store.set("audio.volume", self.store.get("audio.volume." + new))
+            self._emit("jack", self.plugged)
+            self._emit("output", new)
+        for argv in self.route_cmds.get(new) or []:
+            self.run(list(argv), capture_output=True)
+        self.apply_volume()
+
+    def apply_volume(self):
+        self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
+
+    def on_setting(self, key):
+        """Called by sysbridge after a settings.set."""
+        if key == "audio.volume":  # the active output's level
+            self.store.set("audio.volume." + self.output, self.store.get("audio.volume"))
+        elif key == "audio.mic":
+            with self.lock:
+                self._emit("mic", self.status_mic_active())
+
+    def status_mic_active(self):
+        return self.mic_present and bool(self.store.get("audio.mic"))
+
+    def loop(self, every=0.3):
+        while True:
+            try:
+                self.poll()
+            except Exception:
+                pass
+            time.sleep(every)

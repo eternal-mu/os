@@ -66,21 +66,35 @@ class SysfsBacklight:
 
 
 class Mixer:
-    """Volume 0..100 through wpctl (PipeWire) on the default sink; backend 'none' remembers only."""
+    """Volume 0..100. Backends: 'wpctl' (PipeWire default sink), 'alsa' (amixer: card + control from the profile), 'none' (remember only).
+    A missing tool or a failing command never raises: the level is remembered and sysbridge keeps running."""
 
-    def __init__(self, backend="none", runner=None):
-        self.backend, self.run, self.mem = backend, runner or subprocess.run, 50
+    def __init__(self, backend="none", runner=None, card="0", control="Master"):
+        self.backend, self.run, self.mem, self.card, self.control = backend, runner or subprocess.run, 50, str(card), control
 
     def get(self):
-        if self.backend != "wpctl":
-            return self.mem
-        out = self.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True).stdout
-        return round(float(out.split()[1]) * 100)
+        try:
+            if self.backend == "wpctl":
+                out = self.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True).stdout
+                return round(float(out.split()[1]) * 100)
+            if self.backend == "alsa":
+                out = self.run(["amixer", "-c", self.card, "sget", self.control], capture_output=True, text=True).stdout
+                import re
+                m = re.search(r"\[(\d+)%\]", out)
+                return int(m.group(1)) if m else self.mem
+        except (OSError, ValueError, IndexError):
+            pass
+        return self.mem
 
     def set(self, percent):
         self.mem = max(0, min(100, int(percent)))
-        if self.backend == "wpctl":
-            self.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "%d%%" % self.mem])
+        try:
+            if self.backend == "wpctl":
+                self.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "%d%%" % self.mem])
+            elif self.backend == "alsa":
+                self.run(["amixer", "-q", "-c", self.card, "sset", self.control, "%d%%" % self.mem])
+        except OSError:
+            pass
 
 
 class Clock:

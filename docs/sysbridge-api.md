@@ -73,3 +73,20 @@ Device files: `/etc/eternalos/ota.json` `{base_url, pubkeys, release, state_dir?
 `{"cmd":"app.beat"}` — the emulator sends this every ~3 s from its emulation thread. sysbridge's supervisor arms on the first beat
 and restarts `kiosk.service` after `--watchdog` seconds (default 45) of silence, so a hung emulator is recovered while a crashed one
 is restarted by systemd (`Restart=always`). Beats from a client that never sent one do not arm anything.
+
+## Audio routing and microphone (`sysbridge/audio.py`)
+
+| cmd | args | result |
+|---|---|---|
+| `audio.status` | | `jack` (headphones plugged), `output` (`speaker`\|`headphones`), `volume` `{speaker,headphones}`, `mic` `{present,enabled,active,source}`, `seq` |
+| `audio.events` | `since?` (seq) | `seq`, `events`: `[{seq,type: jack\|output\|mic,value}]` (last 64; poll with the last seq) |
+
+- Jack: input switch `SW_HEADPHONE_INSERT` found by `audio.jack.name` / `.path` in the profile, polled every 0.3 s. Plugged → the profile's `audio.route.headphones`
+  mixer commands run, unplugged → `audio.route.speaker`. A jack that cannot be read keeps the last state.
+- `audio.volume` (existing) is always the active output's level. Each output keeps its own in `audio.volume.speaker` / `audio.volume.headphones`
+  (defaults 50 / 30) and the right one is swapped into `audio.volume` on a route change. `audio.mute` stays global.
+- Mic: `audio.mic` (bool, default true) in the store. `mic.present` comes from the profile (`audio.mic.source` null = no mic); `mic.source` is the capture
+  source name for the emulator ("" = system default). `active` = present and enabled. An emulator with `active=false` gives the game silence, not an error.
+  The mic is opened by the emulator only when a game starts sampling.
+- 3DS side: Azahar polls `settings.all` / `audio.status`, sets `simulate_headphones_plugged` (DSP `GetHeadphoneStatus`) from `jack`, and picks the
+  null or the real (cubeb) mic input from `mic.active` / `mic.source`.
