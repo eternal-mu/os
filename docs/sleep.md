@@ -39,7 +39,7 @@ Files: `/var/lib/eternalos/resume-pending` (JSON `{v,title_id,slot,boot_file,sta
 `power.sleep {deep_after_s?}` (override, tests and device measurements) · `sleep.status` · `sleep.deep_now` (diagnostic: save + power off without
 suspending) · emulator → sysbridge: `app.poll {session,title_id,boot_file}` → `{want?}`, `app.ack {seq,ok,title_id?,boot_file?,state?,error?,dirty?}`.
 
-## Azahar side (azahar/patches/0005-sleep-resume.patch)
+## Azahar side (azahar/patches/0006-sleep-resume.patch; the ETERNALOS_SB export key lives in azahar/overlay/src/core/hle/service/eternalos/eternalos_sb.h)
 A detached thread in `ac_net.cpp`, started from the AC module: every 500 ms `app.poll`; the emulation thread does the work through
 `System::SendSignal(Save|Load, slot)` and `System::eternalos_state_done/_fail` (counters bumped where core.cpp logs "Save/Load completed" or the
 error) say how each attempt ended.
