@@ -94,7 +94,9 @@ class RigidMotionTest(unittest.TestCase):
             self.assertLess(np.abs(first[name] - home).max(), self.TOL)
 
     def test_closed_lid_lies_face_down_on_the_deck(self):
-        closed = measure.fold.posed(0, 0)  # boot's first frame, before its turn
+        # The limit of the lid's motion. No animation shows it (they stop at LIFTED;
+        # see SilhouetteTest), but the motion that leads there stays solid and centred.
+        closed = measure.fold.posed(0, 0)
         n = geometry.SAMPLES
         c, up = measure.plane(closed['deck'][:n])
         up *= np.sign(up[2])
