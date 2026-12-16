@@ -5,7 +5,8 @@ Pieces (all injectable, so the unit tests need no hardware):
   Marker    the resume-pending file (and resume-failed, the record of a load that did not work). The state file itself belongs to the
             emulator and is never deleted here, on success or failure.
   EmuLink   sysbridge -> emulator requests. The emulator is a client: it calls `app.poll` every ~0.5 s and gets `{"want": {...}}`,
-            does the work, answers with `app.ack`.  ops: save{slot}, load{slot,title_id}.
+            does the work, answers with `app.ack`.  ops: save{slot}, load{slot,title_id}, room_host{port,nick,max,password},
+            room_join{addr,port,nick,password}, room_leave (Azahar local play).
   Rtc       the RTC wake alarm (/sys/class/rtc/rtc0/wakealarm).
   Sleeper   the policy: sleep cycle, deep-sleep decision, critical battery, boot-time resume, OTA guard."""
 import sys
@@ -89,6 +90,10 @@ class Marker:
             return None
 
 
+# what the emulator is told: sleep (save/load) and local play (room_host/room_join/room_leave: docs/local-play.md)
+WANT_KEYS = ("seq", "op", "slot", "title_id", "boot_file", "addr", "port", "nick", "max", "password")
+
+
 class EmuLink:
     """One outstanding request at a time. `request` blocks for the ack (None on timeout); `queue` leaves it for whenever the emulator
     arrives (the boot-time load) and calls on_ack(ack) from the ack handler."""
@@ -115,7 +120,7 @@ class EmuLink:
                     cb, self.pending = p["on_ack"], None
                     threading.Thread(target=cb, args=({"ok": False, "error": "no_ack"},), daemon=True).start()
                     return {}
-            return {"want": {k: v for k, v in p.items() if k in ("seq", "op", "slot", "title_id", "boot_file")}}
+            return {"want": {k: v for k, v in p.items() if k in WANT_KEYS}}
 
     def _post(self, op, on_ack=None, **kw):
         self.seq += 1
@@ -123,8 +128,11 @@ class EmuLink:
         self.result = None
         return self.seq
 
-    def request(self, op, timeout, **kw):
+    def request(self, op, timeout, if_idle=False, **kw):
+        """if_idle: give up (None) instead of replacing a request that is already waiting (a pending sleep save must never be overwritten)."""
         with self.cv:
+            if if_idle and self.pending:
+                return None
             seq = self._post(op, **kw)
             end = self.now() + timeout
             while self.result is None or self.result.get("seq") != seq:
