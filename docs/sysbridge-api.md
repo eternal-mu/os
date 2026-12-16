@@ -156,6 +156,8 @@ The "3DS apps" home (`hb`) boots upstream's `boot.3dsx`; the card copy (`<card>/
 also creates the card folder tree when the volume is mounted) · `firstboot.options` -> `{languages, zones}` · `firstboot.detect_zone` -> `{zone}`
 (one HTTP request to a public IP service; empty when offline) · `firstboot.complete {language, zone}` (`bad_value`) · `firstboot.language_take`
 -> `{language}` once, then `null` (Azahar, patch 0005) · `firstboot.install` (background; poll `firstboot.status`; `files_missing`) ·
+`firstboot.seed_start` -> `{applied, mode}` (once: saves the card's `system/setup.json` `start_home` to `session.mode`; `eternalos-mode --boot` calls it before it reads the mode) ·
+`firstboot.complete` also sets `user.language` when the wizard language is one the DS/DSi can show (ja en fr de it es) ·
 `firstboot.reset`. Errors: `firstboot_unavailable`, `bad_value`, `files_missing`.
 
 ## Audio routing and microphone (`sysbridge/audio.py`)

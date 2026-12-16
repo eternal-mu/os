@@ -69,6 +69,10 @@ a root is refused (`BAD_PATH`) and never followed out of it; symlinks and device
 | 0x1E CRASH_SEND | `{id, include_logs}` (`id` a record code `KR-XXXX-XXXX` from CRASHES, `include_logs` a bool, both required) | JSON `{state, code, message}`: the applet's Send for that record, whatever the user's `reports.auto` choice (an explicit send). `state` is `sent`, `queued` (offline, goes out when Wi-Fi is on), `refused`, or `none`; a record the device already sent answers with its own state and uploads nothing. `include_logs:false` drops the log files from the upload. `BAD_REQUEST` for a malformed id or field, `NOT_FOUND` for an unknown id, `UNSUPPORTED` on an older device |
 | 0x1D LOGS | `{max_bytes?}` (<= 220000) | JSON `{files:{name:text}, release:{version, build}}`, the scrubbed log bundle for an error report; Connect only sends the request after the user agreed |
 
+**Start home (Connect's install flow).** The `system` root (`/storage/eternalos/system`, the user's own system files) also carries `setup.json`: PUT `{"start_home": "<id>"}`
+there (`overwrite`), id one of `3ds ds dsi hb twilight`. The first boot starts in that home; absent or invalid means the first enabled home. Written once at install
+time; the device reads it once (`docs/firstboot.md`, "Card setup file"). Not a game or system file: HOMES (0x1A) and the file checks ignore it.
+
 **Music.** Files go to the `music` root with the ordinary verbs; a put is checked like a game (`GAME_REFUSED`, reasons `unknown_format`, `mismatch`, `bad_name`, `too_deep`, `no_space`). Accepted: `.mp3 .m4a .mp4 .3gp`.
 
 **Saves.** Export and import move one zip through the `transfer` root with the verbs above: `saves.export` writes `saves-export.zip`
