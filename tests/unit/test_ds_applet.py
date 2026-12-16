@@ -127,15 +127,22 @@ class Report(unittest.TestCase):
 class DsPages(unittest.TestCase):
     def test_pages_cover_section_2_and_use_real_keys_and_commands(self):
         ids = [p["id"] for p in schema.DS_PAGES]
-        self.assertEqual(ids, ["display", "audio", "controls", "achievements", "updates", "saves", "report", "developer", "about"])   # Switch System is native UI
+        self.assertEqual(ids, ["display", "audio", "controls", "updates", "report", "developer", "about"])   # Switch System is native UI
         for p in schema.DS_PAGES:
             for r in p["rows"]:
                 if r["kind"] == "setting":
                     self.assertIn(r["key"], schema.KEYS)
         keys = [r["key"] for p in schema.DS_PAGES for r in p["rows"] if r["kind"] == "setting"]
         for k in ("screen.top.mode", "screen.bottom.mode", "gfx.resolution", "gfx.filter", "ui.appearance", "audio.interp", "audio.mic.input",
-                  "overlay.enabled", "overlay.hotkey", "ra.enabled", "ra.hardcore", "ff.key", "ff.speed", "dev.ssh.usb", "dev.ssh.wifi", "dev.adb.usb"):
+                  "overlay.enabled", "overlay.hotkey", "ra.enabled", "ff.key", "ff.speed", "dev.ssh.usb", "dev.ssh.wifi", "dev.adb.usb"):
             self.assertIn(k, keys)
+        self.assertNotIn("ra.hardcore", keys)   # softcore only: no hardcore row (schema.RA_HARDCORE_ALLOWED is False)
+        self.assertNotIn("ra.hardcore", [r.get("key") for p in schema.PAGES for r in p["rows"]])
+        self.assertEqual([p["id"] for p in schema.PAGES + schema.DS_PAGES if p["id"] == "saves"], [])   # Saves is rows of About, not a home page
+        for pages in (schema.PAGES, schema.DS_PAGES):
+            about = next(p for p in pages if p["id"] == "about")
+            self.assertEqual([r["cmd"] for r in about["rows"] if r.get("cmd", "").startswith("saves.")],
+                             ["saves.list", "saves.backup", "saves.restore", "saves.export", "saves.import"])
 
     def test_generated_ds_table_is_current(self):
         import subprocess

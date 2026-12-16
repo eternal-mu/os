@@ -122,6 +122,7 @@ struct Rig {
     void Settle(int rounds = 6) { for (int i = 0; i < rounds; ++i) c->Pump(); }
     void SignedInWithGame(bool hardcore = true, uint8_t unit = 0, bool dsi = false) {
         c->SetEnabled(true);
+        c->SetHardcoreAllowed(true); // the flag is off by default (softcore-only release); these tests exercise the hardcore rules
         c->SetHardcore(hardcore);
         c->SignIn("Tester", kPassword);
         Settle();
@@ -280,6 +281,20 @@ static void test_hardcore_gate_table() {
     CHECK(n.c->Allow(Feature::StateLoad));
 }
 
+static void test_hardcore_never_while_flag_off() {   // ra.hardcore_allowed=false (the default): a stored/ctl "hardcore on" changes nothing
+    Rig r("flag_off");
+    r.c->SetEnabled(true);
+    r.c->SetHardcore(true);
+    r.c->SignIn("Tester", kPassword);
+    r.Settle();
+    const auto rom = MakeRom(0);
+    r.c->GameLoaded(rom.data(), rom.size(), ConsoleForUnitCode(0), false);
+    r.Settle();
+    r.c->Frame(), r.c->Frame();
+    CHECK(!r.c->HardcoreOn() && !r.c->GetStatus().hardcore_active && !r.c->GetStatus().hardcore_wanted);
+    CHECK(r.c->Allow(Feature::StateLoad) && r.resets == 0);
+}
+
 static void test_hardcore_on_midgame_resets() {
     Rig r("midgame");
     r.SignedInWithGame(false);
@@ -419,6 +434,7 @@ int main() {
     test_unlock_from_ram();
     test_softcore_unlock_flag();
     test_hardcore_gate_table();
+    test_hardcore_never_while_flag_off();
     test_hardcore_on_midgame_resets();
     test_ds_game_on_dsi_is_softcore();
     test_resume_drops_to_softcore();

@@ -68,8 +68,8 @@ static void shot(UI *u, const char *name)
     fclose(f);
 }
 
-static const int page_item[] = {0, 1, 2, 3, 4, 5, 7, 8, 9};
-static const char *const page_name[] = {"display", "audio", "controls", "achievements", "updates", "saves", "report", "developer", "about"};
+static const int page_item[] = {0, 1, 2, 3, 5, 6, 7};
+static const char *const page_name[] = {"display", "audio", "controls", "updates", "report", "developer", "about"};
 
 static void press(UI *u, UiKey k, int n) { while (n-- > 0) ui_key(u, k, 0, 0); }
 
@@ -93,14 +93,14 @@ static void theme_shots(UI *u)
     char nm[64];
     ui_goto(u, 0, -1);
     shot(u, "home-hero");
-    for (i = 0; i < 10; i++) { ui_goto(u, i, -1); u->st[0].moved = 1; snprintf(nm, sizeof nm, "home-%d", i); shot(u, nm); }
+    for (i = 0; i < 8; i++) { ui_goto(u, i, -1); u->st[0].moved = 1; snprintf(nm, sizeof nm, "home-%d", i); shot(u, nm); }
     for (p = 0; p < sb_npages; p++) {
         ui_goto(u, page_item[p], 0);
         snprintf(nm, sizeof nm, "page-%s", page_name[p]);
         shot(u, nm);
     }
-    ui_goto(u, 6, 0); shot(u, "page-switch");
-    ui_goto(u, 6, 0); press(u, K_A, 1); shot(u, "switch-confirm");
+    ui_goto(u, 4, 0); shot(u, "page-switch");
+    ui_goto(u, 4, 0); press(u, K_A, 1); shot(u, "switch-confirm");
     ui_goto(u, 0, -1); press(u, K_B, 1); shot(u, "close-confirm");
     ui_goto(u, 0, 0); press(u, K_DOWN, 1); press(u, K_A, 1); shot(u, "choice-lower-screen");
 }
@@ -159,26 +159,40 @@ int main(int argc, char **argv)
     CHECK(strcmp(rep, "select+r") == 0 || strcmp(rep, v) != 0, "ff.key never equals overlay.hotkey (%s vs %s)", rep, v);
 
     /* report: Collect Logs asks, then the bundle path is shown; Where Is My Report? answers with it */
-    ui_goto(&ui, 7, 0); press(&ui, K_A, 1);
+    ui_goto(&ui, 5, 0); press(&ui, K_A, 1);
     CHECK(ui.modal.on && ui.modal.cancel, "Collect Logs asks first");
     shot(&ui, "report-confirm");
     press(&ui, K_A, 1);
     CHECK(ui.modal.on && ui.modal.top && strstr(ui.modal.text, "eternalos-report-") != NULL, "bundle path shown (%s)", ui.modal.text);
     shot(&ui, "report-done");
     press(&ui, K_A, 1);
-    ui_goto(&ui, 7, 1); press(&ui, K_A, 1);
+    ui_goto(&ui, 5, 1); press(&ui, K_A, 1);
     CHECK(ui.modal.on && strstr(ui.modal.text, "eternalos-report-") != NULL, "Where Is My Report? names the bundle");
     press(&ui, K_A, 1);
 
     /* about: version, system, files */
-    ui_goto(&ui, 9, 0);
+    ui_goto(&ui, 7, 0);
     CHECK(strcmp(sbm_row_value(&ui.model, 0), "0.5.0") == 0, "About version row (%s)", sbm_row_value(&ui.model, 0));
     CHECK(strcmp(sbm_row_value(&ui.model, 1), strcmp(modename, "dsi") == 0 ? "DSi" : "DS") == 0, "About System row (%s)", sbm_row_value(&ui.model, 1));
     CHECK(strcmp(sbm_row_value(&ui.model, 2), "built-in") == 0, "About System files row (%s)", sbm_row_value(&ui.model, 2));
     shot(&ui, "about-values");
+    /* Saves is the last five rows of About (after the licences row) (no home tile of its own); the d-pad reaches the last one, which asks before importing */
+    CHECK(sb_npages == 7, "7 pages: no Saves or Achievements tile (%d)", sb_npages);
+    CHECK(strcmp(sb_pages[6].rows[4].label, "Backups") == 0 && strcmp(sb_pages[6].rows[8].label, "Import from card") == 0, "About ends with the Saves rows");
+    press(&ui, K_DOWN, 8); CHECK(ui.st[ui.sp].sel == 8, "d-pad reaches the last Saves row (%d)", ui.st[ui.sp].sel);
+    press(&ui, K_A, 1); CHECK(ui.modal.on && ui.modal.cancel, "Import from card asks first"); press(&ui, K_B, 1);
+    shot(&ui, "about-saves");
+    /* RetroAchievements sits in Controls with no hardcore row anywhere (softcore only) */
+    { int pg, rw, found = 0, hc = 0;
+      for (pg = 0; pg < sb_npages; pg++) for (rw = 0; rw < sb_pages[pg].nrows; rw++) {
+          const sb_row *r = &sb_pages[pg].rows[rw];
+          if (r->key && strcmp(r->key, "ra.hardcore") == 0) hc++;
+          if (r->cmd && strcmp(r->cmd, "ra.login") == 0) { found++; CHECK(pg == 2, "Sign in is on Controls"); }
+      }
+      CHECK(found == 1 && hc == 0, "RA sign-in reachable, no hardcore row (%d, %d)", found, hc); }
 
     /* switch + close go through mode.switch */
-    ui_goto(&ui, 6, 1); press(&ui, K_A, 1); press(&ui, K_A, 1);
+    ui_goto(&ui, 4, 1); press(&ui, K_A, 1); press(&ui, K_A, 1);
     CHECK(ui.quit, "Switch System sends mode.switch and finishes");
     memset(&ui, 0, sizeof ui);
     CHECK(ui_init(&ui, tr, strcmp(modename, "dsi") == 0) == 0, "reconnect");
