@@ -13,6 +13,9 @@ if [ -d "$DS_FILES" ]; then   # role names the installer will use; the sources a
   cp "$DS_FILES/biosdsi9.bin" $T/system/dsi/bios9i.bin; cp "$DS_FILES/biosdsi7.bin" $T/system/dsi/bios7i.bin
   cp "$DS_FILES/dsifirmware.bin" $T/system/dsi/firmware.bin; cp "$DS_FILES/dsinand.bin" $T/system/dsi/nand.bin
 fi
+# the 3DS home is on only when the card holds the user'"'"'s own 3DS files (firstboot scan: home CIAs + keys): stage them in the private data tree, like tests/firstboot.sh does
+PRIV=${ETERNALOS_PRIVATE:-$HOME/eternalos/private-src/mnt/build/eternalos/private}
+if [ -f "$PRIV/fixes/sysdata/aes_keys.txt" ]; then mkdir -p $T/system/3ds/sysdata $T/system/3ds/firmware; cp "$PRIV/fixes/sysdata/aes_keys.txt" $T/system/3ds/sysdata/; cp "$PRIV"/america/*.cia $T/system/3ds/firmware/; fi
 mkdir -p $T/tests-guest; cp $HERE/tests/guest/panelstat.py $HERE/tests/guest/swayfs.py $HERE/tests/guest/logostat.py $HERE/tests/guest/switchwatch.sh $HERE/tests/guest/melonfps.py $T/tests-guest/; cp $HERE/tests/guest/modes-files.sh $T/; mkdir -p $T/repo/modes $T/repo/bin; cp -R $HERE/modes/. $T/repo/modes/; cp $HERE/stage/overlay/usr/local/bin/eternalos-azahar $T/repo/bin/; cp $HERE/profiles/qemu-vm.json $T/repo/device.json; cp -R $HERE/sysbridge $T/repo/sysbridge; find $T/repo/sysbridge -name __pycache__ -type d -prune -exec find {} -delete \;; python3 $HERE/tests/guest/mkhomebrew.py $T/games/loop.nds
 # the working tree's modes/ and (when TRANSITION_BIN is set or built) the transition overlay: tests/mode-transition.sh installs them over the image's copy
 mkdir -p $T/payload; cp -R $HERE/modes $T/payload/modes; find $T/payload -name __pycache__ -type d -prune -exec find {} -delete \;
