@@ -27,7 +27,9 @@ if [ "${SHARED:-0}" = 1 ]; then
   # user's files go to the `games` volume at /storage/eternalos/files like the installer will put them). DISK needs the user's 3DS data for HOME.
   DISK=${DISK:-$HOME/.cache/eternalos-build-vm/out/disk-qemu-arm64-private.qcow2} tools/run-arm64.sh --headless --keep --two-screens | tail -1
   trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
-  gx 'mkdir -p /mnt/dsdata /storage/eternalos/files /storage/eternalos/games/ds && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && cp -R /mnt/dsdata/files/. /storage/eternalos/files/ && cp /mnt/dsdata/games/* /storage/eternalos/games/ds/ && ls /storage/eternalos/files/* | wc -l' | tail -1
+  for _ in 1 2 3 4 5 6; do   # the first serial login can time out while HOME is still starting under llvmpipe: retry (the command is idempotent)
+    N=$(gx -t 90 'mkdir -p /mnt/dsdata /storage/eternalos/files /storage/eternalos/games/ds && { mountpoint -q /mnt/dsdata || mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata; } && cp -R /mnt/dsdata/files/. /storage/eternalos/files/ && cp /mnt/dsdata/games/* /storage/eternalos/games/ds/ && echo files=$(ls /storage/eternalos/files/*/ | wc -l)' | grep -o 'files=[0-9]*' | tail -1); [ -n "$N" ] && break; sleep 10; done
+  echo "user files copied into the games volume: ${N:-none}"
   DM='eternalos-mode'; GAME=/storage/eternalos/games/ds/loop.nds
 else
 [ -f $V/out/eternalos.img ] || /bin/cp -c $ETERNALOS_WORK/out/eternalos.img $V/out/eternalos.img
