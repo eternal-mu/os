@@ -61,10 +61,11 @@ echo "== dsi -> 3ds"; switch dsi-3ds 3ds; after dsi-3ds azahar
 check "sysbridge's mode file says 3ds" '[ "$(gx "cat /run/eternalos/mode" | tail -1 | tr -d "\r")" = 3ds ]'
 
 echo "== failure: a system that does not come up in time falls back to 3DS under the logo"
-gx "sed -i 's/\"timeout_s\": 60/\"timeout_s\": 4/' /opt/eternalos/modes/modes.json && grep -c '\"timeout_s\": 4' /opt/eternalos/modes/modes.json" | tail -1 | grep -q 1 || { echo "FAIL  could not shorten the timeout"; FAILED=1; }
-gx "rm -f $LOG"; T0=$(now); gx -t 240 "$DM dsi >/tmp/dm.out 2>&1; echo \$? >/tmp/dm.rc" >/dev/null; T1=$(now)
-rec=$(gx "tail -1 $LOG" | tail -1 | tr -d '\r'); echo "fallback record: $(echo "$rec" | python3 -c "import json,sys; d=json.loads(sys.stdin.read()); print('fell_back=%s ok=%s logo=%.1fs fade-in=%.2fs' % (d['fell_back'], d['ok'], d['logo'], d['fade_in']))")"
-check "dsi that misses a 4 s timeout: logged as fell back, target not ok" '[ "$(echo "$rec" | jfield fell_back)" = True ] && [ "$(echo "$rec" | jfield ok)" = False ]'
+# a DSi emulator that exits at once: nothing ever draws, so the 4 s first-frame timeout runs out under the logo (arrange waits its 20 s for windows first)
+gx "sed -i -e 's/\"timeout_s\": 60/\"timeout_s\": 4/' -e 's#\"binary\": \"/opt/melonds/melonDS\"#\"binary\": \"/bin/true\"#' /opt/eternalos/modes/modes.json && grep -c '/bin/true' /opt/eternalos/modes/modes.json" | tail -1 | grep -q 1 || { echo "FAIL  could not break the emulator"; FAILED=1; }
+gx "rm -f $LOG"; T0=$(now); gx -t 300 "/opt/eternalos/tests/switchwatch.sh dsi" >/dev/null; T1=$(now)
+rec=$(gx "tail -1 $LOG" | tail -1 | tr -d '\r'); echo "fallback run: $(python3 -c "print(round($T1-$T0))")s"; echo "fallback record: $(echo "$rec" | python3 -c "import json,sys; d=json.loads(sys.stdin.read()); print('fell_back=%s ok=%s logo=%.1fs fade-in=%.2fs' % (d['fell_back'], d['ok'], d['logo'], d['fade_in']))")"
+check "dsi that never draws (4 s timeout): logged as fell back, target not ok" '[ "$(echo "$rec" | jfield fell_back)" = True ] && [ "$(echo "$rec" | jfield ok)" = False ]'
 check "the exit code says the fallback ran (3) and the last line names 3ds" '[ "$(gx "cat /tmp/dm.rc" | tail -1 | tr -d "\r")" = 3 ] && gx "tail -1 /tmp/dm.out" | tail -1 | grep -q "mode: 3ds"'
 for i in $(seq 40); do P1=$(panel Virtual-1); nonblack "$P1" && break; sleep 2; done
 check "the logo did not stay up: the overlay client is gone and the top panel shows 3DS, not the logo" '[ "$(gx "pgrep -x eternalos-transition | wc -l" | tail -1 | tr -d "\r")" = 0 ] && nonblack "$P1" && ! logo Virtual-1 | grep -q " logo " && gx "pgrep -u kiosk -x azahar" | tail -1 | grep -q "^[0-9]" && [ "$(gx "cat /run/eternalos/mode" | tail -1 | tr -d "\r")" = 3ds ]'
