@@ -2,7 +2,7 @@
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
 import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import modelib, sbclient, workcopy
+import modelib, sbclient, twilight, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -143,16 +143,21 @@ class Real(modelib.Controller):
         proc, app = ((self.mel["process"], self.mel["app_id"]) if kind == "melonds"
                      else (self.modes["modes"]["3ds"]["process"], self.modes["modes"]["3ds"]["app_id"]))
         swaymsg(f'[app_id="{app}"] kill')           # the compositor's own close request: Qt runs its normal shutdown (config, saves)
+        gone = False
         for sig, wait in ((None, 10), (signal.SIGTERM, 5), (signal.SIGKILL, 3)):
             t = time.time() + wait
-            while time.time() < t:
-                if not any(alive(p) for p in pids(proc)): return True
-                time.sleep(0.2)
+            while not gone and time.time() < t:
+                if not any(alive(p) for p in pids(proc)): gone = True
+                else: time.sleep(0.2)
+            if gone: break
             if sig:
                 for p in pids(proc):
                     try: os.kill(p, sig)
                     except OSError: pass
-        return not any(alive(p) for p in pids(proc))
+        gone = gone or not any(alive(p) for p in pids(proc))
+        if gone and kind == "melonds" and "twilight" in self.modes["modes"] and os.path.isdir(twilight.work_dir(self.modes)):
+            twilight.finish(self.storage, self.modes, log=self.log)     # melonDS wrote its SD back into the folder: the saves go home
+        return gone
 
     # --- config
     def _own(self, path):
@@ -176,6 +181,18 @@ class Real(modelib.Controller):
             d = os.path.dirname(r["path"]); self._mkdir(d)
             for root, dirs, files in os.walk(d):
                 for n in dirs + files: self._own(os.path.join(root, n))
+        if self.modes["modes"].get(mode, {}).get("twilight"):
+            try: twilight.prepare(self.storage, self.modes, log=self.log)
+            except twilight.TwilightError as e: raise modelib.SwitchError(str(e))
+            for root, dirs, files in os.walk(twilight.work_dir(self.modes)):     # melonDS (the session user) imports and writes the folder
+                for n in dirs + files:
+                    p = os.path.join(root, n)
+                    if not os.path.islink(p): self._own(p)
+            self._own(twilight.work_dir(self.modes))
+
+    def boot_game(self, mode):
+        """TWiLight Menu++ starts from its own BOOT.NDS, in the SD folder prepare() filled."""
+        return twilight.boot_path(self.modes) if self.modes["modes"].get(mode, {}).get("twilight") else None
 
     def music_sync(self):
         """Copy the music library into the DSi SD folder now that melonDS is stopped (music/, docs/music.md). Never fatal: no music, no problem."""
