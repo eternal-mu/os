@@ -80,6 +80,7 @@ public:
         return s;
     }
     std::string complete(const std::string& l, const std::string& z) override { return err(call("firstboot.complete", {{"language", QString::fromStdString(l)}, {"zone", QString::fromStdString(z)}})).toStdString(); }
+    std::string setCrashReports(const std::string& c) override { return err(call("settings.set", {{"key", "reports.auto"}, {"value", QString::fromStdString(c)}})).toStdString(); }
     void powerOff() override { call("power.off"); }
 };
 
