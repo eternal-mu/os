@@ -128,7 +128,7 @@ check("overlay: the same trigger closes it", wait(lambda: not live()["overlay"][
 check("overlay: opened at least twice in total", live()["overlay"]["opens"] >= 2)
 
 # ---- DSi
-dsi = os.path.exists("/storage/eternalos/files/dsi/nand.bin")
+dsi = os.path.exists("/storage/eternalos/system/dsi/nand.bin")
 print("== DSi mode" + ("" if dsi else "  (skipped: no DSi files on the data disk)"))
 if dsi:
     check("DSi: the DSi Menu boots under the patched emulator", launch("dsi", None, True))
