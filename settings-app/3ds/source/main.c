@@ -33,6 +33,9 @@ void blit(Sprite s, Box b, uint32_t color)
     };
     C2D_Image region = { image.tex, &sub };
     C2D_ImageTint tint;
+    /* The atlas masks are white, so tint by multiplying. The solid tint (texenv interpolate) draws untinted white on stock Azahar's
+     * Vulkan renderer on the RG DS; multiply works there and on the VM. */
+    C2D_SetTintMode(color ? C2D_TintMult : C2D_TintSolid);
     C2D_PlainImageTint(&tint,color,1.f);
     C2D_DrawImageAt(region,b.x,b.y,.5f,color?&tint:NULL,(float)b.w/s.w,(float)b.h/s.h);
 }

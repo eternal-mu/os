@@ -7,12 +7,13 @@
 # It also removes a stale NAND copy of the same title (an early hand install put one there), but only if it holds nothing but
 # content <cid>.app / .tmd files (and their macOS ._ twins); anything else in it and it is left alone and reported.
 # Needs HOME restarted afterwards to list the title (Azahar scans at start); this script never touches the running Azahar.
-# env: AZAHAR_USER (default /storage/roms/3ds/azahar on the device), INSTALL_APP_SSH (default ssh; tests stub it).
+# env: SSH_OPTS (extra ssh options), AZAHAR_USER (default /storage/roms/3ds/azahar on the device), INSTALL_APP_SSH (default ssh; tests stub it).
 set -euo pipefail
 [ $# -eq 2 ] || { echo "usage: $0 <app.cia> <ssh-host>" >&2; exit 2; }
 CIA=$1; HOST=$2
 H=$(cd "$(dirname "$0")/.." && pwd)
 SSH=${INSTALL_APP_SSH:-ssh}
+SSH_OPTS=${SSH_OPTS:-}   # e.g. SSH_OPTS="-F $BENCH_SSH_CONFIG"
 USER_DIR=${AZAHAR_USER:-/storage/roms/3ds/azahar}
 [ -f "$CIA" ] || { echo "no such CIA: $CIA" >&2; exit 2; }
 T=$(mktemp -d)
@@ -32,7 +33,8 @@ find "$T/stage" -name '._*' -delete
 # 2. Replace this title's SD dir and ticket on the device; extract into the card's own tree, nothing else.
 export COPYFILE_DISABLE=1
 tar -C "$T/stage" -cf "$T/stage.tar" sd nand
-$SSH "$HOST" "set -eu
+# shellcheck disable=SC2086
+$SSH $SSH_OPTS "$HOST" "set -eu
   wipe() { [ -d \"\$1\" ] && find \"\$1\" -mindepth 1 -delete && rmdir \"\$1\"; return 0; }
   U='$USER_DIR'; S=\"\$U/sdmc/Nintendo 3DS/$Z/$Z/title/$HI/$LO\"; N=\"\$U/nand/$Z/title/$HI/$LO\"
   test -d \"\$U/sdmc\" && test -d \"\$U/nand\"
