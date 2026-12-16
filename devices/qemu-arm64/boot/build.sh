@@ -9,6 +9,8 @@ kernel_fetch
 # /etc layer: screens map for this device + the serial console name the image's scripts expect (ttyS0 -> ttyAMA0)
 python3 "$HERE/tools/screens_conf.py" "$HERE/devices/qemu.screens.toml" "$L"
 mkdir -p "$L/etc/tmpfiles.d" "$L/etc/eternalos"; echo "L+ /dev/ttyS0 - - - - ttyAMA0" > "$L/etc/tmpfiles.d/eternalos-console.conf"; echo qemu-arm64 > "$L/etc/eternalos/device"
+# the storage service (mounts `games` at /storage/eternalos, grows it once): the same files the RG DS card's devpack carries
+cp -a "$HERE/devices/rgds/card/overlay/etc/." "$L/etc/"
 make_devpack "$P/piece/devpack.sqfs" "$L"
 "$HERE/image/mkinitramfs.sh" "$K" "$KVER" "$D/modules.txt" "$P/piece/initrd.img"
 cp "$K/usr/lib/modules/$KVER/vmlinuz" "$P/piece/Image"; echo "$KVER" > "$P/piece/kver"

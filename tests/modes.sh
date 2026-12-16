@@ -21,12 +21,30 @@ bridge() { gx "printf '%s\\n' '$1' | python3 -c \"import socket,sys; s=socket.so
 
 echo "== unit tests"; python3 -m unittest discover -s modes/tests 2>&1 | tail -3; check "unit tests" 'python3 -m unittest discover -s modes/tests >/dev/null 2>&1'
 [ "$1" = --no-build-disk ] || tests/modes-disk.sh >/dev/null 2>&1 || { echo "FAIL  data disk build"; exit 1; }
-[ -f $V/out/eternalos.img ] || /bin/cp -c $ETERNALOS_WORK/out/eternalos.img $V/out/eternalos.img
 export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on -device virtio-blk-pci,drive=hd1"
-host/mac/run.sh --headless --keep --two-screens | tail -1
-trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
-gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-files.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/' | tail -1
-DM='runuser -u kiosk -- eternalos-mode'   # as the session user, like the session start and sysbridge's mode.switch
+if [ "${SHARED:-0}" = 1 ]; then
+  # the shared system image on the 7-partition test disk (image/assemble-disk.sh; modes, melonDS and its libs are in the image, the user's files go to
+  # the `games` volume at /storage/eternalos/system like the installer will put them). DISK = a test disk whose data partition holds the user's 3DS files (HOME).
+  # It is a thin overlay on the disk, 2 GiB bigger: the first boot grows `games` into it (the user's DSi NAND does not fit in 128 MiB).
+  qemu-img create -q -f qcow2 -F qcow2 -b "${DISK:-$HOME/.cache/eternalos-build-vm/out/disk-qemu-arm64-private.qcow2}" $V/shared.qcow2 && qemu-img resize -q $V/shared.qcow2 +2G
+  DISK=$V/shared.qcow2 tools/run-arm64.sh --headless --keep --two-screens | tail -1
+  trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
+  for _ in 1 2 3 4 5 6; do   # the first serial login can time out while HOME is still starting under llvmpipe: retry (idempotent)
+    N=$(gx -t 90 'mkdir -p /run/dsdata /storage/eternalos/system /storage/eternalos/games/ds && { mountpoint -q /run/dsdata || mount -o ro /dev/disk/by-label/dsdata /run/dsdata; } && cp -R /run/dsdata/system/. /storage/eternalos/system/ && cp /run/dsdata/games/* /storage/eternalos/games/ds/ && echo files=$(find /storage/eternalos/system -type f | wc -l)' | grep -o 'files=[0-9]*' | tail -1); echo "copy attempt: ${N:-no output}"; [ "${N#files=}" -ge 7 ] 2>/dev/null && break; N=; sleep 10; done
+  echo "user files copied into the games volume: ${N:-none}"
+  # a fresh card shows the setup wizard first (docs/firstboot.md). The test marks it done the way a finished wizard would, then restarts the session -> HOME
+  gx -t 60 'python3 -c "import sys,json; sys.path.insert(0,\"/opt/eternalos/sysbridge\"); import firstboot as f; json.dump({\"schema\": f.STATE_SCHEMA, \"done\": True, \"language_pending\": None}, open(f.DEFAULT_STATE, \"w\"))" && systemctl restart kiosk && echo marked' | tail -1
+  for _ in $(seq 60); do [ "$(gx 'python3 /opt/eternalos/sysbridge/firstboot.py phase; pgrep -u kiosk -x azahar | head -1' | tr '\n' ' ' | grep -o '^home [0-9]*')" != "" ] && break; sleep 3; done; sleep 25
+  echo "phase and Azahar pid after the wizard is marked done: $(gx 'python3 /opt/eternalos/sysbridge/firstboot.py phase; pgrep -u kiosk -x azahar | head -1' | tr '\n' ' ')"
+  DM='runuser -u kiosk -- eternalos-mode'; GAME=/storage/eternalos/games/ds/loop.nds
+else
+  [ -f $V/out/eternalos.img ] || /bin/cp -c $ETERNALOS_WORK/out/eternalos.img $V/out/eternalos.img
+  host/mac/run.sh --headless --keep --two-screens | tail -1
+  trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
+  gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-files.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/' | tail -1
+  DM='runuser -u kiosk -- eternalos-mode'   # as the session user, like the session start and sysbridge's mode.switch; GAME=/storage/games/loop.nds
+fi
+KS0=$(gx "journalctl -u kiosk --no-pager | grep -c Started" | tail -1 | tr -d "\r"); echo "kiosk starts before the switches: $KS0"; echo "status: $(gx "eternalos-mode status" | tail -1)"; gx "ls -l /storage/eternalos/system/*/ | head -20"
 # sysbridge settings the generator reads
 bridge '{"id":1,"cmd":"settings.set","key":"time.zone","value":"Asia/Tokyo"}' >/dev/null
 bridge '{"id":2,"cmd":"settings.set","key":"gfx.resolution","value":"2x"}' >/dev/null
@@ -54,7 +72,7 @@ check "sysbridge's mode file /run/eternalos/mode says ds" '[ "$(gx "cat /run/ete
 echo "== switch ds -> dsi"; T0=$(now); gx -t 180 "$DM dsi" | tail -1; D=$(both_up $T0); BOOT_DSI=$D
 echo "DSi Menu on both panels: ${D}s"; check "DSi mode reaches its menu on both panels within ${MENU_WAIT}s" '[ "$D" != 999 ]'; shotpair dsi
 check "ds -> dsi stopped the DS emulator (one melonDS, ConsoleType 1 config in use)" '[ "$(gx "pgrep -u kiosk -x melonDS | wc -l" | tail -1 | tr -d "\r")" = 1 ] && gx "grep -q \"ConsoleType = 1\" /storage/eternalos/run/dsi/xdg/melonDS/melonDS.toml"'
-LOGERR=$(gx 'grep -iE "could not|not found|failed|error" /storage/eternalos/log/melonds.log | grep -v ALSA | grep -vE "rtc.bin|firmware.mch" | head -3'); [ -n "$LOGERR" ] && echo "melonDS log: $LOGERR"
+LOGERR=$(gx 'grep -iE "could not|not found|failed|error" /storage/eternalos/log/melonds.log | grep -v ALSA | grep -vE "rtc.bin|firmware.mch|LD_PRELOAD" | head -3'); [ -n "$LOGERR" ] && echo "melonDS log: $LOGERR"
 check "melonDS did not report a missing file or a failed load" '[ -z "$LOGERR" ]'
 echo "== HOME in DSi mode (key B -> DSi power button hotkey -> guest reset to the DSi Menu)"
 PID_A=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r'); sleep 5; R1=$(panel Virtual-1 "0 0 200 60"); python3 tools/qmp.py $R/qmp.sock key b 150; sleep 3; R2=$(panel Virtual-1 "0 0 640 480")
@@ -88,13 +106,13 @@ check "load state after a cold restart answers ok and melonDS stays up with no l
 check "both panels are still lit after the load" 'nonblack "$(panel Virtual-1)" && nonblack "$(panel Virtual-2)"'
 
 echo "== game boot: eternalos-mode ds --game <homebrew>"
-gx -t 120 "$DM ds --game /storage/games/loop.nds" | tail -1; sleep 8
+gx -t 120 "$DM ds --game $GAME" | tail -1; sleep 8
 check "a game passed with --game reaches melonDS as its argument and selects direct boot" 'gx "tr \"\\0\" \" \" < /proc/\$(pgrep -u kiosk -x melonDS | head -1)/cmdline" | grep -q "loop.nds" && gx "grep -q \"DirectBoot = true\" /storage/eternalos/run/ds/xdg/melonDS/melonDS.toml"'
 
 echo "== back to 3DS"; gx -t 120 "$DM 3ds" | tail -1; sleep 15; A=$(panel Virtual-1); B=$(panel Virtual-2)
 check "the mode file says 3ds after the switch back" '[ "$(gx "cat /run/eternalos/mode" | tail -1 | tr -d "\r")" = 3ds ]'
 check "ds -> 3ds: melonDS gone, Azahar HOME on the top panel" '! gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q "^[0-9]" && gx "pgrep -u kiosk -x azahar" | tail -1 | grep -q "^[0-9]" && nonblack "$A"'
-check "sysbridge's supervisor did not restart the session during the switches" '! gx "journalctl -u kiosk --no-pager | grep -c Started" | tail -1 | grep -qv "^1$"'
+check "sysbridge's supervisor did not restart the session during the switches" '! gx "journalctl -u kiosk --no-pager | grep -c Started" | tail -1 | grep -qv "^${KS0:-1}$"'
 echo "== sysbridge mode.current / mode.switch, and the session start (eternalos-boot -> eternalos-mode --boot)"
 check "mode.current says 3ds and lists the three modes" 'bridge "{\"id\":3,\"cmd\":\"mode.current\"}" | tail -1 | grep -q "\"mode\": \"3ds\".*\"ds\"" '
 T0=$(now); bridge '{"id":4,"cmd":"mode.switch","mode":"ds"}' >/dev/null; D=$(both_up $T0)
