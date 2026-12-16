@@ -136,3 +136,18 @@ the builder VM). **Never rebuild, move or delete it** (not in cleanup either): `
   (never in the repo, screenshots or logs: screenshots go to `$SHOTS`, outside the repo). Everything the tests mount must sit under `~/eternalos/work` (the colima mount).
 - Image choice per test: the **shared system image** (`DISK=...`, what the device runs; 7-partition test disk): modes (`SHARED=1`), games-vm, forwarders-vm, applets-vm,
   storage-grow. The **monolithic image** (`$ETERNALOS_WORK/out/eternalos.img`, `host/mac/run.sh`): the rest.
+
+### Which VM scripts pass on the Mac (2026-12-16, HVF, M2 Pro, shared build of branch `eternalos-vm-batch`)
+| Script | Result | Image | Note |
+|---|---|---|---|
+| `modes.sh` (`SHARED=1`) | 36/36 | shared disk | needs the card copy of the 3DS files (`modes-disk.sh` puts one real package + `aes_keys.txt` in `system/3ds`) |
+| `mode-transition.sh` | 32/32 | monolithic | |
+| `fast-forward.sh` | 6/6 | monolithic | |
+| `melonds-hooks.sh`, `ds-dsi-applets.sh` | 25/25, 36/36 | monolithic | |
+| `storage-grow.sh`, `splash-gap.sh`, `zram-vm.sh`, `ssh.sh`, `update-saves-vm.sh`, `overlay.sh` | all pass | mixed | |
+| `sleep.sh`, `power.sh` | pass, S3 part skipped | monolithic | S3 (suspend-to-RAM) does not exist on QEMU's arm64 `virt`: **device only** |
+| `games-vm.sh`, `forwarders-vm.sh`, `applets-vm.sh`, `home-cycle.sh` | HOME-tapping checks fail, the rest pass | shared disk | **need a primed HOME** (the Theme Shop / notification pop-ups dismissed once, `Priming` above); no primed user dir exists yet, so they see the dialogs |
+| `firstboot.sh` | not ported | monolithic | edits the image with `losetup`/`mount` (Linux root); needs the `imgsync-mac.sh` container-mount pattern |
+| `buttons.sh`, `adb.sh` | Linux only | | `adb.sh` needs `dummy_hcd` + configfs + FunctionFS (a Linux kernel); `buttons.sh`: see its header |
+| music (`music-vm.sh`) | not on main yet | | |
+**Device only** (the RG DS run): S3 suspend and the RTC wake, the real DWC3 USB gadget (usbbridge/adb/ssh over USB), real panels (brightness, 60 fps, colour), the hardware buttons and lid, audio out. Private screenshots stay in `$SHOTS`.
