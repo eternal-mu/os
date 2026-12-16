@@ -10,7 +10,7 @@ case $IMG in $W/*) ;; *) echo "IMG must be under $W"; exit 2;; esac
 OFF=$(( (200 + 1) * 1048576 ))   # root partition = after the 1 MiB gap + 200 MiB ESP (host/mac/mkimage.sh)
 S=$W/imgsync-stage; mkdir -p $S; find "${S:?}" -mindepth 1 -delete
 mkdir -p $S/opt/eternalos/tests $S/opt/eternalos/tools
-cp -R $HERE/sysbridge $S/opt/eternalos/sysbridge; cp -R $HERE/ota $S/opt/eternalos/ota; cp -R $HERE/saves $S/opt/eternalos/saves; cp $HERE/tools/ota-make-release $S/opt/eternalos/tools/
+cp -R $HERE/sysbridge $S/opt/eternalos/sysbridge; cp -R $HERE/ota $S/opt/eternalos/ota; cp -R $HERE/saves $S/opt/eternalos/saves; cp -R $HERE/themes $S/opt/eternalos/themes; cp $HERE/tools/ota-make-release $S/opt/eternalos/tools/
 cp -R $HERE/tests/guest/. $S/opt/eternalos/tests/ 2>/dev/null || true
 chmod +x $S/opt/eternalos/sysbridge/sysbridge.py $S/opt/eternalos/tools/* $S/opt/eternalos/tests/*.sh $S/opt/eternalos/tests/*.py 2>/dev/null || true  # as imgsync.sh does
 find $S -name __pycache__ -type d | while read -r d; do find "${d:?}" -mindepth 1 -delete; rmdir "$d"; done
