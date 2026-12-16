@@ -87,7 +87,16 @@ llvmpipe to automate.
 - Retro Achievements: **stub backend** (a random placeholder token); the real service is not wired.
 - A title with no logo section makes HOME stop with a CardRemoved error at launch; the app's RSF uses makerom's built-in homebrew logo.
 
+## RG DS device check (partly done)
+The fixed `devices/rgds/azahar-home.sh` is on the device (`/storage/azahar-home.sh`). The CIA was installed into
+`/storage/roms/3ds/azahar/nand/` (title files plus its ticket only; nothing was read from the device's private files) and launched with
+`azahar-home.sh 170 <app .app>`. Azahar loaded the title (sway windows "Azahar 219d743 | ds-os Settings" and "... | Secondary Window"),
+but `grim` of both outputs was black (972 B) at 25, 50, 80 and 110 s. **Cause not found**: the device's ROCKNIX Azahar writes no log
+(`/storage/.config/azahar/log` is empty), and it is stock Azahar with no `eos:sb`, so the app has no sysbridge to talk to there anyway
+(the device also has no sysbridge). Not shown to render on the RG DS; needs the patched Azahar on the device and a log to go further.
+Azahar was stopped by PID, essway restarted, panels turned off at the end.
+
 ## Not done / to know
-- The RG DS device check and any real-hardware run.
+- The app rendering on the RG DS (above), and any sysbridge round trip on real hardware.
 - HOME-launch is not in the automated test (see above).
 - UI look is a placeholder until the mockup is approved.
