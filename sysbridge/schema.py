@@ -52,7 +52,9 @@ META = {
     "gfx.resolution": {"label": "Internal resolution", "page": "resolution", "choices": RESOLUTIONS,
                        "help": "Auto picks 1x-4x from live frame times."},
 }
-CHOICE_LABELS = {"original": "Original", "fill": "Fill", "integer": "Integer", "auto": "Auto",
+CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "Controller", "wont_start": "Game won't start",
+                 "crash": "Crash", "other": "Something else",
+                 "original": "Original", "fill": "Fill", "integer": "Integer", "auto": "Auto",
                  "1x": "1x", "2x": "2x", "3x": "3x", "4x": "4x"}
 
 # row kinds: setting (a KEYS key; its type and range come from KEYS/META) | info (a read-only field of a command's reply; `lazy` =
@@ -82,8 +84,12 @@ PAGES = [
     {"id": "resolution", "title": "Internal resolution", "rows": [
         {"kind": "setting", "key": "gfx.resolution"},
     ]},
-    {"id": "report", "title": "Report a problem", "rows": [
-        {"kind": "action", "cmd": "report.collect", "label": "Collect logs", "show": "path"},
+    {"id": "report", "title": "Report a problem", "open": "report.begin", "rows": [   # `open`: sent when the page opens (screenshots)
+        {"kind": "action", "cmd": "report.send", "label": "Send report", "prompt": ["note"], "show": "message"},
+        {"kind": "choice", "cmd": "report.category", "arg": "category", "read": ["report.status", "category"],
+         "choices": ["bug", "display", "controller", "wont_start", "crash", "other"], "label": "Category"},
+        {"kind": "toggle", "cmd": "report.screenshots", "arg": "enabled", "read": ["report.status", "screenshots"], "label": "Include screenshots"},
+        {"kind": "info", "cmd": "report.status", "field": "queued_text", "label": "Waiting to send"},
     ]},
     {"id": "developer", "title": "Developer", "rows": [
         {"kind": "setting", "key": "dev.ssh.usb"},

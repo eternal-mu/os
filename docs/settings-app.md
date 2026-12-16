@@ -43,7 +43,7 @@ keys, ranges, defaults, labels and page layout is `sysbridge/schema.py`; `tools/
 | Screen | top, bottom | `screen.top.mode`, `screen.bottom.mode` | original\|fill\|integer, **original** | Azahar, live (`azahar/overlay/.../eternalos/display.cpp`) |
 | Screen | Appearance | `ui.appearance` | dark or light, default **dark** | Settings and quick overlay |
 | Internal resolution | resolution | `gfx.resolution` | auto\|1x\|2x\|3x\|4x, **auto** | Azahar, live |
-| Report a problem | collect logs | `report.collect` | | sysbridge writes `<state dir>/reports/eternalos-report-*.tar.gz` |
+| Report a problem | send report (note, category, screenshots toggle) | `report.send` (docs/bug-reports.md; `report.collect` remains) | | the reply's `message` is shown (sent code, or queued) |
 | Developer | SSH over USB, SSH over Wi-Fi, USB debugging (adb), adb status, addresses, show password, new password, host key | `dev.ssh.usb`, `dev.ssh.wifi`, `dev.adb.usb`, `dev.adb`, `dev.status`, `dev.password`, `dev.password.new` | USB **on**, Wi-Fi **off**, adb **off**; password random per device | sysbridge (`sysbridge/dev.py`, `docs/dev.md`) |
 | About | version, device, licences | `about.get`, `about.licences` | | |
 
@@ -56,8 +56,7 @@ Boot mode (DSi/DS) is hidden until those modes exist. `screen.swap` (panel swap)
   `EternalOS::AutoRes` (`azahar/overlay/src/core/eternalos/autores.h`, pure, host-tested): 1 s windows; down after 2 windows above 90 %
   of the frame budget (at once above 125 %); up only after 10 windows where the predicted next-level load (`load * ((n+1)/n)^2`) stays
   under 72 %; a level that failed within 30 s of being entered is not retried for 120 s. Steps 1x-4x, starts at 2x.
-- **Report a problem.** Tars the sysbridge and kiosk journals, Azahar's log (`log/azahar_log*`), the settings, device profile and
-  version. It takes only the files `sysbridge.py` lists; nothing from NAND, keys or games. No upload yet; the app shows the path.
+- **Report a problem.** Category, screenshots toggle and Send Report (note on the keyboard): a scrubbed bundle is uploaded anonymously or queued until Wi-Fi is up. Screens are captured when the page opens (`open: report.begin` in the schema). Details in `docs/bug-reports.md`. `report.collect` (a local tar.gz) remains for support.
 
 ## Layers (what a future DS/DSi build shares)
 ```

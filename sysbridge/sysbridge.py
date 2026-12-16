@@ -22,6 +22,7 @@ from hw import PowerCtl, Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
 import extras  # noqa: E402
+import report  # noqa: E402
 import overlay  # noqa: E402
 from schema import ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
 
@@ -33,11 +34,12 @@ class Bridge:
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
-                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None):
+                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None):
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
         self.release = release or {}
+        self.reports = reports
         self.report = report or {"dir": "/var/lib/eternalos/reports", "files": [], "units": []}
         self.supervisor = supervisor or Supervisor()
         self.clock, self.store, self.profile = clock or Clock(), store or Store(), profile or {"profile": 1, "name": "none"}
@@ -100,6 +102,30 @@ class Bridge:
         ex["version.json"] = json.dumps(self.release)
         return extras.collect_report(r["dir"], r["files"], extra=ex)
 
+    def report_cmd(self, cmd, req):
+        """Bug reports (report.py): report.begin (screenshots, when the page opens), report.status, report.category{category},
+        report.screenshots{enabled}, report.send{note?, mode?} -> {state: sent|queued|refused, code, message}, report.flush."""
+        rp = self.reports
+        if rp is None:
+            raise ValueError("report_unavailable")
+        if cmd == "report.begin":
+            return rp.begin()
+        if cmd == "report.status":
+            return rp.status()
+        if cmd == "report.category":
+            if req["category"] not in report.CATEGORIES:
+                raise ValueError("bad_value")
+            rp.category = req["category"]
+            return rp.status()
+        if cmd == "report.screenshots":
+            rp.screenshots = bool(req["enabled"])
+            return rp.status()
+        if cmd == "report.send":
+            return rp.send(rp.category, str(req.get("note", "")), rp.screenshots, req.get("mode"))
+        if cmd == "report.flush":
+            return {"sent": rp.flush()}
+        raise ValueError("unknown_cmd")
+
     def _scan_loop(self, every):
         while True:
             try:
@@ -134,6 +160,8 @@ class Bridge:
                 return self.schema()
             if cmd == "overlay.rows":  # the quick overlay's rows, built from the schema (sysbridge/overlay.py)
                 return {"rows": overlay.rows(self.schema()), "reserved_keys": self.reserved_keys()}
+            if cmd.startswith("report.") and cmd != "report.collect":
+                return self.report_cmd(cmd, req)
             if cmd == "report.collect":
                 return self.collect_report()
             if cmd == "about.get":
@@ -255,6 +283,17 @@ def main():
     au = prof.get("audio") or {}
     mixer, store = Mixer(au.get("backend", "none"), card=(au.get("mixer") or {}).get("card", "0"), control=(au.get("mixer") or {}).get("control", "Master")), Store(a.state)
     audio = Audio(store, mixer, prof)
+    games = (prof.get("report") or {}).get("games_dirs") or ["/storage/games", "/storage/roms"]
+    cfg = report.read_config((prof.get("report") or {}).get("config", "/etc/eternalos/report.json"))
+    reports = report.Reports(
+        store, prof, release, os.path.join(os.path.dirname(a.state), "reports"), units=["sysbridge", "kiosk"],
+        files=[(home + "/log/azahar_log.txt", "azahar_log.txt"), (home + "/log/azahar_log.txt.old", "azahar_log.old.txt"),
+               ("/home/kiosk/.config/melonDS/melonDS.log", "melonds_log.txt")],
+        journal=lambda u, n: extras.journal(u, lines=n), grab=report.grim_grab,
+        outputs=report.load_screens((prof.get("dev") or {}).get("devices_dir", "/opt/eternalos/devices"), prof),
+        names=lambda: report.games_names(games), ssids=report.wifi_names, mode=report.read_mode,
+        channel=lambda: (extras.read_version(a.ota).get("channel") or ""), url=cfg["url"], key=cfg["key"])
+    threading.Thread(target=reports.loop, daemon=True).start()
     dev = Dev(store, prof, dev_dir=a.dev_dir or (prof.get("dev") or {}).get("dir") or os.path.join(os.path.dirname(a.state), "dev"))
     threading.Thread(target=dev.loop, daemon=True).start()
     adb = Adb(store, prof, state_dir=((prof.get("dev") or {}).get("adb") or {}).get("dir") or os.path.join(os.path.dirname(a.state), "adb"),
@@ -263,7 +302,7 @@ def main():
     threading.Thread(target=audio.loop, daemon=True).start()
     threading.Thread(target=sup.loop, daemon=True).start()
     make_server(a.socket, Bridge(wifi, scan_every=6, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
-                                 mixer=mixer, store=store, audio=audio, dev=dev, adb=adb,
+                                 mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, reports=reports,
                                  profile=prof, report=report,
                                  release=release, supervisor=sup,
                                  ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))).serve_forever()

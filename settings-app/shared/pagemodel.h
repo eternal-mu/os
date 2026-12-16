@@ -43,6 +43,7 @@ typedef struct {
     const char *title;
     const sb_row *rows;
     int nrows;
+    const char *open_cmd;      /* sent once when the page opens (not on a refresh): the report page's screenshots; NULL = none */
 } sb_page;
 
 extern const sb_page sb_pages[];

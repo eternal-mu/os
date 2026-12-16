@@ -15,6 +15,8 @@ static int calls;
 static int answer_confirm = 1;
 static int ssh_usb = 1, ssh_wifi = 0, adb_usb = 0;
 static char ssh_pw[16] = "k7m3q9xt4pwd";
+static char rep_cat[16] = "bug", rep_note[64];
+static int rep_shots = 1, rep_begins, rep_queued, rep_offline;
 
 static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
 {
@@ -47,6 +49,17 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "ota.auto")) { sb_field(req, "enabled", v, sizeof v); auto_upd = !strcmp(v, "true"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"enabled\": %s}}", v); }
     else if (!strcmp(cmd, "ota.check")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"available\": true, \"version\": \"0.4.0\", \"notes\": \"Fixes\\nMore fixes\"}}");
     else if (!strcmp(cmd, "ota.rollback")) snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"no_previous\"}");
+    else if (!strcmp(cmd, "report.begin")) { rep_begins++; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"shots\": 2}}"); }
+    else if (!strcmp(cmd, "report.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"category\": \"%s\", \"screenshots\": %s, \"queued\": %d, \"queued_text\": \"%s\"}}",
+                 rep_cat, rep_shots ? "true" : "false", rep_queued, rep_queued ? "1" : "None");
+    else if (!strcmp(cmd, "report.category")) { sb_field(req, "category", v, sizeof v); strcpy(rep_cat, v); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {}}"); }
+    else if (!strcmp(cmd, "report.screenshots")) { sb_field(req, "enabled", v, sizeof v); rep_shots = !strcmp(v, "true"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {}}"); }
+    else if (!strcmp(cmd, "report.send")) {
+        sb_field(req, "note", rep_note, sizeof rep_note);
+        if (rep_offline) { rep_queued = 1; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"queued\", \"message\": \"Saved. It will be sent when Wi-Fi is on.\"}}"); }
+        else snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"sent\", \"message\": \"Sent. Your report code is KR-AAAA-BBBB\"}}");
+    }
     else if (!strcmp(cmd, "report.collect")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"path\": \"/var/lib/eternalos/reports/r.tar.gz\", \"bytes\": 10}}");
     else if (!strcmp(cmd, "about.licences")) snprintf(reply,cap,"{\"ok\":true,\"result\":{\"text\":\"Licences\"}}");
     else if (!strcmp(cmd, "dev.status"))
@@ -64,6 +77,7 @@ bad:
     return 0;
 }
 
+static int prompt(void *ui, const char *label, int secret, char *out, size_t cap) { (void)ui; (void)secret; snprintf(out, cap, "it broke (%s)", label); return 1; }
 static int confirm(void *ui, const char *msg) { (void)ui; (void)msg; return answer_confirm; }
 
 static int page_index(const char *id) { int i; for (i = 0; i < sb_npages; i++) if (!strcmp(sb_pages[i].id, id)) return i; return -1; }
@@ -149,8 +163,8 @@ static void walk(void)
     tap(0,OPEN); press(UP,MOVE); press(ACCEPT,ON);
     choices(1); press(CANCEL,BACK);
     choices(RESOLUTION);
-    tap(REPORT,OPEN); tap(0,OPEN); press(ACCEPT,OK); press(ACCEPT,OK);
-    tap(1,OK); press(CANCEL,BACK); press(CANCEL,BACK);
+    tap(REPORT,OPEN); tap(0,BACK);   /* no keyboard in the walk: the note prompt cancels */
+    tap(3,OK); press(CANCEL,BACK); press(CANCEL,BACK);
     /* Developer: both toggles, addresses and host key (info), show password, new password (asks first) */
     tap(DEVELOPER,OPEN);
     choices(0); choices(1);
@@ -185,7 +199,7 @@ int main(void)
 {
     static sb_model m;
     sb_transport tr = { fake, NULL };
-    sb_ui ui = { NULL, confirm, NULL };
+    sb_ui ui = { prompt, confirm, NULL };
     int p, r;
     sbm_init(&m, tr, ui);
     CHECK(sbm_connect(&m) == 0 && !strcmp(m.device, "qemu-vm"));
@@ -233,8 +247,19 @@ int main(void)
     r = row_index(p, "Roll back"); answer_confirm = 0; calls = 0; sbm_activate(&m, r); CHECK(calls == 0 && !strcmp(sbm_status(&m), "Cancelled"));
     answer_confirm = 1; sbm_activate(&m, r); CHECK(!strcmp(sbm_status(&m), "Error: no_previous"));
 
-    p = page_index("report"); sbm_open_page(&m, p);
-    sbm_activate(&m, 0); CHECK(!strcmp(sbm_detail(&m), "/var/lib/eternalos/reports/r.tar.gz") && !strcmp(sbm_status(&m), "Report saved"));
+    p = page_index("report"); rep_begins = 0; sbm_open_page(&m, p);
+    CHECK(rep_begins == 1);                                                   /* screenshots are taken once, when the page opens */
+    CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Category")), "Bug") && !strcmp(sbm_row_value(&m, row_index(p, "Include screenshots")), "On"));
+    CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Waiting to send")), "None"));
+    sbm_activate(&m, row_index(p, "Category")); CHECK(!strcmp(rep_cat, "display") && !strcmp(sbm_row_value(&m, row_index(p, "Category")), "Screens or picture"));
+    CHECK(rep_begins == 1);                                                   /* a refresh does not capture again */
+    sbm_activate(&m, row_index(p, "Include screenshots")); CHECK(rep_shots == 0);
+    sbm_activate(&m, row_index(p, "Send report"));
+    CHECK(!strncmp(rep_note, "it broke", 8) && !strncmp(sbm_detail(&m), "Sent. Your report code is KR-", 29));
+    rep_offline = 1; sbm_activate(&m, row_index(p, "Send report"));
+    CHECK(strstr(sbm_detail(&m), "Wi-Fi") && !strcmp(sbm_row_value(&m, row_index(p, "Waiting to send")), "1"));
+    { sb_ui none = { NULL, confirm, NULL }; sbm_init(&m, tr, none); sbm_connect(&m); sbm_open_page(&m, p);
+      sbm_activate(&m, row_index(p, "Send report")); CHECK(!strcmp(sbm_status(&m), "Cancelled")); } /* cancelling the keyboard sends nothing */
 
     p = page_index("about"); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 1), "qemu-vm"));

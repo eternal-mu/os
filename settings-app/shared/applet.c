@@ -8,7 +8,7 @@ static const Item home[] = {
     {"Overlay","Save states, screenshots and quick options during a game.",-1},
     {"Screen","How each screen's picture fits the panel.",-1},
     {"Internal\nResolution","Render 3D games at a higher resolution than the original hardware.",-1},
-    {"Report a\nProblem","Collect the system logs into one file for a bug report.",-1},
+    {"Report a\nProblem","Send the developers a report with logs and screenshots. No game data or account details.",-1},
     {"Developer","SSH access over USB or Wi-Fi, with a password made for this device.",-1},
     {"About","Version, device and software licences.",-1}
 };
@@ -30,8 +30,10 @@ static const Item menus[][8] = {
         {"Appearance","Choose a colour theme for Settings and the overlay.",2}},
     [RESOLUTION] = {{"Internal Resolution","Render resolution.",0}},
     [REPORT] = {
-        {"Collect Logs","Gather the system and emulator logs into one file.\nNo game data or account details are included.",0},
-        {"Where Is My Report?","Find the most recent report collected here.",-1}},
+        {"Send Report","Type what went wrong, then send the logs and screenshots.\nGame names, Wi-Fi names and addresses are removed first.",0},
+        {"Category","What kind of problem this is.",1},
+        {"Include Screenshots","Attach a picture of both screens from when this page opened.",2},
+        {"Waiting to Send","Reports saved until Wi-Fi is on.",3}},
     [DEVELOPER] = {
         {"SSH over USB","Allow SSH on the USB cable's network. Needs the cable, so it is on by default.",0},
         {"SSH over Wi-Fi","Also allow SSH on the Wi-Fi network. Off by default.",1},
@@ -68,7 +70,7 @@ static const sb_row *current(const Applet *a)
 int app_count(const Applet *a)
 {
     if (a->page == HOME) return sb_npages;
-    if (!a->choice) return (int[]){5,2,3,1,2,8,3}[a->page];
+    if (!a->choice) return (int[]){5,2,3,1,4,8,3}[a->page];
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -203,7 +205,6 @@ static void activate(Applet *a, int confirmed)
     }
     if (!confirmed) {
         const char *prompt = NULL;
-        if (a->page == REPORT) prompt = "Collect the logs now?";
         if (a->page == DEVELOPER && r->confirm) prompt = "Make a new password?\nThe old one stops working.";
         if (a->page == UPDATES) prompt = r->confirm ? "Roll back to the previous version?" :
             a->install ? "Install the update now?" : "Connect to the Internet and\ncheck for an update?";
@@ -217,7 +218,6 @@ static void activate(Applet *a, int confirmed)
         return;
     }
     if (a->page == UPDATES) a->install = m->update_available;
-    if (a->page == REPORT) snprintf(a->path,sizeof a->path,"%.255s",m->detail);
     message(a,*m->detail ? m->detail : m->status,0,OK);
 }
 
