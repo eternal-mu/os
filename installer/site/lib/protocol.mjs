@@ -16,7 +16,7 @@ export const REPLY_OK = 0x80; // reply cmd = request cmd | 0x80
 export const REPLY_ERR = 0xff;
 export const ERR = {
   BAD_MAGIC: 1, BAD_CRC: 2, BAD_STATE: 3, TOO_BIG: 4, IO: 5, BAD_PATH: 6, GAP: 7, VERIFY: 8, UNSUPPORTED: 9,
-  NOT_FOUND: 10, EXISTS: 11, IS_DIR: 12, BAD_ROOT: 13, READONLY: 14, NO_SPACE: 15, BAD_REQUEST: 16,
+  NOT_FOUND: 10, EXISTS: 11, IS_DIR: 12, BAD_ROOT: 13, READONLY: 14, NO_SPACE: 15, BAD_REQUEST: 16, GAME_REFUSED: 17,
 };
 export const KIND = { RAW: 1, FILE: 2 };
 export const DONE_REBOOT = 1;
@@ -83,7 +83,16 @@ export function encodePlan(entries) {
 function parseError(payload) {
   const v = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
   const msg = new TextDecoder().decode(payload.subarray(8));
-  return new ProtocolError(v.getUint32(0, true), v.getUint32(4, true), msg);
+  const code = v.getUint32(0, true);
+  if (code === ERR.GAME_REFUSED) { // the message is JSON {reason, message}: see PROTOCOL.md "Game checks"
+    try {
+      const o = JSON.parse(msg);
+      const e = new ProtocolError(code, v.getUint32(4, true), o.message);
+      e.error = 'game_refused'; e.reason = o.reason;
+      return e;
+    } catch { /* fall through: a damaged message is still an error */ }
+  }
+  return new ProtocolError(code, v.getUint32(4, true), msg);
 }
 
 /** A blob-like source: anything with .size and .slice(a, b).arrayBuffer() (Blob, File, or the page's RemoteBlob). */

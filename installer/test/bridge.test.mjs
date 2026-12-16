@@ -20,6 +20,8 @@ async function rig(fn, { maxChunk = 1000, readonly = [] } = {}) {
   const c = new BridgeClient(t);
   try { await c.hello(); await fn(c, dir, t); } finally { t.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 }
+// made-up homebrew-shaped bytes: the magic the device checks, then noise. No real game data anywhere.
+const hb = (n, seed) => { const b = randomBytes(n, seed); b.set([0x33, 0x44, 0x53, 0x58]); return b; };
 const blob = (u8) => new Blob([u8]);
 const refused = async (p, code) => assert.rejects(p, (e) => e instanceof ProtocolError && e.code === code, `expected error ${code}`);
 const sink = () => { const parts = []; return { parts, write: (d, o) => parts.push([o, Uint8Array.from(d)]), bytes: () => Buffer.concat(parts.sort((a, b) => a[0] - b[0]).map((p) => p[1])) }; };
@@ -43,14 +45,14 @@ test('install commands are refused by the running OS', () => rig(async (c) => {
 }));
 
 test('put then get: chunked, byte-exact, whole-file CRC checked, listed and stat-ed', () => rig(async (c, dir) => {
-  const data = randomBytes(7321, 3);
-  const r = await c.put('games', 'sub/dir/a.bin', blob(data));
+  const data = hb(7321, 3);
+  const r = await c.put('games', 'sub/dir/a.3dsx', blob(data));
   assert.equal(r.resumedFrom, 0); assert.ok(c.stats.chunksSent >= 8, `chunks ${c.stats.chunksSent}`);
-  assert.deepEqual(fs.readdirSync(path.join(dir, 'games/sub/dir')), ['a.bin']);
-  const s = sink(); const total = await c.download('games', 'sub/dir/a.bin', s);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'games/sub/dir')), ['a.3dsx']);
+  const s = sink(); const total = await c.download('games', 'sub/dir/a.3dsx', s);
   assert.equal(total, 7321); assert.equal(Buffer.compare(s.bytes(), Buffer.from(data)), 0); assert.ok(s.parts.length >= 8);
-  assert.deepEqual((await c.list('games', 'sub/dir')).map((e) => [e.name, e.type, e.size]), [['a.bin', 'file', 7321]]);
-  assert.equal((await c.stat('games', 'sub/dir/a.bin')).size, 7321);
+  assert.deepEqual((await c.list('games', 'sub/dir')).map((e) => [e.name, e.type, e.size]), [['a.3dsx', 'file', 7321]]);
+  assert.equal((await c.stat('games', 'sub/dir/a.3dsx')).size, 7321);
   assert.ok((await c.free('games')).free > 0);
 }));
 
@@ -65,20 +67,20 @@ test('an interrupted put resumes from what the device holds', () => rig(async (c
 }));
 
 test('put never replaces an existing file unless asked', () => rig(async (c, dir) => {
-  fs.writeFileSync(path.join(dir, 'games/x.bin'), 'original');
-  await refused(c.put('games', 'x.bin', blob(randomBytes(10, 1))), ERR.EXISTS);
-  assert.equal(fs.readFileSync(path.join(dir, 'games/x.bin'), 'utf8'), 'original');
-  await c.put('games', 'x.bin', blob(randomBytes(10, 1)), { overwrite: true });
-  assert.equal(fs.statSync(path.join(dir, 'games/x.bin')).size, 10);
+  fs.writeFileSync(path.join(dir, 'games/x.3dsx'), 'original');
+  await refused(c.put('games', 'x.3dsx', blob(hb(10, 1))), ERR.EXISTS);
+  assert.equal(fs.readFileSync(path.join(dir, 'games/x.3dsx'), 'utf8'), 'original');
+  await c.put('games', 'x.3dsx', blob(hb(10, 1)), { overwrite: true });
+  assert.equal(fs.statSync(path.join(dir, 'games/x.3dsx')).size, 10);
 }));
 
 test('a corrupted chunk is retried; a wrong whole-file CRC is rejected and discarded', () => rig(async (c, dir, t) => {
   const send = t.send.bind(t); let n = 0;
   t.send = async (b) => { if (b[4] === 0x15 && ++n === 2) { b = Uint8Array.from(b); b[40] ^= 0xff; } return send(b); };
-  await c.put('games', 'r.bin', blob(randomBytes(3000, 2)));
+  await c.put('games', 'r.3dsx', blob(hb(3000, 2)));
   assert.equal(c.stats.retries, 1);
-  await refused(c.put('games', 'bad.bin', blob(randomBytes(100, 2)), { crc: 0x12345678 }), ERR.VERIFY);
-  assert.deepEqual(fs.readdirSync(path.join(dir, 'games')).sort(), ['r.bin']);
+  await refused(c.put('games', 'bad.3dsx', blob(hb(100, 2)), { crc: 0x12345678 }), ERR.VERIFY);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'games')).sort(), ['r.3dsx']);
 }));
 
 test('paths that leave the root are refused for every command, and nothing moves', () => rig(async (c, dir) => {
@@ -95,7 +97,7 @@ test('paths that leave the root are refused for every command, and nothing moves
   await refused(c.delete('games', 'escape/victim.bin'), ERR.BAD_PATH);
   await refused(c.delete('games', 'l.bin'), ERR.BAD_PATH);
   await refused(c.readAt('games', 'l.bin', 0), ERR.BAD_PATH);
-  await refused(c.put('games', 'escape/new.bin', blob(new Uint8Array(3))), ERR.BAD_PATH);
+  await refused(c.put('games', 'escape/new.3dsx', blob(new Uint8Array(3))), ERR.BAD_PATH);
   assert.equal(fs.readFileSync(path.join(dir, 'outside/victim.bin'), 'utf8'), 'keep');
   assert.deepEqual(fs.readdirSync(path.join(dir, 'outside')), ['victim.bin']);
 }));
@@ -115,4 +117,20 @@ test('list pages through a big directory', () => rig(async (c, dir) => {
   for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(dir, 'screenshots', `s${String(i).padStart(3, '0')}.png`), 'x');
   const l = await c.list('screenshots');
   assert.equal(l.length, 300); assert.equal(l[299].name, 's299.png');
+}));
+
+// A made-up NCSD header whose partition 0 is an NCCH; flags[7] is the crypto byte (0x04 = NoCrypto).
+const ncsd = (flag7, extra = 0) => { const b = new Uint8Array(0x600 + extra); b.set([0x4e, 0x43, 0x53, 0x44], 0x100); b[0x120] = 1; b[0x124] = 4; b.set([0x4e, 0x43, 0x43, 0x48], 0x200 + 0x100); b[0x200 + 0x188 + 7] = flag7; return b; };
+
+test('games: an encrypted image is refused with a typed reason, before the rest is sent, and nothing is left behind', () => rig(async (c, dir) => {
+  const e = await c.put('games', 'x.3ds', blob(ncsd(0, 50000))).then(() => null, (err) => err);
+  assert.ok(e instanceof ProtocolError && e.code === ERR.GAME_REFUSED, String(e));
+  assert.equal(e.error, 'game_refused'); assert.equal(e.reason, 'encrypted');
+  assert.equal(e.message, 'This game is encrypted. Decrypt it on your own console first.');
+  assert.ok(c.stats.chunksSent <= 2, `sent ${c.stats.chunksSent} chunks`);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'games')), []);
+  await c.put('games', 'ok.3ds', blob(ncsd(4)));
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'games')), ['ok.3ds']);
+  const d = await c.put('games', 'x.nds', blob(new Uint8Array(512))).then(() => null, (err) => err);
+  assert.equal(d.reason, 'wrong_system'); assert.equal(d.message, "DS mode isn't available yet.");
 }));
