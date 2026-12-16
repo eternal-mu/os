@@ -51,8 +51,8 @@ DS and DSi files are only checked and shown (optional). The mode switch reads `s
 ## What is written, and where
 
 - Language: stored as `language_pending` in `/var/lib/eternalos/firstboot.json`. Azahar asks once (`firstboot.language_take`, patch 0005)
-  when Azahar starts and writes it into the 3DS config savegame, so System Settings stays the only source afterwards. The region is pinned to USA in the
-  image and is not touched (see Open: a language the USA region does not offer is stored but does not show).
+  when Azahar starts and writes it into the 3DS config savegame, so System Settings stays the only source afterwards. The region is pinned to the installed HOME's
+  at each Azahar start (see Open: language vs region).
 - Time zone: `time.zone` in the settings store, applied through the usual hook. The wizard's auto-detect is **one HTTP request** to
   `ipapi.co` (fallback `worldtimeapi.org`) that shows the user's IP to that service; it only runs after the user has joined Wi-Fi.
 - Wi-Fi: the same `wifi.*` commands as Settings, slot 1.
@@ -105,7 +105,7 @@ and `need_mount` is off in the VM's `/etc/eternalos/firstboot.json` except in th
 
 ## Open
 
-- Language vs region (VM-tested 2026-12-16): the image pins `region_value=1` (USA), which only offers English, French, Spanish and Portuguese, so the wizard's other languages are stored in the config block but do not show. **The region cannot simply follow the language.** With the pinned region set to EUR (German picked) and the USA HOME Menu installed, Azahar dies with SIGILL a few seconds after start, on every start (`kiosk.service` restart counter past 100, no HOME ever drawn); with USA it boots. Azahar looks up the HOME Menu of the *region*, and ours is the user's own console's. So a language needs the region of the installed HOME (`HOME_IDS` in `sysbridge/firstboot.py`), not a region of our choosing. Not built: pin the region from the installed HOME and offer only the languages that region carries (needs a non-USA HOME to test; the VM only has a USA one). Until then the wizard's language list is wider than what takes effect.
+- Language vs region (VM-tested 2026-12-16): the image pins `region_value=1` (USA), which only offers English, French, Spanish and Portuguese, so the wizard's other languages are stored in the config block but do not show. **The region cannot simply follow the language.** With the pinned region set to EUR (German picked) and the USA HOME Menu installed, Azahar dies with SIGILL a few seconds after start, on every start (`kiosk.service` restart counter past 100, no HOME ever drawn); with USA it boots. Azahar looks up the HOME Menu of the *region*, and ours is the user's own console's. So the region follows the installed HOME (`REGIONS` in `sysbridge/firstboot.py`, rows checked against azahar-src `src/core/hle/service/cfg/cfg.cpp` `AdjustLanguageInfoBlock` and `cfg.h` `SystemLanguage`): `eternalos-azahar` writes `region_value` from `firstboot.py region-value` before each start, and `firstboot.options` lists only that region's languages (USA: English, French, Spanish, Portuguese). With no HOME installed yet (wizard before install) the USA default and its list apply. VM-tested 2026-12-16 with the USA HOME (`LANG_DOWN=1 tests/firstboot.sh walk`): four languages shown, Français reaches HOME. Non-USA HOMEs are covered by unit tests only (the VM has none).
 - Patch 0005 (language hand-off) is run in the VM (`LANG_DOWN=1 tests/firstboot.sh walk`: Français picked, `language_pending` consumed, config block language byte 2, HOME in French). It hooks the `cfg` module constructor, not `UpdatePreferredRegionCode`: the image pins the region, so that function never runs.
 - The VM check of a failed boot rolling back is not scripted: the rollback rule is proved against the file-backed bootloader in the unit tests only.
 
