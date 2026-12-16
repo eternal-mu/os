@@ -16,6 +16,14 @@ struct OverlayHost {
     std::function<void(bool)> pause;                    ///< true = pause the core and mute; false = resume exactly where it paused
     std::function<std::vector<Slot>()> list_states;     ///< slots 1..OverlayModel::kSlots
     std::function<void(int)> save_state, load_state;    ///< slot 1-based
+    std::function<std::string()> states_dir;         ///< this game's state folder (states/<system>/<id>, core/eternalos/states_cheats.h); "" = none, list_states is used
+    std::function<Naming()> naming;                  ///< slot file names inside it (default slotNN.state); Azahar keeps Core's <TID>.NN.cst
+    std::function<void(int)> delete_state;           ///< user slot 1..kSlots; the implementation goes through EternalOS::DeleteSlot (fail-safe)
+    std::function<void(int)> save_thumb;             ///< after a save: write the slot's thumbnail png (ThumbPath)
+    std::function<std::string()> load_blocked;       ///< why loading a state is off (RetroAchievements hardcore); "" = allowed
+    std::function<std::vector<CheatItem>()> list_cheats; ///< this game's cheats with their saved on/off; empty = none
+    std::function<std::string()> cheats_blocked;     ///< why cheats are off (RetroAchievements on); "" = allowed
+    std::function<void(int, bool)> set_cheat;        ///< cheat index 0-based: apply live and persist
     std::function<void(bool)> fast_forward;
     std::function<void()> screenshot;
     std::function<void()> return_home;

@@ -294,6 +294,35 @@ class Switch(unittest.TestCase):
     def test_restart_same_mode_is_a_restart(self):
         c = FakeCtl("melonds"); ml.switch("ds", MODES, c); self.assertEqual(c.log[0], ("stop", "melonds"))
 
+class GameIdOf(unittest.TestCase):
+    """modelib.game_id_of: the games-index id of the launched file (the overlay's per-game state folder); '' when unknown."""
+    def setUp(self):
+        import tempfile
+        self.t = tempfile.TemporaryDirectory(); self.root = self.t.name
+        os.makedirs(self.root + "/games/ds"); os.makedirs(self.root + "/state")
+        open(self.root + "/games/ds/a.nds", "w").write("x"); open(self.root + "/games/ds/b.nds", "w").write("x")
+        json.dump({"schema": 1, "games": {"aa11": {"id": "aa11", "system": "ds", "path": "ds/a.nds"},
+                                          "bb22": {"id": "bb22", "system": "ds", "path": "ds/c.nds", "dupes": ["ds/b.nds"]}}},
+                  open(self.root + "/state/games.json", "w"))
+    def tearDown(self): self.t.cleanup()
+    def test_found_by_path_and_by_dupe(self):
+        self.assertEqual(ml.game_id_of(self.root, self.root + "/games/ds/a.nds"), "aa11")
+        self.assertEqual(ml.game_id_of(self.root, self.root + "/games/ds/b.nds"), "bb22")
+    def test_unknown_gives_empty(self):
+        open(self.root + "/games/ds/new.nds", "w").write("x")
+        for g in (None, "", self.root + "/games/ds/new.nds", "/etc/passwd", self.root + "/games/../state/games.json", self.root + "/games/ds/missing.nds"):
+            self.assertEqual(ml.game_id_of(self.root, g), "", g)
+    def test_bad_index_gives_empty(self):
+        open(self.root + "/state/games.json", "w").write("{not json")
+        self.assertEqual(ml.game_id_of(self.root, self.root + "/games/ds/a.nds"), "")
+        os.unlink(self.root + "/state/games.json")
+        self.assertEqual(ml.game_id_of(self.root, self.root + "/games/ds/a.nds"), "")
+        json.dump({"schema": 1, "games": {"x": 5, "aa11": {"id": "aa11", "path": ["ds/a.nds"]}}}, open(self.root + "/state/games.json", "w"))
+        self.assertEqual(ml.game_id_of(self.root, self.root + "/games/ds/a.nds"), "")
+    def test_ids_that_are_not_safe_names_are_dropped(self):
+        json.dump({"schema": 1, "games": {"../x": {"id": "../x", "path": "ds/a.nds"}}}, open(self.root + "/state/games.json", "w"))
+        self.assertEqual(ml.game_id_of(self.root, self.root + "/games/ds/a.nds"), "")
+
 class RunMode(unittest.TestCase):
     def test_run_mode_file_written_for_every_mode(self):
         import tempfile, runtime

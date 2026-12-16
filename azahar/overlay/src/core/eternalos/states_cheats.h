@@ -124,6 +124,10 @@ inline DeleteResult DeleteSlot(const FsOps& fs, const std::string& root, const s
     return DeleteResult::Deleted;
 }
 
+/// melonDS numbers the sleep keeper's slot with ETERNALOS_STATE_SLOT (default 8); in a game folder that slot is the hidden slot 99.
+/// A configured slot inside the user's 1..4 stays a user slot (the keeper then shares it, as it always did).
+inline int FolderSlot(int slot, int sleep_cfg) { return slot == sleep_cfg && sleep_cfg > kUserSlots ? kSleepSlot : slot; }
+
 /// The 4-character game code of a DS/DSi ROM header (offset 0x0C), or "" when it is not a safe file name (the cheat file's name).
 inline std::string GameCodeFromHeader(const std::string& header) {
     if (header.size() < 0x10)
@@ -192,15 +196,36 @@ inline std::vector<CheatItem> ParseGateway(const std::string& text) {
     return out;
 }
 
-/// melonDS's Action Replay file as its cheat editor writes it: `CAT name`, `CODE 0|1 name`, then `XXXXXXXX XXXXXXXX` lines.
-inline std::vector<CheatItem> ParseActionReplay(const std::string& text) {
+/// One `XXXXXXXX XXXXXXXX` line of an Action Replay code: two hex words, nothing else.
+inline bool ParseArLine(const std::string& l, uint32_t& a, uint32_t& b) {
+    std::istringstream in(l);
+    std::string x, y, z;
+    if (!(in >> x >> y) || (in >> z))
+        return false;
+    auto hex = [](const std::string& t, uint32_t& v) {
+        if (t.empty() || t.size() > 8 || !std::all_of(t.begin(), t.end(), [](unsigned char c) { return std::isxdigit(c); }))
+            return false;
+        v = static_cast<uint32_t>(std::stoul(t, nullptr, 16));
+        return true;
+    };
+    return hex(x, a) && hex(y, b);
+}
+
+/// melonDS's Action Replay file as its cheat editor writes it: `CAT name`, `CODE 0|1 name`, then `XXXXXXXX XXXXXXXX` lines. A code needs at
+/// least one valid line. `words` (optional) gets each kept code's words in order, for the emulator's own engine.
+inline std::vector<CheatItem> ParseActionReplay(const std::string& text, std::vector<std::vector<uint32_t>>* words = nullptr) {
     std::vector<CheatItem> out;
     CheatItem cur;
-    bool open = false, has_code = false;
+    std::vector<uint32_t> cw;
+    bool open = false;
     auto flush = [&] {
-        if (open && has_code)
+        if (open && !cw.empty()) {
             out.push_back(cur);
-        open = has_code = false;
+            if (words)
+                words->push_back(cw);
+        }
+        open = false;
+        cw.clear();
     };
     EachLine(text, [&](const std::string& l) {
         if (l.rfind("CODE", 0) == 0 && (l.size() == 4 || l[4] == ' ')) {
@@ -217,8 +242,10 @@ inline std::vector<CheatItem> ParseActionReplay(const std::string& text) {
             open = !cur.name.empty();
         } else if (l.rfind("CAT", 0) == 0) {
             flush();
-        } else if (open && !l.empty()) {
-            has_code = true;
+        } else if (open) {
+            uint32_t a, b;
+            if (ParseArLine(l, a, b))
+                cw.push_back(a), cw.push_back(b);
         }
     });
     flush();
