@@ -32,6 +32,31 @@ First boot creates the tree when the volume is mounted (`FirstBoot.prepare`, als
 not grown yet, or unformatted) the files step and the missing screen show **Card storage not ready** (power off, check the card),
 never a crash or an empty list.
 
+## Card setup file (which home starts first)
+
+`system/setup.json` on the ETERNALOS volume (the Connect `system` root, path `setup.json`; on a card reader `ETERNALOS/system/setup.json`):
+
+```json
+{"start_home": "ds"}
+```
+
+`start_home` is a home id: `3ds`, `ds`, `dsi`, `hb` (3DS apps) or `twilight`. Connect's install flow writes it when the user picks a home; the manual
+install steps tell the user to create or edit it. Absent, unreadable, not a JSON object, over 64 KB, a symlink, or naming a home that is off: ignored, and the
+default stands, **the first enabled home** (3DS, DS, DSi order). Nothing else in the file is read yet (unknown keys are kept for later).
+
+Read once, at the first boot decision: `eternalos-mode --boot` asks sysbridge (`firstboot.seed_start`) before it reads `session.mode`; sysbridge saves the
+value to `session.mode` (the settings apps' System row, one source of truth) and records `start_home_applied` in `firstboot.json`. After that the file is never read
+again (the user's own changes in Settings, files arriving later and a re-edit all leave the choice alone); a key naming a home whose files are not there yet waits
+until that home is on. `firstboot.reset` lets it apply once more. So the first boot goes straight to that home, with no step asked in setup.
+
+### What the first boot shows in each home (VM-less run, 2026-12-16)
+
+The setup wizard (Welcome, Language, Wi-Fi, Time zone, Crash Reports) is a 3DS-look Qt client that `eternalos-azahar` runs, so it only appears when the 3DS home
+starts (or no home is ready yet). **A first boot that goes straight to the DS or DSi home does not run it**: the home's own first-run is all there is, and the
+wizard's questions are not asked until the 3DS home first starts. Language is the one answer that does reach the DS and DSi (`complete` also sets `user.language`),
+the time zone is `time.zone` (a DS/DSi default of UTC until the wizard or Settings sets it). Tested through the real melonDS build against the user's own files (`docs/ds-dsi-integration.md`, "First run in the DS and DSi homes").
+**Open:** the wizard in the DS and DSi homes' own look (or running it before melonDS starts) is not built.
+
 ## Phases
 
 `firstboot.py phase` (also `firstboot.status`) decides what a boot shows. `eternalos-azahar` loops: ask, run the client, ask again.
@@ -93,10 +118,11 @@ slot unmarked; the bootloader's retry counter then falls back to the previous sl
 
 | What | Command |
 |---|---|
-| files check, phase, state, install, zone, storage, boot health, rollback, socket commands | `python3 -m unittest discover -s tests/unit -p test_firstboot.py` |
+| files check, phase, state, install, zone, storage, boot health, rollback, socket commands, the card `start_home` key | `python3 -m unittest discover -s tests/unit -p test_firstboot.py` |
 | wizard model and the gamepad map | `firstboot/build.sh --test` |
 | sway placement of the two windows | `python3 tools/test_screens_conf.py` |
 | VM: wizard by injected keys to HOME, install on the device, missing and no-storage screens | `R=<private VM dir> tests/firstboot.sh [walk\|install\|bare\|missing\|nostorage\|all]` (the image needs `tools/imgsync.sh --firstboot BIN`, else the wizard never shows and no marker appears; `LOADX=4` stretches every wait on a loaded host) |
+| `sysbridge/hw.py` host guard (time, zone, power, mixer refused off a EternalOS image) | `python3 -m unittest discover -s tests/unit -p test_hostguard.py` |
 | `firstframe` (the HOME-frame marker) with a stub `grim` | `python3 tests/unit/test_firstframe.py` |
 
 `tests/firstboot.sh` edits the image between boots, so give it a private copy (`cp --sparse=always`) prepared with

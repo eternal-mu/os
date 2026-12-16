@@ -46,6 +46,21 @@ def to_toml(flat):
     return "\n".join(out).lstrip("\n")
 
 
+def game_id_of(root, game):
+    """The games-index id (docs/games.md) of `game`, a file under <root>/games/, read from <root>/state/games.json; "" when unknown (no game,
+    outside games/, not indexed, a bad index or an id that is not a safe folder name). The overlay then keeps the emulator's own state folder."""
+    try:
+        if not game: return ""
+        rel = os.path.relpath(os.path.realpath(game), os.path.realpath(f"{root}/games"))
+        if rel.startswith(".."): return ""
+        with open(f"{root}/state/games.json") as f: games = json.load(f)["games"]
+        for k, e in games.items():
+            if isinstance(e, dict) and re.fullmatch(r"[0-9A-Za-z_-]{1,64}", k) and (e.get("path") == rel or rel in (e.get("dupes") or [])):
+                return k
+    except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
+    return ""
+
+
 def files_dir(storage): return f"{storage}/eternalos/system"
 def state_dir(storage, mode): return f"{storage}/eternalos/states/{mode}"
 def run_dir(storage, mode): return f"{storage}/eternalos/run/{mode}"
@@ -259,8 +274,10 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     fk = qt_key(ff_key(settings, profile))
     if fk: c[I + "Keyboard.HK_FastForward"] = fk
     c["FastForwardFPS"] = MELON_UNLIMITED_FPS if ff_speed(settings) == "unlimited" else MELON_BASE_FPS * FF_MULT[ff_speed(settings)]
-    # guest identity (DS only: in DSi mode melonDS applies it by writing the NAND, which is D6 work)
-    ov = {} if dsi else _user_overrides(settings)
+    # guest identity. DS: fields the settings hold are written over the firmware's own. DSi: melonDS rewrites nickname, language, colour, birthday and message
+    # in the NAND work copy unconditionally, so it is asked only when the nickname and language are both known (never a partial set that blanks the rest)
+    ov = _user_overrides(settings)
+    if dsi and not ("Username" in ov and "Language" in ov): ov = {}
     c[I + "Firmware.OverrideSettings"] = bool(ov)
     for k, v in ov.items(): c[f"{I}Firmware.{k}"] = v
     tz = settings.get("time.zone", "UTC")

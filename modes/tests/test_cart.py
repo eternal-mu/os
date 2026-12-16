@@ -20,7 +20,7 @@ class CartBoot(unittest.TestCase):
         self.cli, self.switched = load_cli(), []
         real = modelib.load_modes()
         self.modes = dict(real, applets=self.apps)
-        self.saved = (modelib.load_modes, modelib.switch, modelib.home_missing, runtime.Real, sbclient.settings)
+        self.saved = (modelib.load_modes, modelib.switch, modelib.home_missing, runtime.Real, sbclient.settings, sbclient.seed_start_home)
         modelib.load_modes = lambda *a, **k: self.modes
         modelib.switch = lambda mode, modes, ctl, game=None, missing=None: self.switched.append((mode, game))
         modelib.home_missing = lambda *a, **k: []   # every home is on (the eternalos-mode refusal of a home that is off: test_homes)
@@ -29,7 +29,7 @@ class CartBoot(unittest.TestCase):
         os.environ["ETERNALOS_NO_TRANSITION"] = "1"
 
     def tearDown(self):
-        modelib.load_modes, modelib.switch, modelib.home_missing, runtime.Real, sbclient.settings = self.saved
+        modelib.load_modes, modelib.switch, modelib.home_missing, runtime.Real, sbclient.settings, sbclient.seed_start_home = self.saved
         os.environ.pop("ETERNALOS_NO_TRANSITION", None)
         shutil.rmtree(self.d)
 
@@ -53,6 +53,13 @@ class CartBoot(unittest.TestCase):
         self.install()
         self.assertEqual(self.run_cli("--boot"), 0)
         self.assertEqual(self.switched, [("ds", self.apps + "/eternalos-games-ds.nds")])
+
+    def test_session_start_asks_sysbridge_to_apply_the_card_start_home_before_reading_the_mode(self):
+        order = []
+        sbclient.seed_start_home = lambda *a, **k: order.append("seed")
+        sbclient.settings = lambda: (order.append("settings"), {"session.mode": "ds"})[1]
+        self.run_cli("--boot")
+        self.assertEqual(order[:2], ["seed", "settings"])
 
     def test_cart_not_installed_falls_back_to_the_firmware_menu(self):
         self.assertEqual(self.run_cli("ds"), 0)

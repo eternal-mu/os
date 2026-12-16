@@ -10,7 +10,7 @@ from saves.errors import SavesError
 from themes.errors import ThemesError
 
 from .files import FileService
-from .wire import (CAP_FILES, CMD, ERR, HEADER, MAGIC, MODE_RUNNING, REPLY_ERR, REPLY_OK, VERSION, ProtocolError,
+from .wire import (CAP_FILES, CAP_WIFI, CMD, ERR, HEADER, MAGIC, MODE_RUNNING, REPLY_ERR, REPLY_OK, VERSION, ProtocolError,
                    crc32, decode, encode, error_payload)
 
 try:  # failures of the bridge become crash reports (sysbridge/crashwatch.py); the unit tests may run without it
@@ -19,6 +19,7 @@ try:  # failures of the bridge become crash reports (sysbridge/crashwatch.py); t
 except ImportError:  # pragma: no cover
     crashwatch = None
 
+NET = ("wifi", "usbnet")   # the transports that are WebSockets (usbbridge/wifi.py): HELLO caps bit 2, no install verbs
 MAX_CHUNK = 256 * 1024
 FAILS = {"IO": "io", "VERIFY": "verify"}   # the codes that are the device's fault; a refused file, a full card or a bad path are answers
 UNKNOWN = 0xFFFFFFFFFFFFFFFF
@@ -47,14 +48,26 @@ def _int(o, k, default=None, lo=0):
 
 
 class Bridge:
-    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None, themes=None):
+    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None, transport="usb", manage_fn=None, themes=None):
         self.files, self.info_fn, self.max_chunk, self.saves, self.homes_fn, self.music = files, info_fn, max_chunk, saves, homes_fn, music
+        self.manage_fn = manage_fn
+        self.transport = transport  # "usb" (the FunctionFS daemon) or "wifi" (usbbridge/wifi.py): HELLO caps and INFO say which; install verbs are refused on Wi-Fi
         self.themes = themes  # themes.api.ThemesApi or None (docs/themes.md)
         self.crash_fn = crash_fn  # callable(sysbridge cmd) -> dict: crashes.list / logs.bundle over sysbridge's socket (usbd.py), None = not offered
 
+    def manage_urls(self):
+        """Where this device serves the Connect manage app (usbbridge/wifi.py), for the link this bridge answers on; [] when nowhere."""
+        try:
+            return list(self.manage_fn()) if self.manage_fn else []
+        except Exception:  # a status read must never break HELLO
+            return []
+
     def hello(self):
+        """32 fixed bytes, then (when the device serves the manage app on this link) a JSON object {"manage_urls": [...]}: old clients read only the first 32."""
         free = UNKNOWN
-        return struct.pack("<IIQQII", VERSION, self.max_chunk, 0, free, MODE_RUNNING, CAP_FILES)
+        fixed = struct.pack("<IIQQII", VERSION, self.max_chunk, 0, free, MODE_RUNNING, CAP_FILES | (CAP_WIFI if self.transport in NET else 0))
+        urls = self.manage_urls()
+        return fixed + _jr({"manage_urls": urls}) if urls else fixed
 
     def handle(self, cmd, p):
         f = self.files
@@ -62,7 +75,7 @@ class Bridge:
             return self.hello()
         if cmd == CMD["INFO"]:
             info = dict(self.info_fn())
-            info.update(proto=VERSION, max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None, themes=self.themes is not None,
+            info.update(proto=VERSION, transport=self.transport, manage_urls=self.manage_urls(), max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None, themes=self.themes is not None,
                         roots=[{"name": n, "readonly": r["readonly"]} for n, r in f.roots.items()])
             return _jr(info)
         if cmd == CMD["LIST"]:
@@ -130,6 +143,8 @@ class Bridge:
             except OSError:
                 raise ProtocolError(ERR["IO"], "crash reports unavailable")
         if cmd in (CMD["BEGIN"], CMD["CHUNK"], CMD["END_ENTRY"], CMD["DONE"], CMD["ABORT"]):
+            if self.transport in NET:
+                raise ProtocolError(ERR["USB_ONLY"], "installing is only done over the USB cable")
             raise ProtocolError(ERR["UNSUPPORTED"], "install commands are only served by the installer loader")
         raise ProtocolError(ERR["UNSUPPORTED"], "unknown command")
 

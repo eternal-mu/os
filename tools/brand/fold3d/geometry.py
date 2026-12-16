@@ -209,11 +209,19 @@ class Fold:
         materials: 0 side, 1 face. uvs: per face, per corner gradient coordinates."""
         p, x, y = self.paths, np.array([1., 0, 0]), np.array([0., 1, 0])
         deck_top = self.lift(resample(p['deck']['face'].screen), np.zeros(3), x, y)
-        deck_bot = self.lift(resample(p['deck']['side'].screen), np.array([0, 0, -self.thick]), x, y)
         lid_front = self.lift(resample(p['lid']['face'].screen), self.hinge, x, self.up)
-        out = {'deck': self._slab(deck_top, deck_bot, p['deck']),
-               'lid': self._slab(lid_front, lid_front + self.extrude, p['lid'])}
+        out = {'deck': self._slab(deck_top, deck_top + self.back('deck'), p['deck']),
+               'lid': self._slab(lid_front, lid_front + self.back('lid'), p['lid'])}
         return out
+
+    def back(self, name):
+        """Model offset from a panel's face to its back: straight back along the face's
+        world normal, so each world panel is a right prism. The thickness is the drawn
+        one measured along that normal (the drawing's own sides are sheared)."""
+        W, _ = self.linear()
+        _, up, out = self.axes()
+        n, drawn = (up, np.array([0, 0, -self.thick])) if name == 'deck' else (out, self.extrude)
+        return np.linalg.solve(W, ((W @ drawn) @ n) * n)
 
     def _slab(self, cap, base, paths):
         n = len(cap)
@@ -314,9 +322,15 @@ def rotation(axis, angle):
     return np.eye(3) + math.sin(angle) * K + (1 - math.cos(angle)) * K @ K
 
 
+# Lowest opening any animation shows. Below it the lid's silhouette meets the deck's,
+# and a lid lying on the deck cannot hide it: in world space the deck is the larger
+# oblique slab, so it would show past the lid at the side.
+LIFTED = .34
+
+
 def opening_curve(t):
-    """Boot pose at t in [0, 1]: (opening, yaw)."""
-    return 1 - (1-t)**3, 22*(1-t)**2
+    """Boot pose at t in [0, 1]: (opening, yaw). Starts lifted, ends on the drawing."""
+    return LIFTED + (1 - LIFTED) * (1 - (1-t)**3), 22*(1-t)**2
 
 
 def boot_poses():
@@ -325,7 +339,7 @@ def boot_poses():
 
 def home_pose(frame):
     phase = math.tau * (frame-1)/240
-    return .58 + .42*math.cos(phase), 16*math.sin(phase)
+    return (1 + LIFTED)/2 + (1 - LIFTED)/2*math.cos(phase), 16*math.sin(phase)
 
 
 def rigid(a, b):

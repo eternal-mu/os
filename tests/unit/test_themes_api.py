@@ -240,3 +240,32 @@ class UsbVerb(ApiCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OverWifi(ApiCase):
+    """The same THEMES verb through the Wi-Fi WebSocket transport (usbbridge/wifi.py): logged in only, real dispatch."""
+    def setUp(self):
+        super().setUp()
+        from test_wifi_server import Rig
+        self.r = Rig()
+        self.r.bridge.themes = self.api
+
+    def tearDown(self):
+        self.r.close()
+
+    def test_needs_login_then_flow(self):
+        from usbbridge.wificlient import BridgeError
+        c = self.r.client(login=False)
+        with self.assertRaises(BridgeError) as e:
+            c.call(CMD["THEMES"], {"cmd": "themes.list"})
+        self.assertEqual(e.exception.code, ERR["AUTH_REQUIRED"])
+        c = self.r.client()
+        self.assertTrue(c.call(CMD["INFO"])["themes"])
+        self.stage("w")
+        self.assertEqual(c.call(CMD["THEMES"], {"cmd": "themes.install", "path": "themes-in/w"})["id"], "w")
+        self.assertEqual(c.call(CMD["THEMES"], {"cmd": "themes.activate", "ids": ["w"]}), {"mode": "single", "ids": ["w"]})
+        self.assertEqual(c.call(CMD["THEMES"], {"cmd": "themes.list"})["active"], {"mode": "single", "ids": ["w"]})
+        with self.assertRaises(BridgeError) as e:
+            c.call(CMD["THEMES"], {"cmd": "themes.remove", "id": "nope"})
+        self.assertEqual(e.exception.code, ERR["NOT_FOUND"])
+        self.assertEqual(c.call(CMD["THEMES"], {"cmd": "themes.remove", "id": "w"})["was_active"], True)

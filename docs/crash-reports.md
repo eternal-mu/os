@@ -1,7 +1,7 @@
 # Crash and error reports
 
 EternalOS records crashes, boot failures and install/management errors on the device, asks the user once what to do with them, and sends them through the
-existing problem-report pipeline (`docs/bug-reports.md`): the same kdreport v1 ZIP, scrubbing, install id, offline queue and CL `diag-report` gateway.
+existing problem-report pipeline (`docs/bug-reports.md`): the same report-v2 ZIP, scrubbing, install id, offline queue and our hosted `diag-report` service (`dev/problem-reports.md` in the CE repo).
 There is no second pipeline. Code: `sysbridge/crashwatch.py` (stdlib only, notices), `sysbridge/crashes.py` (records, consent, limits), `sysbridge/report.py`
 (the ZIP and upload).
 
@@ -28,7 +28,7 @@ orphan ones, by `sweep_cores`). A file named `KEEP` in the folder means a develo
 Errors are only recorded when the failure is not the user's doing: `step_failed`, `io`, `verify`, `hash_mismatch`, `bad_signature`, `bootctl_failed`, `damaged`,
 `internal`... Busy, cancelled, network, files-missing and refusals (a wrong card, a bad password) are not reported.
 
-**Signature**, the stable key for dedupe and the backend: `process:signal:frame>frame>frame` (top three frames' symbols or modules, no addresses),
+**Signature**, the stable key for dedupe and the backend (the manifest's `crash.signature`): `process:signal:frame>frame>frame` (top three frames' symbols or modules, no addresses),
 `process:step:error`, `boot:<found,...>`, `process:exitN`. A SIGKILL is only a crash when the kernel log shows the OOM killer.
 
 ## Consent
@@ -45,7 +45,7 @@ First boot asks once, **Crash Reports**: "Send crash reports automatically?" **Y
 | Never | nothing is sent; only the newest 5 are kept to look at, older ones are removed |
 
 Limits on automatic uploads (state in `<reports dir>/crash-state.json`): one upload per signature per 24 h, at most 10 per day. A suppressed one adds to
-`count` of the next upload of that signature. The backend has its own allowance for `auto` reports (below).
+`count` of the next upload of that signature. The hosted function has no separate allowance for automatic reports: its per-install limits (100 MiB a day, one report per 60 s) apply, and a 429 or 413 keeps the report queued.
 
 ## Files on the device
 
@@ -56,10 +56,13 @@ spool `/var/lib/eternalos/crash-spool` (mode 1733, so a game's user can drop an 
 Record JSON (`KR-XXXX-XXXX.json`):
 
 ```json
-{"app_version": "eternalos 1.2.3", "auto": true, "build_type": "beta", "category": "crash", "code": "KR-CWDV-YPTA", "count": 1, "created": 1797435161,
- "device_model": "RG DS", "kind": "crash", "mode": "3ds", "note": "", "sections": ["logs", "device", "settings", "crash"],
+{"app_version": "eternalos 1.2.3", "auto": true, "build_type": "beta", "category": "crash", "code": "KR-CWDV-YPTA", "consent_version": 2, "count": 1, "created": 1797435161,
+ "device_model": "RG DS", "kind": "crash", "mode": "3ds", "note": "", "sections": ["logs", "crash", "system", "settings"],
  "signature": "azahar:SIGSEGV:GetPixel>Draw>main", "source": "device", "title": "Azahar stopped (SIGSEGV)"}
 ```
+
+The ZIP is report v2 (`docs/bug-reports.md` "What a report contains"): sections `logs`, `crash` (`crash/summary.txt`, `backtrace.txt`, `record.json`), `system`, `settings`; manifest
+`crash` = `{kind, process, signal, signature, count}`; the upload's `begin` has `note: "auto:<kind>"` and `consent.textVersion` 2 (this Consent question's text). No pictures, no note, no game.
 
 Connect (USB bridge verb `CRASH_SEND` 0x1E, `crashes.send_one{code, include_logs}`) sends one named record the same way as the applet's **Send**,
 also when the choice is **Never** (the user asked); `include_logs` false uploads it without the `logs/` files.

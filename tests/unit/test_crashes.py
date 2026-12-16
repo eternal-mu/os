@@ -185,7 +185,8 @@ class Policy(unittest.TestCase):
         self.assertEqual((w["kind"], w["signature"]), ("crash", "azahar:SIGSEGV:GetPixel>Draw>main"))
         z = zip_texts(open(os.path.join(g.c.dir, w["code"] + ".zip"), "rb").read())
         man = json.loads(z["manifest.json"])
-        self.assertEqual((man["category"], man["kind"], man["source"], man["auto"], man["signature"]), ("crash", "crash", "device", True, w["signature"]))
+        self.assertEqual((man["category"], man["crash"]["kind"], man["crash"]["signature"], man["crash"]["count"]), ("crash", "crash", w["signature"], 1))
+        self.assertEqual((man["format"], man["version"], man["frontend"]["id"]), ("kdreport", 2, "eternalos"))
         self.assertIn("crash/summary.txt", z)
         self.assertIn("GetPixel", z["crash/backtrace.txt"])
         self.assertIn("EternalOS 1.2.3 (build 7)", z["crash/summary.txt"])
@@ -245,18 +246,21 @@ class Policy(unittest.TestCase):
         g.crash()
         made = g.c.ingest()
         self.assertEqual(made[0]["state"], "sent")
-        prep = [c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"][0][3]
-        self.assertEqual((prep["kind"], prep["source"], prep["auto"], prep["count"], prep["category"]), ("crash", "device", True, 1, "crash"))
-        self.assertEqual(prep["signature"], "azahar:SIGSEGV:GetPixel>Draw>main")
-        self.assertEqual(prep["note"], "")
+        prep = [c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"][0][3]
+        self.assertEqual((prep["category"], prep["note"]), ("crash", "auto:crash"))
+        self.assertEqual(prep["consent"], {"textVersion": R.CONSENT_TEXT_VERSION_AUTO})
+        self.assertEqual(prep["app"]["frontend"], "eternalos")
+        man = json.loads(zip_texts(g.http.whole(prep["code"]))["manifest.json"])
+        self.assertEqual((man["crash"]["kind"], man["crash"]["signature"], man["crash"]["count"]), ("crash", "azahar:SIGSEGV:GetPixel>Draw>main", 1))
         self.assertEqual(g.c.waiting(), [])
         self.assertEqual(g.c.list()[0]["state"], "sent")                      # the summary stays readable
 
     def test_user_reports_say_user(self):
         g = Rig2(self)
         g.r.send("bug", "hi", shots=False)
-        prep = [c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"][0][3]
-        self.assertEqual((prep["kind"], prep["source"], prep["auto"], prep["signature"]), ("user", "device", False, ""))
+        prep = [c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"][0][3]
+        self.assertNotIn("note", prep)                                       # a user report carries no auto tag
+        self.assertNotIn("crash", json.loads(zip_texts(g.http.whole(prep["code"]))["manifest.json"]))
 
     def test_one_upload_per_signature_per_day_then_counted(self):
         g = Rig2(self, "automatic")
@@ -264,13 +268,13 @@ class Policy(unittest.TestCase):
             g.crash(pid=100 + _)
             g.c.ingest()
             g.clock[0] += 60
-        self.assertEqual(len([c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"]), 1)
+        self.assertEqual(len([c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"]), 1)
         g.clock[0] += 86400
         g.crash(pid=999)
         g.c.ingest()
-        preps = [c[3] for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"]
+        preps = [c[3] for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"]
         self.assertEqual(len(preps), 2)
-        self.assertEqual(preps[1]["count"], 3)                                  # the two suppressed ones plus this one
+        self.assertEqual(json.loads(zip_texts(g.http.whole(preps[1]["code"]))["manifest.json"])["crash"]["count"], 3)   # the two suppressed ones plus this one
 
     def test_at_most_ten_a_day(self):
         g = Rig2(self, "automatic")
@@ -278,11 +282,11 @@ class Policy(unittest.TestCase):
             g.crash(process="p%d" % i, pid=500 + i)
             g.c.ingest()
             g.clock[0] += 60
-        self.assertEqual(len([c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"]), 10)
+        self.assertEqual(len([c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"]), 10)
         g.clock[0] += 86400
         g.crash(process="p13", pid=777)
         g.c.ingest()
-        self.assertEqual(len([c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"]), 11)
+        self.assertEqual(len([c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"]), 11)
 
     def test_offline_automatic_goes_to_the_report_queue(self):
         g = Rig2(self, "automatic")
@@ -294,7 +298,7 @@ class Policy(unittest.TestCase):
         self.assertTrue(meta["auto"] and meta["kind"] == "crash")
         g.net_down = False
         self.assertEqual(g.r.flush(), 1)
-        self.assertTrue([c for c in g.http.calls if c[0] == "POST" and c[3].get("auto") is True])
+        self.assertTrue([c for c in g.http.calls if c[0] == "POST" and c[3].get("note") == "auto:crash"])
 
     def test_error_event_is_an_error_report(self):
         g = Rig2(self, "ask")
@@ -303,7 +307,7 @@ class Policy(unittest.TestCase):
         w, = g.c.waiting()
         self.assertEqual((w["kind"], w["signature"]), ("error", "firstboot:install:step_failed"))
         z = zip_texts(open(os.path.join(g.c.dir, w["code"] + ".zip"), "rb").read())
-        self.assertEqual(json.loads(z["manifest.json"])["category"], "error")
+        self.assertEqual(json.loads(z["manifest.json"])["category"], "other")        # the function has no `error` category
         self.assertIn("Step: install", z["crash/summary.txt"])
 
     def test_no_backtrace_still_makes_a_report(self):
@@ -479,7 +483,7 @@ class Page(unittest.TestCase):
 
     def test_send_all_and_delete_all(self):
         self.assertEqual(self.call("crashes.send_all")["sent"], 2)
-        self.assertEqual(len([c for c in self.g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"]), 2)
+        self.assertEqual(len([c for c in self.g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"]), 2)
         self.g.crash(process="third")
         self.g.c.ingest()
         self.assertEqual(self.call("crashes.delete_all")["deleted"], 1)
@@ -640,8 +644,10 @@ class SendOne(unittest.TestCase):
         self.assertFalse([n for n in names if n.startswith("logs/")])
         self.assertIn("crash/summary.txt", names)
         m = json.loads(uploaded[0]["manifest.json"])
-        self.assertNotIn("logs", [x["id"] for x in m["sections"]])
+        self.assertNotIn("logs", [x["name"] for x in m["sections"]])
         self.assertNotIn("logs", m["consent"]["sections"])
+        self.assertIn({"name": "logs", "reason": "user_off"}, m["omitted"])
+        self.assertNotIn("logs", self.g.http.posts("begin")[-1]["sections"])
 
     def test_with_logs_keeps_them(self):
         uploaded = []

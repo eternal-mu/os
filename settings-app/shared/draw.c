@@ -93,9 +93,9 @@ static void solid(Box b, uint32_t c)
     blit((Sprite){card.x+14,card.y+14,1,1},b,c);
 }
 
-static const char *title[] = {"Updates","Overlay","Screen","Internal Resolution","Report a Problem","Developer","About","Crash Reports","Switch System"};
+static const char *title[] = {"Updates","Overlay","Screen","Internal Resolution","Report a Problem","Developer","About","Crash Reports","Switch System","Connect over Wi-Fi"};
 /* The atlas has one icon per page for the first seven; Crash Reports borrows the Report one and Switch System the About one (a new icon needs the Chromium atlas run). */
-static int page_icon(int page) { return page==CRASHES ? REPORT : page==SWITCH ? ABOUT : page; }
+static int page_icon(int page) { return page==CRASHES ? REPORT : page==SWITCH ? ABOUT : page==CONNECT ? DEVELOPER : page; }
 static const char *description(const Applet *a, Item it)
 {
     if (a->choice && a->page==RESOLUTION)

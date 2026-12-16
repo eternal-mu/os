@@ -1,6 +1,7 @@
 """Test rig: the device-side Bridge on stdin/stdout, so the JS client can be tested against the real service without USB.
 Each transfer is framed as u32 length + bytes in both directions.
   python3 rig.py NAME=DIR[:ro] ...   (info fields: model "rig", os_version "0.0.0", channel "test")
+RIG_MANAGE_URLS=<json list> puts those URLs in HELLO (manage_urls).
 RIG_PROFILE=<device.json path> adds the saves service from that profile's `saves` block."""
 import json
 import os
@@ -35,7 +36,9 @@ def main(argv):
     if os.environ.get("RIG_PROFILE"):
         with open(os.environ["RIG_PROFILE"]) as f:
             saves = from_profile(json.load(f), lambda: "0.0.0")
-    bridge = Bridge(FileService(roots, checks=GAME_CHECKS), lambda: {"model": "rig", "os_version": "0.0.0", "channel": "test"}, chunk, saves=saves)
+    urls = json.loads(os.environ["RIG_MANAGE_URLS"]) if os.environ.get("RIG_MANAGE_URLS") else []   # a device that serves Connect over the network
+    bridge = Bridge(FileService(roots, checks=GAME_CHECKS), lambda: {"model": "rig", "os_version": "0.0.0", "channel": "test"}, chunk, saves=saves,
+                    manage_fn=lambda: urls)
     inp, out = sys.stdin.buffer, sys.stdout.buffer
     while True:
         h = read_exact(inp, 4)

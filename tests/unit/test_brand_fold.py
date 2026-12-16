@@ -25,11 +25,14 @@ class FoldModelTest(unittest.TestCase):
             n = len(verts) // 2
             drawn = geometry.resample(self.fold.paths[name]['face'].screen)
             self.assertLess(np.abs(self.fold.project(verts[:n]) - drawn).max(), 1e-6, name)
-        # The lid's back is the drawn side, offset exactly as in the SVG.
-        lid = self.meshes['lid'][0]
-        offset = self.fold.paths['lid']['side'].screen[0] - self.fold.paths['lid']['face'].screen[0]
-        self.assertLess(np.abs(self.fold.project(lid[len(lid)//2:]) - self.fold.project(lid[:len(lid)//2])
-                               - offset).max(), 1e-6)
+        # The drawn sides are sheared, so the backs are not traced from them: each panel
+        # keeps the drawing's thickness, measured straight back along its face normal.
+        _, up, out = self.fold.axes()
+        W, _ = self.fold.linear()
+        for name, n, drawn in (('deck', up, [0, 0, -self.fold.thick]), ('lid', out, self.fold.extrude)):
+            verts = self.meshes[name][0]
+            back = (W @ (verts[len(verts)//2:] - verts[:len(verts)//2]).T).T @ n
+            self.assertLess(np.abs(back - (W @ np.array(drawn)) @ n).max(), 1e-6, name)
 
     def test_two_panels_and_no_hinge(self):
         self.assertEqual(set(self.meshes), {'deck', 'lid'})
@@ -94,7 +97,9 @@ class RigidMotionTest(unittest.TestCase):
             self.assertLess(np.abs(first[name] - home).max(), self.TOL)
 
     def test_closed_lid_lies_face_down_on_the_deck(self):
-        closed = measure.fold.posed(0, 0)  # boot's first frame, before its turn
+        # The limit of the lid's motion. No animation shows it (they stop at LIFTED;
+        # see SilhouetteTest), but the motion that leads there stays solid and centred.
+        closed = measure.fold.posed(0, 0)
         n = geometry.SAMPLES
         c, up = measure.plane(closed['deck'][:n])
         up *= np.sign(up[2])
@@ -109,6 +114,45 @@ class RigidMotionTest(unittest.TestCase):
             deck, face = closed['deck'][:n] @ axis, lid[:n] @ axis
             self.assertAlmostEqual(face.min() + face.max(), deck.min() + deck.max(), delta=self.TOL)
             self.assertLess(np.ptp(face) - np.ptp(deck), .1 * np.ptp(deck))
+
+
+class SilhouetteTest(unittest.TestCase):
+    """Seen through each animation's camera, the panels are either two separate slabs
+    with a clear gap or a stack whose lid hides the deck. A lid lying on a deck that
+    shows past it at the side reads as two misaligned shapes."""
+
+    def test_no_frame_shows_the_deck_past_a_stacked_lid(self):
+        for (anim, size), rows in measure.all_silhouettes().items():
+            for i, (gap, out) in enumerate(rows):
+                self.assertTrue(gap >= measure.GAP or out <= measure.COVER,
+                                f'{anim} @{size} frame {i}: gap {gap:.2f} px, deck {out:.2f} px past the lid')
+
+    def test_boot_starts_lifted(self):
+        # From black, the first frame already shows the lid clear of the deck.
+        (gap, _), = measure.silhouettes(measure.boot()[:1], 'ortho', 160)
+        self.assertGreaterEqual(gap, 3)
+
+
+class PrismTest(unittest.TestCase):
+    """Each panel is a right prism: its back is its face moved straight back along the
+    face's normal, so from any camera its side wall is a band along the face outline
+    no wider than the panel's thickness, never a lobe past the face at an end."""
+    TOL = 1e-6
+
+    def test_panels_are_right_prisms_in_world_space(self):
+        for name, verts in measure.REST.items():
+            cap, base = verts[:geometry.SAMPLES], verts[geometry.SAMPLES:]
+            _, n = measure.plane(cap)
+            d = base - cap
+            along = d @ n
+            self.assertLess(np.ptp(along), self.TOL, name)
+            self.assertLess(np.abs(d - np.outer(along, n)).max(), self.TOL, f'{name} back is sheared')
+
+    def test_side_wall_is_a_band_along_the_face(self):
+        for (anim, size), panels in measure.all_walls().items():
+            for name, rows in panels.items():
+                for i, extra in enumerate(rows):
+                    self.assertLess(extra, .5, f'{anim} @{size} frame {i} {name}: wall {extra:.2f} px past a straight wall')
 
 
 class WordmarkTest(unittest.TestCase):

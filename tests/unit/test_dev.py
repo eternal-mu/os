@@ -65,7 +65,7 @@ class Defaults(unittest.TestCase):
         from schema import PAGES, META
         p = [x for x in PAGES if x["id"] == "developer"][0]
         self.assertEqual([r.get("key") or r["label"] for r in p["rows"]],
-                         ["dev.ssh.usb", "dev.ssh.wifi", "dev.adb.usb", "adb", "Addresses", "Show password", "New password", "Host key"])
+                         ["dev.ssh.usb", "dev.ssh.wifi", "dev.adb.usb", "adb", "Addresses", "Show password", "New password", "Host key", "Connect over Wi-Fi"])
         self.assertEqual(META["dev.ssh.usb"]["page"], "developer")
 
 

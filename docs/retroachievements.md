@@ -51,7 +51,7 @@ Hardcore is **off and hidden in this release** (softcore only, Kyle 2026-12-16):
 - 3DS applet account (no melonDS runs there, so sysbridge answers `ra.*`): `sysbridge/ra.py`. `ra.status` and `ra.logout` read and delete `$ETERNALOS_RA_DIR/token.json`, the file
   melonDS reads; `ra.login {user, password}` runs `sysbridge/ra_login.py` with both on its stdin only (never argv, environment, disk or a log), the same `login2` request
   melonDS makes (`EternalOS-sysbridge/<version> (Linux)`), writes the token file 0600 through a temp file and a rename, and prints only the user name. sysbridge drops the password
-  right after the pipe write; the token never goes back to a client. A refused sign-in keeps any existing token. Errors: `bad_credentials`, `ra_unreachable`, `ra_failed`.
+  right after the pipe write; the token never goes back to a client. A refused sign-in keeps any existing token. Errors: `bad_credentials`, `ra_unreachable`, `ra_rate_limited`, `ra_server`, `ra_failed` (text in `ra.ERROR_TEXT`).
   Tests (`tests/unit/test_ra.py`, 11) use a local HTTP stub only; nothing has been sent to RetroAchievements.
 - Overlay: an inert `Achievements 3/12` row (`ra.progress`) while signed in with a known game; unlock/info toasts at the top of the top window (EternalOS style). Badge icons are not
   bundled; downloading and caching badge images on the data partition is wired for toasts through `Net::Fetch` but is unverified on a device.

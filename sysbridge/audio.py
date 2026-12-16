@@ -14,6 +14,7 @@ import os
 import subprocess
 import threading
 import time
+from hw import host_run  # noqa: E402  (refuses host-changing commands off a EternalOS image)
 
 OUTPUTS = ("speaker", "headphones")
 SW_HEADPHONE_INSERT = 2
@@ -73,7 +74,7 @@ class Audio:
         self.store, self.mixer = store, mixer
         a = (profile or {}).get("audio") or {}
         self.route_cmds = a.get("route") or {}
-        self.run = runner or subprocess.run
+        self.run = runner or host_run
         mic = a.get("mic")
         self.mic_present = isinstance(mic, dict) and mic.get("source") is not None
         self.mic_source = (mic or {}).get("source") or ""

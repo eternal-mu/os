@@ -25,7 +25,7 @@ static const Home home_items[NHOME] = {
     {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 5},
     {"About", "about", "Version, system files, licences and your save backups.", 6},
 };
-static const char *const page_icon[] = {"screen", "volume", "games", "updates", "report", "developer", "about", "report"};   /* the last is Crash reports (a sub-page of About) */
+static const char *const page_icon[] = {"screen", "volume", "games", "updates", "report", "developer", "about", "report", "developer"};   /* the last two are sub-pages: Crash reports (About) and Connect over Wi-Fi (Developer) */
 
 #define TH(u) ((u)->light ? &theme_light : &theme_dark)
 

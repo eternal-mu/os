@@ -1,0 +1,13 @@
+[Unit]
+Description=Connect over Wi-Fi (web manage page and bridge on the Wi-Fi address): started and stopped by sysbridge (sysbridge/connectwifi.py)
+# No [Install]: sysbridge starts it while the "Connect over Wi-Fi" setting is on and stops it when it is off. The marker file and the
+# state file's `enabled` flag keep a stray start from listening.
+ConditionPathExists=/run/eternalos-connect/enabled
+After=sysbridge.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/eternalos/usbbridge/wifi.py --profile /etc/eternalos/device.json --state-dir /var/lib/eternalos/connect
+# exit 3 = the setting is off: not a failure
+SuccessExitStatus=3
+Restart=on-failure
+RestartSec=3

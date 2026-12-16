@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """RetroAchievements sign-in helper for the 3DS settings applet (docs/retroachievements.md). sysbridge (ra.py) runs it with the user name and the password
 on stdin, two lines, and nothing in argv or the environment. It makes the same `login2` request melonDS's rcheevos client makes, writes the token file
-melonDS reads ($dir/token.json, mode 0600, atomic) and prints one JSON line: {"ok":true,"user":..} or {"ok":false,"error":"bad_credentials"|"ra_unreachable"}.
+melonDS reads ($dir/token.json, mode 0600, atomic) and prints one JSON line: {"ok":true,"user":..} or {"ok":false,"error":"bad_credentials"|"ra_unreachable"|"ra_rate_limited"|"ra_server"}.
 The password is never written to disk, a log or the output. Usage: ra_login.py --dir DIR [--host URL] [--timeout SECONDS]"""
 import argparse
 import json
@@ -25,6 +25,8 @@ def login(user, password, host=HOST, timeout=20):
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             reply = json.loads(r.read(65536).decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        raise ConnectionError("ra_rate_limited" if e.code == 429 else "ra_server" if e.code >= 500 else "ra_unreachable") from None
     except (urllib.error.URLError, OSError, ValueError):
         raise ConnectionError("ra_unreachable") from None
     if not isinstance(reply, dict):

@@ -20,6 +20,8 @@ the easy path there. No game, BIOS, firmware or key ships or is hosted by any of
 - Profile: `usb_bridge` in `device.json` (`stage/overlay/etc/eternalos/device.json`; RG DS block in `devices/rgds/usb-bridge.json`): `model`, `roots` (`games`, `saves`, `states`, `screenshots`, `reports`, `transfer` -> directory, optional `readonly`; `transfer` carries save exports/imports, `docs/saves.md`), `gadget` (`ncm`, `adopt`, `max_speed`, `serial`, `landing_url`).
   Version and channel in `INFO` come from the OTA release file and state (`/etc/eternalos/ota.json`).
 
+- **Over Wi-Fi** the same service answers a WebSocket (`usbbridge/wifi.py`, `docs/connect-wifi.md`): `Bridge(transport="wifi")` adds HELLO caps bit 2 and refuses install verbs with `USB_ONLY`.
+
 ## Descriptors, with sources
 - **Composite, NCM first.** `gadget.py` creates `ncm.usb0` (the SSH link) before `ffs.eternalos` in the one configuration, so NCM keeps interfaces 0/1 and
   the vendor interface is 2. On the RG DS, ROCKNIX already builds the network gadget: set `gadget.adopt` to its name and the daemon unbinds the UDC,

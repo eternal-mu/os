@@ -132,6 +132,9 @@ export class InstallerClient {
     const v = new DataView(p.buffer, p.byteOffset, p.byteLength);
     const info = { version: v.getUint32(0, true), maxChunk: v.getUint32(4, true), targetBytes: v.getBigUint64(8, true), filesFreeBytes: v.getBigUint64(16, true) };
     if (info.version === VERSION && p.length >= 32) { info.mode = v.getUint32(24, true); info.caps = v.getUint32(28, true); }
+    // After the 32 fixed bytes the running OS may add a JSON object {manage_urls: [...]}: where the device serves the Connect manage app (Wi-Fi / USB network).
+    info.manageUrls = [];
+    if (info.version === VERSION && p.length > 32) { try { const j = JSON.parse(new TextDecoder().decode(p.subarray(32))); if (Array.isArray(j.manage_urls)) info.manageUrls = j.manage_urls.filter((u) => typeof u === 'string' && /^http:\/\//.test(u)); } catch { /* ignore: older or odd peer */ } }
     if (info.version !== VERSION) throw new ProtocolError(ERR.UNSUPPORTED, info.version, `loader speaks protocol ${info.version}, page speaks ${VERSION}`);
     this.maxChunk = info.maxChunk; this.info = info;
     if ('recvSize' in this.t) this.t.recvSize = info.maxChunk + 4096; // GET replies carry up to maxChunk bytes
