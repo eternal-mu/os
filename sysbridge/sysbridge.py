@@ -656,8 +656,7 @@ def main():
                     profile=prof, report=report_src,
                     screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),
                     release=release, supervisor=sup, ota=ota,
-                    saves=saves_from_profile(prof, lambda: release_version(a.ota)), themes=themes_from_profile(prof),
-                    games_storage=(prof.get("games") or {}).get("storage") or "/storage/eternalos")
+                    saves=saves_from_profile(prof, lambda: release_version(a.ota)), themes=themes_from_profile(prof))  # games storage: Bridge._games reads profile games.storage
     if bridge.fb is not None:  # native onboarding: the 3DS/DS home's first-run answers sync while it runs (docs/native-onboarding.md)
         threading.Thread(target=firstboot_mod.run_onboard_poll, args=(bridge.fb,), daemon=True).start()
     if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back
