@@ -168,6 +168,13 @@ def applet_path(modes, mode, applets_dir=None):
     return f"{applets_dir or modes.get('applets', '/usr/share/eternalos/applets')}/eternalos-settings-{mode}.nds"
 
 
+def cart_path(modes, mode, applets_dir=None):
+    """The EternalOS Games cart of a mode that has one (modes.json "cart": DS mode, whose firmware shows a single cart tile), or None.
+    `eternalos-mode ds` with no game direct-boots it, so that one tile is the list of the card's games (gamescart/, docs/games.md)."""
+    name = modes["modes"].get(mode, {}).get("cart")
+    return f"{applets_dir or modes.get('applets', '/usr/share/eternalos/applets')}/{name}" if name else None
+
+
 def check_game(mode, modes, game):
     m = modes["modes"][mode]
     if game is None: return

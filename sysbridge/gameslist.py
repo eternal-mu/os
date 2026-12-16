@@ -2,6 +2,7 @@
 
 Reads `<storage>/state/games.json` (games/index.py) on every call, so a Connect copy shows up at once. Nothing here writes except `played`.
 The DS Games cart (gamescart/) is the client: it asks for the games its system can run, a page at a time, and one icon per row on screen."""
+import json
 import os
 import re
 import struct
@@ -134,7 +135,7 @@ class GamesView:
                  "played": int(e.get("played") or 0), "system": e["system"]}
             if icons:
                 r["icon"] = self.icon(e["id"], _entry=e)
-            size += 90 + len(r["title"]) * 3 + len(r.get("icon") or "")
+            size += len(json.dumps(r)) + 2
             if rows and size > REPLY_BUDGET:
                 break
             rows.append(r)

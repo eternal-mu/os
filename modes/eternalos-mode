@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """eternalos-mode <3ds|ds|dsi> [--game FILE]   stop the running emulator cleanly, write the next mode's config, start it.
    eternalos-mode applet                       open the running DS/DSi mode's Settings applet (a direct-booted cart; closing it returns to the menu)
+   eternalos-mode ds                           (no --game) boots the EternalOS Games cart, DS mode's home, when installed; --no-cart starts the firmware menu
    eternalos-mode status                       JSON: last mode, what runs, missing user files per mode
    eternalos-mode config <ds|dsi> [--out DIR]  print (or write) the generated melonDS.toml and environment, start nothing
    eternalos-mode state save|load              the reserved sleep slot of the running melonDS mode (same path the sleep hook uses)
@@ -19,6 +20,7 @@ def main(argv=None):
     ap.add_argument("mode", nargs="?"); ap.add_argument("arg", nargs="?")
     ap.add_argument("--game"); ap.add_argument("--out"); ap.add_argument("--storage")
     ap.add_argument("--boot", action="store_true"); ap.add_argument("--no-transition", action="store_true"); ap.add_argument("--origin")
+    ap.add_argument("--no-cart", action="store_true", help="DS mode: start the firmware's own menu instead of the Games cart")
     a = ap.parse_args(argv)
     if not a.mode and not a.boot: ap.error("mode required")
     modes = modelib.load_modes(); storage = a.storage or os.environ.get("ETERNALOS_STORAGE") or modes.get("storage", "/storage")
@@ -55,6 +57,9 @@ def main(argv=None):
             try: mode = open(f"{storage}/eternalos/mode").read().strip() or modes["default"]
             except OSError: mode = modes["default"]
         if mode not in modes["modes"] or missing(mode): mode = modes["default"]
+    if a.game is None and not a.no_cart:     # no game asked for: DS mode's one cart tile is the Games cart (when it is installed)
+        cart = modelib.cart_path(modes, mode)
+        if cart and os.path.isfile(cart): a.game = cart
     try:
         real = runtime.Real(modes, storage)
         if a.origin: runtime.write_run_origin(a.origin)
