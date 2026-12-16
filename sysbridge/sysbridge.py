@@ -513,6 +513,8 @@ def make_server(path, bridge):
                     out = {"v": API, "id": rid, "ok": True, "result": bridge.handle(req)}
                 except WifiError as e:
                     out = {"v": API, "id": rid, "ok": False, "error": e.code}
+                    if e.message:
+                        out["message"] = e.message
                 except ValueError as e:
                     out = {"v": API, "id": rid, "ok": False, "error": str(e) if str(e) in ("bad_request", "unknown_cmd", "bad_value") else "bad_request"}
                 except Exception as e:  # never die on a backend fault
