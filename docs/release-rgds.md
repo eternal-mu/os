@@ -25,8 +25,8 @@ Status: `todo` / `doing (<agent or branch>)` / `done (<sha>)`.
 
 | # | Item | Status |
 |---|---|---|
-| 11 | Recovery doc: pull the card to return to the stock system; nothing internal is written | todo |
-| 12 | Known issues + FAQ page | todo |
+| 11 | Recovery doc: pull the card to return to the stock system; nothing internal is written | done (docs/user/recovery.md; not yet on the Connect site) |
+| 12 | Known issues + FAQ page | done (docs/user/faq.md, known-issues.md; not yet on the Connect site) |
 | 13 | Save backup before every update; save export through Connect | todo |
 
 ## Later
