@@ -33,8 +33,11 @@ def asset_url(repo, tag, name):
     return f"https://github.com/{repo}/releases/download/{tag}/{name}"
 
 
-def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=print, max_asset=MAX_ASSET, n=None):
-    """runner(argv) -> exit code. Returns {"tag", "channel_tag", "manifest", "assets"}. Raises OtaError before any gh call when the
+def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=print, max_asset=MAX_ASSET, n=None,
+            tag=None, channel_tag=None, prerelease=False, title=None, notes=None, extra_assets=()):
+    """tag/channel_tag/prerelease/title/notes/extra_assets: the one-release mode (an rc): everything goes to ONE release `tag`, blobs, the
+    extra files (the card image and its checksum, not scanned here: the card build's preflight owns them) and last the manifest.
+    runner(argv) -> exit code. Returns {"tag", "channel_tag", "manifest", "assets"}. Raises OtaError before any gh call when the
     release dir is unsound (blob missing or not matching the manifest, forbidden content, asset over the size limit)."""
     if not _REPO.match(repo or ""):
         raise OtaError("bad_repo", "expected owner/name")
@@ -48,7 +51,12 @@ def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=prin
             m = json.load(f)
     except (OSError, ValueError) as e:
         raise OtaError("bad_release_dir", str(e))
-    tag = f"v0.0.{n if n is not None else m['build']}-test"
+    tag = tag or f"v0.0.{n if n is not None else m['build']}-test"
+    extras = {}
+    for x in extra_assets:
+        if not os.path.isfile(x) or os.path.getsize(x) > max_asset:
+            raise OtaError("bad_extra_asset", os.path.basename(x))
+        extras[os.path.basename(x)] = x
     pieces = [m["system"], *m["boot"].values()]
     files = {}
     for p in pieces:
@@ -74,23 +82,24 @@ def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=prin
         f.write(raw)
     with open(mpath + ".sig", "w") as f:
         f.write(base64.b64encode(ed25519.sign(seed, raw)).decode() + "\n")
-    ctag = f"ch-{channel}"
+    ctag = channel_tag or f"ch-{channel}"
     base = ["--repo", repo]
-    create = lambda t, *f: ["gh", "release", "create", t, *base, "--title", t, "--notes", NOTES, *f]  # noqa: E731
+    create = lambda t, *f: ["gh", "release", "create", t, *base, "--title", title or t, "--notes", notes or NOTES,  # noqa: E731
+                            *(["--prerelease"] if prerelease else []), *f]
     view = ["gh", "release", "view", ctag, *base]
     upload = ["gh", "release", "upload", ctag, mpath, mpath + ".sig", "--clobber", *base]
     if dry_run:
-        for line in (shlex.join(create(tag, *files.values())),
+        for line in (shlex.join(create(tag, *files.values(), *extras.values())),
                      f"{shlex.join(view)} >/dev/null 2>&1 || {shlex.join(create(ctag))}", shlex.join(upload)):
             out(line)
     else:
         run = runner or _run
-        for argv in (create(tag, *files.values()),):
+        for argv in (create(tag, *files.values(), *extras.values()),):
             if run(argv):
                 raise OtaError("gh_failed", f"release create {tag}")
         if run(view) and run(create(ctag)):
             raise OtaError("gh_failed", f"release create {ctag}")
         if run(upload):
             raise OtaError("gh_failed", f"release upload {ctag}")
-    return {"tag": tag, "channel_tag": ctag, "manifest": mpath, "assets": sorted(files),
+    return {"tag": tag, "channel_tag": ctag, "manifest": mpath, "assets": sorted([*files, *extras]),
             "url": asset_url(repo, ctag, "manifest.json")}

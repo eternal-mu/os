@@ -39,3 +39,14 @@ Retroid Pocket Duo support (OpenABL swap, boot piece), the WebUSB installer for 
 
 
 Dropped: game speed survey (was row 4; Kyle 12-16: "we don't need a speed survey").
+
+## Release candidates (`tools/rc-build.sh`)
+An rc is two commands, the same for every rc (`0.1.0-rc0`, `-rc1`, ...); test: `tests/rc-build.sh` (fake `gh`, fake stage, no arm64 needed).
+1. **`tools/rc-build.sh build <rc>`** on an arm64 host (the Mac; x86 Linux cannot build the arm64 Azahar, melonDS or system image). Wipes a private work dir (`~/eternalos/rc/<rc>`),
+   builds Azahar and melonDS from clean pinned trees (`azahar/PIN`, `melonds/PIN`, own docker volumes), the 3DS/DS applets, forwarder, ewdbd, TWiLight pack, the system image in
+   its own builder VM (own ssh port), then the card (`devices/rgds/card/build.sh`, preflight must pass), and stages `rgds-card-<rc>.img.xz` + `.sha256`, `system-arm64.img`,
+   `boot-rgds.img` (the card's `boot_a`, the OTA boot piece) and the applet manifest in `/Users/Shared/eternalos-rc/<rc>`; then deletes all its scratch. `--steps "system card stage"` resumes part-way.
+2. **`tools/rc-build.sh publish <rc> --from HOST:DIR`** (or `--stage DIR`) on Linux: checks (sha256, xz, no PEM key in the card, `tools/release check`, `tools/release build/verify` with the test key),
+   signs the beta manifest with the **test key**, creates prerelease `eternalos-rgds-<rc>` on `eternal-mu/docs` holding the card, its sha256, the OTA blobs and the manifest (absolute asset URLs),
+   downloads everything back and verifies it with the device's own manifest parser. `--dry-run` prints the `gh` plan. The `ch-beta` channel release is **not** touched.
+The build number is 100 + the rc number (`RC_BUILD_BASE`). The production key and the move to `eternal-mu/os` are separate (checklist rows 7, 8).
