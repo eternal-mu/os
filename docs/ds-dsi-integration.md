@@ -1,6 +1,6 @@
 # DS and DSi modes: where EternalOS hooks in
 
-Research only; nothing here is built. It maps what 3DS mode already does (`docs/sysbridge-api.md`, `docs/overlay.md`, `docs/settings-app.md`,
+Research, plus a first build (section 10: D1, D2 and the script-reachable part of D4). Sections 0-9 map what 3DS mode already does (`docs/sysbridge-api.md`, `docs/overlay.md`, `docs/settings-app.md`,
 `docs/os-base.md`, `docs/ota.md`) onto DS and DSi, so the later build specs are exact.
 
 **Sources.** *melonDS* = `melonDS-emu/melonDS` pinned at commit `068ef39083b4983819ee4ee25c748ff4be59f049` (master, 2026-12-10, read from a shallow clone).
@@ -138,7 +138,8 @@ Classes: **N** = no patch (config, host process or host tool only), **S** = smal
 | 12 | Screenshot | none in melonDS; use host capture (`grim`) or patch | same | overlay row | frame-grab patch if host capture is not enough | S |
 | 13 | Save states | slots `.ml0-9` per game | same; needs the same NAND+BIOS | overlay row, schema | overlay calls `saveState/loadState`; per-mode slot dir | S |
 | 14 | Screens: layout, swap, sizing (`screen.*`) | Window0 top-only + Window1 bottom-only; per-device map | same | `layout_fit.h`, `screen.*` keys, `screens.toml` | live apply of changed keys | S |
-| 15 | Liveness (`app.beat`) | emu thread tick | same | supervisor | one call | S |
+| 15 | Current mode for sysbridge's `report.*` commands | **Works** (VM) | `eternalos-mode` writes `/run/eternalos/mode` (`3ds`\|`ds`\|`dsi`) on every switch and at boot (`--boot` goes through the same switch); sysbridge defaults to `3ds` when absent |
+| Liveness (`app.beat`) | emu thread tick | same | supervisor | one call | S |
 | 16 | Diagnostics (`report.collect`) | add melonDS log and `melonDS.toml` to the tarball (never BIOS, firmware, NAND, SD, ROMs) | same | tar builder | extra file list | N |
 | 17 | Guest user state (name, language, colour, birthday, touch, Wi-Fi slot, DSi `TWLCFG`) | firmware flash edit (2.1) | `TWLCFG` + firmware edit (2.2) | schema could gain keys later; today there are none | the guest-state writer (offline tool run before launch) | C |
 | 18 | Mode and file management (which BIOS/NAND set) | section 5, 6 | same | installer file import | `modes.json` manifest, user-file picker | C |
@@ -281,3 +282,42 @@ Rough total **18-25 runs**; D1-D2 first, D3 early because it decides D7's shape,
 ## 9. Not covered
 No melonDS build was done and no Nintendo-dependent behaviour was run; every melonDS claim is from reading source at the pinned commit. Real-BIOS vs FreeBIOS compatibility,
 the DSi title-signature behaviour, libslirp's host-loopback reachability and Qt's timezone caching are the facts to verify first (marked above).
+
+## 10. Built: D1 (melonDS build), D2 (mode switch) and the script-reachable hooks of D4
+
+Everything here is new files (`modes/`, `melonds/`, `tests/modes*.sh`, `tests/guest/*`) and **no melonDS source patch**: `melonds/patches/` is empty on purpose.
+VM boot-to-menu (Mac, HVF, host idle): DS 11.6 s, DSi 10.7 s on the final run (8.2 / 8.3 s on an idle host, 28 s on a busy one); measured from `eternalos-mode` start, so it includes stopping the old emulator and writing the config.
+Run it: `melonds/build.sh && melonds/extra-libs.sh && tests/modes.sh` (Mac, arm64 VM under HVF; needs the user's own DS/DSi files, see `tests/modes-disk.sh`).
+
+| Piece | What | Where |
+|---|---|---|
+| Pinned build | melonDS `068ef39` (section 1 pin), Debian trixie arm64 container, same shape as `host/mac/build.sh`'s Azahar step; ccache volume shared with Azahar, build tree in docker volume `eternalos-melonds-build`, source in `$ETERNALOS_WORK/melonds-src` (all outside the repo) | `melonds/{PIN,Dockerfile,build.sh,container-build.sh,extra-libs.sh}` |
+| Mode manifest | `modes.json`: `3ds`, `ds`, `dsi`; files per mode (roles, not names), HOME action, DS key map (Qt codes), gamepad map (**unverified**), melonDS binary and window titles | `modes/modes.json` |
+| Config generator | `build_config()` -> `melonDS.toml` + launch env, per mode: console type, BIOS/firmware/NAND paths (both BIOS switches in DSi mode, section 6.1), two windows (`Window0` TopOnly, `Window1` BotOnly; one window with both screens on a one-output session), renderer and `gfx.resolution`, input, `Audio.Volume=256`, `DSiVolumeSync=false`, per-mode state/save dirs | `modes/common/modelib.py` (32 unit tests: `python3 -m unittest discover -s modes/tests`) |
+| Switch | `eternalos-mode <3ds\|ds\|dsi> [--game f]`, `status`, `config`, `state save\|load`, `--boot`: refuses when files are missing (before stopping anything), closes the running emulator through sway (Qt shuts down normally; SIGTERM/SIGKILL only on timeout), writes the config, starts the next one inside the kiosk's sway, records the mode. Only the settings store survives | `modes/eternalos-mode`, `modes/common/runtime.py` |
+| Files | Under `/storage/eternalos/files/{ds,dsi}/` (roles `bios9 bios7 firmware`, `bios9i bios7i firmware nand`), states under `/storage/eternalos/states/<mode>/`; none ever enters the repo, image or OTA | `modes/modes.json` |
+| Keeper | One small process per melonDS session: sysbridge liveness, DS HOME, hybrid-sleep requests | `modes/common/agent.py` |
+
+### Per-hook status (the D4 table of section 3, script-first)
+
+| Hook | Status | How, and what is left |
+|---|---|---|
+| Boot DS firmware menu / DSi Menu, no game | **Works** (VM) | `melonDS -b always` with the generated config; DS BIOS/firmware, DSi BIOS/firmware/NAND from the user's files |
+| `--game` | **Works** (VM, own homebrew test file `tests/guest/mkhomebrew.py`) | positional argument, `Emu.DirectBoot=true` |
+| Two panels | **Works** (VM) | sway rules registered at run time through `swaymsg` (same scheme as Azahar's in `tools/screens_conf.py`), then melonDS's own fullscreen hotkey (F11, bound in the generated config) tapped once through uinput so the menu bars go too. **TODO (shared file, left alone):** put the two `for_window` lines in `tools/screens_conf.py` so the image carries them |
+| Clock and zone | **Works** | `RTC.SyncToHost=true`; `TZ` from `settings.all` `time.zone` into the process environment. A zone change while melonDS runs needs a relaunch (open question 6: not measured) |
+| Volume, mute, brightness | **Works with nothing added** | host-side (sysbridge mixer and backlight); melonDS stays at 256 and `DSiVolumeSync=false`. Guest-visible brightness (BPTWL 0x41) is D4 patch work |
+| Sleep (suspend) | **Works** (VM: the hook run exactly as systemd-sleep calls it; a real suspend is **not testable on QEMU arm64**: no wakeable S3, `system_wakeup` is refused; `SLEEP_REAL=1 tests/modes.sh` tries it with an RTC alarm and can wedge the serial console) | `modes/common/sleep-hook` (systemd-sleep): SIGSTOP before, SIGCONT after. SIGSTOP was chosen over melonDS's pause hotkey: the hotkey is a toggle with no readable state and needs synthetic input while the session goes down |
+| Sleep (deep: save, power off, load on boot) | **Adapter built against the documented protocol; save/load verified by CLI; not run against `sysbridge/sleep.py`** (branch `eternalos-sys-sleep`, not on main) | `agent.py` answers `app.poll` `save`/`load` with melonDS's own state shortcuts (Shift+F8 / F8 = reserved slot 8) and acks `app.ack`; `eternalos-mode state save\|load` is the same code. **TODO:** once `sleep.py` is on main run the hybrid-sleep VM test with a melonDS mode; the session start must read `<storage>/eternalos/mode` (`eternalos-mode --boot`) so a resume boots the right emulator. The resume marker has no mode field today |
+| HOME tap | **Works** (VM) | the daemon taps B in every mode. DSi: melonDS binds B to its DSi power button, a tap resets the guest to the DSi Menu (same process). DS: the keeper sees B on evdev and relaunches the DS menu (a game is closed cleanly first). Long press opens nothing (overlay is D5) |
+| Language, name, birthday, colour | **Works for DS, deferred for DSi** | `Firmware.*` override keys written from optional settings keys `user.name/language/birthday/colour` (none exist in the schema yet; bad values are ignored). In DSi mode melonDS applies them by writing the NAND, so it stays off until D6 |
+| Liveness (`app.beat`) | **Stand-in works** | the keeper beats while the melonDS process lives; a hung emulator is not detected until the D4 patch beats from the emulation loop |
+| Battery to the guest | **Deferred (needs patch)** | config keys exist but are static (`DS.Battery.LevelOkay`, `DSi.Battery.Level`); live values need the emu-thread poll |
+| Power button, lid | **Partly** | DSi power button = HOME key (above); graceful hold-to-shutdown and a lid switch need the `SetPowerButtonHeld`/`SetLidClosed` calls from the D4 patch |
+| Wi-Fi, mic toggle live, screen layout live, overlay, screenshot, save-state UI | **Deferred** | D4 patch / D5 (sections 3 and 4). Host capture (`grim`) works without a patch for screenshots |
+
+### Other TODO lines for shared code (not edited here)
+- Image: install `modes/` under `/opt/eternalos`, link `eternalos-mode` and `sleep-hook` (`/usr/lib/systemd/system-sleep/eternalos-modes`), apt-install `melonds/` runtime packages (`$ETERNALOS_WORK/melonds-out/runtime-packages.txt`), ship melonDS at `/opt/melonds/melonDS`. The VM test mounts them from a scratch disk instead (`tests/guest/modes-install.sh`).
+- Session start: `eternalos-session` / `sway.conf` runs `eternalos-azahar dual`; replace by `eternalos-mode --boot` once the image carries the scripts.
+- The keeper needs `/dev/uinput` (root, or a udev rule for the session user) for state shortcuts and the fullscreen hotkey.
+- `settings.schema` has no `session.mode` or `user.*` keys; the mode is remembered in `<storage>/eternalos/mode` until it does.

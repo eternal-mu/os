@@ -76,6 +76,9 @@ class DsiConfig(unittest.TestCase):
         self.assertEqual(c["Instance0"]["Keyboard"]["HK_PowerButton"], 66)
         d, _ = cfg("ds"); self.assertNotIn("HK_PowerButton", d["Instance0"]["Keyboard"])
 
+    def test_fullscreen_hotkey_bound_for_both_modes(self):
+        for m in ("ds", "dsi"): self.assertEqual(cfg(m)[0]["Instance0"]["Keyboard"]["HK_FullscreenToggle"], 0x100003a)
+
     def test_dsi_volume_sync_off_and_full_volume(self):
         c, _ = cfg("dsi"); a = c["Instance0"]["Audio"]
         self.assertFalse(a["DSiVolumeSync"]); self.assertEqual(a["Volume"], 256)
@@ -181,6 +184,15 @@ class Switch(unittest.TestCase):
 
     def test_restart_same_mode_is_a_restart(self):
         c = FakeCtl("melonds"); ml.switch("ds", MODES, c); self.assertEqual(c.log[0], ("stop", "melonds"))
+
+class RunMode(unittest.TestCase):
+    def test_run_mode_file_written_for_every_mode(self):
+        import tempfile, runtime
+        with tempfile.TemporaryDirectory() as d:
+            runtime.RUN = d
+            for m in ("3ds", "ds", "dsi", "3ds"):
+                runtime.write_run_mode(m)
+                self.assertEqual(open(os.path.join(d, "mode")).read(), m + "\n")
 
 
 if __name__ == "__main__":

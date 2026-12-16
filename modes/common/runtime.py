@@ -11,6 +11,14 @@ RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
 def uid(): return pwd.getpwnam(USER).pw_uid
 
 
+def write_run_mode(mode):
+    """sysbridge reads the current mode (3ds|ds|dsi) from $RUN/mode for its report.* commands; written on every switch and at boot (boot goes through switch)."""
+    os.makedirs(RUN, exist_ok=True)
+    tmp = f"{RUN}/mode.tmp"
+    with open(tmp, "w") as f: f.write(mode + "\n")
+    os.chmod(tmp, 0o644); os.replace(tmp, f"{RUN}/mode")
+
+
 def sway_env():
     u = uid(); d = f"/run/user/{u}"
     socks = sorted(glob.glob(f"{d}/sway-ipc.*.sock"), key=os.path.getmtime)
@@ -105,7 +113,7 @@ class Real(modelib.Controller):
         if os.path.exists(mark): return
         a = self.mel["app_id"]
         for crit, ws in ((f'app_id="{a}"', 1), (f'app_id="{a}" title="{self.mel["title_top"]}"', 1), (f'app_id="{a}" title="{self.mel["title_bottom"]}"', 2)):
-            swaymsg(f"for_window [{crit}] move container to workspace {ws}, fullscreen enable")
+            swaymsg(f"for_window [{crit}] move container to workspace {ws}")
         os.makedirs(RUN, exist_ok=True); open(mark, "w").close()
 
     def start(self, mode, game):
@@ -124,9 +132,16 @@ class Real(modelib.Controller):
         r = swaymsg("exec", cmd)
         if r.returncode: raise modelib.SwitchError(f"could not start {mode}: {r.stderr.strip() or r.stdout.strip()}")
 
+    def _tap(self, *keys):
+        if not getattr(self, "kbd", None):
+            import uikbd
+            self.kbd = uikbd.Keyboard()
+        self.kbd.tap(*keys)
+
     def arrange(self, wait=20):
-        """Put each melonDS window on its panel and fullscreen it. The for_window rules alone leave the second window windowed
-        (it is re-titled after it maps), so this checks the tree and fixes what is off; safe to call repeatedly."""
+        """Put each melonDS window on its panel and fullscreen it. Fullscreen has to come from melonDS itself (its own toggle also hides the
+        menu bar; sway's fullscreen would leave the bar), and its hotkey toggles every window at once, so: place the windows, and when
+        they are not fullscreen yet send that hotkey once. Safe to call repeatedly; returns the number of windows found."""
         t = time.time() + wait
         while True:
             r = swaymsg("-t", "get_tree", "-r")
@@ -141,15 +156,19 @@ class Real(modelib.Controller):
             want = 2 if outputs() >= 2 else 1
             for n, ws in wins:
                 top = not n.get("name", "").startswith("[w2]")
-                crit = f'[con_id={n["id"]}]'
-                if want == 2 and ws != ("1" if top else "2"): swaymsg(crit, "move", "container", "to", "workspace", "1" if top else "2")
-                if n.get("fullscreen_mode") != 1: swaymsg(crit, "fullscreen", "enable")
-            if len(wins) >= want or time.time() > t: return len(wins)
+                if want == 2 and ws != ("1" if top else "2"): swaymsg(f'[con_id={n["id"]}]', "move", "container", "to", "workspace", "1" if top else "2")
+            if len(wins) >= want and all(n.get("fullscreen_mode") != 1 for n, _ in wins) and time.time() - getattr(self, "last_fs", 0) > 15:
+                self.last_fs = time.time(); time.sleep(1.5)   # let the windows settle before toggling
+                swaymsg(f'[con_id={wins[0][0]["id"]}]', "focus"); self._tap("f11")
+            if len(wins) >= want and all(n.get("fullscreen_mode") == 1 for n, _ in wins): return len(wins)
+            if time.time() > t: return len(wins)
             time.sleep(0.5)
 
     def set_mode(self, mode):
         os.makedirs(f"{self.storage}/eternalos", exist_ok=True)
         with open(f"{self.storage}/eternalos/mode", "w") as f: f.write(mode + "\n")
+        write_run_mode(mode)
+
 
     def agent(self, on):
         pidf = f"{RUN}/agent.pid"

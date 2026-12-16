@@ -2,7 +2,7 @@
 (its save/load-state shortcuts). Root or a udev rule for the user is required."""
 import fcntl, os, struct, time
 
-KEYS = {"shift": 42, "f1": 59, "f2": 60, "f3": 61, "f4": 62, "f5": 63, "f6": 64, "f7": 65, "f8": 66, "b": 48, "v": 47}
+KEYS = {"shift": 42, "f1": 59, "f2": 60, "f3": 61, "f4": 62, "f5": 63, "f6": 64, "f7": 65, "f8": 66, "b": 48, "v": 47, "f11": 87}
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_DEV_SETUP, UI_DEV_CREATE, UI_DEV_DESTROY = 0x40045564, 0x40045565, 0x405C5503, 0x5501, 0x5502
 
 

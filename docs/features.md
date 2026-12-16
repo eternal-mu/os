@@ -39,7 +39,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 | Web installer (below) | Prototype: site, loader and protocol proven without a device (`installer/`, `docs/installer.md`); device run pending | |
 | OS base: Debian + donor kernel via OpenABL (Qualcomm), per-SoC image split (Rockchip RG DS separate) | Researched, device checks pending | `docs/os-base.md` |
 | Shared system image (squashfs, read-only, A/B-ready) + per-device boot pieces | **arm64 VM boots to HOME**: first boots 25.4 / 23.1 s, then 13.5 / 13.9 / 13.6 s (median 13.6 s), `system-arm64.img` 244 MB; `rgds` piece built (ROCKNIX kernel + libmali + U-Boot), not flashed; `duo` recipe only, unverified; amd64 unbuilt, tap tests need a primed HOME | `docs/image.md`, `tools/build-vm.sh`, `devices/*/boot/` |
-| DSi and DS modes | Later; hook points mapped (melonDS, 18-row hook table, files per mode, slice list D1-D10) | Share sysbridge and the settings app; `docs/ds-dsi-integration.md` |
+| DSi and DS modes | **D1, D2 and the script-reachable D4 hooks built, no melonDS patch**: pinned melonDS build, `eternalos-mode <3ds\|ds\|dsi>`, TOML config generator, two-panel windows, HOME, sleep pause/resume, state save/load; VM boots both menus in ~11 s; melonDS patch hooks (D3, D5-D8) left | `modes/`, `melonds/`, `tests/modes.sh`, `docs/ds-dsi-integration.md` section 10 |
 
 ## OTA updates
 - One updater, in sysbridge. It replaces only the ds-os system; it never carries or touches 3DS firmware or keys.

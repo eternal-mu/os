@@ -26,8 +26,9 @@
     "render": {"renderer": "software", "gl_scale": 1}
   },
   "input": {
-    "_note": "Qt key codes (letters = ASCII). B (HOME) and V (power menu) are what the system-key daemon taps for every mode, so no DS button uses them.",
+    "_note": "Qt key codes (letters = ASCII). F11 (16777274) toggles melonDS fullscreen on every window: eternalos-mode taps it once after the windows map, which also hides their menu bars. B (HOME) and V (power menu) are what the system-key daemon taps for every mode, so no DS button uses them.",
     "keyboard": {
+      "HK_FullscreenToggle": 16777274,
       "A": 88, "B": 90, "X": 83, "Y": 65, "L": 81, "R": 87, "Start": 16777220, "Select": 16777219,
       "Up": 16777235, "Down": 16777237, "Left": 16777234, "Right": 16777236
     },
