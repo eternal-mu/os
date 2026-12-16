@@ -280,6 +280,7 @@ def install(az, src, owned):
             raise
         if old:
             shutil.rmtree(old, ignore_errors=True)
+        _adopt(az, az.title_dir(tid), os.path.join(az.tickets, rec["ticket"]))
         return rec
     except OSError as e:
         raise InstallError("io", e.strerror or "install")
@@ -289,6 +290,24 @@ def install(az, src, owned):
             os.rmdir(az.staging)
         except OSError:
             pass
+
+
+def _adopt(az, *paths):
+    """Running as root (the USB daemon): hand what we created to the user who owns the Azahar tree, so Azahar (the kiosk user) can write saves into it."""
+    if os.geteuid() != 0:
+        return
+    try:
+        st = os.stat(az.user)
+        for p in paths:
+            q = p
+            while q != az.user and q.startswith(az.user + os.sep):       # parents we may have just created
+                os.chown(q, st.st_uid, st.st_gid)
+                q = os.path.dirname(q)
+            for d, dirs, files in os.walk(p):
+                for n in dirs + files:
+                    os.chown(os.path.join(d, n), st.st_uid, st.st_gid, follow_symlinks=False)
+    except OSError:
+        pass
 
 
 def _same_content(dest, contents):

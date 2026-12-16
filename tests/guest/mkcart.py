@@ -67,7 +67,7 @@ def nds(title="Eternalos Test"):
     struct.pack_into("<H", ban, 2, crc16(bytes(ban[0x20:0x840])))
     arm9 = struct.pack("<I", 0xEAFFFFFE)
     h = bytearray(0x200)
-    h[0:12] = b"ETERNLTEST\0\0"; h[12:16] = b"DTST"; h[16:18] = b"01"
+    h[0:12] = b"ETERNLTEST\0\0"; h[12:16] = b"DTST"; h[16:18] = b"00"
     struct.pack_into("<IIII", h, 0x20, 0x200, 0x02000000, 0x02000000, len(arm9))
     struct.pack_into("<IIII", h, 0x30, 0x400, 0x02380000, 0x02380000, 4)
     struct.pack_into("<I", h, 0x68, 0x600)

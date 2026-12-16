@@ -44,9 +44,46 @@ def device_info(profile, ota_path="/etc/eternalos/ota.json"):
     return info
 
 
+class GamesSync:
+    """After a Connect copy or delete in the `games` root: sync the games index (and the 3DS install) in a background thread. Bursts coalesce:
+    a change while a sync runs only sets a flag, and one more sync follows."""
+    def __init__(self, library, log=print):
+        self.library, self.log = library, log
+        self.lock, self.running, self.dirty = threading.Lock(), False, False
+
+    def __call__(self, root, path, kind):
+        if root != "games":
+            return
+        with self.lock:
+            self.dirty = True
+            if self.running:
+                return
+            self.running = True
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        while True:
+            with self.lock:
+                if not self.dirty:
+                    self.running = False
+                    return
+                self.dirty = False
+            try:
+                r = self.library.sync(settle=0)
+                self.log("games sync: " + json.dumps({k: v for k, v in r.items() if v}, sort_keys=True))
+            except Exception as e:  # never take the bridge down
+                self.log("games sync failed: %r" % (e,))
+
+
 def make_bridge(profile, ota_path="/etc/eternalos/ota.json"):
     roots = profile.get("usb_bridge", {}).get("roots", {})
-    return Bridge(FileService(roots, checks=GAME_CHECKS), lambda: device_info(profile, ota_path), MAX_CHUNK)
+    hook = None
+    if "games" in roots:
+        from games.library import Library  # noqa: E402  (the card's storage is the parent of its games root: /storage/eternalos/games -> /storage/eternalos)
+        g = profile.get("games", {})
+        hook = GamesSync(Library(g.get("storage") or os.path.dirname(os.path.realpath(roots["games"]["path"])),
+                                 g.get("azahar") or "/home/kiosk/.local/share/azahar-emu"), lambda m: print("eternalos-usbd: " + m, flush=True))
+    return Bridge(FileService(roots, checks=GAME_CHECKS, on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK)
 
 
 def serve(read, write, bridge, lock, stop):

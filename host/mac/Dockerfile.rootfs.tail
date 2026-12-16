@@ -16,6 +16,7 @@ COPY customize.sh /customize.sh
 COPY sysbridge/ /opt/eternalos/sysbridge/
 COPY ota/ /opt/eternalos/ota/
 COPY usbbridge/ /opt/eternalos/usbbridge/
+COPY games/ /opt/eternalos/games/
 COPY ewdb/ewdbd-arm64 /usr/local/bin/ewdbd
 COPY tests-guest/ /opt/eternalos/tests/
 RUN for t in getprop logcat input screencap bugreportz; do ln -sf ewdbd /usr/local/bin/ewdb-$t; done \

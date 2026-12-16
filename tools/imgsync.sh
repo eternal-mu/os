@@ -26,9 +26,9 @@ sudo cp -a --no-preserve=ownership $HERE/stage/overlay/. $MNT/
   sudo chown -h 0:0 "$MNT/$f"; if [ -d "$MNT/$f" ]; then sudo chmod 755 "$MNT/$f"; fi; done
 sudo chown -R 1000:1000 $MNT/home/kiosk
 sudo chown 0:0 $MNT/etc $MNT/home; sudo chmod 755 $MNT/etc $MNT/home
-sudo mkdir -p $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests $MNT/opt/eternalos/usbbridge
-sudo find $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests $MNT/opt/eternalos/usbbridge -mindepth 1 -delete
-sudo cp -a $HERE/sysbridge/. $MNT/opt/eternalos/sysbridge/ && sudo cp -a $HERE/tests/guest/. $MNT/opt/eternalos/tests/ && sudo cp -a $HERE/ota/. $MNT/opt/eternalos/ota/ && sudo cp -a $HERE/usbbridge/. $MNT/opt/eternalos/usbbridge/
+sudo mkdir -p $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests $MNT/opt/eternalos/usbbridge $MNT/opt/eternalos/games
+sudo find $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests $MNT/opt/eternalos/usbbridge $MNT/opt/eternalos/games -mindepth 1 -delete
+sudo cp -a $HERE/sysbridge/. $MNT/opt/eternalos/sysbridge/ && sudo cp -a $HERE/tests/guest/. $MNT/opt/eternalos/tests/ && sudo cp -a $HERE/ota/. $MNT/opt/eternalos/ota/ && sudo cp -a $HERE/usbbridge/. $MNT/opt/eternalos/usbbridge/ && sudo cp -a $HERE/games/. $MNT/opt/eternalos/games/
 sudo mkdir -p $MNT/opt/eternalos/devices && sudo find $MNT/opt/eternalos/devices -mindepth 1 -delete
 (cd $HERE/devices && for f in */buttons.toml; do sudo install -D -m644 "$f" "$MNT/opt/eternalos/devices/$f"; done)
 sudo chmod +x $MNT/opt/eternalos/sysbridge/sysbridge.py $MNT/opt/eternalos/sysbridge/buttons.py; sudo chmod +x $MNT/opt/eternalos/tests/*.sh 2>/dev/null || true
