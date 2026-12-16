@@ -81,10 +81,41 @@ cp "$D/eternalos-state.sh" "$L/etc/eternalos/state.sh"; cp "$D/eternalos-selftes
 cp "$D/eternalos-clear-shader-flag.sh" "$L/etc/eternalos/clear-shader-flag.sh"; cp "$D/eternalos-azahar-run.sh" "$L/etc/eternalos/azahar-run.sh"; cp "$D/eternalos-corehook.sh" "$L/etc/eternalos/corehook.sh"
 cp "$D/eternalos-selftest-wdt.sh" "$L/etc/eternalos/selftest-wdt.sh"; chmod 755 "$L/etc/eternalos/selftest-wdt.sh"
 chmod 755 "$L/etc/eternalos/clear-shader-flag.sh" "$L/etc/eternalos/azahar-run.sh" "$L/etc/eternalos/corehook.sh"
-# sway starts Azahar through the relaunch wrapper (main's sway.conf execs eternalos-boot = eternalos-mode --boot: the RG DS runs 3DS only, so it goes straight to Azahar; stale marker cleared, relaunch within 20 s of a death); the splash-path sed below keeps working on the same file
-sed -i -e 's#^exec /usr/local/bin/eternalos-azahar dual#exec /etc/eternalos/azahar-run.sh dual#' -e 's#^exec /usr/local/bin/eternalos-boot$#exec /etc/eternalos/azahar-run.sh dual#' "$L/etc/eternalos/sway.conf"
 printf '[Unit]\nDescription=EternalOS: ROCKNIX Azahar state under the kiosk user (own writable copy, ROCKNIX tree untouched)\nAfter=local-fs.target\nBefore=kiosk.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/etc/eternalos/state.sh\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-state.service"
 ln -sf /etc/systemd/system/eternalos-state.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-state.service"
+# Azahar is started by eternalos-mode (sway conf: eternalos-boot -> eternalos-mode --boot -> swaymsg exec eternalos-azahar dual), so there is no sway.conf line to point at a wrapper any more. The shared
+# /usr/local/bin/eternalos-azahar sources /etc/eternalos/azahar.env and runs /etc/eternalos/pre-azahar when they exist: this is where the RG DS layer says what its Azahar needs
+#  - azahar.env: Azahar gets the Mali Vulkan libraries only (/usr/lib/eternalos-gpu; the sway-only EGL/GBM dir stays out of its path), then /data/azahar.env (bench experiments, written over ssh)
+#  - pre-azahar: clear a stale "shader cache load crashed" marker before every start (no "Shader Cache Crash" dialog)
+mkdir -p "$L/etc/eternalos"
+cat > "$L/etc/eternalos/azahar.env" <<'ENV'
+LD_LIBRARY_PATH=/usr/lib/eternalos-gpu
+export LD_LIBRARY_PATH
+[ -r /data/azahar.env ] && . /data/azahar.env
+ENV
+cat > "$L/etc/eternalos/pre-azahar" <<'PRE'
+#!/bin/sh
+[ -x /etc/eternalos/clear-shader-flag.sh ] && /etc/eternalos/clear-shader-flag.sh 2>&1 | while read -r l; do echo "pre-azahar: $l" >&2; done
+exit 0
+PRE
+chmod 755 "$L/etc/eternalos/pre-azahar"
+# bench tries: /flash/eternalos/bench-mute (a flag file tryboot.sh creates, never built into the card) mutes every playback control before the session and for 2 minutes after
+cp "$D/eternalos-bench-mute.sh" "$L/etc/eternalos/bench-mute.sh"; chmod 755 "$L/etc/eternalos/bench-mute.sh"
+printf '[Unit]\nDescription=eternalos: bench tries mute every playback control (flag /flash/eternalos/bench-mute)\nAfter=local-fs.target\nBefore=sysbridge.service kiosk.service\nConditionPathExists=/run/eternalos/boot/eternalos/bench-mute\n[Service]\nType=simple\nExecStart=/etc/eternalos/bench-mute.sh\nKillMode=process\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-bench-mute.service"
+ln -sf /etc/systemd/system/eternalos-bench-mute.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-bench-mute.service"
+# bench tries: our dropbear answers with ROCKNIX's own ssh host key (read from /storage/.cache/ssh, never written there) so the bench lease, which pins that key, accepts it
+cp "$D/eternalos-bench-hostkey.sh" "$L/etc/eternalos/bench-hostkey.sh"; chmod 755 "$L/etc/eternalos/bench-hostkey.sh"
+printf '[Unit]\nDescription=eternalos: bench tries use the ROCKNIX ssh host key (flag /flash/eternalos/bench-mute)\nDefaultDependencies=no\nAfter=local-fs.target\nBefore=eternalos-usbnet.service sysbridge.service\nConditionPathExists=/run/eternalos/boot/eternalos/bench-mute\n[Service]\nType=oneshot\nExecStart=/etc/eternalos/bench-hostkey.sh\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-bench-hostkey.service"
+ln -sf /etc/systemd/system/eternalos-bench-hostkey.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-bench-hostkey.service"
+# bench failsafe: /flash/eternalos/bench-failsafe (seconds of uptime; tryboot.sh writes it, never built into the card) reboots this boot to ROCKNIX after that long unless /run/eternalos/failsafe-disarm exists
+cp "$D/eternalos-bench-failsafe.sh" "$L/etc/eternalos/bench-failsafe.sh"; chmod 755 "$L/etc/eternalos/bench-failsafe.sh"
+printf '[Unit]\nDescription=eternalos: bench failsafe, reboot to ROCKNIX after N seconds unless disarmed (flag /flash/eternalos/bench-failsafe)\nDefaultDependencies=no\nAfter=local-fs.target\nBefore=eternalos-usbnet.service sysbridge.service kiosk.service\nConditionPathExists=/run/eternalos/boot/eternalos/bench-failsafe\n[Service]\nType=simple\nExecStart=/etc/eternalos/bench-failsafe.sh\nKillMode=process\nRestart=always\nRestartSec=2\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-bench-failsafe.service"
+ln -sf /etc/systemd/system/eternalos-bench-failsafe.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-bench-failsafe.service"
+cp "$D/eternalos-bench-report.sh" "$L/etc/eternalos/bench-report.sh"; chmod 755 "$L/etc/eternalos/bench-report.sh"
+printf '[Unit]\nDescription=eternalos: bench tries write a state snapshot to /flash/eternalos/bench-report.log (flag /flash/eternalos/bench-mute)\nAfter=local-fs.target\nConditionPathExists=/run/eternalos/boot/eternalos/bench-mute\n[Service]\nType=simple\nExecStart=/etc/eternalos/bench-report.sh\nKillMode=process\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-bench-report.service"
+ln -sf /etc/systemd/system/eternalos-bench-report.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-bench-report.service"
+# the gadget interface is ours (eternalos-usbnet.sh sets address and dhcp): NetworkManager must not flush or reconfigure it
+mkdir -p "$L/etc/NetworkManager/conf.d"; printf '[keyfile]\nunmanaged-devices=interface-name:usb0;interface-name:usb1\n' > "$L/etc/NetworkManager/conf.d/90-eternalos-usb.conf"
 ln -sf /dev/null "$L/etc/systemd/system/eternalos-splash.service"   # masked on purpose: the shared image now carries stage/splash (qemu two-head splash.conf), but nobody has driven it on this panel pair's DRM yet; remove this line, add rgds' own /etc/eternalos/splash.conf (tools/splash_render.py devices/rgds.screens.toml) and test on the device
 ln -sf /etc/systemd/system/eternalos-usbnet.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-usbnet.service"
 mkdir -p "$L/etc/modprobe.d"; printf "blacklist panfrost\ninstall panfrost /bin/false\n" > "$L/etc/modprobe.d/eternalos-gpu.conf"   # libmali needs mali_kbase, not panfrost (ROCKNIX swaps them with gpudriver)

@@ -190,6 +190,30 @@ class Execute(unittest.TestCase):
         self.assertTrue(kw["start_new_session"])
         self.assertIn("ROCKNIX", self.run_verb("reboot-rocknix", popen=lambda *a, **k: None)[1])
 
+    def test_failsafe_verbs_parse(self):
+        self.assertEqual(R.parse_command("disarm"), ("disarm", []))
+        self.assertEqual(R.parse_command("extend 30"), ("extend", [30]))
+        for bad in ("disarm now", "extend", "extend 0", "extend 9", "extend 3601", "extend -5", "extend 5 6", "extend x", "extend 1e3"):
+            with self.assertRaises(R.Refused, msg=bad):
+                R.parse_command(bad)
+
+    def test_failsafe_disarm_and_extend(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            flag, dis = os.path.join(d, "bench-failsafe"), os.path.join(d, "run", "failsafe-disarm")
+            self.assertIn("no failsafe armed", R.failsafe_verb("disarm", [], flag, dis))   # no bench flag: nothing is created
+            self.assertFalse(os.path.exists(dis))
+            open(flag, "w").write("120\n")
+            self.assertIn("disarmed", R.failsafe_verb("disarm", [], flag, dis))
+            self.assertTrue(os.path.exists(dis))
+            self.assertIn("armed", R.failsafe_verb("extend", [250], flag, dis))
+            self.assertEqual(open(flag).read().strip(), "250")
+            self.assertFalse(os.path.exists(dis))   # extend re-arms
+
+    def test_status_failsafe_line(self):
+        out = R.render_status({"uptime": "1s", "failsafe": "armed 120 s", "failed": []})
+        self.assertIn("failsafe armed 120 s", out)
+
     def test_reboot_script_order(self):
         s = R.reboot_script(20, 5)
         self.assertLess(s.index("systemctl reboot"), s.index("sleep 20"))

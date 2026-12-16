@@ -14,7 +14,7 @@ ln -sf $g/functions/ncm.usb0 $g/configs/c.1/
 echo "$(ls /sys/class/udc | head -n1)" > $g/UDC
 IF=$(cat $g/functions/ncm.usb0/ifname)
 # qemu preflight only (eternalos.fakeusb=1): no UDC, so two virtio NICs stand in for the gadget interface (usb0) and for Wi-Fi (wlan0): the rescue listener must answer on the first and not on the second
-case " $(cat /proc/cmdline) " in *" eternalos.fakeusb=1 "*) for q in 01:usb0 02:wlan0; do n=$(grep -l "52:54:00:aa:00:${q%%:*}" /sys/class/net/*/address | head -1 | cut -d/ -f5); [ -n "$n" ] && ip link set "$n" down && ip link set "$n" name "${q#*:}"; done; ip link set wlan0 up; ip address add 192.168.77.2/24 dev wlan0; IF=usb0;; esac
+case " $(cat /proc/cmdline) " in *" eternalos.fakeusb=1 "*) for q in 01:usb0 02:wlan0; do n=$(grep -l "52:54:00:aa:00:${q%%:*}" /sys/class/net/*/address | head -1 | cut -d/ -f5); [ -n "$n" ] && ip link set "$n" down && ip link set "$n" name "${q#*:}"; done; ip link set wlan0 up; ip address add 192.168.77.2/24 dev wlan0; IF=usb0; ip address add 169.254.170.2/16 dev usb0; ip link set usb0 up; ip route add 10.0.2.0/24 dev usb0;; esac  # slirp connects from 10.0.2.2: a listener not bound to the device (dropbear on port 22) needs a route back
 ip address add 169.254.170.2/16 dev $IF; ip -6 address add fe80::2/64 dev $IF scope link; ip link set $IF up
 printf 'interface %s\nstart 169.254.170.1\nend 169.254.170.1\nopt subnet 255.255.0.0\nopt lease 86400\nmax_leases 1\nlease_file /dev/null\npidfile /run/udhcpd.pid\nremaining no\n' $IF > /run/udhcpd.conf
 busybox udhcpd -S /run/udhcpd.conf
@@ -28,11 +28,22 @@ mkdir -p /run/eternalos/ssh /data/ssh; chmod 700 /run/eternalos/ssh; cp $ST/.ssh
 echo "boot_ok $(date -u +%FT%TZ) uptime $(cut -d. -f1 /proc/uptime)s kernel $(uname -r)" > $ST/eternalos/boot_ok; sync
 echo "EternalOS boot_ok" > /dev/kmsg
 case " $(cat /proc/cmdline) " in *" eternalos.selftest=1 "*) /etc/eternalos/selftest.sh;; *" eternalos.selftest=wdt-hang "*|*" eternalos.selftest=wdt-panic "*) /etc/eternalos/selftest-wdt.sh;; esac
-# ssh: our own dropbear on the USB link, unless main's eternalos-ssh.service is ACTIVE. The unit file existing is not enough: it has
-# ConditionPathExists=/run/eternalos-ssh/env (written only by sysbridge) and no [Install], so it may never start (the 2026-12-16 wdt try had no ssh at all).
-# If the unit exists, give sysbridge ~20 s to bring it up; otherwise (or when it is not active by then) serve ssh here.
-if [ -e /etc/systemd/system/eternalos-ssh.service ] || [ -e /usr/lib/systemd/system/eternalos-ssh.service ]; then
-  i=0; while [ $i -lt 20 ]; do systemctl is-active --quiet eternalos-ssh.service && exit 0; i=$((i+1)); sleep 1; done
-  echo "eternalos-usbnet: eternalos-ssh.service not active after 20 s: dropbear on the USB link" > /dev/kmsg
-fi
-exec dropbear -F -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -p 22
+# ssh on the USB link. main's eternalos-ssh.service (sysbridge) is welcome to serve it, but "active" is not "reachable": the 2026-12-16 real try had eternalos-ssh active and
+# port 22 closed on usb0 (while rescue on 2222 answered). So this script stays up as a supervisor: it checks that something LISTENS on the USB address :22 and,
+# when nothing has for 20 s, starts its own key-only dropbear bound to that address (never 0.0.0.0, which would clash with a listener on another address).
+# It also puts the address back if something (NetworkManager) removed it. Stays running: udhcpd and the checks live in this unit's cgroup.
+USBA=${ETERNALOS_USB_ADDR:-169.254.170.2}; [ -n "${TIF:-}" ] && USBA=10.0.2.15; UIF=${TIF:-$IF}
+listening() { ss -ltn 2>/dev/null | awk -v a="$USBA:22" '$4==a || $4=="0.0.0.0:22" || $4=="*:22" || $4=="[::]:22" {f=1} END{exit !f}'; }
+bad=0
+while :; do
+  ip -4 -o addr show dev "$UIF" 2>/dev/null | grep -q " $USBA/" || { ip address add "$USBA/${ETERNALOS_USB_PLEN:-16}" dev "$UIF" 2>/dev/null; ip link set "$UIF" up 2>/dev/null; echo "eternalos-usbnet: re-added $USBA on $UIF" > /dev/kmsg; }
+  if listening; then bad=0
+  else
+    bad=$((bad+1))
+    if [ $bad -ge 4 ] && ! { [ -f /run/eternalos/dropbear.pid ] && kill -0 "$(cat /run/eternalos/dropbear.pid)" 2>/dev/null; }; then
+      echo "eternalos-usbnet: nothing listens on $USBA:22 after 20 s (eternalos-ssh: $(systemctl is-active eternalos-ssh.service 2>&1)): own dropbear" > /dev/kmsg
+      dropbear -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -P /run/eternalos/dropbear.pid -p "$USBA:22" 2>/dev/kmsg
+    fi
+  fi
+  sleep 5
+done

@@ -7,6 +7,8 @@ authorized_keys (and the data dir's), each rewritten with `command="rescue.py cm
 verbs and nothing else:
   status                       uptime, boot id, device, kernel, failed units, whether ssh / sysbridge / kiosk run
   logs [N] [unit ...]          last N journal lines per unit (default 200, max 2000), dmesg and the boot log, all scrubbed (sysbridge/report.py)
+  disarm | extend N            bench failsafe (devices/rgds/boot/eternalos-bench-failsafe.sh, only with the bench flag on the card): `disarm` stops the
+                               self-reboot to ROCKNIX; `extend N` (seconds of uptime, 10..3600) rewrites its deadline and re-arms it. status shows `failsafe`.
   reboot | reboot-rocknix      `systemctl reboot`, then `reboot -f` after 20 s and sysrq `b` after 5 s more (a hung stop job cannot stop it).
                                reboot-rocknix is the same: on the RG DS the one-shot is consumed before the kernel starts, so a reboot returns to ROCKNIX.
 It depends on nothing but systemd, python3, dropbear and /run: not on sysbridge, the kiosk, the data partition or the network manager."""
@@ -35,7 +37,10 @@ SELF = os.path.abspath(__file__)
 FORCED = 'command="/usr/bin/python3 %s cmd",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding'
 _KEYTYPE = re.compile(r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)\s+[A-Za-z0-9+/=]+(?:\s+[^\n]*)?$")
 _UNIT = re.compile(r"^[A-Za-z0-9_.@\-]{1,64}$")
-USAGE = "usage: status | logs [N] [unit ...] | reboot | reboot-rocknix"
+USAGE = "usage: status | logs [N] [unit ...] | reboot | reboot-rocknix | disarm | extend N"
+FAILSAFE_FILE = "/run/eternalos/boot/eternalos/bench-failsafe"   # seconds of uptime (the FAT the initramfs mounted); present = armed
+DISARM_FILE = "/run/eternalos/failsafe-disarm"
+EXTEND_MIN, EXTEND_MAX = 10, 3600
 
 
 class Refused(Exception):
@@ -53,6 +58,14 @@ def parse_command(text):
         if args:
             raise Refused("%s takes no arguments" % verb)
         return verb, []
+    if verb == "disarm":
+        if args:
+            raise Refused("disarm takes no arguments")
+        return verb, []
+    if verb == "extend":
+        if len(args) != 1 or not (args[0].isdigit() and args[0].isascii()) or not EXTEND_MIN <= int(args[0]) <= EXTEND_MAX:
+            raise Refused("extend N: N is seconds of uptime, %d..%d" % (EXTEND_MIN, EXTEND_MAX))
+        return verb, [int(args[0])]
     if verb == "logs":
         n = LOG_DEFAULT
         if args and args[0].isdigit() and args[0].isascii():
@@ -88,7 +101,7 @@ def forced_keys(texts, command=None):
 
 def render_status(f):
     """Facts dict -> `key value` lines, one per line, stable order."""
-    order = ["uptime", "boot_id", "device", "kernel", "mode", "boot_ok"] + ["unit:" + u for u in STATUS_UNITS] + ["failed"]
+    order = ["uptime", "boot_id", "device", "kernel", "mode", "boot_ok"] + ["unit:" + u for u in STATUS_UNITS] + ["failsafe", "failed"]
     lines = ["%s %s" % (k, f[k]) for k in order if k in f and k != "failed"]
     failed = f.get("failed") or []
     lines.append("failed %d" % len(failed))
@@ -129,9 +142,10 @@ def _run(argv, timeout=8):
 def _read(path, limit=262144):
     try:
         with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(max(0, size - limit))
+            try:
+                f.seek(max(0, f.seek(0, os.SEEK_END) - limit))
+            except OSError:  # /proc seq_files (/proc/uptime) refuse SEEK_END with EINVAL: read from the start
+                f.seek(0)
             return f.read().decode("utf-8", "replace")
     except OSError:
         return None
@@ -149,6 +163,8 @@ def collect_status(run=_run, read=_read):
     f["boot_ok"] = ok.splitlines()[0] if ok else "-"
     for u in STATUS_UNITS:
         f["unit:" + u] = (run(["systemctl", "is-active", u + ".service"], 5).strip() or "?").splitlines()[0]
+    fm = read(FAILSAFE_FILE)
+    f["failsafe"] = "off" if fm is None else ("disarmed" if os.path.exists(DISARM_FILE) else "armed %s s" % (fm.strip() or "120"))
     f["failed"] = parse_failed(run(["systemctl", "--failed", "--no-legend", "--plain", "--no-pager"], 8))
     return f
 
@@ -188,6 +204,24 @@ def reboot_script(grace=20, sysrq_after=5):
             "echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger") % (grace, sysrq_after)
 
 
+def failsafe_verb(verb, args, flag=None, disarm=None):
+    """disarm: create the disarm file; extend N: rewrite the seconds and clear the disarm file (re-arm). Only when the bench flag exists."""
+    flag, disarm = flag or FAILSAFE_FILE, disarm or DISARM_FILE
+    if not os.path.exists(flag):
+        return "no failsafe armed (no bench flag on the card)\n"
+    if verb == "disarm":
+        os.makedirs(os.path.dirname(disarm), exist_ok=True)
+        open(disarm, "w").close()
+        return "failsafe disarmed: this boot will not reboot itself\n"
+    with open(flag, "w") as f:
+        f.write("%d\n" % args[0])
+    try:
+        os.unlink(disarm)
+    except FileNotFoundError:
+        pass
+    return "failsafe armed: reboot to ROCKNIX at %d s of uptime\n" % args[0]
+
+
 def do_reboot(popen=subprocess.Popen):
     popen(["/bin/sh", "-c", reboot_script()], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -198,6 +232,8 @@ def execute(text, out, run=_run, read=_read, popen=subprocess.Popen, scrub=None)
         verb, args = parse_command(text)
         if verb == "status":
             out.write((scrub or scrubber(wifi=False))(render_status(collect_status(run, read))))
+        elif verb in ("disarm", "extend"):
+            out.write(failsafe_verb(verb, args))
         elif verb == "logs":
             body = collect_logs(args[0], args[1:], run, read)
             out.write(cap((scrub or scrubber())(body)))
