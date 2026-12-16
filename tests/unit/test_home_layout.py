@@ -278,6 +278,38 @@ class FoldersOnDisk(DiskBase):
         self.assertEqual(hl.apply_folders(self.u, {F1: "DS"}), "placed")
 
 
+class FolderWatch(FoldersOnDisk):
+    """The boot-time watcher: restart HOME only when there is something to file (systemctl is injected)."""
+    def run_watch(self, tiles, timeout=0.05):
+        calls = []
+        hl.watch_folders(self.u, tiles, timeout=timeout, step=0.01, run=lambda *a: calls.append(a))
+        return calls
+
+    def test_files_listed_titles_between_a_stop_and_a_start_of_home(self):
+        self.write()
+        calls = self.run_watch({F1: "DS", F2: "DS"})
+        self.assertEqual([c[0][-2:] for c in calls], [["stop", "kiosk"], ["start", "kiosk"]])
+        self.assertEqual(len(info(*self.read())[1]), 1)
+
+    def test_nothing_to_file_never_restarts_home(self):
+        self.write()
+        self.assertEqual(self.run_watch({}), [])
+        self.run_watch({F1: "DS"}); self.assertEqual(self.run_watch({F1: "DS"}), [])
+
+    def test_waits_for_a_title_home_has_not_listed_then_files_what_there_is_at_the_timeout(self):
+        self.write()
+        calls = self.run_watch({F1: "DS", OTHER: "DS"})
+        self.assertEqual(len(calls), 2)
+        t, f = info(*self.read()); self.assertNotEqual(t[F1][0], -1)
+
+    def test_no_files_no_restart(self):
+        self.assertEqual(self.run_watch({F1: "DS"}), [])
+
+    def test_unknown_format_is_not_touched_and_home_not_restarted(self):
+        self.write(); s, l = hl.find(self.u); open(l, "ab").write(b"\0")
+        self.assertEqual(self.run_watch({F1: "DS"}), [])
+
+
 class Wiring(unittest.TestCase):
     REPO = os.path.join(os.path.dirname(__file__), "..", "..")
 

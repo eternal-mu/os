@@ -2,11 +2,14 @@
 """Put our own title first in HOME's icon grid (docs/image.md "Applets: where HOME shows the tile").
   home_layout.py apply <azahar-emu user dir> <title id>     patch once, print waiting | placed | first | unknown format
   home_layout.py watch <azahar-emu user dir> <title id>     first boot: after HOME's first start writes Launcher.dat, prime its layout, restart HOME once
+Folders (fill_folders / apply_folders / watch_folders; the tiles come from games/ via `python3 -m games folders`): the DS and Homebrew folders of the forwarders.
 HOME (Nintendo's own code, run by Azahar) appends a title it has not seen before to the end of its grid, behind the system apps, and writes its
 layout at its first start. Two files hold it, each 360 title-id slots (u64, from 0x8) and a grid position per slot (u16, 0xFFFF = none):
 SaveData.dat (SD extdata 0000008F/009?/00A?, the titles on the card) and Launcher.dat (NAND sysdata/0002008F, the system apps). The positions
 are only a sort key (HOME draws the game card slot itself as the second tile), so "first" is: ours = 0, every other position + 1. HOME reads
 the files at its start, so it has to be restarted once after the patch; the user's own moves are never touched again (a stamp, see watch)."""
+import contextlib
+import fcntl
 import glob
 import json
 import os
@@ -333,6 +336,65 @@ def _stamp(user):
         return {}
 
 
+@contextlib.contextmanager
+def _layout_lock(user):
+    """One HOME stop/patch/start at a time: the first-boot watcher and the folder watcher both do it."""
+    f = open(os.path.join(user, "eternalos-layout.lock"), "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+    finally:
+        f.close()
+
+
+def _systemctl(*args):
+    subprocess.run(list(args), check=False)
+
+
+def pending(user, tiles):
+    """-> (would change HOME's files, [titles HOME has not listed yet]); reads only."""
+    s, l = find(user)
+    if not s or not l:
+        return False, sorted(tiles)
+    try:
+        placed = {int(k, 16) for k in json.load(open(os.path.join(user, FOLDER_STAMP)))["placed"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        placed = set()
+    sd, ld = open(s, "rb").read(), open(l, "rb").read()
+    try:
+        ns, nl, _, rep = fill_folders(sd, ld, tiles, placed)
+    except Unknown:
+        return False, []
+    return (ns, nl) != (sd, ld), rep["waiting"]
+
+
+def watch_folders(user, tiles, timeout=600, step=3, run=None):
+    """Boot: HOME lists a title it has not seen at its start and writes it to SaveData.dat soon after. Once every wanted title is listed (or at the timeout, for
+    those that are), stop HOME, file them into the folders, start HOME again (one restart, only when something moved). `run` = systemctl, injected by tests."""
+    run = run or _systemctl
+    end, last = time.time() + timeout, None
+    while True:
+        change, waiting = pending(user, tiles)
+        s, _ = find(user)
+        stable = s and last == (s, os.path.getmtime(s))
+        last = (s, os.path.getmtime(s)) if s else None
+        if change and stable and (not waiting or time.time() >= end):
+            with _layout_lock(user):
+                run("systemctl", "stop", "kiosk")
+                try:
+                    r = apply_folders(user, tiles)
+                finally:
+                    run("systemctl", "start", "kiosk")
+            print("folders", r)
+            return r
+        if not change and not waiting:
+            return "nothing"
+        if time.time() >= end:
+            print("folders: HOME never listed", len(waiting), "titles")
+            return "waiting"
+        time.sleep(step)
+
+
 def watch(user, tid, timeout=1800, step=3):
     """First boot: HOME starts and writes Launcher.dat within seconds; stop it, prime/patch the layout, start it again. Once per title.
     A card whose HOME already wrote its SD layout (an update, a restored card) gets the in-place patch instead."""
@@ -345,16 +407,17 @@ def watch(user, tid, timeout=1800, step=3):
         lp = glob.glob(os.path.join(user, "nand", "data", "*", "sysdata", "000200??", "00000000", "Launcher.dat"))
         size = os.path.getsize(lp[0]) if lp else None
         if size == LAUNCHER_SIZE and seen == (lp[0], size):      # same size on two polls: HOME is done writing it
-            subprocess.run(["systemctl", "stop", "kiosk"], check=False)
-            r = prime(user, int(tid, 16))
-            if r == "has layout":
-                r = apply(user, tid)
-            print(tid, r)
-            if r != "waiting":
-                st.setdefault(KEY, {})[tid] = r
-                json.dump(st, open(os.path.join(user, STAMP), "w"), indent=1, sort_keys=True)
-                _own(os.path.join(user, STAMP), user)
-            subprocess.run(["systemctl", "start", "kiosk"], check=False)
+            with _layout_lock(user):
+                subprocess.run(["systemctl", "stop", "kiosk"], check=False)
+                r = prime(user, int(tid, 16))
+                if r == "has layout":
+                    r = apply(user, tid)
+                print(tid, r)
+                if r != "waiting":
+                    st.setdefault(KEY, {})[tid] = r
+                    json.dump(st, open(os.path.join(user, STAMP), "w"), indent=1, sort_keys=True)
+                    _own(os.path.join(user, STAMP), user)
+                subprocess.run(["systemctl", "start", "kiosk"], check=False)
             if r != "waiting":
                 return 0
         seen = (lp[0], size) if lp else None
