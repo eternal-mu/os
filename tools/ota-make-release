@@ -3,6 +3,9 @@
 
   ota-make-release build --out DIR --channel stable --version 0.3.0 --build 30 [--min-build N] [--notes TEXT]
         --system system.img --boot rgds=boot-rgds.img[:raw|tar[:REV]] [--boot rpduo=...]   (--test-key | --key SEEDFILE)
+  ota-make-release github --dir DIR --channel stable|beta --repo OWNER/NAME (--test-key | --key SEEDFILE) [--dry-run]
+        publish a built DIR to GitHub releases with gh: blobs to release v0.0.<build>-test, the re-signed manifest (absolute asset
+        urls) to the channel release ch-<channel> (created if missing, assets replaced). --dry-run prints the gh commands.
   ota-make-release serve DIR [--port 8080]
   ota-make-release keygen --out SEEDFILE      (writes a new seed, hex, mode 600; prints the public key)
 
@@ -15,7 +18,7 @@ import time
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, REPO)
-from ota import ed25519, release  # noqa: E402
+from ota import ed25519, github, release  # noqa: E402
 from ota.errors import OtaError  # noqa: E402
 from ota.testkey import TEST_SEED  # noqa: E402
 
@@ -37,6 +40,11 @@ def main():
     b.add_argument("--system", required=True); b.add_argument("--boot", action="append", default=[], metavar="DEV=FILE[:KIND[:REV]]")
     k = b.add_mutually_exclusive_group(required=True)
     k.add_argument("--test-key", action="store_true"); k.add_argument("--key", help="file holding the 32-byte seed as 64 hex digits")
+    h = sub.add_parser("github")
+    h.add_argument("--dir", required=True); h.add_argument("--channel", required=True, choices=["stable", "beta"])
+    h.add_argument("--repo", required=True); h.add_argument("--dry-run", action="store_true")
+    hk = h.add_mutually_exclusive_group(required=True)
+    hk.add_argument("--test-key", action="store_true"); hk.add_argument("--key", help="file holding the 32-byte seed as 64 hex digits")
     s = sub.add_parser("serve"); s.add_argument("root"); s.add_argument("--port", type=int, default=8080)
     g = sub.add_parser("keygen"); g.add_argument("--out", required=True)
     a = ap.parse_args()
@@ -47,6 +55,14 @@ def main():
         with os.fdopen(fd, "w") as f:
             f.write(seed.hex() + "\n")
         print("public key:", ed25519.public_key(seed).hex())
+        return
+    if a.c == "github":
+        seed = TEST_SEED if a.test_key else bytes.fromhex(open(outside_repo(a.key)).read().strip())
+        try:
+            r = github.publish(a.dir, a.channel, a.repo, seed=seed, dry_run=a.dry_run)
+        except OtaError as e:
+            sys.exit(f"error: {e.code}: {e.detail}" if e.detail else f"error: {e.code}")
+        print(("dry run: nothing uploaded; " if a.dry_run else "") + f"manifest {r['url']}  blobs in release {r['tag']}")
         return
     if a.c == "serve":
         srv, url = release.serve(a.root, a.port)

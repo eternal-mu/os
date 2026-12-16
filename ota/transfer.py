@@ -5,6 +5,7 @@ import re
 import shutil
 import tarfile
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from .errors import OtaError
@@ -19,15 +20,39 @@ class Response:
         self.status, self.start, self.read, self.close = status, start, read, close
 
 
+MAX_REDIRECTS = 5
+
+
+def check_scheme(url, allow_http):
+    """HTTPS only. Plain http is for the local test server and needs `allow_http` (ota.json, never set on a device)."""
+    scheme = urllib.parse.urlsplit(url).scheme.lower()
+    if scheme != "https" and not (scheme == "http" and allow_http):
+        raise OtaError("insecure_url", f"{scheme or 'no'} scheme")
+
+
+class RedirectPolicy(urllib.request.HTTPRedirectHandler):
+    """Follow at most MAX_REDIRECTS redirects, every hop HTTPS (GitHub's releases/download 302s to a CDN host). The target host is
+    not restricted: the signed manifest's sha256 is what the bytes must match. urllib carries the Range header over each hop."""
+    max_redirections = MAX_REDIRECTS
+
+    def __init__(self, allow_http=False):
+        self.allow_http = allow_http
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_scheme(newurl, self.allow_http)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 class HttpFetcher:
-    def __init__(self, base_url, timeout=30):
-        self.base, self.timeout = base_url.rstrip("/") + "/", timeout
+    """Takes absolute URLs. Resuming means calling open() again with the original URL: any redirect is followed afresh
+    (the CDN URL a redirect points at is short-lived, so it is never remembered)."""
 
-    def url(self, rel):
-        return rel if "://" in rel else self.base + rel.lstrip("/")
+    def __init__(self, allow_http=False, timeout=30):
+        self.allow_http, self.timeout = allow_http, timeout
+        self.opener = urllib.request.build_opener(RedirectPolicy(allow_http))
 
-    def get(self, rel, limit):
-        r = self.open(rel, 0)
+    def get(self, url, limit):
+        r = self.open(url, 0)
         try:
             out = bytearray()
             while True:
@@ -40,13 +65,16 @@ class HttpFetcher:
         finally:
             r.close()
 
-    def open(self, rel, offset):
-        req = urllib.request.Request(self.url(rel), headers={"Range": f"bytes={offset}-"} if offset else {})
+    def open(self, url, offset):
+        check_scheme(url, self.allow_http)
+        req = urllib.request.Request(url, headers={"Range": f"bytes={offset}-"} if offset else {})
         try:
-            resp = urllib.request.urlopen(req, timeout=self.timeout)
+            resp = self.opener.open(req, timeout=self.timeout)
         except urllib.error.HTTPError as e:
             if e.code == 416:
                 return Response(416, offset, lambda n: b"", lambda: None)
+            if 300 <= e.code < 400:
+                raise OtaError("network", f"too many redirects (HTTP {e.code})")
             raise OtaError("network", f"HTTP {e.code}")
         except (urllib.error.URLError, OSError) as e:
             raise OtaError("network", str(e))

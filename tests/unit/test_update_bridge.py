@@ -18,8 +18,8 @@ import update_bridge as ub  # noqa: E402
 class Gate:
     """Fetcher wrapper: blocks the download until released, so a test can look at the mid-download state."""
 
-    def __init__(self, url):
-        self.f, self.open_gate, self.reached = HttpFetcher(url), threading.Event(), threading.Event()
+    def __init__(self):
+        self.f, self.open_gate, self.reached = HttpFetcher(allow_http=True), threading.Event(), threading.Event()
 
     def get(self, rel, limit):
         return self.f.get(rel, limit)
@@ -111,7 +111,7 @@ class GlueTest(Base):
     def test_progress_is_the_engines(self):
         self.env.publish("0.2.0", 20); self.env.serve()
         g = []
-        u = self.glue(wrap=lambda f: g.append(Gate(self.env.url)) or g[0])
+        u = self.glue(wrap=lambda f: g.append(Gate()) or g[0])
         u.start("nim")
         self.assertTrue(g[0].reached.wait(10))
         s = self.wait_phase(("downloading",))
@@ -124,7 +124,7 @@ class GlueTest(Base):
     def test_one_update_at_a_time_second_menu_sees_the_first(self):
         self.env.publish("0.2.0", 20); self.env.serve()
         g = []
-        u = self.glue(wrap=lambda f: g.append(Gate(self.env.url)) or g[0])
+        u = self.glue(wrap=lambda f: g.append(Gate()) or g[0])
         self.assertEqual(u.start("nim")["started"], True)
         self.assertTrue(g[0].reached.wait(10))
         again = u.start("app")                      # our settings app taps "update" while Nintendo's menu is downloading
@@ -139,7 +139,7 @@ class GlueTest(Base):
     def test_update_started_straight_on_the_engine_shows_in_the_glue(self):
         self.env.publish("0.2.0", 20); self.env.serve()
         g = []
-        u = self.glue(wrap=lambda f: g.append(Gate(self.env.url)) or g[0])
+        u = self.glue(wrap=lambda f: g.append(Gate()) or g[0])
         self.api.handle("ota.check", {}); self.api.handle("ota.apply", {})
         self.assertTrue(g[0].reached.wait(10))
         self.assertEqual(u.status()["phase"], "downloading")
@@ -254,7 +254,7 @@ class TableTest(unittest.TestCase):
         import re
         src = ""
         for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "..", "ota")):
-            if f.endswith(".py") and f not in ("publish.py", "release.py"):  # publisher-side errors never reach a device
+            if f.endswith(".py") and f not in ("publish.py", "release.py", "github.py"):  # publisher-side errors never reach a device
                 src += open(os.path.join(os.path.dirname(__file__), "..", "..", "ota", f)).read()
         codes = set(re.findall(r'OtaError\("([a-z_]+)"', src))
         missing = [c for c in codes if c not in ub.ERRORS and c not in ub.ALIASES]

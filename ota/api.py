@@ -77,10 +77,12 @@ def build_bootctl(c):
 
 
 def from_file(path, device, store_path=None, store_schema=1):
-    """/etc/eternalos/ota.json -> OtaApi. {"base_url","pubkeys","state_dir","release","channel_default","bootctl":{...}}"""
+    """/etc/eternalos/ota.json -> OtaApi.
+    {"manifest_url": {"stable": URL, "beta": URL}, "pubkeys", "state_dir", "release", "channel_default", "bootctl": {...},
+     "hosts": [extra host:port blobs may be named on], "allow_http": false (tests only)}"""
     c = json.load(open(path))
     keys = mf.load_pubkeys(open(c["pubkeys"]).read())
     release = json.load(open(c["release"]))
-    cfg = Config(c.get("state_dir", "/var/lib/eternalos/ota"), keys, device, release, c["base_url"], store_path, store_schema,
-                 c.get("channel_default", "stable"))
+    cfg = Config(c.get("state_dir", "/var/lib/eternalos/ota"), keys, device, release, c["manifest_url"], store_path, store_schema,
+                 c.get("channel_default", "stable"), bool(c.get("allow_http", False)), c.get("hosts", ()))
     return OtaApi(Engine(cfg, build_bootctl(c["bootctl"])))

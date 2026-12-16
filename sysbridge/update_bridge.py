@@ -54,7 +54,8 @@ ERRORS = {
     "bad_keyfile":         (992, SUMMARY_INTERNAL, "The update keys are damaged."),
     "internal":            (999, SUMMARY_INTERNAL, "The update failed."),
 }
-ALIASES = {"nothing_to_apply": "internal", "no_previous": "internal", "bad_value": "internal"}
+ALIASES = {"nothing_to_apply": "internal", "no_previous": "internal", "bad_value": "internal",
+           "bad_host": "bad_manifest", "insecure_url": "bad_manifest"}  # a signed manifest naming a host or scheme the device refuses
 
 
 def result_code(description, summary, module=NIM_MODULE, level=LEVEL_PERMANENT):

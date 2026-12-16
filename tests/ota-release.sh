@@ -40,7 +40,7 @@ h = lambda b: hashlib.sha256(b).hexdigest()
 json.dump({"version": "0.1.0", "build": 10, "system_sha256": h(v1s), "boot_sha256": h(v1b), "boot_rev": 1}, open(d + "/release.json", "w"))
 open(d + "/pubkeys", "w").write("%PUB%" + chr(10))
 for tag, port in (("ok", %PORT%), ("bad", %PORT1%)):
-    json.dump({"base_url": "http://10.0.2.2:%d/" % port, "pubkeys": d + "/pubkeys", "state_dir": d + "/state-" + tag, "release": d + "/release.json",
+    json.dump({"manifest_url": {c: "http://10.0.2.2:%d/%s/manifest.json" % (port, c) for c in ("stable", "beta")}, "allow_http": True, "pubkeys": d + "/pubkeys", "state_dir": d + "/state-" + tag, "release": d + "/release.json",
                "bootctl": {"type": "fake", "root": d + "/disk", "slot_size": 4 << 20}}, open(d + "/ota-" + tag + ".json", "w"))
 '''
 print(base64.b64encode(t.replace("%PUB%","$PUB1").replace("%PORT1%","$((PORT+1))").replace("%PORT%","$PORT").encode()).decode())
