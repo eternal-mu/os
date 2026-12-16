@@ -60,4 +60,3 @@ b4a9ba4cbc09e99730bbe3c40ba02b0021de61c58b2df54f2244a4c01fdb6316  projects/ROCKN
 9fcf42189c8c890c19d2826367fabae0b203071fc09c6a95c35553a4e78149ef  projects/ROCKNIX/devices/RK3566/linux/dts/rockchip/rk3568-anbernic-rg-ds.dtsi
 4e2d17acaa4b5b9ccc00fc00f793c516c34b5827bdce1e6d6f0706d943c261ca  projects/ROCKNIX/packages/linux-drivers/generic-dsi/sources/panel-generic-dsi.c
 08da89c81b84e8565c4315558200f0d82bf041cb4f2b74f7016425a70094f6ac  projects/ROCKNIX/devices/RK3566/packages/linux/modprobe.d/rtw88.conf
-72df399014ca2f26389201f46958330345062a78fff08e0a71d6572a6ab3c4bb  projects/ROCKNIX/devices/RK3566/filesystem/usr/share/alsa/ucm2/conf.d/simple-card/rk817_hp.conf
