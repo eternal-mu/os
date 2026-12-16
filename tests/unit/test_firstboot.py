@@ -71,7 +71,7 @@ class Scan(T):
         r = fb.scan([self.root])
         self.assertTrue(r["ready"])
         self.assertEqual(self.found(r), {"3ds.home": True, "3ds.keys": True, "ds.files": False, "dsi.files": False, "dsi.nand": False})
-        self.assertEqual({m: v["ok"] for m, v in r["modes"].items()}, {"3ds": True, "ds": False, "dsi": False})
+        self.assertEqual({m: v["ok"] for m, v in r["modes"].items()}, {"3ds": True, "ds": False, "dsi": False, "twilight": False})
         self.assertFalse(any(i["required"] for i in r["items"]))
 
     def test_one_part_is_not_enough(self):
@@ -511,12 +511,12 @@ class Socket(T):
 
     def test_homes_status_verb_and_a_home_that_is_off_refuses_mode_switch(self):
         r = self.call("homes.status")["result"]
-        self.assertEqual(r["ready"], False); self.assertEqual([h["id"] for h in r["homes"]], ["3ds", "ds", "dsi"])
+        self.assertEqual(r["ready"], False); self.assertEqual([h["id"] for h in r["homes"]], ["3ds", "ds", "dsi", "twilight"])
         self.assertEqual(r["homes"][1], {"id": "ds", "label": "DS", "enabled": False, "missing": ["bios9", "bios7", "firmware"]})
         sw = self.call("mode.switch", mode="ds"); self.assertFalse(sw["ok"]); self.assertEqual(sw["error"], "home_off")
         put_ds(self.root)                                   # files arrive (a bridge copy): on at once, no reboot
         r = self.call("homes.status")["result"]
-        self.assertTrue(r["ready"]); self.assertEqual([h["enabled"] for h in r["homes"]], [False, True, False])
+        self.assertTrue(r["ready"]); self.assertEqual([h["enabled"] for h in r["homes"]], [False, True, False, False])
 
     def test_status_files_and_options(self):
         self.assertEqual(self.call("firstboot.status")["result"]["phase"], "wizard")
