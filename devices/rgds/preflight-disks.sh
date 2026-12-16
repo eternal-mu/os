@@ -23,7 +23,7 @@ rm -f "$O/flash.img"; truncate -s 200M "$O/flash.img"; mkfs.vfat -n ROCKNIX -F 3
 mkdir -p "$T/st/.config/azahar" "$T/st/.ssh" "$T/st/.cache" "$T/st/games-internal/roms/3ds/azahar/nand/00000000000000000000000000000000/title/00040030/00008f02/content" "$T/st/games-internal/roms/3ds/azahar/sdmc" "$T/st/games-internal/roms/savestates/3ds" "$T/st/roms" "$T/st/eternalos"
 ln -s /storage/roms/3ds/azahar/nand "$T/st/.config/azahar/nand"; ln -s /storage/roms/3ds/azahar/sdmc "$T/st/.config/azahar/sdmc"; ln -s /storage/roms/savestates/3ds "$T/st/.config/azahar/states"
 : > "$T/st/games-internal/roms/3ds/azahar/nand/00000000000000000000000000000000/title/00040030/00008f02/content/0000008a.app"
-if [ -f /work/preflight/rescue-key/rescue_key.pub ]; then cp /work/preflight/rescue-key/rescue_key.pub "$T/st/.ssh/authorized_keys"; else echo "ssh-ed25519 AAAA-preflight-dummy preflight" > "$T/st/.ssh/authorized_keys"; fi   # preflight.sh's rescue test logs in with this key; echo 0123456789abcdef0123456789abcdef > "$T/st/.cache/systemd-machine-id"
+if [ -f /work/preflight/key/test_key.pub ]; then cp /work/preflight/key/test_key.pub "$T/st/.ssh/authorized_keys"; else echo "ssh-ed25519 AAAA-preflight-dummy preflight" > "$T/st/.ssh/authorized_keys"; fi; echo 0123456789abcdef0123456789abcdef > "$T/st/.cache/systemd-machine-id"
 mkdir -p "$T/st-nosys"; cp -a "$T/st/." "$T/st-nosys/"
 # a card that already booted ours once and crashed: state copy in place, a stale shader-cache load marker, a pipeline cache file (must survive), and a Mali cache of another title
 mkdir -p "$T/st-stale"; cp -a "$T/st/." "$T/st-stale/"; DA=$T/st-stale/eternalos/data/azahar; mkdir -p "$DA/nand/00000000000000000000000000000000/title/00040030/00008f02/content" "$DA/shaders/vulkan/pipeline"

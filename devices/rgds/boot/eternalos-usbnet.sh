@@ -18,6 +18,9 @@ case " $(cat /proc/cmdline) " in *" eternalos.fakeusb=1 "*) for q in 01:usb0 02:
 ip address add 169.254.170.2/16 dev $IF; ip -6 address add fe80::2/64 dev $IF scope link; ip link set $IF up
 printf 'interface %s\nstart 169.254.170.1\nend 169.254.170.1\nopt subnet 255.255.0.0\nopt lease 86400\nmax_leases 1\nlease_file /dev/null\npidfile /run/udhcpd.pid\nremaining no\n' $IF > /run/udhcpd.conf
 busybox udhcpd -S /run/udhcpd.conf
+case " $(cat /proc/cmdline) " in *" eternalos.testnet=1 "*) # preflight only (qemu -M virt has no USB gadget): the first NIC at slirp's guest address; ssh below is the same dropbear path
+  for n in /sys/class/net/*; do [ "$(basename "$n")" = lo ] || { TIF=$(basename "$n"); break; }; done
+  ip address add 10.0.2.15/24 dev "$TIF"; ip link set "$TIF" up; echo "eternalos-usbnet: test net on $TIF" > /dev/kmsg;; esac
 # ssh: root, key only, authorized_keys copied from ROCKNIX's root; host key persists in /data
 mkdir -p /run/eternalos/ssh /data/ssh; chmod 700 /run/eternalos/ssh; cp $ST/.ssh/authorized_keys /run/eternalos/ssh/authorized_keys 2>/dev/null; chmod 600 /run/eternalos/ssh/authorized_keys
 [ -f /data/ssh/host_ed25519 ] || dropbearkey -t ed25519 -f /data/ssh/host_ed25519 >/dev/null
@@ -25,7 +28,11 @@ mkdir -p /run/eternalos/ssh /data/ssh; chmod 700 /run/eternalos/ssh; cp $ST/.ssh
 echo "boot_ok $(date -u +%FT%TZ) uptime $(cut -d. -f1 /proc/uptime)s kernel $(uname -r)" > $ST/eternalos/boot_ok; sync
 echo "ETERNALOS boot_ok" > /dev/kmsg
 case " $(cat /proc/cmdline) " in *" eternalos.selftest=1 "*) /etc/eternalos/selftest.sh;; *" eternalos.selftest=wdt-hang "*|*" eternalos.selftest=wdt-panic "*) /etc/eternalos/selftest-wdt.sh;; esac
-# main's eternalos-ssh.service (docs/dev.md) owns port 22 only once it is ACTIVE (its unit exists in the image but only starts after sysbridge writes /run/eternalos-ssh/env;
-# 2026-12-16 the unit existed, sysbridge never wrote it, and port 22 was refused): wait up to 20 s for it, else keep our own dropbear. eternalos-rescue.service (port 2222) is separate.
-if [ -e /etc/systemd/system/eternalos-ssh.service ] || [ -e /usr/lib/systemd/system/eternalos-ssh.service ]; then i=0; while [ $i -lt 20 ]; do systemctl is-active --quiet eternalos-ssh.service && exit 0; i=$((i+1)); sleep 1; done; fi
+# ssh: our own dropbear on the USB link, unless main's eternalos-ssh.service is ACTIVE. The unit file existing is not enough: it has
+# ConditionPathExists=/run/eternalos-ssh/env (written only by sysbridge) and no [Install], so it may never start (the 2026-12-16 wdt try had no ssh at all).
+# If the unit exists, give sysbridge ~20 s to bring it up; otherwise (or when it is not active by then) serve ssh here.
+if [ -e /etc/systemd/system/eternalos-ssh.service ] || [ -e /usr/lib/systemd/system/eternalos-ssh.service ]; then
+  i=0; while [ $i -lt 20 ]; do systemctl is-active --quiet eternalos-ssh.service && exit 0; i=$((i+1)); sleep 1; done
+  echo "eternalos-usbnet: eternalos-ssh.service not active after 20 s: dropbear on the USB link" > /dev/kmsg
+fi
 exec dropbear -F -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -p 22
