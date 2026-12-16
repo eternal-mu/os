@@ -1,6 +1,6 @@
 # melonDS patch: the system hooks that need the emulator (D4/D5)
 
-`melonds/patches/` (3 patches, 210 lines) wires `melonds/eternalos/` (new files, copied into `src/frontend/qt_sdl/eternalos/` by `melonds/build.sh`) into the
+`melonds/patches/` (5 patches; 0005 is the 6-line ARM7 emulator-ID answer that TWiLight Menu++'s own SD driver needs, see `docs/homebrew.md` 2.2) wires `melonds/eternalos/` (new files, copied into `src/frontend/qt_sdl/eternalos/` by `melonds/build.sh`) into the
 pinned melonDS. One `EternalOS::Hooks` per instance; the emulation thread calls `Tick()` once per pass of its loop (running or paused). Sockets live on
 three other threads (sysbridge jobs, a poller, the control line), so a slow sysbridge never stalls a frame and a hung loop never keeps beating.
 
