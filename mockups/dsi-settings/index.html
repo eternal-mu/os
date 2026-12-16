@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EternalOS — DSi Settings applet mockup</title>
+<link rel="stylesheet" href="../eternalos-shared/applet.css">
+<link rel="stylesheet" href="../ds-shared/dsx.css">
+</head>
+<body>
+<div class="bar">
+  <span>EternalOS · DSi Settings applet mockup (256x192 each screen)</span>
+  <button id="zoom">1x</button>
+  <button id="theme">Light</button>
+  <span>Tap a side icon to scroll, the middle one to open · Enter = A · Backspace = B · arrows = D-pad / L R</span>
+</div>
+<div class="device dsi">
+  <div class="wrap-top"><div class="scr" id="top"></div></div>
+  <div class="wrap-bot"><div class="scr" id="bot"></div></div>
+</div>
+<script src="../eternalos-shared/applet.js"></script>
+<script>const MODE = "dsi";</script>
+<script src="../ds-shared/dsx.js"></script>
+</body>
+</html>

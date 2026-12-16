@@ -1,0 +1,45 @@
+/* DS / DSi applet mockups: 256x192 screens. Tokens, fonts and icons come from ../eternalos-shared (applet.css, applet.js). */
+.wrap-top, .wrap-bot { width: calc(256px * var(--s)); height: calc(192px * var(--s)); }
+#top, #bot { width: 256px; height: 192px; transform: scale(var(--s)); font-family: "Inter", system-ui, sans-serif; font-size: 11px; }
+#bot { cursor: pointer; }
+.x-status { position: absolute; left: 0; right: 0; top: 0; height: 15px; display: flex; align-items: center; gap: 4px; padding: 0 5px; font-size: 9px; color: var(--ink-soft); border-bottom: 1px solid var(--line); }
+.x-status svg { width: 10px; height: 10px; } .x-status .sp { flex: 1; }
+.x-title { position: absolute; left: 8px; right: 8px; top: 22px; height: 24px; display: flex; align-items: center; gap: 6px; font: 600 14px "Outfit", sans-serif; color: var(--ink); }
+.x-title svg, .x-title img { width: 18px; height: 18px; color: var(--icon); flex: none; }
+.x-panel { position: absolute; left: 8px; right: 8px; top: 52px; bottom: 8px; padding: 8px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); color: var(--ink-soft); line-height: 1.35; overflow: hidden; }
+.x-panel b { color: var(--ink); } .x-panel .cv { display: block; margin-top: 6px; color: var(--ink); }
+.x-hero { position: absolute; inset: 15px 0 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.x-hero .mark { width: 44px; height: 44px; } .x-hero .name { font: 600 18px "Outfit", sans-serif; } .x-hero .tag { font-size: 9px; color: var(--ink-soft); }
+.area { position: absolute; left: 0; right: 0; top: 0; height: 168px; }
+.btn { position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink); white-space: nowrap; overflow: hidden; }
+.btn svg { width: 15px; height: 15px; color: var(--icon); flex: none; }
+.btn .v { margin-left: auto; color: var(--accent-ink); font-size: 10px; }
+.btn.focus { border: 2px solid var(--focus); box-shadow: 0 0 6px var(--glow); }
+.btn.press { filter: brightness(1.25); }
+.btn.dim { opacity: .45; }
+.btn.primary { justify-content: center; background: var(--violet); color: var(--on-violet); font-weight: 600; }
+.btn.primary svg { color: var(--on-violet); }
+.btn.chosen::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--violet); box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 3px var(--violet); }
+.btn.grid { flex-direction: column; justify-content: center; gap: 2px; font-size: 10px; line-height: 1.1; text-align: center; white-space: normal; }
+.btn.grid svg { width: 16px; height: 16px; }
+.tabs { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background: var(--tab); color: var(--tab-ink); }
+.tab { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 11px; }
+.tab.l { left: 0; width: 50%; } .tab.r { right: 0; width: 50%; } .tab.full { left: 0; right: 0; }
+.tab.l + .tab.r { border-left: 1px solid rgba(255,255,255,.12); }
+.tab .k { display: inline-flex; width: 13px; height: 13px; border-radius: 50%; align-items: center; justify-content: center; font-size: 8px; background: rgba(255,255,255,.16); }
+.tab.press { background: rgba(139,92,246,.35); }
+.msg { position: absolute; inset: 14px 14px; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.4; padding: 6px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
+.msg .path { font-size: 9px; color: var(--ink-soft); word-break: break-all; }
+.label { position: absolute; left: 12px; right: 12px; top: 4px; font-size: 10px; color: var(--ink-soft); }
+.arrow { position: absolute; right: 4px; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--surface-3); color: var(--ink); font-size: 9px; }
+/* DSi: scroll bar like the DSi Menu */
+.sbar { position: absolute; background: var(--surface-3); border-radius: 3px; }
+.sbar i { position: absolute; background: var(--violet); border-radius: 3px; }
+.dsi .btn.tile { flex-direction: column; justify-content: center; padding: 0; border-radius: 12px; gap: 3px; font-size: 9px; }
+.dsi .btn.tile svg { width: 22px; height: 22px; }
+.dsi .btn.tile.center svg { width: 30px; height: 30px; }
+.dsi .btn.row { border-radius: 0; border-width: 0 0 1px 0; background: transparent; }
+.dsi .btn.row.focus { background: var(--surface-2); border: 2px solid var(--focus); border-radius: 6px; }
+.dsi .tname { position: absolute; left: 0; right: 0; top: 118px; text-align: center; font: 600 12px "Outfit", sans-serif; }
+#bot .btn.pill, #bot .btn.row { justify-content: flex-start; text-align: left; font-size: 11px; }
+#bot .btn.pill .v, #bot .btn.row .v { margin-left: auto; padding-left: 6px; }
