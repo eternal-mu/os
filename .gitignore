@@ -14,3 +14,6 @@ sdmc/
 out/
 __pycache__/
 *.pyc
+results/*
+!results/baseline-*.json
+!results/.gitkeep
