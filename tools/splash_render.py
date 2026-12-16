@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Bake small BGR + reveal-time patches, in logical orientation, for both renderers."""
-import math
+"""Bake BGR + highlight-time patches, in logical orientation, for both renderers."""
+
 import struct
 import sys
 from pathlib import Path
@@ -11,37 +11,41 @@ from screens_conf import load
 VOID = (12, 12, 18)
 
 
-def phase(x, y):
-    # Coordinates in the approved emblem's SVG space. Trace both loops from
-    # the upper crossing, around the arcs, then back under the crossing.
-    if x < 0:
-        x, y = -x, -y
-    if x < 136:
-        if abs(.792 * x + .612 * y) < 44 and y < 44:
-            return max(0, round((.612 * x - .792 * y) / 6))
-        return min(220, round(220 - (.612 * x + .792 * y) / 6))
-    if math.hypot(x - 270, y) < 154:  # controls appear in the wake of the trace
-        return round(178 + (y + 130) / 5)
-    return round(110 + 38 * math.atan2(y, x - 270))
+ART = Path(__file__).resolve().parents[1] / 'stage/splash'
+FRAMES = 24
 
 
-def patch(mark, panel, short):
-    if panel == 'top':
-        width = round(short * .58)
-        img = mark.resize((width, round(width * mark.height / mark.width)), Image.Resampling.LANCZOS)
-        rgb = Image.new('RGB', img.size, VOID)
-        rgb.paste(img, mask=img.getchannel('A'))
-        times = bytes(phase((x + .5 - width / 2) * 1052 / width,
-                            (y + .5 - img.height / 2) * 1052 / width)
-                      for y in range(img.height) for x in range(width))
-    else:
+def encode(rgb):
+    # Preserve the BGR + phase layout for every pose, including the bottom bar.
+    rgba = rgb.convert('RGBA')
+    times = bytes(round(228 * x / rgb.width) for x in range(rgb.width)) * rgb.height
+    rgba.putalpha(Image.frombytes('L', rgb.size, times))
+    return rgba.tobytes('raw', 'BGRA')
+
+
+def patch(panel, short):
+    if panel == 'bottom':
         width, height = round(short * .24), max(2, round(short * .007))
         rgb = Image.new('RGB', (width, height), VOID)
         ImageDraw.Draw(rgb).rounded_rectangle((0, 0, width - 1, height - 1), height // 2, (81, 62, 132))
-        times = bytes(round(228 * x / width) for x in range(width)) * height
-    rgba = rgb.convert('RGBA')
-    rgba.putalpha(Image.frombytes('L', rgb.size, times))
-    return struct.pack('<II', *rgb.size) + rgba.tobytes('raw', 'BGRA')
+        return struct.pack('<II', *rgb.size) + encode(rgb)
+
+    width = min(128, round(short * .267))
+    sheet = Image.open(ART / 'fold.png').convert('RGBA')
+    assert sheet.height == sheet.width * FRAMES
+    word = Image.open(ART / 'wordmark.png').convert('RGBA')
+    word = word.resize((round(width*.85), round(width*.235)), Image.Resampling.LANCZOS)
+    data = bytearray(struct.pack('<II', width, width + word.height))
+    for i in range(FRAMES):
+        size = sheet.width
+        pose = sheet.crop((0, size*i, size, size*(i+1)))
+        pose = pose.resize((width, width), Image.Resampling.LANCZOS)
+        rgb = Image.new('RGB', (width, width + word.height), VOID)
+        rgb.paste(pose, mask=pose.getchannel('A'))
+        opacity = min(1, max(0, (i-12)/10))
+        rgb.paste(word, ((width-word.width)//2, width), word.getchannel('A').point(lambda a: a*opacity))
+        data.extend(encode(rgb))
+    return data
 
 
 def main(toml, root):
@@ -50,13 +54,12 @@ def main(toml, root):
     etc = Path(root) / 'etc/eternalos'
     for directory in (share, etc):
         directory.mkdir(parents=True, exist_ok=True)
-    mark = Image.open(Path(__file__).resolve().parents[1] / 'stage/splash/front.png').convert('RGBA')
     with (etc / 'splash.conf').open('w') as f:
         for panel in ('top', 'bottom'):
             s = d[panel]
             short = min(map(int, s['mode'].split('x')))
             file = share / f'splash-{panel}.bin'
-            file.write_bytes(patch(mark, panel, short))
+            file.write_bytes(patch(panel, short))
             rot = int(s.get('transform', 'normal').replace('normal', '0'))
             print(s['output'], s['mode'], rot, int(panel == 'bottom'), f'/usr/share/eternalos/{file.name}', file=f)
 

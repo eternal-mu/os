@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lucide icons and the mark of the approved first-boot mockup (mockups/eternalos-shared/applet.js, mockups/firstboot/icons.js) -> C++
+"""Lucide icons and the Fold mark of the approved first-boot mockup (mockups/eternalos-shared/applet.js, mockups/firstboot/icons.js) -> C++
 header for the first-boot client (firstboot/src/icons.h). Icons are Lucide (ISC, mockups/eternalos-shared/lucide-LICENSE).
    tools/gen-firstboot-icons.py            rewrite the header
    tools/gen-firstboot-icons.py --check    exit 1 if the header is stale"""

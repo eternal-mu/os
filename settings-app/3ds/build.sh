@@ -9,8 +9,8 @@ docker image inspect eternalos-3ds-sdk >/dev/null 2>&1 || docker build -q -t ete
 mkdir -p "$OUT"
 name=eternalos-settings
 if [ "${SILENT_BENCH:-0}" = 1 ]; then name=eternalos-settings-silent; fi
-# the animated HOME banner replaces the generated one (the Makefile has no rule to make it)
-install -Dm644 "$REPO/assets/banner/upstream.bnr" "$HERE/out/banner.bnr"
+# the animated Fold HOME banner replaces the generated one (the Makefile has no rule to make it)
+install -Dm644 "$REPO/assets/banner/fold.bnr" "$HERE/out/banner.bnr"
 # the container sees the settings-app tree only; the output dir must be under it or a colima-mounted path
 docker run --rm -v "$REPO/settings-app:/work" -w /work/3ds eternalos-3ds-sdk make -j4 SILENT_BENCH="${SILENT_BENCH:-0}" OUT=/work/3ds/out
 [ "$OUT" = "$HERE/out" ] || cp "$HERE/out/$name.cia" "$OUT/"

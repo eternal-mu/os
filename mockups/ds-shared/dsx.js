@@ -191,6 +191,7 @@ function render(press) {
     else if (p.kind === "home") d = br(p.items[f.sel].d);
     else if (p.kind === "choice") { const o = p.opts[f.sel] || {}; d = `${br(o.d || p.desc || "")}<span class="cv">Current: <b>${esc(S[p.key])}</b></span>`; }
     else d = br(ev(p.items[f.sel].d));
+    if (p.icon === "about" && !modal) d += `<div class="credit">${UPSTREAM}<span><b>Made by upstream</b><br>eternal.mu</span></div>`;
     body = `<div class="x-title">${ic(icon)}<span>${esc(title)}</span></div><div class="x-panel">${d}</div>`;
   }
   top.innerHTML = status + body;

@@ -34,7 +34,7 @@ Patch 0003 gates: `EmuInstance::loadState`, `undoStateLoad`, `enableCheats`, slo
 | DS-only game on a DSi console | softcore (rcheevos' rule) | `HardcorePossible` |
 | Hardcore not signed in / no points game | gates open (nothing to protect) | `Client::Allow` |
 
-Hardcore is default **off** (`ra.hardcore`). The setting's help text says points count as hardcore only after RA approves the client.
+Hardcore is **off and hidden in this release** (softcore only, Kyle 2026-12-16): `RA_HARDCORE_ALLOWED = False` in `sysbridge/schema.py` (the `ra.hardcore_allowed` flag, mirrored in `modes/common/modelib.py`, passed to melonDS as `ETERNALOS_RA_HARDCORE_ALLOWED`) removes the row, and the client ignores any hardcore request, including a stored `ra.hardcore`. Save states, rewind and fast forward stay allowed. The rest of this section describes the hardcore rules for when the flag is turned on. Hardcore is default **off** (`ra.hardcore`). The setting's help text says points count as hardcore only after RA approves the client.
 
 ## Settings and sign-in
 

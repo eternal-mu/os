@@ -10,12 +10,11 @@ static const Item home[] = {
     {"Internal\nResolution","Render 3D games at a higher resolution than the original hardware.",-1},
     {"Report a\nProblem","Send the developers a report with logs and screenshots. No game data or account details.",-1},
     {"Developer","SSH access over USB or Wi-Fi, with a password made for this device.",-1},
-    {"About","Version, device and software licences.",-1},
-    {"Saves","Backups of your save files, made before every update. Restore, export or import them.",-1}
+    {"About","Version, device, software licences, and your save backups.",-1}
 };
 
 /* Display order differs from schema order. Keep info rows in the model for descriptions. */
-static const Item menus[][8] = {
+static const Item menus[][9] = {
     [UPDATES] = {
         {"Check for Updates","Look for a newer system version on the current channel.",5},
         {"Update Channel","Stable gets tested releases.\nBeta gets new features sooner and may have bugs.",3},
@@ -49,14 +48,22 @@ static const Item menus[][8] = {
     [ABOUT] = {
         {"System Version","Installed system version.",0},
         {"Device","Device running EternalOS.",1},
-        {"Software Licences","Open-source software in this system and its licences.",2}},
-
-    [SAVES] = {
-        {"Backups","The last 5 backups, newest first: number, date, version, size.",0},
-        {"Back Up Now","Copy all your saves into a new backup.",1},
-        {"Restore Backup","Put a backup's saves back. Type its number from the list.\nYour current saves are kept in a backup first.",2},
-        {"Export to Card","Write all your saves to transfer/saves-export.zip on the card.",3},
-        {"Import from Card","Load saves from transfer/saves-import.zip on the card.\nYour current saves are kept in a backup first.",4}}
+        {"Software Licences","Open-source software in this system and its licences.",2},
+        {"Backups","The last 5 backups, newest first: number, date, version, size.",3},
+        {"Back Up Now","Copy all your saves into a new backup.",4},
+        {"Restore Backup","Put a backup's saves back. Type its number from the list.\nYour current saves are kept in a backup first.",5},
+        {"Export to Card","Write all your saves to transfer/saves-export.zip on the card.",6},
+        {"Import from Card","Load saves from transfer/saves-import.zip on the card.\nYour current saves are kept in a backup first.",7},
+        {"Crash Reports","Choose whether crashes and install errors are sent to the developers, and look at the ones waiting.",8}},
+    [CRASHES] = {
+        {"Send Crash Reports","Automatically sends them, asks you each time, or never sends. Names, paths and addresses are removed first.",0},
+        {"Waiting for You","How many reports are waiting for you to send or delete.",1},
+        {"Next Report","What the oldest waiting report is about.",2},
+        {"View Details","Read what the next report says before you decide.",3},
+        {"Send It","Send the next report to the developers.",4},
+        {"Delete It","Delete the next report without sending it.",5},
+        {"Send All","Send every waiting report.",6},
+        {"Delete All","Delete every waiting report.",7}}
 };
 
 Item app_item(const Applet *a, int i)
@@ -79,8 +86,8 @@ static const sb_row *current(const Applet *a)
 
 int app_count(const Applet *a)
 {
-    if (a->page == HOME) return sb_npages;
-    if (!a->choice) return (int[]){7,2,3,1,4,8,3,5}[a->page];
+    if (a->page == HOME) return CRASHES;   /* the home tiles: Crash Reports and Saves are reached from About, not from a tile */
+    if (!a->choice) return (int[]){7,2,3,1,4,8,9,8}[a->page];
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -104,7 +111,7 @@ Box app_box(const Applet *a, int i)
 {
     if (a->page == HOME) {
         if (!i) return (Box){4,0,312,30};
-        return (Box){16+(i-1)%2*148,38+(i-1)/2*44,140,40};   /* 7 tiles in 4 rows: the last row ends above the Close strip (y 214) */
+        return (Box){16+(i-1)%2*148,38+(i-1)/2*58,140,51};
     }
     if (a->choice) {
         int n = app_count(a);
@@ -116,7 +123,8 @@ Box app_box(const Applet *a, int i)
         if (a->page == UPDATES) return (Box){32,80+(i-1)*22,256,20};   /* 6 rows under the version tile, above the Back strip */
         return (Box){32,86+(i-1)*30,256,25};
     }
-    if (a->page == DEVELOPER || a->page == SAVES) return (Box){32,10+i*26,256,23};
+    if (a->page == ABOUT) return (Box){32,8+i*23,256,20};   /* 9 rows: Saves rows and the Crash Reports link */
+    if (a->page == DEVELOPER || a->page == CRASHES) return (Box){32,10+i*26,256,23};
     return (Box){30,46+i*40,260,30};
 }
 
@@ -228,6 +236,12 @@ static void activate(Applet *a, int confirmed)
         return;
     }
     const sb_row *r = current(a);
+    if (r->cmd && !strcmp(r->cmd,"@page")) {   /* About > Crash Reports: a page that is not a home tile; B returns to About */
+        a->page = sbm_page_index(r->arg); a->row = 0; a->moved = 1;
+        sbm_open_page(m,a->page);
+        if (*m->status) { a->page = ABOUT; message(a,m->status,0,ERROR_CUE); } else a->play(OPEN);
+        return;
+    }
     if (r->kind == SB_ROW_SETTING && r->vtype == SB_V_INT) {
         app_slider(m,row,1,a->play);
         return;
@@ -243,7 +257,7 @@ static void activate(Applet *a, int confirmed)
     if (!confirmed) {
         const char *prompt = NULL;
         if (a->page == DEVELOPER && r->confirm) prompt = "Make a new password?\nThe old one stops working.";
-        if (a->page == SAVES && r->confirm) prompt = !strcmp(r->cmd,"saves.restore") ? "Restore a backup?\nYour current saves are kept\nin a backup first." :
+        if (a->page == ABOUT && r->confirm) prompt = !strcmp(r->cmd,"saves.restore") ? "Restore a backup?\nYour current saves are kept\nin a backup first." :
             "Import saves from the card?\nYour current saves are kept\nin a backup first.";
         if (a->page == UPDATES) prompt = r->confirm ? "Roll back to the previous version?" :
             a->install ? "Install the update now?" : "Connect to the Internet and\ncheck for an update?";
@@ -316,7 +330,7 @@ void app_input(Applet *a, Input key, int x, int y)
     if (key == ACCEPT) { activate(a,0); return; }
     if (key == CANCEL) {
         if (a->page == HOME) { message(a,"Close Settings and return\nto the HOME Menu?",1,BACK); return; }
-        if (!a->choice || a->page == RESOLUTION) a->page = HOME;
+        if (!a->choice || a->page == RESOLUTION) a->page = !a->choice && a->page == CRASHES ? ABOUT : HOME;
         a->choice = 0;
         a->play(BACK);
         return;

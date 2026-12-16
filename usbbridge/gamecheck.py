@@ -19,7 +19,11 @@ Sources (public format docs):
         hash}. Type bit 0x0001 = Encrypted.
   3DSX  https://www.3dbrew.org/wiki/3DSX_Format  magic "3DSX" at 0.
   Formats Azahar loads (src/core/loader/loader.cpp, GuessFromExtension / IdentifyFile: 3ds/cci -> NCSD, cxi/app -> NCCH,
-        3dsx, elf/axf) plus .cia, which it installs. DS/DSi (.nds .dsi .srl) are not 3DS content: wrong_system.
+        3dsx, elf/axf) plus .cia, which it installs.
+  NDS   https://problemkaputt.de/gbatek.htm#dscartridgeheader   DS/DSi (.nds .dsi .srl) are accepted: they run in DS/DSi mode and get a tile on 3DS HOME
+        (games/forwarder.py). Header at 0: unit code u8 at 0x12 (0 DS, 2 DSi enhanced, 3 DSi), ARM9 rom offset/size u32 at 0x20/0x2C and ARM7 at
+        0x30/0x3C. Sanity only (no CRCs: patched dumps often have a stale one): the file holds the whole 0x200 header, the unit code is one of those,
+        and both binaries start past the header and end inside the file.
 No tool that dumps or decrypts is named here or in the messages; the user is told to use their own console."""
 import json
 import struct
@@ -32,7 +36,7 @@ MSG = {
     "unknown_format": "This file type can't be played. Use a .3ds, .cci, .cxi, .cia or .3dsx file.",
     "mismatch": "This file doesn't match its name, or it is damaged. Copy it again.",
     "no_space": "Not enough free space on the device for this game.",
-    "wrong_system": "DS mode isn't available yet.",
+    "wrong_system": "DS mode isn't available yet.",   # no longer issued: DS/DSi files are accepted; kept so an older site still has the text
 }
 NCSD_EXT, NCCH_EXT = {"3ds", "cci"}, {"cxi", "app"}
 DS_EXT = {"nds", "dsi", "srl"}
@@ -52,8 +56,6 @@ def ext_of(name):
 
 def check_name(comps, size):
     e = ext_of(comps[-1])
-    if e in DS_EXT:
-        raise Refusal("wrong_system")
     if e not in ALL_EXT:
         raise Refusal("unknown_format")
 
@@ -147,6 +149,21 @@ def _magic(magic):
     return f
 
 
+def _nds(read, size, final):
+    if size < 0x200:
+        raise Refusal("mismatch")
+    b = _need(read, 0, 0x200)
+    if b is None:
+        return 0x200
+    if b[0x12] not in (0, 2, 3):
+        raise Refusal("mismatch")
+    for off_at, len_at in ((0x20, 0x2C), (0x30, 0x3C)):
+        off, n = struct.unpack_from("<I", b, off_at)[0], struct.unpack_from("<I", b, len_at)[0]
+        if off < 0x200 or off + n > size:
+            raise Refusal("mismatch")
+    return None
+
+
 def _ncch(read, size, final):
     return _ncch_at(read, size, 0, final)
 
@@ -159,6 +176,8 @@ def check_header(ext, read, size):
         return _ncch(read, size, False)
     if ext == "cia":
         return _cia(read, size, False)
+    if ext in DS_EXT:
+        return _nds(read, size, False)
     if ext == "3dsx":
         return _magic(b"3DSX")(read, size, False)
     if ext in ("elf", "axf"):

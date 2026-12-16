@@ -176,6 +176,7 @@ class Script(unittest.TestCase):
             def start(s, mode, game): test.log.append(("start", mode, game))
             def set_mode(s, mode): open(f"{test.st}/eternalos/mode", "w").write(mode + "\n"); test.log.append(("mode", mode))
             def agent(s, on): pass
+            def prepare(s, mode): pass     # the NAND working copy: modes/tests/test_workcopy.py
             def arrange(s, wait=20): pass
         self.saved = {(m, n): getattr(m, n) for m, n in ((self.dm.modelib, "load_modes"), (self.dm.modelib, "home_missing"), (self.dm.modelib, "first_enabled"),
                                                        (self.dm.runtime, "Real"), (self.dm.sbclient, "settings"), (self.dm, "switch_with_transition"))}

@@ -2,6 +2,8 @@
 injectable controller, so tests need neither a VM nor a running emulator. No Nintendo files, names or paths live here."""
 import json, os, re, sys
 
+RA_HARDCORE_ALLOWED = False   # mirrors sysbridge/schema.py RA_HARDCORE_ALLOWED (a test keeps them equal): softcore only in this release
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 LANGS = {"ja": 0, "en": 1, "fr": 2, "de": 3, "it": 4, "es": 5}
 ZONE_RE = re.compile(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,2}$")
@@ -50,6 +52,11 @@ def run_dir(storage, mode): return f"{storage}/eternalos/run/{mode}"
 
 
 def file_path(storage, mode_def, role): return f"{files_dir(storage)}/{mode_def['files'][role]}"
+
+
+def workcopy_path(storage, mode_def):
+    """EternalOS' own copy of the user's NAND that the mode runs on (modes.json "workcopy", under <storage>/eternalos), or None. The user's file is never run or written."""
+    return f"{storage}/eternalos/{mode_def['workcopy']}" if mode_def.get("workcopy") else None
 
 
 def missing_files(mode, modes, storage, exists=os.path.exists):
@@ -185,8 +192,15 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     if dsi:
         c["DSi.ExternalBIOSEnable"] = True
         c["DSi.BIOS9Path"], c["DSi.BIOS7Path"] = f("bios9i"), f("bios7i")
-        c["DSi.FirmwarePath"], c["DSi.NANDPath"] = f("firmware"), f("nand")
-        c["DSi.SD.Enable"] = False
+        c["DSi.FirmwarePath"], c["DSi.NANDPath"] = f("firmware"), workcopy_path(storage, m) or f("nand")
+        # DSi Sound reads the card: a FAT image, filled from a folder when melonDS starts (and written back when it stops). The music
+        # library is copied into that folder only while melonDS is stopped (music/sync.py, docs/music.md)
+        c["DSi.SD.Enable"] = True
+        c["DSi.SD.ImagePath"] = f"{storage}/eternalos/dsi-sd.bin"
+        c["DSi.SD.ImageSize"] = 0
+        c["DSi.SD.ReadOnly"] = False
+        c["DSi.SD.FolderSync"] = True
+        c["DSi.SD.FolderPath"] = f"{storage}/eternalos/dsi-sd"
     else:
         c["DS.FirmwarePath"] = f("firmware")
         c["DLDI.Enable"] = False
@@ -247,7 +261,9 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
            "XDG_CONFIG_HOME": f"{run_dir(storage, mode)}/xdg",
            # RetroAchievements (docs/retroachievements.md): melonDS reads these at start; the token lives only in ETERNALOS_RA_DIR/token.json (0600)
            "ETERNALOS_RA_ENABLED": "1" if settings.get("ra.enabled", True) is not False else "0",
-           "ETERNALOS_RA_HARDCORE": "1" if settings.get("ra.hardcore", False) is True else "0",
+           # softcore only while ra.hardcore_allowed (schema.RA_HARDCORE_ALLOWED) is False: a stored ra.hardcore never reaches melonDS
+           "ETERNALOS_RA_HARDCORE_ALLOWED": "1" if RA_HARDCORE_ALLOWED else "0",
+           "ETERNALOS_RA_HARDCORE": "1" if RA_HARDCORE_ALLOWED and settings.get("ra.hardcore", False) is True else "0",
            "ETERNALOS_RA_DIR": f"{storage}/eternalos/ra"}
     return to_toml(c), env
 
@@ -310,6 +326,7 @@ class Controller:
     def write_config(self, mode, game): raise NotImplementedError
     def start(self, mode, game): raise NotImplementedError
     def set_mode(self, mode): raise NotImplementedError
+    def prepare(self, mode): pass                          # after the old system stopped, before the config: files the mode runs on (DSi's NAND working copy)
     def agent(self, on): raise NotImplementedError         # heartbeat + HOME + sleep keeper for melonDS modes
 
 
@@ -329,7 +346,7 @@ def cart_path(modes, mode, applets_dir=None):
 def check_game(mode, modes, game):
     m = modes["modes"][mode]
     if game is None: return
-    if m["emulator"] != "melonds": raise SwitchError(f"{mode} mode takes no --game")
+    if m["emulator"] != "melonds" and not m.get("games"): raise SwitchError(f"{mode} mode takes no --game")
     if not any(game.lower().endswith(e) for e in m["games"]): raise SwitchError(f"{mode} mode runs {'/'.join(m['games'])} files")
 
 
@@ -348,7 +365,10 @@ def switch(mode, modes, ctl, game=None, missing=None):
     if m["emulator"] != "melonds": ctl.agent(False)
     run = ctl.current_running()
     if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")
-    if m["emulator"] == "melonds": ctl.write_config(mode, game)
+    if m["emulator"] == "melonds":
+        getattr(ctl, "prepare", lambda m: None)(mode)
+        if mode == "dsi": getattr(ctl, "music_sync", lambda: None)()  # melonDS is stopped: the only moment the DSi SD folder may change
+        ctl.write_config(mode, game)
     ctl.start(mode, game)
     ctl.set_mode(mode)
     if m["emulator"] == "melonds": ctl.agent(True)

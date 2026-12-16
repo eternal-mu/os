@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turns the Lucide icons and the mark of the approved mockup (mockups/eternalos-shared/applet.js) into a C++ header for the
+"""Turns the Lucide icons and the Fold mark of the approved mockup (mockups/eternalos-shared/applet.js) into a C++ header for the
 quick overlay (azahar/overlay/src/citra_qt/eternalos_overlay_icons.h). Icons are Lucide (ISC, mockups/eternalos-shared/lucide-LICENSE).
    tools/gen-overlay-icons.py            rewrite the header
    tools/gen-overlay-icons.py --check    exit 1 if the header is stale"""

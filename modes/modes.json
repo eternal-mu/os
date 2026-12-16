@@ -3,10 +3,11 @@
   "default": "3ds",
   "storage": "/storage",
   "applets": "/usr/share/eternalos/applets",
+  "dsi_import": "/opt/eternalos/tools/dsi_import.py",
   "modes": {
     "3ds": {
       "label": "3DS", "emulator": "azahar", "process": "azahar", "app_id": "org.azahar_emu.Azahar",
-      "launch": ["/usr/local/bin/eternalos-azahar", "dual"]
+      "launch": ["/usr/local/bin/eternalos-azahar", "dual"], "games": [".3dsx"]
     },
     "ds": {
       "label": "DS", "emulator": "melonds", "console_type": 0, "menu": "DS firmware menu",
@@ -17,7 +18,10 @@
       "label": "DSi", "emulator": "melonds", "console_type": 1, "menu": "DSi Menu",
       "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "bios9i": "dsi/bios9i.bin", "bios7i": "dsi/bios7i.bin",
                 "firmware": "dsi/firmware.bin", "nand": "dsi/nand.bin"},
-      "home": "power_button", "games": [".dsi", ".nds", ".srl"]
+      "home": "power_button", "games": [".dsi", ".nds", ".srl"],
+      "workcopy": "state/dsi/nand.bin",
+      "tiles": [{"code": "ZDSA", "name": "EternalOS Settings", "nds": "eternalos-settings-dsi.nds"},
+                {"code": "ZDGC", "name": "EternalOS Games", "nds": "eternalos-games-dsi.nds"}]
     },
     "hb": {
       "label": "3DS apps", "emulator": "azahar", "process": "azahar", "app_id": "org.azahar_emu.Azahar",
@@ -34,7 +38,7 @@
     "hb": {"mode": "hb", "label": "Return to 3DS apps"}
   },
   "transition": {
-    "_note": "eternalos-mode's switch overlay (modes/common/transition.py): fade out, the logo while the next system starts (at least min_hold_ms), fade into it once it drew a real frame; timeout_s then falls back to 3DS under the logo.",
+    "_note": "eternalos-mode's switch overlay (modes/common/transition.py): fade out, the Fold logo while the next system starts (at least min_hold_ms), fade into it once it drew a real frame; timeout_s then falls back to 3DS under the logo.",
     "fade_out_ms": 250, "fade_in_ms": 300, "min_hold_ms": 600, "timeout_s": 60,
     "bin": "/usr/local/bin/eternalos-transition", "azahar_log": "/home/kiosk/.local/share/azahar-emu/log/azahar_log.txt"
   },

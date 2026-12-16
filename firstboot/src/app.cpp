@@ -80,6 +80,7 @@ public:
         return s;
     }
     std::string complete(const std::string& l, const std::string& z) override { return err(call("firstboot.complete", {{"language", QString::fromStdString(l)}, {"zone", QString::fromStdString(z)}})).toStdString(); }
+    std::string setCrashReports(const std::string& c) override { return err(call("settings.set", {{"key", "reports.auto"}, {"value", QString::fromStdString(c)}})).toStdString(); }
     void powerOff() override { call("power.off"); }
 };
 
@@ -156,7 +157,7 @@ private:
         if (v.top == View::Hero || v.top == View::Warn) {
             QRectF hero(17, 30, 366, 164); pill(p, hero, 14, C(pal.surface));
             QRadialGradient g(200, 30, 200); g.setColorAt(0, QColor(139, 92, 246, 56)); g.setColorAt(.6, Qt::transparent); p.setBrush(g); p.drawRoundedRect(hero, 14, 14);
-            if (v.top == View::Hero) { icon(p, "mark", {140, 24, 120, 120}, ink); text(p, QString::fromStdString(v.title), {17, 128, 366, 30}, 24, ink, Qt::AlignCenter, true, 600); text(p, QString::fromStdString(v.body), {27, 158, 346, 18}, 12, soft); }
+            if (v.top == View::Hero) { icon(p, "mark", {150, 27, 100, 100}, ink); text(p, QString::fromStdString(v.title), {17, 128, 366, 30}, 24, ink, Qt::AlignCenter, true, 600); text(p, QString::fromStdString(v.body), {27, 158, 346, 18}, 12, soft); }
             else { icon(p, "warn", {178, 40, 44, 44}, acc); text(p, QString::fromStdString(v.title), {17, 92, 366, 30}, 24, ink, Qt::AlignCenter, true, 600); text(p, QString::fromStdString(v.body), {37, 124, 326, 56}, 12, soft, Qt::AlignHCenter | Qt::AlignTop, false, 400, true); }
             return;
         }

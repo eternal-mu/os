@@ -188,10 +188,10 @@ class SysbridgeWiring(ApiCase):
 
 
 class SchemaPage(unittest.TestCase):
-    def test_saves_page_in_both_applets(self):
+    def test_saves_rows_under_about_in_both_applets(self):   # no Saves page or home tile: the rows are the end of About
         from schema import DS_PAGES, PAGES
         for pages in (PAGES, DS_PAGES):
-            (p,) = [p for p in pages if p["id"] == "saves"]
+            self.assertNotIn("saves", [q["id"] for q in pages]); (p,) = [p for p in pages if p["id"] == "about"]
             cmds = [(r["kind"], r.get("cmd")) for r in p["rows"]]
             self.assertIn(("info", "saves.list"), cmds)
             self.assertIn(("action", "saves.backup"), cmds)

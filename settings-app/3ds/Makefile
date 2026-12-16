@@ -18,20 +18,22 @@ CC       := $(DEVKITARM)/bin/arm-none-eabi-gcc
 
 all: $(OUT)/$(TARGET).cia
 
-$(OUT)/upstream.t3x: assets/upstream.png
+$(OUT)/atlas.t3x: assets/atlas.png
 	@mkdir -p $(OUT)
 	tex3ds -f rgba8888 -z auto -o $@ $<
 
-$(OUT)/$(TARGET).elf: Makefile $(SRC) $(OUT)/upstream.t3x $(wildcard assets/sfx/*.wav) $(wildcard source/*.h) $(wildcard $(SHARED)/*.h)
+$(OUT)/$(TARGET).elf: Makefile $(SRC) $(OUT)/atlas.t3x $(wildcard assets/sfx/*.wav) $(wildcard source/*.h) $(wildcard $(SHARED)/*.h)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(SRC) $(LDFLAGS) $(LIBS) -o $@
 
-# icon from the rendered mark (tools/render-icon.sh)
-$(OUT)/icon.icn: assets/icon48.png
+# icon from the rendered Fold mark (tools/render-icon.sh)
+$(OUT)/icon.icn: assets/icon48.png assets/icon24.rgb565
 	@mkdir -p $(OUT)
 	bannertool makesmdh -s "EternalOS Settings" -l "EternalOS system settings" -p "upstream" -i assets/icon48.png -o $@
+	# Replace bannertool's automatic downsample with the tuned small tile.
+	dd if=assets/icon24.rgb565 of=$@ bs=1 seek=8256 conv=notrunc status=none
 
-# banner.bnr is the animated banner, installed by build.sh from assets/banner/upstream.bnr (no generated fallback)
+# banner.bnr is the animated Fold banner, installed by build.sh from assets/banner/fold.bnr (no generated fallback)
 
 $(OUT)/$(TARGET).cia: $(OUT)/$(TARGET).elf $(OUT)/icon.icn $(OUT)/banner.bnr app.rsf
 	makerom -f cia -o $@ -target t -elf $(OUT)/$(TARGET).elf -rsf app.rsf -icon $(OUT)/icon.icn -banner $(OUT)/banner.bnr

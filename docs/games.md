@@ -19,6 +19,9 @@ Design: `docs//specs/2026-12-16-homes-and-games-design.md` (parts 6 and 1). Code
 - **For parts 2-5**: read `games.json` (`games.index.load(path)` -> `{id: entry}`), or `Library(storage, azahar_user).games()`. `Library.mark_played(id)` stamps `played`.
   `system` tells which home lists it; `install.title_id` is the 3DS title for an installed 3DS game; `homebrew` and `icon` are for the tile. Sort for "recent" by `played` then `added`.
 
+## DS, DSi and .3dsx tiles
+The sync also keeps one forwarder title per DS/DSi file and per `.3dsx` (`games/forwarder.py`, `docs/forwarders.md`); `Library.sync()` returns them as `forwarders` (`added updated removed over_limit errors`) and `python3 -m games folders` files them into HOME's folders.
+
 ## When it runs
 - Boot: `eternalos-games-sync.service` (root, before `kiosk.service`; `python3 -m games sync`; a failure never holds HOME back).
 - After each Connect copy or delete in the `games` root: `usbbridge/files.py` calls `on_change`, `usbbridge/usbd.py` `GamesSync` runs a background sync (bursts coalesce).
