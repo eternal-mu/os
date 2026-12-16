@@ -288,7 +288,7 @@ class FolderWatch(FoldersOnDisk):
     def test_files_listed_titles_between_a_stop_and_a_start_of_home(self):
         self.write()
         calls = self.run_watch({F1: "DS", F2: "DS"})
-        self.assertEqual([c[0][-2:] for c in calls], [["stop", "kiosk"], ["start", "kiosk"]])
+        self.assertEqual([c[-2:] for c in calls], [("stop", "kiosk"), ("start", "kiosk")])
         self.assertEqual(len(info(*self.read())[1]), 1)
 
     def test_nothing_to_file_never_restarts_home(self):
