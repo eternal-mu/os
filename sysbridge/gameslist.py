@@ -10,10 +10,10 @@ import sys
 import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from games import index as X  # noqa: E402
+from games import consoles as C, index as X  # noqa: E402
 from games.library import Library  # noqa: E402
 
-RUNS = {"ds": ("ds",), "dsi": ("ds", "dsi"), "3ds": ("3ds",)}  # which index systems a mode can run (modes/modes.json "games": .nds/.srl, .dsi; 3ds: only a .3dsx, below)
+RUNS = {"ds": ("ds",), "dsi": ("ds", "dsi"), "3ds": ("3ds",), "retro": tuple(C.SYSTEMS)}  # which index systems a mode can run (modes/modes.json "games": .nds/.srl, .dsi; 3ds: only a .3dsx, below)
 SYSTEMS = ("3ds", "ds", "dsi")
 MAX_PAGE = 40
 REPLY_BUDGET = 6500                                    # bytes of games[] per reply; the DS mailbox reply holds 8192 (melonds/eternalos/mailbox_guest.h)
@@ -167,6 +167,38 @@ class GamesView:
         if not p.startswith(root + os.sep) or not os.path.isfile(p):
             raise ValueError("bad_value")
         return p
+
+    def bios_ok(self, gid):
+        """True when the game's console needs no BIOS or its BIOS file is on the card (checked now, by size and hash)."""
+        e = self.lib.games().get(gid)
+        return bool(e) and C.bios_present(self.storage, e.get("system"))
+
+    def classic_summary(self):
+        """classic.status: {found, bios, consoles: [{system, name, games, needs_bios, bios_present}]} (docs/classic-consoles.md). No digest, name or path leaves here."""
+        counts = {s: 0 for s in C.SYSTEMS}
+        for e in self.lib.games().values():
+            if e.get("system") in counts and e.get("path"):
+                counts[e["system"]] += 1
+        rows = [{"system": s, "name": C.SYSTEMS[s]["name"], "games": n, "needs_bios": C.needs_bios(s),
+                 "bios_present": C.bios_present(self.storage, s)} for s, n in counts.items()]
+        found = ", ".join("%s %d" % (r["name"], r["games"]) for r in rows if r["games"])
+        miss = [r["name"] for r in rows if r["games"] and not r["bios_present"]]
+        return {"found": found or "No games yet", "bios": ", ".join(miss) or "None", "consoles": rows}
+
+    def classic_bios(self):
+        """classic.bios: for each console that needs a BIOS file: its game count, the file names it takes, which are present (size + hash checked on the
+        card, never reported), `dir` (under the card's eternalos folder) and `present`; `missing` = consoles with games waiting and no BIOS."""
+        counts = {s: 0 for s in C.SYSTEMS}
+        for e in self.lib.games().values():
+            if e.get("system") in counts and e.get("path"):
+                counts[e["system"]] += 1
+        out = []
+        for s in C.SYSTEMS:
+            if not C.needs_bios(s):
+                continue
+            out.append({"system": s, "name": C.SYSTEMS[s]["name"], "games": counts[s], "dir": "system/bios/" + C.BIOS[s]["dir"],
+                        "files": C.bios_names(s), "found": C.bios_found(self.storage, s), "all_needed": "all" in C.BIOS[s], "present": C.bios_present(self.storage, s)})
+        return {"consoles": out, "missing": [r["system"] for r in out if r["games"] and not r["present"]]}
 
     def mark_played(self, gid):
         try:

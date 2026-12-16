@@ -66,7 +66,7 @@ def has_lcd(system):
 
 
 def needs_bios(system):
-    return bool(SYSTEMS[system].get("bios"))
+    return bool(SYSTEMS.get(system, {}).get("bios"))
 
 
 def title_of(filename):
@@ -255,8 +255,9 @@ def icon(system):
 
 
 # ---- BIOS (system/bios/<console>/ on the card; the user's own files) ----
-def bios_dir(storage, system):
-    return os.path.join(storage, "eternalos", "system", "bios", BIOS[system]["dir"])
+def bios_dir(root, system):
+    """<root>/system/bios/<console>/ where root is the card's eternalos folder (/storage/eternalos; the same place as system/3ds, system/ds)."""
+    return os.path.join(root, "system", "bios", BIOS[system]["dir"])
 
 
 def _file_ok(path, size, md5):

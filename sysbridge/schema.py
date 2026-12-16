@@ -9,6 +9,8 @@ ACTIONS quick-overlay actions that are commands, not stored values."""
 
 SCREEN_MODES = ["original", "fill", "integer"]
 MODES = ["3ds", "ds", "dsi", "hb", "twilight"]
+GAME_MODES = ["retro"]   # modes that only run one game and are no home (older consoles, docs/classic-consoles.md): `mode.switch {mode, game}` takes them, MODES (the homes) does not
+CLASSIC_SCREENS = ["original", "fill"]
 USER_LANGUAGES = ["ja", "en", "fr", "de", "it", "es"]
 RESOLUTIONS = ["auto", "1x", "2x", "3x", "4x"]
 GFX_FILTERS = ["nearest", "smooth"]
@@ -63,6 +65,11 @@ KEYS = {
     # (modes/common/wfc.py; choices = its SERVICES, kept equal by tests/unit/test_wfc.py); localplay.enabled = discovery and sessions between EternalOS devices
     "online.ds": (str, None, None, "off"),
     "localplay.enabled": (bool, None, None, False),
+    # older consoles (docs/classic-consoles.md): the four basic settings, applied to every console's game at launch (modes/common/retro.py)
+    "classic.screen": (str, None, None, "original"),
+    "classic.smooth": (bool, None, None, False),
+    "classic.lcd": (bool, None, None, False),
+    "classic.resume": (bool, None, None, True),
 }
 
 # RetroAchievements hardcore is off and hidden in this release (Kyle 2026-12-16: "Softcore only in beta"). `ra.hardcore_allowed` (this constant): while
@@ -94,6 +101,11 @@ META = {
     "screen.swap": {"label": "Swap screens", "page": None, "quick": True},
     "gfx.resolution": {"label": "Internal resolution", "page": "resolution", "choices": RESOLUTIONS,
                        "help": "Auto picks 1x-4x from live frame times."},
+    "classic.screen": {"label": "Screen", "page": "classic", "choices": CLASSIC_SCREENS,
+                       "help": "Original keeps the console's shape with whole-number scaling and black bars. Fill stretches the picture to the whole screen."},
+    "classic.smooth": {"label": "Smoothing", "page": "classic", "help": "Soften the picture when it is scaled up. Off keeps hard pixels."},
+    "classic.lcd": {"label": "Handheld LCD look", "page": "classic", "help": "A faint pixel grid like the original Game Boy and Game Boy Advance screens. Other consoles are not changed."},
+    "classic.resume": {"label": "Save on exit", "page": "classic", "help": "Keep your place when you leave a game and pick it up again next time. Off starts every game fresh."},
     "gfx.filter": {"label": "Filter", "page": "display", "choices": GFX_FILTERS,
                    "help": "Nearest keeps hard pixels. Smooth softens scaled pictures."},
     "audio.interp": {"label": "Sound quality", "page": "audio", "choices": AUDIO_INTERPS,
@@ -165,6 +177,7 @@ PAGES = [
         # The 3DS home stays at seven tiles, so these live on the Overlay page (the only controls-like page) instead of a page of their own.
         {"kind": "setting", "key": "audio.mic.input"},
         {"kind": "setting", "key": "input.motion"},
+        {"kind": "action", "cmd": "@page", "arg": "classic", "label": "Classic consoles"},   # a sub-page, not a home tile
     ]},
     {"id": "screen", "title": "Screen", "rows": [
         {"kind": "setting", "key": "screen.top.mode"},
@@ -229,6 +242,15 @@ PAGES = [
         {"kind": "action", "cmd": "connect.password", "label": "Show password", "show": "password"},
         {"kind": "action", "cmd": "connect.password.new", "label": "New password", "confirm": True, "show": "password"},
     ]},
+    # Older consoles (docs/classic-consoles.md): reached from the controls-like page (3DS: Overlay, DS/DSi: Controls); a sub-page, not a home tile.
+    {"id": "classic", "title": "Classic consoles", "rows": [
+        {"kind": "setting", "key": "classic.screen"},
+        {"kind": "setting", "key": "classic.smooth"},
+        {"kind": "setting", "key": "classic.lcd"},
+        {"kind": "setting", "key": "classic.resume"},
+        {"kind": "info", "cmd": "classic.status", "field": "found", "label": "Games found", "help": "How many games each older console has on the card."},
+        {"kind": "info", "cmd": "classic.status", "field": "bios", "label": "Needs BIOS", "help": "Consoles whose games need a BIOS file you have not added yet. Add it with EternalOS Connect."},
+    ]},
 ]
 
 # The DS and DSi applets' pages (docs/ds-dsi-applets.md 2); one table for both modes. Switch System is not here: it is native UI over
@@ -254,6 +276,7 @@ DS_PAGES = [
         {"kind": "setting", "key": "ff.key"},
         {"kind": "setting", "key": "ff.speed"},
         *RA_ROWS,
+        {"kind": "action", "cmd": "@page", "arg": "classic", "label": "Classic consoles", "help": "Settings for NES, SNES, Game Boy, GBA, Genesis, PlayStation and other older consoles."},
     ]},
     {"id": "updates", "title": "Updates", "rows": [
         {"kind": "action", "cmd": "ota.check", "label": "Check for updates", "help": "Look for a newer EternalOS on the current channel."},
@@ -316,6 +339,15 @@ DS_PAGES = [
          "help": "Shown once after the first time you turn this on. Choose New password to get another."},
         {"kind": "action", "cmd": "connect.password.new", "label": "New password", "confirm": True, "show": "password",
          "help": "Make a new random password. The old one stops working and open sessions end."},
+    ]},
+    # Older consoles (docs/classic-consoles.md): reached from the controls-like page (3DS: Overlay, DS/DSi: Controls); a sub-page, not a home tile.
+    {"id": "classic", "title": "Classic consoles", "rows": [
+        {"kind": "setting", "key": "classic.screen"},
+        {"kind": "setting", "key": "classic.smooth"},
+        {"kind": "setting", "key": "classic.lcd"},
+        {"kind": "setting", "key": "classic.resume"},
+        {"kind": "info", "cmd": "classic.status", "field": "found", "label": "Games found", "help": "How many games each older console has on the card."},
+        {"kind": "info", "cmd": "classic.status", "field": "bios", "label": "Needs BIOS", "help": "Consoles whose games need a BIOS file you have not added yet. Add it with EternalOS Connect."},
     ]},
 ]
 

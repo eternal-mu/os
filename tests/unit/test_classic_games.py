@@ -117,7 +117,7 @@ class Bios(unittest.TestCase):
         shutil.rmtree(self.d)
 
     def put(self, system, name, data):
-        write(os.path.join(self.d, "eternalos", "system", "bios", C.BIOS[system]["dir"]), name, data)
+        write(C.bios_dir(self.d, system), name, data)
 
     def test_which_systems_need_one(self):
         self.assertEqual({s for s in C.SYSTEMS if C.needs_bios(s)}, {"ps1", "saturn", "dc"})
@@ -327,3 +327,62 @@ class ConnectCheck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArtSlot(unittest.TestCase):
+    """<storage>/art/<game id>/{icon.png,banner.png}: filled by the scraping agent. A tile of an older-console game prefers it; DS and 3DS games keep their own."""
+    def setUp(self):
+        self.t = tempfile.mkdtemp()
+        self.storage, self.user = os.path.join(self.t, "eternalos"), os.path.join(self.t, "azahar")
+        for s in ("3ds", "ds", "dsi"):
+            os.makedirs(os.path.join(self.storage, "games", s))
+        self.tpl = os.path.join(self.t, "f.cxi"); open(self.tpl, "wb").write(T.template())
+        self.fw = F.Forwarders(self.storage, I.Azahar(self.user), self.tpl, log=lambda m: None)
+
+    def tearDown(self):
+        shutil.rmtree(self.t)
+
+    def art(self, gid, name, data):
+        write(os.path.join(self.storage, "art", gid), name, data)
+
+    def spec(self, mode="retro"):
+        return {"mode": mode, "folder": "NES", "title": "Dummy", "icon": "games-icons/x.png"}
+
+    def test_no_art_gives_the_per_console_icon(self):
+        write(os.path.join(self.storage, "state"), "games-icons/x.png", C.icon("nes"))
+        self.assertEqual(self.fw._icon(self.spec(), "a" * 16), C.icon("nes"))
+
+    def test_art_icon_wins_for_a_retro_tile(self):
+        write(os.path.join(self.storage, "state"), "games-icons/x.png", C.icon("nes"))
+        self.art("a" * 16, "icon.png", C.icon("snes"))
+        self.assertEqual(self.fw._icon(self.spec(), "a" * 16), C.icon("snes"))
+
+    def test_ds_and_3ds_tiles_ignore_the_art_slot(self):
+        write(os.path.join(self.storage, "state"), "games-icons/x.png", C.icon("nes"))
+        self.art("a" * 16, "icon.png", C.icon("snes"))
+        for m in ("ds", "dsi", "3ds"):
+            self.assertEqual(self.fw._icon(self.spec(m), "a" * 16), C.icon("nes"))
+
+    def test_a_bad_art_file_falls_back(self):
+        write(os.path.join(self.storage, "state"), "games-icons/x.png", C.icon("nes"))
+        for junk in (b"", b"not a png", C.icon("snes")[:40]):
+            self.art("a" * 16, "icon.png", junk)
+            self.assertEqual(self.fw._icon(self.spec(), "a" * 16), C.icon("nes"))
+
+    def test_a_bad_id_never_walks_out_of_the_art_folder(self):
+        write(os.path.join(self.storage, "state"), "games-icons/x.png", C.icon("nes"))
+        write(self.storage, "icon.png", C.icon("snes"))
+        self.assertEqual(self.fw._icon(self.spec(), "../.."), C.icon("nes"))
+
+    def test_a_changed_art_icon_changes_the_signature_so_the_tile_is_rebuilt(self):
+        a = self.fw._sig(self.spec(), C.icon("nes"), b"t")
+        b = self.fw._sig(self.spec(), C.icon("snes"), b"t")
+        self.assertNotEqual(a, b)
+
+    def test_banner_slot_is_validated_and_listed_in_the_signature_input(self):
+        self.assertIsNone(self.fw._banner(self.spec(), "a" * 16))
+        self.art("a" * 16, "banner.png", C.icon("snes"))                      # 48x48: not the banner size
+        self.assertIsNone(self.fw._banner(self.spec(), "a" * 16))
+        self.art("a" * 16, "banner.png", fmt.png(256, 128, b"\x10\x20\x30\xff" * (256 * 128)))
+        self.assertEqual(self.fw._banner(self.spec(), "a" * 16)[:2], (256, 128))
+        self.assertIsNone(self.fw._banner(self.spec("ds"), "a" * 16))

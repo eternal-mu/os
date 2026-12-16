@@ -196,7 +196,7 @@ class RaTest(unittest.TestCase):
         self.assertEqual(cmds(schema.PAGES, "overlay"), cmds(schema.DS_PAGES, "controls"))
         self.assertEqual(cmds(schema.PAGES, "overlay"), [("ra.status", None), ("ra.login", None), ("ra.logout", None), (None, "ra.enabled")])
         self.assertNotIn("ra.hardcore", [r.get("key") for p in schema.PAGES + schema.DS_PAGES for r in p["rows"]])
-        self.assertEqual(len(schema.PAGES), 10)   # home stays 7 tiles + the Crash Reports, Switch System and Connect over Wi-Fi sub-pages
+        self.assertEqual(len(schema.PAGES), 11)   # home stays 7 tiles + the Crash Reports, Switch System, Connect over Wi-Fi and Classic consoles sub-pages
 
 
 if __name__ == "__main__":
