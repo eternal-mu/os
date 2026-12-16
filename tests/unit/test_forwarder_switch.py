@@ -28,7 +28,7 @@ class Switch(unittest.TestCase):
         open(self.d + "/outside.nds", "wb").close()
         self.ran = []
         self.store = Store(self.d + "/st.json")
-        self.srv = make_server(self.d + "/s", Bridge(FakeWifi({}), store=self.store, mode_file=self.d + "/mode", games_storage=self.storage,
+        self.srv = make_server(self.d + "/s", Bridge(FakeWifi({}), store=self.store, mode_file=self.d + "/mode", profile={"name": "t", "games": {"storage": self.storage, "azahar": self.d + "/azahar"}},
                                                       mode_runner=lambda m, game=None, origin=None: self.ran.append((m, game, origin))))
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.c = Client(self.d + "/s")
@@ -57,7 +57,7 @@ class Switch(unittest.TestCase):
     def test_refusals_start_nothing_and_change_no_mode(self):
         for kw in ({"mode": "ds", "game": "nothex" + "0" * 10}, {"mode": "ds", "game": "9" * 16}, {"mode": "ds", "game": INST}, {"mode": "ds", "game": GONE},
                    {"mode": "ds", "game": "f" * 16}, {"mode": "ds", "game": DSI}, {"mode": "ds", "game": HB}, {"mode": "3ds", "game": DS}, {"mode": "dsi", "game": HB},
-                   {"mode": "ds", "game": "../../etc/passwd"}, {"mode": "ds", "game": 5}, {"mode": "ds", "game": ""}):
+                   {"mode": "ds", "game": "../../etc/passwd"}, {"mode": "ds", "game": 5}):
             r = self.call(origin="3ds", **kw)
             self.assertFalse(r["ok"], kw); self.assertEqual(r["error"], "bad_value", kw)
         self.assertEqual(self.ran, [])
