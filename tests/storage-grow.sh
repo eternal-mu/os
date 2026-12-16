@@ -36,7 +36,7 @@ check "boot 1: games was grown to the end of the disk (ends within 1 MiB of the 
 check "boot 1: games is exFAT, label ETERNALOS" '[ "$FST" = exfat ] && [ "$LABEL" = ETERNALOS ]'
 check "boot 1: mounted at /storage/eternalos" '[ "$MNT" = /storage/eternalos ]'
 FOLDERS=$(gx 'cd /storage/eternalos && n=0; for d in system/3ds system/ds system/dsi games/3ds games/ds games/dsi saves updates screenshots reports; do [ -d "$d" ] && n=$((n+1)); done; echo folders=$n' | grep -o 'folders=[0-9]*' | tail -1)
-check "boot 1: the folder set exists (system/{3ds,ds,dsi} games/{3ds,ds,dsi} saves updates screenshots reports)" '[ "$FOLDERS" = folders=9 ]'
+check "boot 1: the folder set exists (system/{3ds,ds,dsi} games/{3ds,ds,dsi} saves updates screenshots reports)" '[ "$FOLDERS" = folders=10 ]'
 check "boot 1: usable size matches the partition (df is within 4 MiB of it)" '[ "$(gx "df -m --output=size /storage/eternalos | tail -1" | tail -1 | tr -d " ")" -ge $(( SIZE / 2048 - 4 )) ]'
 check "boot 1: the grow mark is on /data" 'gx "test -e /data/.eternalos-games-grown && echo y" | tail -1 | grep -q y'
 check "boot 1: the log says it grew" 'gx "grep -c \"games grown\" /run/eternalos/storage.log" | tail -1 | grep -q "^1$"'
