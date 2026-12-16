@@ -200,6 +200,7 @@ def sources_md(version, man, comps, ours, upstream, unpinned, rev):
           "- Kernel, U-Boot, mali_kbase, firmware, the card image: `ours/devices/rgds/card/` (`build.sh`, `kernel.sh`, `uboot.sh`, `assemble.sh`; `pins.txt` and `rocknix-files.txt` name every input and its sha256).",
           "- Azahar: unpack `upstream/azahar-*.tar.gz` (submodules included), apply `ours/azahar/patches/*.patch` in order, copy `ours/azahar/overlay/` over the tree, build with `ours/azahar/build.sh`.",
           "- melonDS: unpack `upstream/melonds-*.tar.gz`, apply `ours/melonds/patches/*.patch`, copy `ours/melonds/eternalos/`, build with `ours/melonds/build.sh`.",
+          "- RetroArch and the older-console cores: unpack `upstream/retroarch-*.tar.gz` and `upstream/retro-cores-*.tar.gz` (one per core, in the order of `ours/retroarch/cores/*.pin`), build with `ours/retroarch/build.sh` (a docker cross-build for aarch64).",
           "- Debian parts (BusyBox and the libraries): `debian/fetch.sh` downloads the source packages for the lists in `debian/`; `ours/image/build-system.sh` builds the system image.", ""]
     if unpinned:
         L += ["## Not pinned by hash", "", "These have no sha256 in this bundle (Debian source packages follow the release's suite); `debian/fetch.sh` fetches them: " + ", ".join(unpinned) + ".", ""]

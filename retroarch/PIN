@@ -1,0 +1,4 @@
+# RetroArch pin: repo and commit (master, 2026-12-16). Same scheme as azahar/PIN and melonds/PIN; tools/source-release.py bundles this tree.
+# The cores are pinned one file each in retroarch/cores/*.pin (repo, commit, and how to build them); retroarch/build.sh reads all of them.
+repo=https://github.com/libretro/RetroArch
+commit=89989fd4e51010db40dfec9b6905fd78efcb8122
