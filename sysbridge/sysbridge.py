@@ -308,7 +308,7 @@ def main():
     bat, bl = prof.get("battery") or {}, prof.get("backlight") or {}
     release = extras.read_version(a.ota)
     home = "/home/kiosk/.local/share/azahar-emu"
-    report = {"dir": os.path.join(os.path.dirname(a.state), "reports"), "units": ["sysbridge", "kiosk"],
+    report_src = {"dir": os.path.join(os.path.dirname(a.state), "reports"), "units": ["sysbridge", "kiosk"],
               "files": [(home + "/log/azahar_log.txt", "azahar_log.txt"), (home + "/log/azahar_log.txt.old", "azahar_log.old.txt")]}
     sup = Supervisor(timeout=a.watchdog)
     au = prof.get("audio") or {}
@@ -340,7 +340,7 @@ def main():
     threading.Thread(target=sleeper.monitor_loop, daemon=True).start()
     make_server(a.socket, Bridge(wifi, scan_every=6, battery=battery, backlight=backlight,
                                  mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, reports=reports, sleeper=sleeper,
-                                 profile=prof, report=report,
+                                 profile=prof, report=report_src,
                                  screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", "/storage/screenshots")),
                                  release=release, supervisor=sup,
                                  ota=ota)).serve_forever()
