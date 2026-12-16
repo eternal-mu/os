@@ -2,7 +2,7 @@
 
 What a user sees the first time the card boots, and every boot after: the start home's **own** first-run (3DS initial setup, the DS
 firmware's settings screen, the DSi's initial setup; `docs/native-onboarding.md`), then that home. There is no EternalOS setup screen. EternalOS' own
-client shows only the 3DS install progress and the files-missing screen. Never a black screen and never a crash: whatever is wrong, the client says what and what to do.
+client shows only the 3DS install progress and the files-missing screen. **The device never asks for system files**: the EternalOS Connect install collects them (any one home's files are required, the others are added later from Connect Manage). Never a black screen and never a crash: whatever is wrong, the client says what and what to do.
 Mockups: `mockups/firstboot/` (`node mockups/firstboot/shots.mjs` regenerates `shots/`). Checklist row 2 of `docs/release-rgds.md`.
 
 ## Pieces
@@ -31,7 +31,7 @@ saves/  updates/  screenshots/  reports/
 
 First boot creates the tree when the volume is mounted (`FirstBoot.prepare`, also on every `firstboot.files`). It never creates
 `/storage/eternalos` itself: an unmounted volume would be filled on the system partition. If the volume cannot be mounted (a new card
-not grown yet, or unformatted) the files step and the missing screen show **Card storage not ready** (power off, check the card),
+not grown yet, or unformatted) the missing screen shows **Card storage not ready** (power off, check the card, set the card up again with Connect),
 never a crash or an empty list.
 
 ## Card setup file (which home starts first)
@@ -71,14 +71,14 @@ the time zone is `time.zone` (a DS/DSi default of UTC until the wizard or Settin
 | Phase | When | Client |
 |---|---|---|
 | `install` | HOME not installed, the 3DS files are there | `eternalos-firstboot install`: Setting Up with progress |
-| `missing` | HOME not installed, no home has its files (removed, card swapped, a new card) | `eternalos-firstboot missing`: the missing-files screen; it starts the install by itself once the files are back |
+| `missing` | HOME not installed, no home has its files (removed, card swapped, a new card) | `eternalos-firstboot missing`: "System files missing": the card is missing its files, set it up again with EternalOS Connect (eternal.mu/os). Power Off, and one Retry that re-checks once; nothing polls, and there is no add-files flow on the device |
 | `home` | HOME Menu is installed | no client; Azahar starts |
 
 There is no `wizard` phase any more (`phase()` ignores `done`): the 3DS onboarding is HOME's own initial setup, which starts with Azahar
 (`eternalos-azahar` arms it first). Crash-report consent is not asked at first boot (`reports.auto` stays "ask"). A client that crashes three times, or a phase that never moves on (8 loops), falls through to Azahar: a fault in setup is never a
 black screen. The HOME Menu is found by title (`00040030/<region id>`, HOME ids only), whatever its region.
 
-No home's files are required on their own: setup needs at least one complete home (3DS, DS or DSi, any one; `homes.status`, docs/sysbridge-api.md). Homes without files show "Not added (optional)" and are off until the files arrive (EternalOS Connect); the summary names them. A DS or DSi only card skips the 3DS install (phase `home`); the 3DS install runs once its files arrive. With no complete home the boot shows the missing-files screen.
+No home's files are required on their own: setup needs at least one complete home (3DS, DS or DSi, any one; `homes.status`, docs/sysbridge-api.md). Homes without files are off until the files arrive (EternalOS Connect Manage; the settings apps say "Add its files in Connect"). A DS or DSi only card skips the 3DS install (phase `home`); the 3DS install runs once its files arrive. With no complete home the boot shows the missing-files screen.
 
 ## What is written, and where
 

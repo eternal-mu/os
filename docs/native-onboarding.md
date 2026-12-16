@@ -5,8 +5,9 @@ So the device has **no EternalOS setup screen**. The first boot starts in the ca
 enabled home; `docs/firstboot.md`), and that home shows its own first-run: the 3DS initial setup, the DS firmware's settings screen, or the DSi
 initial setup. Only the start home does. EternalOS reads back what that first-run wrote and syncs it to the device and the other homes.
 
-What is left of EternalOS' own client on the device: the **install** progress screen (3DS files) and the **files-missing** screen (no home has
-its files). Both are error or progress states, not onboarding. Crash-report consent is not asked at first boot: `reports.auto` stays "ask" and
+What is left of EternalOS' own client on the device: the **install** progress screen (processing the 3DS files that came with the install) and the **files-missing** screen (no home
+has its files: the card is broken or swapped; it says to set the card up again with EternalOS Connect, with one Retry). Both are progress or error states, not onboarding,
+and **the device never asks for system files**: Connect's install flow collects them (a Requirements step: any one home's files are required, the others optional and addable later from Connect Manage). Crash-report consent is not asked at first boot: `reports.auto` stays "ask" and
 the question comes with the first report (`docs/crash-reports.md`).
 
 ## How each home is made to run its own first-run
@@ -74,8 +75,7 @@ Time zone and clock (the first-runs ask for a local time, never a zone):
   both copies back valid? The `twlcfg-*` verbs build with melonDS (`melonds/build.sh`), not compiled here (syntax-checked against melonDS' headers only).
 - **DS proof of completion**: finish the settings screen, check the work copy holds a valid block, and that the DS menu follows.
 - 3DS Wi-Fi slot layout (3dbrew): a wrong guess reads as no access point (the CRC32 fails), never a wrong one. Verify with a slot the setup wrote.
-- `firstboot/` (the client) still has its wizard screens; nothing launches them. Removing the code (and the `firstboot.complete` /
-  `firstboot.options` / `detect_zone` commands) is a clean-up for later.
+- `firstboot/` (the client) is now only the two screens (the wizard and the files step are gone). Its sysbridge wizard commands (`firstboot.options`, `firstboot.complete`, `detect_zone`) have no caller on the device any more; removing them with their tests is a clean-up for later.
 - Pre-answering HOME's Theme Shop notices (`docs/firstboot.md`) is unchanged.
 
 ## What Connect's install flow should still ask
