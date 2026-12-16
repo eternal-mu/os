@@ -1,0 +1,35 @@
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+import splash_render
+from screens_conf import load, sway_conf
+
+
+class SplashTest(unittest.TestCase):
+    def test_profiles(self):
+        for profile in (Path(__file__).parents[1] / 'devices').glob('*.screens.toml'):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as root:
+                splash_render.main(profile, root)
+                panels = load(profile)
+                conf = (Path(root) / 'etc/eternalos/splash.conf').read_text().splitlines()
+                self.assertEqual(len(conf), 2)
+                size = 0
+                for i, name in enumerate(('top', 'bottom')):
+                    output, mode, rot, bottom, src = conf[i].split()
+                    self.assertEqual((output, mode), (panels[name]['output'], panels[name]['mode']))
+                    self.assertEqual(int(bottom), i)
+                    self.assertIn(int(rot), (0, 90, 180, 270))
+                    patch = (Path(root) / src.lstrip('/')).read_bytes()
+                    w, h = struct.unpack_from('<II', patch)
+                    self.assertEqual(len(patch), 8 + w * h * 4)
+                    self.assertGreater(len(set(patch[11::4])), 100)
+                    self.assertLessEqual(max(w, h), min(map(int, mode.split('x'))))
+                    size += len(patch)
+                self.assertLess(size, 2_000_000)
+                self.assertNotIn('opacity 0', sway_conf(panels))
+
+
+if __name__ == '__main__':
+    unittest.main()

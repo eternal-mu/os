@@ -43,22 +43,42 @@ Power-on to first HOME frame (includes UEFI): **18.2 / 18.8 / 18.9 s** (guest up
 23.6-26.8 s on a freshly built image with no warm-up. Linux x86 KVM: about 19 s (median 17.8). Azahar compile: ~12 min with 8 jobs.
 
 ## Boot splash
-Both panels show the infinity mark (top) on a plain `#0B0814` background (bottom plain) from early boot until HOME has drawn, then HOME fades in over ~350 ms. No sound.
-- **Early stage: `eternalos-splash`** (`stage/splash/eternalos-splash.c`, started by `eternalos-splash.service` at sysinit, guest uptime ~1.7 s): a ~100-line DRM/KMS client that paints
-  a dumb buffer per connector and sets the mode itself. Chosen over plymouth (needs initramfs/theme plumbing, one display) and a Wayland client (the compositor
-  only starts ~7 s in): it is the lightest thing that reaches both panels, needs only libdrm, and the connector names/modes come from the device profile.
-  It drops DRM master so sway can take over, and exits when `/run/eternalos/splash-done` appears.
-- **Hand-over: sway.** Its background is the same picture (`output <top> bg splash-top.png`), the Azahar windows start at `opacity 0` and `eternalos-splash-fade`
-  steps them to 1 over `FADE_MS` once Azahar's log shows the HOME Menu's first NDM call (+0.3 s settle; give-up after 40 s). Sway's modeset blanks the panels for
-  ~2 s (llvmpipe VM, Azahar starting at the same time) before swaybg paints, so the mark flickers off/on once there.
-- **Build-time assets:** `tools/splash_render.py <favicon.svg> devices/<dev>.screens.toml <rootfs>` renders the mark (from `$ETERNALOS_BRAND`, default `~/eternalos/brand/favicon.svg`;
-  nothing is copied into the repo) to PNG + raw per panel, using the toml's output names, modes and transforms, and writes `/etc/eternalos/splash.conf`.
-  A new device needs only its `.screens.toml`. `host/mac/build.sh` bakes `DEVICE` (default `qemu`) and now also installs the sway two-screen session from `devices/`.
-- **Check:** `host/mac/run.sh --two-screens --keep` plus `tools/splashwatch.py $R/qmp.sock <dir> $(cat $R/t0) 30 1,12,21,24` (screendumps both heads over QMP).
-  M2 Pro VM: first splash pixel 8.7-9.0 s after QEMU starts (about 6.9 s of that is edk2; guest uptime 1.7 s), black gap when sway starts, fade 0.39-0.43 s.
-- Also fixed: `eternalos-azahar dual` never got the separate-windows layout (its `sed` matched nothing in a config without `[Layout]`); it appends the key now.
-- Limits: the HOME-drawn trigger is a log marker, not pixels (they cannot be read through a transparent window); `firstframe`'s HOME probe still reports after the fade.
-  The single-output `cage` path has no splash fade.
+
+Both builds use the same screen map, renderer and transition. The top panel
+traces the ribbon, brings up the controls, then sends a soft highlight
+around the loops. A small travelling light on the lower panel indicates activity.
+A single panel gets the mark. Boot is silent.
+
+- `stage/splash/front.png` is a trimmed 768 px copy of the front render of the
+  approved 3D model. Recreate it with
+  `git -C ~/GitHub/marketing show 99aadc6:models/upstream/assets/front.png | convert - -trim +repage -resize 768x -strip -depth 8 stage/splash/front.png`.
+- `stage/splash/build.sh devices/qemu.screens.toml OUT` builds for the container's
+  architecture. Use the trixie tools image and substitute the rgds map for DSI.
+  Python bakes only the two moving rectangles. Each pixel stores BGR plus a
+  position on the ribbon, shared by the reveal and highlight. At 640×480
+  the two patches total 152,628 bytes. The C renderer uses monotonic time
+  and skips missed frames. The early service writes to dumb buffers and
+  flushes virtual outputs for virtio. Physical DSI panels scan out directly.
+- The serial-console kernel command line disables DRM fbdev emulation so
+  fbcon cannot repaint the panels when the compositor opens its VT.
+  `eternalos-session` signals the KMS service to drop master. It retains the
+  framebuffer handles until the fade ends. The compositor reuses the
+  animation epoch, so a delay skips ahead instead of restarting the reveal.
+- The shared object in `/usr/local/lib` is loaded only for sway or cage. It
+  adds a scene layer when the compositor creates each output, before the
+  first render. This uses the unstable **wlroots 0.18** ABI pinned by trixie.
+  Recompile against the compositor's headers when changing releases. Keep
+  an unmodified compositor available for recovery by omitting LD_PRELOAD.
+- The first NDM ResumeDaemons line arms a small client texture probe on
+  each output. Both panels fade together over 350 ms once HOME is visible.
+  If the marker is missing, probes start after 40 s. For GPU surfaces without
+  usable readback, allow two seconds after the first visible sibling, or
+  give up after 150 s if neither panel can be read. The boot timer waits
+  for the fade to finish and measures the top panel.
+- Check with `run.sh --two-screens --keep` and `tools/splashwatch.py` on
+  the QMP socket. Compare both heads across startup, including before
+  Wayland is up. The splash service logs its first frame and achieved
+  update rate. The compositor logs per-output readiness and fade timestamps.
 
 ## Priming and what does not work yet
 - The kiosk's 20 s sd_notify watchdog kills Azahar under QEMU + llvmpipe (every ~20 s, black screen). The Mac image carries a drop-in

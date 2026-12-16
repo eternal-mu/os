@@ -13,18 +13,20 @@ cp /usr/share/OVMF/OVMF_VARS_4M.fd $R/out/vars.fd
 SOCK=$R/qmp.sock; rm -f $SOCK
 IMG=${IMG:-$R/out/eternalos.img}
 RN=${RENDERNODE:-/dev/dri/renderD128}
-if [ $TWO = 1 ]; then
-  DISP=(-device virtio-vga-gl,id=gpu0,max_outputs=2,xres=640,yres=480
-        -device virtio-keyboard-pci -device virtio-tablet-pci,id=touchtop,display=gpu0,head=0
-        -device virtio-multitouch-pci,id=touchbot,display=gpu0,head=1)
+if [ "$TWO" = 1 ]; then
+  # Same two software heads as the Mac guest, inspectable via QMP.
+  display=(-device virtio-vga,id=gpu0,max_outputs=2,xres=640,yres=480 -display none
+           -device virtio-tablet-pci,id=touchtop,display=gpu0,head=0
+           -device virtio-multitouch-pci,id=touchbot,display=gpu0,head=1)
 else
-  DISP=(-device virtio-vga-gl -device virtio-keyboard-pci -device virtio-tablet-pci)
+  display=(-device virtio-vga-gl,id=gpu0,max_outputs=1,xres=640,yres=480
+           -display egl-headless,rendernode="$RN" -device virtio-tablet-pci)
 fi
 qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 4096 -name eternalos \
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
   -drive if=pflash,format=raw,file=$R/out/vars.fd \
   -drive file=$IMG,if=virtio,format=raw,snapshot=$SNAP \
-  "${DISP[@]}" -display egl-headless,rendernode=$RN -nic none \
+  "${display[@]}" -device virtio-keyboard-pci -nic none \
   -serial unix:$R/ser.sock,server=on,wait=off -qmp unix:$SOCK,server=on,wait=off -daemonize -pidfile $R/qemu.pid
 T0=$(date +%s.%N)
 read BT GUESTUP < <(python3 $HERE/tools/boottime.py $R/ser.sock $T0 ${BOOT_TIMEOUT:-120}) || { echo "no HOME frame"; [ $KEEP = 1 ] || kill $(cat $R/qemu.pid); exit 1; }

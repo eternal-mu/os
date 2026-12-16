@@ -26,9 +26,6 @@ def sway_conf(d):
 xwayland disable
 default_border none
 focus_follows_mouse no
-output * bg #0B0814 solid_color
-output {top['output']} bg /usr/share/eternalos/splash-top.png fill
-output {bot['output']} bg /usr/share/eternalos/splash-bottom.png fill
 output {top['output']} mode {top['mode']} transform {top.get('transform', 'normal')} pos 0 0
 output {bot['output']} mode {bot['mode']} transform {bot.get('transform', 'normal')} pos {tw} 0
 workspace 1 output {top['output']}
@@ -39,10 +36,7 @@ seat * hide_cursor 100
 for_window [app_id="org.azahar_emu.Azahar"] move container to workspace 1, fullscreen enable
 for_window [app_id="org.azahar_emu.Azahar" title="^Azahar$"] move container to workspace 2, fullscreen enable
 for_window [app_id="org.azahar_emu.Azahar" title="Secondary Window$"] move container to workspace 2, fullscreen enable
-# boot splash hand-over: the HOME windows start fully transparent over the splash background, eternalos-splash-fade fades them in
-for_window [app_id="org.azahar_emu.Azahar"] opacity 0
 exec /usr/local/bin/eternalos-inputs
-exec /usr/local/bin/eternalos-splash-fade
 exec /usr/local/bin/eternalos-azahar dual
 '''
 

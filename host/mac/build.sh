@@ -12,8 +12,7 @@ W=$ETERNALOS_WORK; mkdir -p $W/out $W/azahar-out $W/userdata $W/primed $W/shots
 
 # the repo files the containers need, snapshotted under $W (the only writable colima mount, so any checkout path works)
 S=$W/repo; mkdir -p $S; find $S -mindepth 1 -delete
-export ETERNALOS_BRAND=${ETERNALOS_BRAND:-$HOME/eternalos/brand/favicon.svg}   # the mark, rendered into the boot splash at build time
-cp $ETERNALOS_BRAND $S/brand.svg; cp -R $REPO/devices $S/devices; cp -R $REPO/stage $S/stage
+cp -R $REPO/devices $S/devices; cp -R $REPO/stage $S/stage
 cp -R $REPO/tools $S/tools; cp -R $REPO/azahar/patches $S/patches; cp -R $REPO/azahar/overlay $S/overlay; cp -R $HERE $S/host
 
 # 0. container runtime
@@ -47,7 +46,7 @@ cp $W/azahar-out/runtime-packages.txt $X/; cp -R $REPO/stage/overlay $X/overlay;
 cp -R $REPO/sysbridge $X/sysbridge; cp -R $REPO/ota $X/ota; cp -R $REPO/tests/guest $X/tests-guest
 # screen map + boot splash for DEVICE (default qemu): sway.conf/screens.json/splash.conf, eternalos-splash binary, splash images
 docker run --rm -e DEVICE=${DEVICE:-qemu} -v $S:/repo:ro -v $X/overlay:/o eternalos-tools bash -c \
-  'T=/repo/devices/$DEVICE.screens.toml; python3 /repo/tools/screens_conf.py $T /o && /repo/stage/splash/build.sh /repo/brand.svg $T /o /repo'
+  'T=/repo/devices/$DEVICE.screens.toml; /repo/stage/splash/build.sh $T /o'
 docker build -q -t eternalos-rootfs-arm64 $X >/dev/null
 cid=$(docker create eternalos-rootfs-arm64 /bin/true)
 docker export $cid | docker run -i --rm -e SIZE_MB="${SIZE_MB:-4500}" -v $W/out:/work -v $W/userdata:/userdata:ro -v $W/primed:/primed:ro -v $W/azahar-out:/out:ro \

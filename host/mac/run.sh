@@ -15,7 +15,7 @@ if [ $TWO = 1 ]; then
   DISP=(-device virtio-gpu-pci,id=gpu0,max_outputs=2,xres=640,yres=480 -device virtio-keyboard-pci
         -device virtio-tablet-pci,id=touchtop,display=gpu0,head=0 -device virtio-multitouch-pci,id=touchbot,display=gpu0,head=1)
 else
-  DISP=(-device virtio-gpu-pci -device virtio-keyboard-pci -device virtio-tablet-pci)
+  DISP=(-device virtio-gpu-pci,id=gpu0,max_outputs=1,xres=640,yres=480 -device virtio-keyboard-pci -device virtio-tablet-pci)
 fi
 qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host -smp 4 -m 4096 -name eternalos \
   -drive if=pflash,format=raw,readonly=on,file=$FW/edk2-aarch64-code.fd \

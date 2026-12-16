@@ -36,6 +36,8 @@ find $R/work/rootfs.tar -delete
 sudo cp -a $HERE/stage/overlay/. $MNT/
 # per-device screen map (output names, touch controllers) -> /etc/eternalos; DEVICE=rgds for the RG DS image
 sudo python3 $HERE/tools/screens_conf.py $HERE/devices/${DEVICE:-qemu}.screens.toml $MNT
+docker build -q -t eternalos-splash-build -f $HERE/stage/splash/Dockerfile $HERE/stage/splash >/dev/null
+docker run --rm -v "$HERE:/repo:ro" -v "$MNT:/out" eternalos-splash-build /repo/stage/splash/build.sh /repo/devices/${DEVICE:-qemu}.screens.toml /out
 sudo mkdir -p $MNT/opt/azahar $MNT/home/kiosk/.local/share
 sudo cp -a $R/appimage/squashfs-root/usr $MNT/opt/azahar/
 sudo cp -a $R/work/home/.local/share/azahar-emu $MNT/home/kiosk/.local/share/
@@ -48,7 +50,7 @@ sudo tee $MNT/boot/grub/grub.cfg >/dev/null <<G
 set timeout=0
 search --no-floppy --label eternalos-root --set=root
 menuentry eternalos {
-  linux /vmlinuz root=LABEL=eternalos-root ro quiet loglevel=3 console=ttyS0 video=Virtual-2:640x480e fsck.mode=skip
+  linux /vmlinuz root=LABEL=eternalos-root ro quiet loglevel=3 console=ttyS0 video=Virtual-2:640x480e drm_kms_helper.fbdev_emulation=0 vt.global_cursor_default=0 fsck.mode=skip
   initrd /initrd.img
 }
 G

@@ -1,8 +1,6 @@
-/* eternalos-splash: paint a picture on each panel straight through DRM/KMS (dumb buffers), no compositor, no libs but libdrm.
- * usage: eternalos-splash /etc/eternalos/splash.conf [done-file]
- *   splash.conf lines:  <connector name, e.g. DSI-2> <W>x<H> <file.raw | solid:RRGGBB>      (raw = W*H*4 bytes, B,G,R,X)
- * Polls until each connector exists (the GPU driver loads a second or two after this starts), sets its mode, scans the buffer
- * out, drops DRM master (so the compositor can take over) and stays alive holding the buffers until <done-file> appears. */
+/* Animate directly in KMS dumb buffers until the compositor requests master.
+ * Keep the framebuffer handles alive through the compositor fade. */
+#include "motion.h"
 #include <fcntl.h>
 #include <glob.h>
 #include <stdio.h>
@@ -15,7 +13,34 @@
 #include <xf86drmMode.h>
 #include <drm_fourcc.h>
 
-struct item { char name[64]; int w, h; char src[256]; int fd, done; };
+struct item {
+    struct panel *panel;
+    uint8_t *map;
+    uint32_t *patch;
+    uint32_t fb, pitch;
+    int fd, w, h;
+};
+
+static void frame(struct item *it, int ms) {
+    struct panel *p = it->panel;
+    draw(p, it->patch, ms);
+    int w = p->width, h = p->height;
+    int x0 = (it->w - (p->rot % 180 ? h : w)) / 2;
+    int y0 = (it->h - (p->rot % 180 ? w : h)) / 2;
+    uint8_t *base = it->map + y0 * it->pitch + x0 * 4;
+    for (int y = 0; y < h; y++) {
+        uint32_t *row = it->patch + y * w;
+        if (!p->rot) {
+            memcpy(base + y * it->pitch, row, w * 4);
+            continue;
+        }
+        for (int x = 0; x < w; x++) {
+            int u = p->rot == 90 ? h-1-y : p->rot == 180 ? w-1-x : y;
+            int v = p->rot == 90 ? x : p->rot == 180 ? h-1-y : w-1-x;
+            ((uint32_t *)(base + v * it->pitch))[u] = row[x];
+        }
+    }
+}
 
 static int connector_id(const char *name, int *card) {
     char pat[256], buf[32]; glob_t g;
@@ -27,14 +52,18 @@ static int connector_id(const char *name, int *card) {
     globfree(&g); return id;
 }
 
-static int paint(struct item *it, uint32_t *used, int *nused) {
-    int card, id = connector_id(it->name, &card); if (id < 0) return -1;
+static int paint(struct item *it, uint32_t *used, int *nused, int *master) {
+    int card, id = connector_id(it->panel->name, &card); if (id < 0) return -1;
     char dev[32]; snprintf(dev, sizeof dev, "/dev/dri/card%d", card);
-    int fd = open(dev, O_RDWR | O_CLOEXEC); if (fd < 0) return -1;
+    if (card < 0 || card >= 64) return -1;
+    int fd = master[card];
+    if (fd < 0) fd = open(dev, O_RDWR | O_CLOEXEC);
+    if (fd < 0) return -1;
     drmModeRes *res = drmModeGetResources(fd); drmModeConnector *c = res ? drmModeGetConnector(fd, id) : NULL;
     if (!c || c->connection != DRM_MODE_CONNECTED || !c->count_modes) goto fail;
-    drmModeModeInfo *m = &c->modes[0];
-    for (int i = 0; i < c->count_modes; i++) if (c->modes[i].hdisplay == it->w && c->modes[i].vdisplay == it->h) { m = &c->modes[i]; break; }
+    drmModeModeInfo *m = NULL;
+    for (int i = 0; i < c->count_modes; i++) if (c->modes[i].hdisplay == it->panel->w && c->modes[i].vdisplay == it->panel->h) { m = &c->modes[i]; break; }
+    if (!m) goto fail;
     uint32_t crtc = 0, cid = (uint32_t)id;                                   /* the connector's current crtc, else any free one its encoders reach */
     for (int e = 0; e < c->count_encoders && !crtc; e++) {
         drmModeEncoder *en = drmModeGetEncoder(fd, c->encoders[e]); if (!en) continue;
@@ -49,38 +78,76 @@ static int paint(struct item *it, uint32_t *used, int *nused) {
     struct drm_mode_create_dumb cd = { .width = m->hdisplay, .height = m->vdisplay, .bpp = 32 };
     if (drmIoctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &cd)) goto fail;
     uint32_t fb, h[4] = { cd.handle }, p[4] = { cd.pitch }, o[4] = { 0 };
-    if (drmModeAddFB2(fd, cd.width, cd.height, DRM_FORMAT_XRGB8888, h, p, o, &fb, 0)) goto fail;
+    if (drmModeAddFB2(fd, cd.width, cd.height, DRM_FORMAT_XRGB8888, h, p, o, &fb, 0)) goto destroy;
     struct drm_mode_map_dumb md = { .handle = cd.handle };
-    if (drmIoctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &md)) goto fail;
-    uint8_t *px = mmap(0, cd.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, md.offset); if (px == MAP_FAILED) goto fail;
-    if (!strncmp(it->src, "solid:", 6)) {
-        uint32_t v = strtoul(it->src + 6, 0, 16);
-        for (uint32_t y = 0; y < cd.height; y++) for (uint32_t x = 0; x < cd.width; x++) ((uint32_t *)(px + y * cd.pitch))[x] = v;
-    } else {
-        FILE *f = fopen(it->src, "rb"); if (!f) goto fail;
-        for (uint32_t y = 0; y < cd.height; y++) if (fread(px + y * cd.pitch, 4, cd.width, f) != cd.width) break;
-        fclose(f);
+    if (drmIoctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &md)) goto remove_fb;
+    uint8_t *px = mmap(0, cd.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, md.offset); if (px == MAP_FAILED) goto remove_fb;
+    it->w = cd.width; it->h = cd.height;
+    it->map = px; it->pitch = cd.pitch; it->fb = fb;
+    for (uint32_t y = 0; y < cd.height; y++)
+        for (uint32_t x = 0; x < cd.width; x++)
+            ((uint32_t *)(px + y * cd.pitch))[x] = VOID_RGB;
+    if (drmModeSetCrtc(fd, crtc, fb, 0, 0, &cid, 1, m)) {
+        munmap(px, cd.size);
+        goto remove_fb;
     }
-    if (drmModeSetCrtc(fd, crtc, fb, 0, 0, &cid, 1, m)) goto fail;
-    used[(*nused)++] = crtc; drmDropMaster(fd); it->fd = fd; return 0;
+    used[(*nused)++] = crtc;
+    master[card] = it->fd = fd;
+    drmModeFreeConnector(c);
+    drmModeFreeResources(res);
+    return 0;
+remove_fb:
+    drmModeRmFB(fd, fb);
+destroy:
+    drmModeDestroyDumbBuffer(fd, cd.handle);
 fail:
-    close(fd); return -1;
+    if (c) drmModeFreeConnector(c);
+    if (res) drmModeFreeResources(res);
+    if (master[card] < 0) close(fd);
+    return -1;
 }
 
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
-    struct item items[8]; int n = 0; char line[512];
-    FILE *f = fopen(argv[1], "r"); if (!f) return 1;
-    while (n < 8 && fgets(line, sizeof line, f)) {
-        struct item *it = &items[n]; memset(it, 0, sizeof *it); it->fd = -1;
-        if (sscanf(line, "%63s %dx%d %255s", it->name, &it->w, &it->h, it->src) == 4 && it->name[0] != '#') n++;
+    struct panel panels[2];
+    struct item items[2] = {0};
+    int n = load_panels(argv[1], panels);
+    if (!n) return 1;
+    int master[64];
+    for (int i = 0; i < 64; i++) master[i] = -1;
+    for (int i = 0; i < n; i++) {
+        items[i].panel = &panels[i];
+        items[i].fd = -1;
+        items[i].patch = calloc(panels[i].width * panels[i].height, 4);
+        if (!items[i].patch) return 1;
     }
-    fclose(f);
-    uint32_t used[16]; int nused = 0, left = n;
-    for (int t = 0; t < 3000 && left; t++) {             /* up to ~60 s at 20 ms */
-        for (int i = 0; i < n; i++) if (!items[i].done && paint(&items[i], used, &nused) == 0) { items[i].done = 1; left--; }
-        if (left) nanosleep(&(struct timespec){ 0, 20000000 }, NULL);
+    uint32_t used[2];
+    int nused = 0, frames = 0;
+    int64_t start = 0, next = now_us(), timeout = next + 60000000;
+    while (now_us() < timeout && access("/run/eternalos/takeover", F_OK) &&
+           (argc < 3 || access(argv[2], F_OK))) {
+        for (int i = 0; i < n; i++) {
+            struct item *it = &items[i];
+            if (it->fd < 0 && paint(it, used, &nused, master)) continue;
+            if (!start) {
+                start = now_us();
+                fprintf(stderr, "splash start %.3f\n", start / 1e6);
+                FILE *f = fopen("/run/eternalos/epoch", "w");
+                if (f) { fprintf(f, "%lld\n", (long long)start); fclose(f); }
+            }
+            frame(it, (now_us() - start) / 1000);
+            if (!strncmp(it->panel->name, "Virtual-", 8)) drmModeDirtyFB(it->fd, it->fb, NULL, 0); // virtio-gpu requires a flush
+        }
+        if (start) frames++;
+        do next += 16667; while (next <= now_us());
+        struct timespec t = { next / 1000000, next % 1000000 * 1000 };
+        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, NULL);
     }
-    if (argc > 2) while (access(argv[2], F_OK)) sleep(1); else pause();
-    return 0;
+    for (int i = 0; i < 64; i++) if (master[i] >= 0) drmDropMaster(master[i]);
+    FILE *released = fopen("/run/eternalos/released", "w");
+    if (released) fclose(released);
+    fprintf(stderr, "splash %d outputs %d frames %.2f fps\n", nused, frames,
+            frames * 1e6 / (now_us() - start));
+    if (argc > 2) for (int i = 0; i < 180 && access(argv[2], F_OK); i++) sleep(1);
+    return nused ? 0 : 1;
 }

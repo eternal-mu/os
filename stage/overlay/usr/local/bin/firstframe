@@ -1,14 +1,15 @@
 #!/bin/bash
-# boot-time probe: every 0.2 s grab a 5% screenshot of cage's output and report "FF <uptime> <nonblack bytes>" on the serial console
+# Probe only the top panel after fade. Sway can choose wayland-1.
 export XDG_RUNTIME_DIR=/run/user/1000
-# two-screen session (sway): watch the top output only. The compositor socket is wayland-0 (cage) or wayland-N (sway).
-for i in $(seq 1 600); do
-  top=; pgrep -x sway >/dev/null && top=$(jq -r .top.output /etc/eternalos/screens.json)
-  WAYLAND_DISPLAY=; for w in $XDG_RUNTIME_DIR/wayland-?; do [ -S "$w" ] && WAYLAND_DISPLAY=${w##*/}; done; export WAYLAND_DISPLAY
-  if [ -n "$WAYLAND_DISPLAY" ]; then
-    n=$(grim ${top:+-o $top} -s 0.05 -t ppm - 2>/dev/null | tail -c +12 | tr -d '\0' | wc -c)
-    echo "FF $(cut -d' ' -f1 /proc/uptime) $n" > /dev/ttyS0
-    [ "${n:-0}" -gt 1500 ] && [ "${n:-0}" -lt 6500 ] && break   # letterboxed HOME frame: not all-black, not an all-grey Qt window
+read -r output _ < /etc/eternalos/splash.conf
+for _ in {1..900}; do
+  if [ -e /run/eternalos/splash-done ]; then
+    for socket in "$XDG_RUNTIME_DIR"/wayland-?; do
+      [ -S "$socket" ] || continue
+      n=$(WAYLAND_DISPLAY=${socket##*/} grim -o "$output" -s 0.06 -t ppm - 2>/dev/null | tail -c +12 | tr -d '\0' | wc -c)
+      echo "FF $(cut -d' ' -f1 /proc/uptime) $n" > /dev/ttyS0
+      if [ "${n:-0}" -gt 1500 ] && [ "$n" -lt 6500 ]; then exit 0; fi
+    done
   fi
-  sleep 0.2
+  sleep .2
 done
