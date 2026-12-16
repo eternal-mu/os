@@ -134,5 +134,8 @@ PY
 grep -E '^FAIL' "$W/units.out"; if grep -q UNITS-OK "$W/units.out"; then ok "every ExecStart of an enabled unit exists (masked units skipped)"; else fail=1; fi
 # the rescue listener (USB port 2222, status/logs/reboot) is in the devpack and enabled: it must exist in every mode, independent of sysbridge/kiosk/eternalos-ssh
 if grep -qx '/etc/eternalos/rescue/rescue.py' "$W/devfiles" && grep -qx '/etc/eternalos/rescue/report.py' "$W/devfiles" && [ -L "$W/devx/etc/systemd/system/multi-user.target.wants/eternalos-rescue.service" ] && grep -q '^ExecStart=/etc/eternalos/rescue/rescue.py serve' "$W/devx/etc/systemd/system/eternalos-rescue.service"; then ok "rescue listener (eternalos-rescue.service, rescue.py + scrubber) is in the devpack and enabled"; else bad "rescue listener missing from the devpack (eternalos-rescue.service / rescue.py / report.py)"; fi
+# bench tries are silent: the flag file /flash/eternalos/bench-mute (made by tryboot.sh, never shipped in the card) mutes every playback control from a unit that runs before sysbridge and the kiosk
+if grep -qx '/etc/eternalos/bench-mute.sh' "$W/devfiles" && [ -L "$W/devx/etc/systemd/system/multi-user.target.wants/eternalos-bench-mute.service" ] && grep -q '^Before=sysbridge.service kiosk.service' "$W/devx/etc/systemd/system/eternalos-bench-mute.service" && grep -q 'bench-mute' "$F/tryboot.sh"; then ok "bench-mute unit enabled before sysbridge/kiosk, tryboot.sh creates the flag"; else bad "bench-mute unit / tryboot.sh flag missing"; fi
+[ ! -e "$F/bench-mute" ] && ok "the card itself carries no bench-mute flag (never a public default)" || bad "card ships a bench-mute flag"
 find "${W:?}" -mindepth 1 -delete; rmdir "$W"
 [ $fail = 0 ] && echo "STATIC: PASS" || echo "STATIC: FAIL"; exit $fail
