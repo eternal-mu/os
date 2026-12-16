@@ -26,15 +26,12 @@ $(OUT)/$(TARGET).elf: Makefile $(SRC) $(OUT)/upstream.t3x $(wildcard assets/sfx/
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(SRC) $(LDFLAGS) $(LIBS) -o $@
 
-# icon + banner from the rendered mark (tools/render-icon.sh); a silent clip because a banner needs audio
+# icon from the rendered mark (tools/render-icon.sh)
 $(OUT)/icon.icn: assets/icon48.png
 	@mkdir -p $(OUT)
 	bannertool makesmdh -s "ds-os Settings" -l "ds-os system settings" -p "ds-os" -i assets/icon48.png -o $@
 
-$(OUT)/banner.bnr: assets/banner.png
-	@mkdir -p $(OUT)
-	python3 -c "import wave;w=wave.open('$(OUT)/silence.wav','wb');w.setnchannels(1);w.setsampwidth(2);w.setframerate(22050);w.writeframes(b'\0\0'*22050);w.close()"
-	bannertool makebanner -i assets/banner.png -a $(OUT)/silence.wav -o $@
+# banner.bnr is the animated banner, installed by build.sh from assets/banner/upstream.bnr (no generated fallback)
 
 $(OUT)/$(TARGET).cia: $(OUT)/$(TARGET).elf $(OUT)/icon.icn $(OUT)/banner.bnr app.rsf
 	makerom -f cia -o $@ -target t -elf $(OUT)/$(TARGET).elf -rsf app.rsf -icon $(OUT)/icon.icn -banner $(OUT)/banner.bnr
