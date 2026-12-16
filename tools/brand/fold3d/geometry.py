@@ -314,9 +314,15 @@ def rotation(axis, angle):
     return np.eye(3) + math.sin(angle) * K + (1 - math.cos(angle)) * K @ K
 
 
+# Lowest opening any animation shows. Below it the lid's silhouette meets the deck's,
+# and a lid lying on the deck cannot hide it: in world space the deck is the larger
+# oblique slab, so it would show past the lid at the side.
+LIFTED = .34
+
+
 def opening_curve(t):
-    """Boot pose at t in [0, 1]: (opening, yaw)."""
-    return 1 - (1-t)**3, 22*(1-t)**2
+    """Boot pose at t in [0, 1]: (opening, yaw). Starts lifted, ends on the drawing."""
+    return LIFTED + (1 - LIFTED) * (1 - (1-t)**3), 22*(1-t)**2
 
 
 def boot_poses():
@@ -325,7 +331,7 @@ def boot_poses():
 
 def home_pose(frame):
     phase = math.tau * (frame-1)/240
-    return .58 + .42*math.cos(phase), 16*math.sin(phase)
+    return (1 + LIFTED)/2 + (1 - LIFTED)/2*math.cos(phase), 16*math.sin(phase)
 
 
 def rigid(a, b):
