@@ -16,7 +16,7 @@ rw
 [ -f $O ] || cp -p $C $O                # the backup, once, byte for byte
 cmp $C $O 2>/dev/null || [ ! -f $C ] || { ro; echo "extlinux.conf differs from its backup, not touching it"; exit 1; }
 printf 'mode=%s\n' $mode > $F/eternalos/mode
-[ -f $F/boot.scr ] && ! cmp -s $F/boot.scr $F/eternalos/boot.scr && { echo "a different /boot.scr exists, not overwriting"; ro; exit 1; }
+[ -f $F/boot.scr ] && ! grep -q eternalos-rocknix $F/boot.scr && { echo "a different /boot.scr exists, not overwriting"; ro; exit 1; }
 cp $F/eternalos/boot.scr $F/boot.scr
 rm -f $C                                 # the flag: with no extlinux.conf, U-Boot falls through to boot.scr
 sync; ro

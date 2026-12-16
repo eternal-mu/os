@@ -37,6 +37,12 @@ printf '{"file_format_version":"1.0.0","ICD":{"library_path":"/usr/lib/eternalos
 printf '[Service]\nEnvironment=LD_LIBRARY_PATH=/usr/lib/eternalos-gpu\nEnvironment=VK_ICD_FILENAMES=/etc/vulkan/icd.d/mali.json\n' > "$L/etc/systemd/system/kiosk.service.d/gpu.conf"
 echo 'L+ /dev/ttyS0 - - - - ttyS2' > "$L/etc/tmpfiles.d/eternalos-console.conf"; echo rgds > "$L/etc/eternalos/device"
 mkdir -p "$L/etc/systemd/system.conf.d"; printf '[Manager]\nRuntimeWatchdogSec=30\nRebootWatchdogSec=2min\n' > "$L/etc/systemd/system.conf.d/eternalos-watchdog.conf"   # systemd takes over the dw_wdt the initramfs armed
+# USB network + ssh + boot_ok for file mode (same gadget as ROCKNIX's /usr/bin/usbgadget: NCM, 1d6b:0104, 169.254.170.2/16 + fe80::2, udhcpd for the host),
+# so the bench lease and `ssh rgds-rocknix` reach our image the same way. Root login by key only; keys = ROCKNIX's /storage/.ssh/authorized_keys.
+mkdir -p "$L/etc/eternalos" "$L/etc/systemd/system/multi-user.target.wants"
+cp "$D/eternalos-usbnet.sh" "$L/etc/eternalos/usbnet.sh"; chmod 755 "$L/etc/eternalos/usbnet.sh"
+printf '[Unit]\nDescription=eternalos USB network gadget, ssh, boot_ok mark\nAfter=local-fs.target\n[Service]\nType=simple\nExecStart=/etc/eternalos/usbnet.sh\nRestart=no\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-usbnet.service"
+ln -sf /etc/systemd/system/eternalos-usbnet.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-usbnet.service"
 mkdir -p "$L/etc/modules-load.d"; echo mali_kbase > "$L/etc/modules-load.d/eternalos-gpu.conf"   # libmali needs this kernel module (ROCKNIX loads it from its `gpudriver` script)
 make_devpack "$P/piece/devpack.sqfs" "$L"
 # 5. initramfs (modules not built into ROCKNIX's kernel, if any; see modules.txt) and the boot files

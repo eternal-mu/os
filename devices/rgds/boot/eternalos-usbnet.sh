@@ -1,0 +1,24 @@
+#!/bin/sh
+# RG DS, file mode: NCM gadget like ROCKNIX's usbgadget, dropbear (key only), boot_ok marker. Runs as a systemd service; /run/eternalos/storage is the ROCKNIX /storage.
+ST=/run/eternalos/storage
+mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
+g=/sys/kernel/config/usb_gadget/eternalos; mkdir -p $g
+echo 0x1d6b > $g/idVendor; echo 0x0104 > $g/idProduct
+SERIAL=$(cat $ST/.cache/systemd-machine-id 2>/dev/null); [ -n "$SERIAL" ] || SERIAL=000000000000000000000000
+mkdir -p $g/strings/0x409 $g/configs/c.1/strings/0x409 $g/functions/ncm.usb0
+echo ROCKNIX > $g/strings/0x409/manufacturer; echo "$(tr -d '\0' < /sys/firmware/devicetree/base/model)" > $g/strings/0x409/product; echo "$SERIAL" > $g/strings/0x409/serialnumber
+echo ncm > $g/configs/c.1/strings/0x409/configuration
+smac=$(echo $SERIAL | cut -b 1-12)
+echo 82ba1c9278b1 > $g/functions/ncm.usb0/dev_addr; echo "12$(echo $smac | cut -b 3-)" > $g/functions/ncm.usb0/host_addr
+ln -sf $g/functions/ncm.usb0 $g/configs/c.1/
+echo "$(ls /sys/class/udc | head -n1)" > $g/UDC
+IF=$(cat $g/functions/ncm.usb0/ifname)
+ip address add 169.254.170.2/16 dev $IF; ip -6 address add fe80::2/64 dev $IF scope link; ip link set $IF up
+printf 'interface %s\nstart 169.254.170.1\nend 169.254.170.1\nopt subnet 255.255.0.0\nopt lease 86400\nmax_leases 1\nlease_file /dev/null\npidfile /run/udhcpd.pid\nremaining no\n' $IF > /run/udhcpd.conf
+busybox udhcpd -S /run/udhcpd.conf
+# ssh: root, key only, authorized_keys copied from ROCKNIX's root; host key persists in /data
+mkdir -p /run/eternalos/ssh /data/ssh; chmod 700 /run/eternalos/ssh; cp $ST/.ssh/authorized_keys /run/eternalos/ssh/authorized_keys 2>/dev/null; chmod 600 /run/eternalos/ssh/authorized_keys
+[ -f /data/ssh/host_ed25519 ] || dropbearkey -t ed25519 -f /data/ssh/host_ed25519 >/dev/null
+# boot_ok: marker on the ROCKNIX /storage side (the one-shot flag itself was consumed by U-Boot before the kernel started)
+echo "boot_ok $(date -u +%FT%TZ) uptime $(cut -d. -f1 /proc/uptime)s kernel $(uname -r)" > $ST/eternalos/boot_ok; sync
+exec dropbear -F -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -p 22
