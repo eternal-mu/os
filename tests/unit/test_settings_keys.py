@@ -36,7 +36,7 @@ class SettingsKeys(unittest.TestCase):
 
     def test_defaults(self):
         v = self.call("settings.all")["result"]["values"]
-        self.assertEqual((v["overlay.enabled"], v["overlay.hotkey"], v["screen.top.mode"], v["screen.bottom.mode"], v["gfx.resolution"]), (True, "default", "original", "original", "auto"))
+        self.assertEqual((v["overlay.enabled"], v["overlay.hotkey"], v["screen.top.mode"], v["screen.bottom.mode"], v["gfx.resolution"]), (True, "default", "fit", "fit", "auto"))
 
     def test_appearance(self):
         self.assertEqual(self.call("settings.all")["result"]["values"]["ui.appearance"], "dark")

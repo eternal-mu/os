@@ -3,14 +3,18 @@
 # Evidence: DRM connector DSI-1 = dsi@fe060000 = DT panel0 ("anbernic,rg-ds-display-bottom", backlight0), DSI-2 =
 # dsi@fe070000 = panel1 (...-top, backlight1); ROCKNIX puts EmulationStation on DSI-2 and moves "Secondary" windows to DSI-1.
 # Not confirmed by eye or finger (no person at the device); the first tap/look check should confirm it.
+# size_mm = the panel's physical [width, height] as installed, for the Matched screen mode (sysbridge/screenfit.py). RG DS: two 4.0" 4:3 panels,
+# 81.28 x 60.96 mm from the published spec, UNMEASURED (no person at the device yet; measure the active area and correct it here).
 [top]
 output = "DSI-2"
 mode = "640x480"
+size_mm = [81.28, 60.96]
 transform = "normal"      # normal | 90 | 180 | 270; both panels are native 640x480 landscape, ROCKNIX sets no transform on either
 
 [bottom]
 output = "DSI-1"
 mode = "640x480"
+size_mm = [81.28, 60.96]
 transform = "normal"
 
 [touch]

@@ -37,6 +37,7 @@ typedef struct {
     const char *prompts[SB_MAX_PROMPTS]; /* ACTION: text fields to ask for, in order; the last is secret if it is "password" */
     int nprompts;
     const char *val;          /* ACTION with `arg`: the value sent as that request field (mode.switch {mode: val}); NULL = none */
+    const char *gate_a, *gate_b, *gate_val, *gate_text; /* SETTING: locked while store keys gate_a and gate_b both equal gate_val; the row then shows gate_text (NULL = never locked) */
 } sb_row;
 
 typedef struct {

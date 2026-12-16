@@ -194,8 +194,8 @@ static void walk(void)
     press(DOWN,MOVE); press(RIGHT,MOVE);
     CHECK(app.home==SCREEN);
     press(ACCEPT,OPEN);
-    choices(0); choices(1); choices(2);
-    tap(2,OPEN); press(DOWN,MOVE); press(ACCEPT,OK);
+    choices(0); choices(1); choices(2); choices(3);
+    tap(3,OPEN); press(DOWN,MOVE); press(ACCEPT,OK);
     CHECK(app.light && !strcmp(appearance,"light"));
     press(CANCEL,BACK);
     tap(UPDATES,OPEN);

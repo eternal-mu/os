@@ -165,12 +165,12 @@ def window_screen_cfg(settings, window, panels=None, dual=True):
     mode = settings.get("screen.top.mode" if top else "screen.bottom.mode", "fit")
     integer = settings.get("screen.integer", False) is True
     out = {"ScreenAspect" + ("Top" if top else "Bot"): 3 if mode == "fill" else 0, "IntegerScaling": integer and mode != "fill",
-           "EternalosScaleW": 0.0, "EternalosScaleH": 0.0}
+           "MatchedW": 0.0, "MatchedH": 0.0}
     if mode == "matched" and dual and panels and "top" in panels and "bottom" in panels:
         sf = _screenfit()
         p = panels["top" if top else "bottom"]
         w, h = sf.picture_px(p, DS_SCREEN, sf.matched_scale(panels["top"], DS_SCREEN, panels["bottom"], DS_SCREEN, integer))
-        out.update(IntegerScaling=False, EternalosScaleW=round(min(1.0, w / p["w_px"]), 4), EternalosScaleH=round(min(1.0, h / p["h_px"]), 4))
+        out.update(IntegerScaling=False, MatchedW=round(min(1.0, w / p["w_px"]), 4), MatchedH=round(min(1.0, h / p["h_px"]), 4))
     return out
 
 
@@ -323,7 +323,7 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
         c[f"{I}{w}.ScreenSizing"] = sz
         c[f"{I}{w}.ScreenLayout"] = 0
         # fit = native 4:3 (aspect id 0), fill = "window" (id 3), Integer scale = whole-number scaling (melonDS applies it per window), matched = a
-        # custom picture size (our patch 0006, EternalosScaleW/H); docs/settings-app.md "Screen modes"
+        # custom picture size (our patch 0006, MatchedW/H); docs/settings-app.md "Screen modes"
         for k, v in window_screen_cfg(settings, w, panels, dual).items(): c[f"{I}{w}.{k}"] = v
         c[f"{I}{w}.ShowOSD"] = True
     c[I + "Window0.Enabled"], c[I + "Window1.Enabled"] = True, dual  # single output: one window with both screens

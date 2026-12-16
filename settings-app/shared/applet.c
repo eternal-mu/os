@@ -31,9 +31,10 @@ static const Item menus[][10] = {
         {"Sign Out","Forget this account on this card.",4},
         {"Achievements","Track RetroAchievements in DS and DSi games.\nTakes effect when the game starts.",5}},
     [SCREEN] = {
-        {"Upper Screen","How the upper screen's picture fits the panel.",0},
+        {"Upper Screen","How the upper screen's picture fits the panel. Matched sets both screens.",0},
         {"Lower Screen","How the lower screen's picture fits the panel.",1},
-        {"Appearance","Choose a colour theme for Settings and the overlay.",2}},
+        {"Integer scale","Round the size down to a whole number of pixels per game pixel, for sharp edges.\nWith Fill on one screen it applies to the other screen only.",2},
+        {"Appearance","Choose a colour theme for Settings and the overlay.",3}},
     [RESOLUTION] = {{"Internal Resolution","Render resolution.",0}},
     [REPORT] = {
         {"Send Report","Type what went wrong, then send the logs and screenshots.\nGame names, Wi-Fi names and addresses are removed first.",0},
@@ -130,7 +131,7 @@ int app_count(const Applet *a)
             if (!a->model.home_cur[0] || !sb_pages[SWITCH].rows[r].val || strcmp(sb_pages[SWITCH].rows[r].val,a->model.home_cur)) n++;
         return n;
     }
-    if (!a->choice) return (int[]){7,6,3,1,4,10,10,8,0,5}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
+    if (!a->choice) return (int[]){7,6,4,1,4,10,10,8,0,5}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -190,7 +191,7 @@ void app_start(Applet *a, sb_transport tr, sb_ui ui, void (*play)(Cue))
         return;
     }
     sbm_open_page(&a->model,SCREEN);
-    a->light = !strcmp(a->model.values[2],"Light");
+    a->light = !strcmp(a->model.values[3],"Light");
     sbm_open_page(&a->model,ABOUT);
     strcpy(a->version,a->model.values[0]);
     play(OPEN);
@@ -227,7 +228,7 @@ static void open_choice(Applet *a)
     a->choice = 1;
     if (!app_count(a)) {
         a->choice = 0;
-        message(a,"No hotkeys available.",0,ERROR_CUE);
+        message(a,current(a)->gate_text ? current(a)->gate_text : "No hotkeys available.",0,ERROR_CUE);
         return;
     }
     a->pending = selected(a);
@@ -246,7 +247,7 @@ static void save(Applet *a)
             return;
         }
     }
-    if (a->page == SCREEN) a->light = !strcmp(a->model.values[2],"Light");
+    if (a->page == SCREEN) a->light = !strcmp(a->model.values[3],"Light");
     a->play(toggle && delta ? (a->pending ? OFF : ON) : OK);
     a->choice = 0;
     if (a->page == RESOLUTION) a->page = HOME;

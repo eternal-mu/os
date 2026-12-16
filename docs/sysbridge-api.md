@@ -57,7 +57,7 @@ Errors: `resume_pending` (OTA `switch`/`apply`/`rollback` while a saved game wai
 ## Settings keys (store schema 1, `/var/lib/eternalos/settings.json`)
 `sleep.deep_after_h` int 0-72 (3) · `sleep.deep_on_battery_pct` int 0-50 (10) · `display.brightness` int 1-100 (quick) · `audio.volume` int 0-100 (quick) · `audio.mute` bool (quick) · `time.zone` tz name ·
 `ui.appearance` `dark` (default) or `light` for Settings and the overlay · `overlay.enabled` bool, default true · `overlay.hotkey` `default` or a profile `reserved_keys` name · `dev.ssh.usb` bool, default **true** · `dev.ssh.wifi` bool, default **false** · `dev.adb.usb` bool, default **false** (`docs/dev.md`) · `screen.top.mode` / `screen.bottom.mode`
-`original`\|`fill`\|`integer` · `screen.swap` bool (quick) · `gfx.resolution` `auto`\|`1x`..`4x`. Additive: no schema bump, defaults fill in.
+`fit` (default)\|`fill`\|`matched` · `screen.integer` bool, default false (Integer scale; `store` schema 2 migrates `original` -> `fit`, `integer` -> `fit` + `screen.integer`; Matched on one row sets both) · `screen.swap` bool (quick) · `gfx.resolution` `auto`\|`1x`..`4x`. Additive: no schema bump, defaults fill in.
 `quick: true` marks what the quick overlay shows (see `settings.schema`). Enum keys reject other strings (`bad_value`). Azahar applies `screen.*`, `gfx.resolution` live (`docs/settings-app.md`).
 A file with a newer `schema` is read-only (never overwritten). Older schemas are migrated on load.
 

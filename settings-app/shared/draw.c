@@ -105,7 +105,7 @@ static const char *description(const Applet *a, Item it)
     if (a->choice && a->page==SCREEN && a->row<2)
         return (const char *[]){"The original shape, as large as fits. Bars at the sides.",
             "Stretch to fill the whole panel. The shape changes slightly.",
-            "Whole-number scaling for the sharpest pixels. May leave a border."}[a->pending];
+            "Both screens at the same size as on the original console. Sets both screens."}[a->pending];
     if (a->choice && a->page==OVERLAY && a->row==1) return "Choose the buttons that open the overlay.";
     if (a->choice && a->page==UPDATES && a->row==2) return "Download updates in the background while charging.";
     if (a->choice && a->page==UPDATES && a->row==1) return "Choose which releases this system receives.";

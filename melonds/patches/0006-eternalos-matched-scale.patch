@@ -40,8 +40,8 @@ index 3413496..408439a 100755
      integerScaling = cfg.GetBool("IntegerScaling");
      screenAspectTop = cfg.GetInt("ScreenAspectTop");
      screenAspectBot = cfg.GetInt("ScreenAspectBot");
-+    eternalosScaleW = cfg.GetDouble("EternalosScaleW");
-+    eternalosScaleH = cfg.GetDouble("EternalosScaleH");
++    matchedScaleW = cfg.GetDouble("MatchedW");
++    matchedScaleH = cfg.GetDouble("MatchedH");
  }
  
  void ScreenPanel::setFilter(bool filter)
@@ -52,10 +52,10 @@ index 3413496..408439a 100755
 -    layout.Setup(w, h,
 +    // EternalOS Matched: lay the picture out in a smaller, centred area (one physical scale for both panels)
 +    int lw = w, lh = h;
-+    if (eternalosScaleW > 0 && eternalosScaleW <= 1 && eternalosScaleH > 0 && eternalosScaleH <= 1)
++    if (matchedScaleW > 0 && matchedScaleW <= 1 && matchedScaleH > 0 && matchedScaleH <= 1)
 +    {
-+        lw = std::max(1, (int)(w * eternalosScaleW + 0.5));
-+        lh = std::max(1, (int)(h * eternalosScaleH + 0.5));
++        lw = std::max(1, (int)(w * matchedScaleW + 0.5));
++        lh = std::max(1, (int)(h * matchedScaleH + 0.5));
 +        if (screenAspectTop == 0) aspectTop = 1.f;
 +        if (screenAspectBot == 0) aspectBot = 1.f;
 +    }
@@ -81,7 +81,7 @@ index e2cae1c..5d117f0 100755
      int screenSizing;
      bool integerScaling;
      int screenAspectTop, screenAspectBot;
-+    double eternalosScaleW, eternalosScaleH; // EternalOS Matched: the picture's size as a fraction of the window (0 = off)
++    double matchedScaleW, matchedScaleH; // EternalOS Matched: the picture's size as a fraction of the window (0 = off)
  
      int autoScreenSizing;
  

@@ -398,21 +398,21 @@ class AppletSettings(unittest.TestCase):
     def test_matched_sets_the_pictures_size_per_window(self):
         i = cfg("ds", self.M, panels=self.RGDS)[0]["Instance0"]
         for w in ("Window0", "Window1"):
-            self.assertEqual((i[w]["EternalosScaleW"], i[w]["EternalosScaleH"]), (1.0, 1.0)); self.assertFalse(i[w]["IntegerScaling"])
+            self.assertEqual((i[w]["MatchedW"], i[w]["MatchedH"]), (1.0, 1.0)); self.assertFalse(i[w]["IntegerScaling"])
         i = cfg("dsi", dict(self.M, **{"screen.integer": True}), panels=self.RGDS)[0]["Instance0"]
-        self.assertEqual((i["Window0"]["EternalosScaleW"], i["Window1"]["EternalosScaleH"]), (0.8, 0.8))
+        self.assertEqual((i["Window0"]["MatchedW"], i["Window1"]["MatchedH"]), (0.8, 0.8))
         i = cfg("ds", self.M, panels=self.THOR)[0]["Instance0"]
-        self.assertAlmostEqual(i["Window1"]["EternalosScaleW"], 1.0, places=3)             # the bottom panel limits
-        self.assertAlmostEqual(i["Window0"]["EternalosScaleW"], 1085 / 1920, delta=0.005)  # the top picture is smaller than its panel
+        self.assertAlmostEqual(i["Window1"]["MatchedW"], 1.0, places=3)             # the bottom panel limits
+        self.assertAlmostEqual(i["Window0"]["MatchedW"], 1085 / 1920, delta=0.005)  # the top picture is smaller than its panel
 
     def test_matched_without_panels_or_in_one_window_behaves_as_fit(self):
         for kw in ({}, {"panels": self.RGDS, "dual": False}):
             i = cfg("ds", dict(self.M, **{"screen.integer": True}), **kw)[0]["Instance0"]
-            self.assertEqual((i["Window1"]["ScreenAspectBot"], i["Window1"]["IntegerScaling"], i["Window1"].get("EternalosScaleW", 0)), (0, True, 0))
+            self.assertEqual((i["Window1"]["ScreenAspectBot"], i["Window1"]["IntegerScaling"], i["Window1"].get("MatchedW", 0)), (0, True, 0))
 
     def test_fit_and_fill_clear_the_matched_scale(self):
         i = cfg("ds", {"screen.top.mode": "fit", "screen.bottom.mode": "fill"}, panels=self.RGDS)[0]["Instance0"]
-        self.assertEqual((i["Window0"]["EternalosScaleW"], i["Window1"]["EternalosScaleW"]), (0.0, 0.0))
+        self.assertEqual((i["Window0"]["MatchedW"], i["Window1"]["MatchedW"]), (0.0, 0.0))
 
     def test_applet_is_a_direct_boot(self):
         for m in ("ds", "dsi"):
