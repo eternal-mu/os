@@ -45,18 +45,16 @@ Power-on to first HOME frame (includes UEFI): **18.2 / 18.8 / 18.9 s** (guest up
 ## Boot splash
 
 Both builds use the same screen map, renderer and transition. The top panel
-traces the ribbon, brings up the controls, then sends a soft highlight
-around the loops. A small travelling light on the lower panel indicates activity.
-A single panel gets the mark. Boot is silent.
+opens the Fold and settles into the Outfit lockup in 1.2 seconds. A small
+travelling light on the lower panel indicates activity. Boot is silent.
 
-- `stage/splash/front.png` is a trimmed 768 px copy of the front render of the
-  approved 3D model. Recreate it with
-  `git -C ~/GitHub/marketing show 99aadc6:models/upstream/assets/front.png | convert - -trim +repage -resize 768x -strip -depth 8 stage/splash/front.png`.
+- Run `python3 tools/brand/fold3d/bake.py` with Blender, Pillow and librsvg to
+  regenerate the pose sheet and outlined wordmark. HOME uses the same rig.
 - `stage/splash/build.sh devices/qemu.screens.toml OUT` builds for the container's
   architecture. Use the trixie tools image and substitute the rgds map for DSI.
   Python bakes only the two moving rectangles. Each pixel stores BGR plus a
-  position on the ribbon, shared by the reveal and highlight. At 640×480
-  the two patches total 152,628 bytes. The C renderer uses monotonic time
+  highlight phase. The 24 top poses and lower bar together fit in 2 MB at
+  640×480. The C renderer uses monotonic time
   and skips missed frames. The early service writes to dumb buffers and
   flushes virtual outputs for virtio. Physical DSI panels scan out directly.
 - The serial-console kernel command line disables DRM fbdev emulation so

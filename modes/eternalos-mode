@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """eternalos-mode <3ds|ds|dsi> [--game FILE]   stop the running emulator cleanly, write the next mode's config, start it.
    eternalos-mode applet                       open the running DS/DSi mode's Settings applet (a direct-booted cart; closing it returns to the menu)
+   eternalos-mode ds                           (no --game) boots the EternalOS Games cart, DS mode's home, when installed; --no-cart starts the firmware menu
    eternalos-mode status                       JSON: last mode, what runs, missing user files per mode
    eternalos-mode config <ds|dsi> [--out DIR]  print (or write) the generated melonDS.toml and environment, start nothing
    eternalos-mode state save|load              the reserved sleep slot of the running melonDS mode (same path the sleep hook uses)
-   eternalos-mode <mode> --origin HOME   the home the game was launched from: recorded (transition.log, /run/eternalos/origin), not acted on yet
+   eternalos-mode <mode> --game FILE --origin HOME   the home the game was launched from (3ds|dsimenu|dscart|dsicart): recorded (<storage>/eternalos/origin, /run/eternalos/home.json, transition.log)
+   eternalos-mode return                       HOME / Return / the applet's Close: switch to the recorded origin's home (no origin: this system's own menu); clears the origin
    eternalos-mode --boot                       session start: the last mode (default 3ds); a melonDS mode whose files are gone falls back to 3ds
 Only the settings store survives a switch (docs/ds-dsi-integration.md, 5). Config: modes/modes.json. Files: <storage>/eternalos/system/<mode>/."""
 import argparse, json, os, sys, time
@@ -19,6 +21,7 @@ def main(argv=None):
     ap.add_argument("mode", nargs="?"); ap.add_argument("arg", nargs="?")
     ap.add_argument("--game"); ap.add_argument("--out"); ap.add_argument("--storage")
     ap.add_argument("--boot", action="store_true"); ap.add_argument("--no-transition", action="store_true"); ap.add_argument("--origin")
+    ap.add_argument("--no-cart", action="store_true", help="DS mode: start the firmware's own menu instead of the Games cart")
     a = ap.parse_args(argv)
     if not a.mode and not a.boot: ap.error("mode required")
     modes = modelib.load_modes(); storage = a.storage or os.environ.get("ETERNALOS_STORAGE") or modes.get("storage", "/storage")
@@ -69,13 +72,30 @@ def main(argv=None):
             if not mode: print("eternalos-mode: no home has its files yet", file=sys.stderr); return 4
     try:
         real = runtime.Real(modes, storage)
-        if a.origin: runtime.write_run_origin(a.origin)
+        cur = ""
+        try: cur = open(f"{storage}/eternalos/mode").read().strip()
+        except OSError: pass
+        if cur not in modes["modes"]: cur = modes["default"]
+        mode, game, origin = modelib.next_switch(mode, a.game, a.origin, runtime.read_origin(storage), cur, modes, boot=a.boot)
+        if (a.boot or a.mode == "return") and missing(mode):   # the origin's home is off now (HOME, Close, a crash restart): the first enabled home
+            mode, game, origin = modelib.first_enabled(modes, storage), None, None
+            if not mode: print("eternalos-mode: no home has its files yet", file=sys.stderr); return 4
+        if game is None and not a.no_cart:     # no game asked for: DS mode's one cart tile is the Games cart (when it is installed)
+            cart = modelib.cart_path(modes, mode)
+            if cart and os.path.isfile(cart): game = cart
+        a.game = game
+        plan = modelib.return_plan(origin, mode, modes)
         modelib.validate(mode, modes, a.game, missing)
+        real.native_home = plan["native"]
+        if origin and modes["modes"][mode]["emulator"] == "melonds": runtime.write_origin(storage, origin, plan)
+        else:
+            runtime.clear_origin(storage)        # a plain switch, or into 3DS: whatever origin was recorded is spent
+            if modes["modes"][mode]["emulator"] == "melonds" and not plan["native"]: runtime.write_plan(plan)   # DS home = the Games cart
         if a.boot or a.no_transition or os.environ.get("ETERNALOS_NO_TRANSITION"):   # a session start has the boot splash over it already
             modelib.switch(mode, modes, real, game=a.game, missing=missing)
             if modes["modes"][mode]["emulator"] == "melonds": real.arrange()
             print(f"mode: {mode}"); return 0
-        return switch_with_transition(mode, a.game, modes, real, storage, missing, a.origin)
+        return switch_with_transition(mode, a.game, modes, real, storage, missing, origin)
     except modelib.SwitchError as e:
         print(f"eternalos-mode: {e}", file=sys.stderr); return 2
 

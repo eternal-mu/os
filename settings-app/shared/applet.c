@@ -11,7 +11,8 @@ static const Item home[] = {
     {"Report a\nProblem","Send the developers a report with logs and screenshots. No game data or account details.",-1},
     {"Developer","SSH access over USB or Wi-Fi, with a password made for this device.",-1},
     {"About","Version, device and software licences.",-1},
-    {"Saves","Backups of your save files, made before every update. Restore, export or import them.",-1}
+    {"Saves","Backups of your save files, made before every update. Restore, export or import them.",-1},
+    {"Crash\nReports","Choose whether crashes and install errors are sent to the developers, and look at the ones waiting.",-1}
 };
 
 /* Display order differs from schema order. Keep info rows in the model for descriptions. */
@@ -54,7 +55,16 @@ static const Item menus[][8] = {
         {"Back Up Now","Copy all your saves into a new backup.",1},
         {"Restore Backup","Put a backup's saves back. Type its number from the list.\nYour current saves are kept in a backup first.",2},
         {"Export to Card","Write all your saves to transfer/saves-export.zip on the card.",3},
-        {"Import from Card","Load saves from transfer/saves-import.zip on the card.\nYour current saves are kept in a backup first.",4}}
+        {"Import from Card","Load saves from transfer/saves-import.zip on the card.\nYour current saves are kept in a backup first.",4}},
+    [CRASHES] = {
+        {"Send Crash Reports","Automatically sends them, asks you each time, or never sends. Names, paths and addresses are removed first.",0},
+        {"Waiting for You","How many reports are waiting for you to send or delete.",1},
+        {"Next Report","What the oldest waiting report is about.",2},
+        {"View Details","Read what the next report says before you decide.",3},
+        {"Send It","Send the next report to the developers.",4},
+        {"Delete It","Delete the next report without sending it.",5},
+        {"Send All","Send every waiting report.",6},
+        {"Delete All","Delete every waiting report.",7}}
 };
 
 Item app_item(const Applet *a, int i)

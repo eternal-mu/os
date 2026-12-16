@@ -19,13 +19,53 @@ def write_run_mode(mode):
     os.chmod(tmp, 0o644); os.replace(tmp, f"{RUN}/mode")
 
 
-def write_run_origin(origin):
-    """The home a game was launched from (mode.switch {mode, origin}); only recorded here, the return logic is the homes work."""
+def _atomic(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f: f.write(text)
+    os.chmod(tmp, 0o644); os.replace(tmp, path)
+
+
+def read_origin(storage):
+    """The home the running game was launched from, or None. The copy in <storage>/eternalos/origin is the record: it survives a crash restart and a
+    sleep to power-off, /run does not. Junk reads as no origin."""
     try:
-        os.makedirs(RUN, exist_ok=True); tmp = f"{RUN}/origin.tmp"
-        with open(tmp, "w") as f: f.write(origin + "\n")
-        os.chmod(tmp, 0o644); os.replace(tmp, f"{RUN}/origin")
+        with open(f"{storage}/eternalos/origin") as f: o = f.read(80).strip()
+    except OSError: return None
+    return o if modelib.valid_origin(o) else None
+
+
+def write_origin(storage, origin, plan):
+    """Record the origin: the persistent copy, plus /run/eternalos/origin (kept for tests/scripts) and /run/eternalos/home.json (the plan: the melonDS
+    overlay's "Return to ..." row reads label and native from it). A bad origin writes nothing."""
+    if not modelib.valid_origin(origin): return
+    try:
+        os.makedirs(f"{storage}/eternalos", exist_ok=True); _atomic(f"{storage}/eternalos/origin", origin + "\n")
+        os.makedirs(RUN, exist_ok=True); _atomic(f"{RUN}/origin", origin + "\n")
     except OSError: pass
+    write_plan(plan)
+
+
+def write_plan(plan):
+    """/run/eternalos/home.json alone: no origin on record but HOME still leaves the menu (DS mode's home is the Games cart)."""
+    try:
+        os.makedirs(RUN, exist_ok=True)
+        _atomic(f"{RUN}/home.json", json.dumps({k: plan[k] for k in ("origin", "mode", "label", "native")}) + "\n")
+    except OSError: pass
+
+
+def clear_origin(storage):
+    for p in (f"{storage}/eternalos/origin", f"{RUN}/origin", f"{RUN}/home.json"):
+        try: os.remove(p)
+        except OSError: pass
+
+
+def read_plan():
+    """/run/eternalos/home.json: {origin, mode, label, native}; the plan for no origin when absent."""
+    try:
+        with open(f"{RUN}/home.json") as f: j = json.load(f)
+        if isinstance(j, dict) and isinstance(j.get("native"), bool): return j
+    except (OSError, ValueError): pass
+    return {"origin": None, "mode": None, "label": None, "native": True}
 
 
 def sway_env():
@@ -58,6 +98,23 @@ def outputs():
     r = swaymsg("-t", "get_outputs", "-r")
     try: return len([o for o in json.loads(r.stdout) if o.get("active")])
     except ValueError: return 0
+
+
+CRASHWATCH = os.environ.get("ETERNALOS_CRASHWATCH", "/opt/eternalos/sysbridge/crashwatch.py")   # docs/crash-reports.md
+
+
+def watched(name, argv):
+    """argv run under the crash watcher (it passes the exit code on and writes a crash record on a signal or an unexpected code); plain argv when the image has none."""
+    return ["python3", CRASHWATCH, "run", "--name", name, "--"] + list(argv) if os.path.isfile(CRASHWATCH) else list(argv)
+
+
+def note_end(name, rc):
+    """A child this module started ended: write a crash record unless it ended normally or on a stop signal. Never raises."""
+    if rc in (None, 0) or not os.path.isfile(CRASHWATCH): return
+    try:
+        args = ["--signal", str(-rc)] if rc < 0 else ["--code", str(rc)]
+        subprocess.run(["python3", CRASHWATCH, "record", "--name", name] + args, timeout=5, capture_output=True)
+    except (OSError, subprocess.SubprocessError): pass
 
 
 def pids(name):
@@ -109,6 +166,8 @@ class Real(modelib.Controller):
         p = path
         while p.startswith(top) and len(p) >= len(top): self._own(p); p = os.path.dirname(p)
 
+    native_home = True     # eternalos-mode sets False when HOME leaves for another home (modelib.return_plan)
+
     def music_sync(self):
         """Copy the music library into the DSi SD folder now that melonDS is stopped (music/, docs/music.md). Never fatal: no music, no problem."""
         try:
@@ -120,7 +179,7 @@ class Real(modelib.Controller):
         settings = sbclient.settings()
         dual = outputs() >= 2
         text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual,
-                                        profile=modelib.load_profile())
+                                        profile=modelib.load_profile(), home_native=self.native_home)
         d = f"{env['XDG_CONFIG_HOME']}/melonDS"
         for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log", *([f"{self.storage}/eternalos/dsi-sd"] if mode == "dsi" else [])): self._mkdir(p)
         with open(f"{d}/melonDS.toml", "w") as f: f.write(text)
@@ -140,7 +199,7 @@ class Real(modelib.Controller):
     def start(self, mode, game):
         m = self.modes["modes"][mode]
         if m["emulator"] == "azahar":
-            cmd = " ".join(shlex.quote(x) for x in m["launch"])
+            cmd = " ".join(shlex.quote(x) for x in m["launch"] + ([game] if game else []))   # a .3dsx homebrew file: eternalos-azahar boots it instead of HOME
         else:
             self._rules()
             e = " ".join(f"{k}={shlex.quote(v)}" for k, v in self.env.items())
@@ -148,7 +207,8 @@ class Real(modelib.Controller):
             if lib: e += f" LD_LIBRARY_PATH={shlex.quote(lib)}"
             log = f"{self.storage}/eternalos/log/melonds.log"
             args = shlex.quote(game) if game else "-b always"   # no game: boot the firmware (DS menu / DSi Menu) straight away
-            cmd = f"env {e} {shlex.quote(self.mel['binary'])} {args} >> {shlex.quote(log)} 2>&1"
+            run = " ".join(shlex.quote(x) for x in watched("melonDS", ["env"] + [f"{k}={v}" for k, v in self.env.items()] + ([f"LD_LIBRARY_PATH={lib}"] if lib else []) + [self.mel["binary"]]))
+            cmd = f"{run} {args} >> {shlex.quote(log)} 2>&1" if run.startswith("python3") else f"env {e} {shlex.quote(self.mel['binary'])} {args} >> {shlex.quote(log)} 2>&1"
             with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": game, "title_id": os.path.basename(game or mode)}, f)
         r = swaymsg("exec", cmd)
         if r.returncode: raise modelib.SwitchError(f"could not start {mode}: {r.stderr.strip() or r.stdout.strip()}")
@@ -232,7 +292,9 @@ class Overlay:
         """Read client lines until one starts with prefix (returned); None on timeout, EOF or a dead client. probe lines are kept."""
         end = time.time() + timeout
         while time.time() < end:
-            if self.proc.poll() is not None: return None
+            if self.proc.poll() is not None:
+                if not getattr(self, "closing", False): note_end("transition", self.proc.returncode)   # the overlay died on its own
+                return None
             if not select.select([self.proc.stdout], [], [], 0.05)[0]: continue
             line = self.proc.stdout.readline().strip()
             if not line: return None
@@ -244,6 +306,7 @@ class Overlay:
 
     def open(self):
         if not os.path.exists(self.bin) or not sway_env().get("SWAYSOCK"): return False
+        self.closing = False
         try:
             self.proc = subprocess.Popen(user_argv([self.bin]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         except OSError: return False
@@ -261,6 +324,7 @@ class Overlay:
 
     def close(self):
         if not self.proc: return
+        self.closing = True
         self._send("quit")
         try: self.proc.wait(3)
         except subprocess.TimeoutExpired: self.proc.kill()

@@ -19,6 +19,9 @@ Design: `docs//specs/2026-12-16-homes-and-games-design.md` (parts 6 and 1). Code
 - **For parts 2-5**: read `games.json` (`games.index.load(path)` -> `{id: entry}`), or `Library(storage, azahar_user).games()`. `Library.mark_played(id)` stamps `played`.
   `system` tells which home lists it; `install.title_id` is the 3DS title for an installed 3DS game; `homebrew` and `icon` are for the tile. Sort for "recent" by `played` then `added`.
 
+## DS, DSi and .3dsx tiles
+The sync also keeps one forwarder title per DS/DSi file and per `.3dsx` (`games/forwarder.py`, `docs/forwarders.md`); `Library.sync()` returns them as `forwarders` (`added updated removed over_limit errors`) and `python3 -m games folders` files them into HOME's folders.
+
 ## When it runs
 - Boot: `eternalos-games-sync.service` (root, before `kiosk.service`; `python3 -m games sync`; a failure never holds HOME back).
 - After each Connect copy or delete in the `games` root: `usbbridge/files.py` calls `on_change`, `usbbridge/usbd.py` `GamesSync` runs a background sync (bursts coalesce).
@@ -42,6 +45,21 @@ Design: `docs//specs/2026-12-16-homes-and-games-design.md` (parts 6 and 1). Code
   install finished just leaves the index.
 - Retries: a refused file (`encrypted`, `bad_file`, `unsupported_title`, `conflict`) is not retried until it changes; `incomplete`, `io`, `changed` retry on every sync.
 
+## The Games cart (`gamescart/`, design part 4)
+- **What it is.** A `.nds` (BlocksDS, `gamescart/build.sh` -> `eternalos-games-{ds,dsi}.nds`) that lists the card's games and starts the one you pick. It is DS mode's home: DS firmware shows one cart tile, so
+  `eternalos-mode ds` with no game direct-boots the cart (`modes.json` `ds.cart`; `--no-cart` starts the firmware menu; a missing cart file falls back to it). The DSi build lists DS and DSi games and is the DSi Menu's
+  "All games" tile (the teammate adds the tile; its title id is `dsi_games_cart` in `settings-app/titles.conf`: `0003000444554743`, game code `DUGC`). The image installs both next to the settings applets (`APPLETS_DIR`).
+- **Look.** The settings applet's: `settings-app/nds/source/{gfx.c,assets_gen.h,theme.h,widgets.c,transport_melonds.c}` and `settings-app/shared/sbproto.c` are staged as they are (no copy); `gamescart/source/` is only
+  `gmodel.c` (list model, no drawing), `cart.c` (screens, input) and `main.c`. Upper screen: the focused game's icon (2x), title, "Played <date>" or "Homebrew", "n of N". Lower screen: a list with a "GAMES"
+  section then a "HOMEBREW" one (no header for an empty one), each row a 32x32 icon and the title; sorted played-most-recently-first, then by title. D-pad up/down, L/R a page, A play, B Settings (`applet.open`),
+  touch: tap a row to focus it, tap it again to play, arrows at the right edge to page, the tab strip. Empty card: "No games yet / Add games with EternalOS Connect". The theme follows `ui.appearance`.
+- **Mailbox calls** (`docs/sysbridge-api.md`): `games.list {systems, offset, limit}` pages through the index (the reply stops short of the 8192-byte mailbox reply; the cart follows `offset + count`), `games.icon {game}`
+  one icon per row on screen (scaled to the DS banner size, 16 colours, `sysbridge/gameslist.py`), `mode.switch {mode, game, origin: "dscart"|"dsicart"}` to play, `applet.open` for Settings. The cart keeps 400 games.
+  `mode.switch` resolves the id to a file inside `games/`, refuses what the mode cannot run (a DSi game in DS mode), and stamps `played` so the game rises to the top next time.
+- **Not here:** returning to the cart after a game (origin-aware return, `eternalos-mode-transition`), the DSi Menu tile (`eternalos-dsi-launch-hook`).
+
 ## Tests
+`tests/gamescart/run.sh` (model against a scripted sysbridge, screens against a real one, private screenshots), `tests/unit/test_games_cart.py` (`games.list`, `games.icon`, `mode.switch {game}`), `modes/tests/test_cart.py`
+(DS mode boots the cart); `FAKE_BRIDGE=tests/gamescart/fake_bridge.py BRIDGE_ARG=full settings-app/nds/run-melonds.sh ds gamescart/out/eternalos-games-ds.nds <dir>` runs the real `.nds` in headless melonDS.
 `tests/unit/test_games_install.py` (written first; destructive paths), `tests/unit/test_games_library.py` (index, formats, homebrew, sync, the Connect path end to end), `tests/games-vm.sh`
 (VM, needs the image harness). Synthetic content only: `tests/guest/mkcart.py`, `tests/unit/ciahelp.py`.

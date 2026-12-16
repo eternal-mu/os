@@ -5,8 +5,10 @@
 #include <string.h>
 
 #include "sbproto.h"
+#include "theme.h"
+#include "widgets.h"
 
-enum { PG_HOME = -1, PG_SWITCH = -2 };
+enum { PG_HOME = -1, PG_SWITCH = -2, PG_ABOUT = 8 };
 enum { M_INFO, M_ACTION, M_CLOSE, M_SWITCH };
 enum { FR_HOME, FR_MENU, FR_CHOICE };
 #define NHOME 10
@@ -23,14 +25,11 @@ static const Home home_items[NHOME] = {
     {"Switch System", "swap", "Restart as another system.\nYour games and saves stay where they are.", PG_SWITCH},
     {"Report a Problem", "report", "Collect the logs into one file for a bug report.", 6},
     {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 7},
-    {"About", "about", "Version, system files and licences.", 8},
+    {"About", "about", "Version, system files and licences.", PG_ABOUT},
 };
 static const char *const page_icon[] = {"screen", "volume", "games", "games", "updates", "updates", "report", "developer", "about"};  /* Achievements borrows Games, Saves the Updates icon */
 
-typedef struct { uint32_t bg, surface, surface2, surface3, line, ink, soft, dim, icon, accent, violet, onviolet, tab, tabink; } Theme;
-static const Theme dark = {0x0C0C12, 0x1A1B23, 0x23242F, 0x2C2D3A, 0x1E1E25, 0xF4F4F8, 0xA3A3B5, 0x5D5E70, 0xB9A4F5, 0xB9A4F5, 0x8B5CF6, 0xFFFFFF, 0x1A1B23, 0xF4F4F8};
-static const Theme light = {0xF4F4F8, 0xFFFFFF, 0xEDEBF5, 0xE2DFEE, 0xDCDCE0, 0x0C0C12, 0x55566A, 0xA3A3B5, 0x6D44E8, 0x6D44E8, 0x8B5CF6, 0xFFFFFF, 0x1A1B23, 0xF4F4F8};
-#define TH(u) ((u)->light ? &light : &dark)
+#define TH(u) ((u)->light ? &theme_light : &theme_dark)
 
 /* ---- transport helpers ---- */
 static int call(UI *u, const char *cmd, const char *k, const char *v, char *reply, size_t cap)
@@ -197,7 +196,10 @@ static void activate_row(UI *u, int row)
 static void do_close(UI *u)
 {
     char r[256];
-    call(u, "mode.switch", "mode", u->cur[0] ? u->cur : (u->dsi ? "dsi" : "ds"), r, sizeof r); /* same mode, no game: back to the system's own menu */
+    /* back to the home the running game was launched from (3DS HOME, the DSi Menu, the Games cart); an older sysbridge lacks mode.return:
+       the same mode, no game = this system's own menu */
+    if (!call(u, "mode.return", NULL, NULL, r, sizeof r))
+        call(u, "mode.switch", "mode", u->cur[0] ? u->cur : (u->dsi ? "dsi" : "ds"), r, sizeof r);
     u->quit = 1;
     ui_modal(u, "Closing Settings...", 0, 0, M_INFO, 0);
 }
@@ -397,37 +399,6 @@ void ui_goto(UI *u, int item, int sel)
 /* ---- drawing ---- */
 static uint32_t fade(const UI *u, uint32_t c, int dim) { return dim ? gfx_mix(c, TH(u)->bg, 115) : c; }
 
-static int wrap(int font, const char *s, int maxw, char lines[][96], int maxl)
-{
-    int n = 0;
-    while (*s && n < maxl) {
-        int len = 0, last = -1, w = 0;
-        while (s[len] && s[len] != '\n') {
-            char save[96];
-            int tl = len + 1 < 95 ? len + 1 : 95;
-            memcpy(save, s, (size_t)tl), save[tl] = 0;
-            w = gfx_text_w(font, save);
-            if (w > maxw && last >= 0) { len = last; break; }
-            if (w > maxw) break;
-            if (s[len] == ' ') last = len;
-            len++;
-            if (len >= 94) break;
-        }
-        memcpy(lines[n], s, (size_t)len), lines[n][len] = 0;
-        n++;
-        s += len;
-        if (*s == ' ' || *s == '\n') s++;
-    }
-    return n;
-}
-
-static void draw_text_block(int font, int x, int y, int maxw, const char *s, uint32_t c, int lh, int center)
-{
-    char lines[10][96];
-    int n = wrap(font, s, maxw, lines, 10), i;
-    for (i = 0; i < n; i++) gfx_text(font, center ? x + (maxw - gfx_text_w(font, lines[i])) / 2 : x, y + i * lh, lines[i], c, 255);
-}
-
 static const char *title_of(const UiFrame *f, const char **icon)
 {
     if (f->page == PG_HOME) { *icon = home_items[f->sel].icon; return home_items[f->sel].label; }
@@ -444,13 +415,10 @@ void ui_draw_top(const UI *u, uint16_t *fb)
     char tmp[160];
     gfx_target(fb);
     gfx_clear(t->bg);
-    gfx_rect(0, 14, GW, 1, t->line, 255);
-    gfx_icon("signal", 10, 5, 2, t->soft, 255);
-    gfx_text(F9, 19, 2, u->sys, t->soft, 255);
-    gfx_text(F9, GW - 5 - gfx_text_w(F9, u->clock), 2, u->clock, t->soft, 255);
+    widget_status(t, u->sys, u->clock);
     if (kind == FR_HOME && !u->modal.on && !f->moved) {
         int hh = 44 + 4 + gfx_font_h(F18B) + 4 + gfx_font_h(F9), y = 15 + (177 - hh) / 2;
-        gfx_mark(106, y);
+        gfx_mark(106, y, 0);
         y += 48;
         gfx_text(F18B, (GW - gfx_text_w(F18B, "Settings")) / 2, y, "Settings", t->ink, 255);
         snprintf(tmp, sizeof tmp, "EternalOS %s . %s", u->version, u->sys);
@@ -470,21 +438,26 @@ void ui_draw_top(const UI *u, uint16_t *fb)
         else if (f->page == PG_SWITCH) body = "Restart as another system. Save your game first:\nan open game closes without saving.";
         else if (kind == FR_CHOICE) body = sb_help[f->page][f->row];
         else body = sb_help[f->page][f->sel];
-        draw_text_block(F11, 17, 61, 222, body, t->soft, 15, 0);
+        widget_text_block(F11, 17, 61, 222, body, t->soft, 15, 0);
         if (kind == FR_CHOICE && !u->modal.on) {
             char lines[10][96];
-            int ln = wrap(F11, body, 222, lines, 10), y = 61 + ln * 15 + 6, x = 17;
+            int ln = widget_wrap(F11, body, 222, lines, 10), y = 61 + ln * 15 + 6, x = 17;
             const sb_model *m = &u->model;
             int ci = sbm_choice_index((sb_model *)m, f->row);
             x += gfx_text(F11, x, y, "Current: ", t->ink, 255);
             gfx_text(F12B, x, y, ci >= 0 ? sbm_choice_label(m, f->row, ci) : "-", t->ink, 255);
         } else if (kind == FR_MENU && !u->modal.on && f->page >= 0) {
+            if (f->page == PG_ABOUT) {
+                gfx_mark(46, 132, 1);
+                gfx_text(F12B, 96, 137, "Made by upstream", t->ink, 255);
+                gfx_text(F9, 96, 155, "eternal.mu", t->soft, 255);
+            }
             const sb_row *r = &sb_pages[f->page].rows[f->sel];
             const char *v = sbm_row_value(&u->model, f->sel);
             if (r->kind == SB_ROW_INFO && v[0] && strcmp(v, "-") != 0) {
                 char lines[10][96];
-                int ln = wrap(F11, body, 222, lines, 10), y = 61 + (body[0] ? ln * 15 + 6 : 0);
-                draw_text_block(F12B, 17, y, 222, v, t->ink, 15, 0);
+                int ln = widget_wrap(F11, body, 222, lines, 10), y = 61 + (body[0] ? ln * 15 + 6 : 0);
+                widget_text_block(F12B, 17, y, 222, v, t->ink, 15, 0);
             }
         }
     }
@@ -492,19 +465,12 @@ void ui_draw_top(const UI *u, uint16_t *fb)
 
 static void draw_tabs(const UI *u, uint16_t *fb)
 {
-    const Theme *t = TH(u);
     Tab tb[2];
+    WTab w[2];
     int n = tabs(u, tb), i;
     (void)fb;
-    gfx_rect(0, 168, GW, 24, t->tab, 255);
-    if (n == 2) gfx_rect(128, 168, 1, 24, 0xFFFFFF, 31);
-    for (i = 0; i < n; i++) {
-        int w = 13 + 4 + gfx_text_w(F11, tb[i].text), x = tb[i].x0 + (tb[i].x1 - tb[i].x0 - w) / 2;
-        char ch[2] = {tb[i].key == K_A ? 'A' : 'B', 0};
-        gfx_circle(x + 6, 180, 7, 0xFFFFFF, 41);
-        gfx_text(F9, x + 6 - gfx_text_w(F9, ch) / 2, 180 - gfx_font_h(F9) / 2, ch, t->tabink, 255);
-        gfx_text(F11, x + 17, 180 - gfx_font_h(F11) / 2 - 1, tb[i].text, t->tabink, 255);
-    }
+    for (i = 0; i < n; i++) { WTab e = {tb[i].key == K_A ? 'A' : 'B', tb[i].text, tb[i].x0, tb[i].x1}; w[i] = e; }
+    widget_tabs(TH(u), w, n);
 }
 
 static void draw_item(const UI *u, const Cell *c, int kind, int focus)
@@ -513,6 +479,7 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
     const UiFrame *f = curc(u);
     int dsi = u->dsi, dim = 0, primary = 0, chosen = 0, ty;
     const char *label = "", *icon = NULL, *value = "";
+    char tmp[40];
     if (kind == FR_HOME) {
         const Home *h = &home_items[c->i];
         label = h->label, icon = h->icon;
@@ -531,7 +498,6 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
     }
     if (f->page == PG_SWITCH) {
         const char *o[3];
-        char tmp[40];
         others(u, o);
         snprintf(tmp, sizeof tmp, "Switch to %s", mode_label(o[c->i]));
         label = tmp;
@@ -592,7 +558,7 @@ void ui_draw_bottom(const UI *u, uint16_t *fb)
         gfx_rring(14, 14, 228, 140, 8, 1, t->line, 255);
         {
             char lines[10][96];
-            int n = wrap(F11, u->modal.text, 208, lines, 10), i, y0 = 14 + (140 - n * 15) / 2;
+            int n = widget_wrap(F11, u->modal.text, 208, lines, 10), i, y0 = 14 + (140 - n * 15) / 2;
             for (i = 0; i < n; i++) gfx_text(F11, 14 + (228 - gfx_text_w(F11, lines[i])) / 2, y0 + i * 15, lines[i], t->ink, 255);
         }
     } else if (u->modal.on) {
@@ -618,8 +584,7 @@ void ui_draw_bottom(const UI *u, uint16_t *fb)
                 gfx_rrect(247, top0, 6, bh, 3, t->surface3, 255);
                 gfx_rrect(247, top0 + w0 * bh / total, 6, VIS * bh / total, 3, t->violet, 255);
             } else {
-                if (w0 > 0) { gfx_circle(243, 11, 9, t->surface3, 255); gfx_tri(239, 8, 8, 5, 1, t->ink); }
-                if (w0 + VIS < total) { gfx_circle(243, 155, 9, t->surface3, 255); gfx_tri(239, 153, 8, 5, 0, t->ink); }
+                widget_scroll_arrows(t, w0 > 0, w0 + VIS < total);
             }
         }
     }

@@ -40,7 +40,7 @@ if [ "${SHARED:-0}" = 1 ]; then
   # the boot splash is in the shared image (stage/splash via image/build-system.sh): its unit ran, the hand-over happened, firstframe printed the marker the boot timer waits for
   check "eternalos-splash.service ran without failing and handed over (splash-done)" '! gx "systemctl is-failed eternalos-splash.service" | tail -1 | grep -qx failed && gx "test -e /run/eternalos/splash-done && echo done" | tail -1 | grep -q done'
   check "firstframe printed its boot marker (the boot timer works): ${BOOTLINE}" 'echo "$BOOTLINE" | grep -q "power-on to first HOME frame"'
-  check "the applets service installed the settings app into the data partition" 'gx "systemctl is-failed eternalos-applets.service; ls /home/kiosk/.local/share/azahar-emu/sdmc/Nintendo*/*/*/title/00040000/00d5b100/content/*.tmd" | tail -2 | grep -q tmd'
+  check "the applets service installed the EternalOS settings app into the data partition" 'gx "systemctl is-failed eternalos-applets.service; ls /home/kiosk/.local/share/azahar-emu/sdmc/Nintendo*/*/*/title/00040000/00d5b100/content/*.tmd" | tail -2 | grep -q tmd'
 else
   [ -f $V/out/eternalos.img ] || /bin/cp -c $ETERNALOS_WORK/out/eternalos.img $V/out/eternalos.img
   host/mac/run.sh --headless --keep --two-screens | tail -1

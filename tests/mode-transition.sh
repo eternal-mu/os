@@ -1,5 +1,5 @@
 #!/bin/bash
-# The switch transition in the arm64 VM (macOS, HVF): eternalos-mode 3ds -> ds -> dsi -> 3ds, each switch fades out, shows the logo on BOTH panels
+# The switch transition in the two-screen VM (macOS HVF or Linux KVM): eternalos-mode 3ds -> ds -> dsi -> 3ds, each switch fades out, shows the Fold logo on BOTH panels
 # while the next system starts, then fades into it. Then the failure path: a system that does not come up within the timeout falls back to 3DS under the
 # logo and the logo still goes. Screenshots stay in $ETERNALOS_WORK/ds-vm/shots (private: they show Nintendo menus); only PASS/FAIL and timings are printed.
 #   tests/mode-transition.sh      needs what tests/modes.sh needs (melonds/build.sh, the 3DS image, the user's DS/DSi files), and docker for the overlay build
@@ -18,13 +18,23 @@ jfield() { python3 -c "import json,sys; d=json.loads(sys.stdin.read().strip().sp
 
 echo "== build the overlay (the image build does the same through stage/splash/build.sh)"
 mkdir -p $ETERNALOS_WORK/trans-out
-docker run --rm -v $HERE:/repo:ro -v $ETERNALOS_WORK/trans-out:/o eternalos-tools bash -c 'command -v wayland-scanner >/dev/null || { apt-get update -qq && apt-get install -y -qq libwayland-bin wayland-protocols libwayland-dev; } >/dev/null 2>&1; /repo/stage/splash/build.sh /repo/devices/qemu.screens.toml /o' >/dev/null 2>&1
+builder=eternalos-tools
+if [ "$(uname)" = Linux ]; then
+  builder=eternalos-splash-build
+  docker build -q -t "$builder" -f stage/splash/Dockerfile stage/splash >/dev/null || exit 1
+fi
+docker run --rm -v $HERE:/repo:ro -v $ETERNALOS_WORK/trans-out:/o "$builder" bash -c 'command -v wayland-scanner >/dev/null || { apt-get update -qq && apt-get install -y -qq libwayland-bin wayland-protocols libwayland-dev; } >/dev/null 2>&1; /repo/stage/splash/build.sh /repo/devices/qemu.screens.toml /o' >/dev/null 2>&1 || exit 1
 check "eternalos-transition builds" 'test -x $ETERNALOS_WORK/trans-out/usr/local/bin/eternalos-transition'
 echo "== unit tests"; check "unit tests (transition state machine and the rest of modes/)" 'python3 -m unittest discover -s modes/tests >/dev/null 2>&1'
 tests/modes-disk.sh >/dev/null 2>&1 || { echo "FAIL  data disk build"; exit 1; }
 export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on -device virtio-blk-pci,drive=hd1"
-/bin/cp -c $ETERNALOS_WORK/out/eternalos.img $V/out/eternalos.img
-host/mac/run.sh --headless --keep --two-screens | tail -1
+# run.sh opens a snapshot. Keep the VM sockets separate from the source image.
+if [ "$(uname)" = Darwin ]; then
+  /bin/cp -c "$ETERNALOS_WORK/out/eternalos.img" "$V/out/eternalos.img" || exit 1
+else
+  export IMG="$ETERNALOS_WORK/out/eternalos.img"
+fi
+./run.sh --headless --keep --two-screens | tail -1
 trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
 gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-files.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/ && chmod +x /opt/eternalos/tests/*' | tail -1
 # the working tree over the image's copies: modes/ and the overlay binary
@@ -39,7 +49,7 @@ switch() {   # switch <name> <mode>
   gx -t 300 "/opt/eternalos/tests/switchwatch.sh $mode" >/dev/null
   both=$(gx "grep -c 'logo .* | .*logo' /tmp/watch.log; wc -l < /tmp/watch.log" | tr -d '\r' | tail -2 | tr '\n' ' ')
   echo "switch $name: samples with the logo on both panels / all samples: $both"
-  check "$name: the logo showed on both panels at the same time mid-transition" '[ "${both%% *}" -ge 1 ] 2>/dev/null'
+  check "$name: the violet Fold showed on both panels at the same time mid-transition" '[ "${both%% *}" -ge 1 ] 2>/dev/null'
 }
 after() {   # after <name> <runs: melonDS|azahar> <config text pattern or empty>
   local name=$1 proc=$2 i P1 P2 L
@@ -59,6 +69,21 @@ echo "== 3ds -> ds";  switch 3ds-ds ds;   after 3ds-ds melonDS
 echo "== ds -> dsi";  switch ds-dsi dsi;  after ds-dsi melonDS
 echo "== dsi -> 3ds"; switch dsi-3ds 3ds; after dsi-3ds azahar
 check "sysbridge's mode file says 3ds" '[ "$(gx "cat /run/eternalos/mode" | tail -1 | tr -d "\r")" = 3ds ]'
+
+echo "== origin (homes D5): a homebrew .nds launched from 3DS HOME (origin 3ds) goes back to 3DS HOME on HOME, from DS and from DSi"
+GAME=/storage/games/loop.nds
+for m in ds dsi; do
+  gx "rm -f $LOG"; gx -t 120 "$DM $m --game $GAME --origin 3ds" | tail -1 | grep -q "^mode: $m" || { echo "FAIL  eternalos-mode $m --game --origin refused"; FAILED=1; }   # mode.switch takes a game ID from the index; a homebrew at a known path is a direct call
+  for i in $(seq $MENU_WAIT); do gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q '^[0-9]' && break; sleep 1; done; sleep 8
+  check "$m: the game runs with origin 3ds recorded (storage copy, /run copy, overlay plan)" 'gx "cat /storage/eternalos/origin /run/eternalos/origin; cat /run/eternalos/home.json" | tr -d "\r" | tr "\n" " " | grep -q "^3ds 3ds .*Return to HOME Menu"'
+  [ $m = dsi ] && check "dsi: the power-button hotkey is not bound while HOME leaves for 3DS" '! gx "grep -c HK_PowerButton /storage/eternalos/run/dsi/xdg/melonDS/melonDS.toml" | tail -1 | grep -qv "^0"'
+  python3 tools/qmp.py $R/qmp.sock key b 150; seen=0
+  for i in $(seq 120); do logo Virtual-1 | grep -q " logo " && seen=1; gx "pgrep -u kiosk -x azahar; echo --; pgrep -u kiosk -x melonDS" | tr -d '\r' | tr '\n' ' ' | grep -Eq '^[0-9]+ -- $' && break; sleep 0.5; done
+  sleep 10; A=$(panel Virtual-1); shotpair origin-$m
+  check "$m: HOME went to 3DS HOME (Azahar up, melonDS gone, top panel lit, mode file 3ds)" 'nonblack "$A" && [ "$(gx "cat /run/eternalos/mode" | tail -1 | tr -d "\r")" = 3ds ]'
+  check "$m: the transition ran (logo seen, logged ok, no fallback)" '[ $seen = 1 ] && gx "tail -1 $LOG" | tail -1 | python3 -c "import json,sys; d=json.loads(sys.stdin.read()); sys.exit(0 if d[\"mode\"]==\"3ds\" and d[\"ok\"] and not d[\"fell_back\"] else 1)"'
+  check "$m: the origin is spent (no stale record for the next session)" '! gx "ls /storage/eternalos/origin /run/eternalos/origin /run/eternalos/home.json 2>&1" | grep -vq "No such file"'
+done
 
 echo "== failure: a system that does not come up in time falls back to 3DS under the logo"
 # a DSi emulator that exits at once: nothing ever draws, so the 4 s first-frame timeout runs out under the logo (arrange waits its 20 s for windows first)

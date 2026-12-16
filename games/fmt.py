@@ -111,6 +111,17 @@ def _ncch_smdh(f, off, fsize):
     return b""
 
 
+def _3dsx_smdh(f, fsize):
+    """The SMDH a .3dsx carries (3dbrew 3DSX: header size u16 at 4 is 0x2C when the extended header follows the 0x20-byte one: SMDH offset and size u32 at 0x20/0x24), or b""."""
+    h = _read(f, 0, 0x2C)
+    if len(h) < 0x2C or h[:4] != b"3DSX" or struct.unpack_from("<H", h, 4)[0] < 0x2C:
+        return b""
+    off, n = struct.unpack_from("<II", h, 0x20)
+    if off < 0x2C or n < 0x24C0 or n > 0x10000 or off + n > fsize:
+        return b""
+    return _read(f, off, n)
+
+
 def _read(f, off, n):
     f.seek(off)
     return f.read(n)
@@ -139,6 +150,8 @@ def inspect(path, system):
                         off = cs[0]["off"]
                     except I.InstallError:
                         off = None
+                if ext == "3dsx":
+                    title, icon = smdh_info(_3dsx_smdh(f, fsize))
                 if off is not None:
                     title, icon = smdh_info(_ncch_smdh(f, off, fsize))
                     hb = hb or _ncch_homebrew(_read(f, off, 0x200), tid)

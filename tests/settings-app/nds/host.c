@@ -183,7 +183,7 @@ int main(int argc, char **argv)
     memset(&ui, 0, sizeof ui);
     CHECK(ui_init(&ui, tr, strcmp(modename, "dsi") == 0) == 0, "reconnect");
     press(&ui, K_B, 1); press(&ui, K_A, 1);
-    CHECK(ui.quit, "Close sends mode.switch for this system");
+    CHECK(ui.quit, "Close sends mode.return (origin home)");
 
     /* screenshots: both themes */
     for (theme = 0; theme < 2; theme++) {

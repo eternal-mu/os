@@ -71,6 +71,19 @@ static const sb_row rows_7[] = {
     {SB_ROW_ACTION, "Import from card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.import", NULL, "message", NULL, NULL, 0, 1, {NULL}, 0}
 };
 
+static const char *const ch_8_0[] = {"automatic", "ask", "never"};
+static const char *const cl_8_0[] = {"Automatically", "Ask each time", "Never"};
+static const sb_row rows_8[] = {
+    {SB_ROW_SETTING, "Send crash reports automatically", "reports.auto", SB_V_STR, 0, 0, 1, ch_8_0, cl_8_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "Waiting for you", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.status", NULL, "waiting_text", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "Next report", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.status", NULL, "next", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "View details", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.show", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "Send it", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.send", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "Delete it", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.delete", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0},
+    {SB_ROW_ACTION, "Send all", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.send_all", NULL, "message", NULL, NULL, 0, 1, {NULL}, 0},
+    {SB_ROW_ACTION, "Delete all", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.delete_all", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0}
+};
+
 const sb_page sb_pages[] = {
     {"updates", "Updates", rows_0, 8, NULL},
     {"overlay", "Overlay", rows_1, 2, NULL},
@@ -80,5 +93,6 @@ const sb_page sb_pages[] = {
     {"developer", "Developer", rows_5, 8, NULL},
     {"about", "About", rows_6, 3, NULL},
     {"saves", "Saves", rows_7, 5, NULL},
+    {"crashes", "Crash reports", rows_8, 8, NULL},
 };
-const int sb_npages = 8;
+const int sb_npages = 9;

@@ -38,6 +38,18 @@ static void plot(int x, int y, uint32_t c, int a)
     }
 }
 
+/* A 32x32 4-bit picture (a DS banner icon: pal = 16 BGR555 words, colour 0 transparent; px = 512 bytes, two pixels each, low nibble first) at scale 1 or 2. */
+void gfx_icon32(int x, int y, int scale, const uint16_t *pal, const uint8_t *px)
+{
+    int i, j;
+    for (j = 0; j < 32; j++)
+        for (i = 0; i < 32; i++) {
+            int n = j * 32 + i, c = (px[n >> 1] >> ((n & 1) * 4)) & 15, v = pal[c];
+            if (!c) continue;
+            gfx_rect(x + i * scale, y + j * scale, scale, scale, (uint32_t)(((v & 31) * 255 / 31) << 16 | (((v >> 5) & 31) * 255 / 31) << 8 | (((v >> 10) & 31) * 255 / 31)), 255);
+        }
+}
+
 void gfx_clear(uint32_t c) { int i; uint16_t v = pack(c); for (i = 0; i < GW * GH; i++) fb[i] = v; }
 
 void gfx_rect(int x, int y, int w, int h, uint32_t c, int a)
@@ -159,12 +171,12 @@ int gfx_icon(const char *name, int px, int x, int y, uint32_t c, int a)
     return 0;
 }
 
-void gfx_mark(int x, int y)
+void gfx_mark(int x, int y, int about)
 {
     int i, j;
     for (j = 0; j < 44; j++)
         for (i = 0; i < 44; i++) {
-            const unsigned char *p = &mark_rgba[(j * 44 + i) * 4];
+            const unsigned char *p = &(about ? upstream_rgba : mark_rgba)[(j * 44 + i) * 4];
             if (p[3]) plot(x + i, y + j, (uint32_t)(p[0] << 16 | p[1] << 8 | p[2]), p[3]);
         }
 }

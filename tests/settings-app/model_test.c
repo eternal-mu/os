@@ -222,7 +222,7 @@ int main(void)
     sbm_init(&m, tr, ui);
     CHECK(sbm_connect(&m) == 0 && !strcmp(m.device, "qemu-vm"));
 
-    CHECK(sb_npages == 8);
+    CHECK(sb_npages == 9);
     /* Saves: the list (info), back up, restore asks for a number, export, import (a missing file is an error shown as such) */
     p = page_index("saves"); CHECK(p == SAVES); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 0), "No backups yet."));

@@ -1,7 +1,9 @@
 """Protocol v2 command dispatch for the running OS (installer/PROTOCOL.md). Pure bytes in, bytes out: no USB here, so
 the same code runs under the FunctionFS daemon, the unit tests and a socket test rig."""
 import json
+import os
 import struct
+import sys
 
 from saves.errors import SavesError
 
@@ -9,7 +11,14 @@ from .files import FileService
 from .wire import (CAP_FILES, CMD, ERR, HEADER, MAGIC, MODE_RUNNING, REPLY_ERR, REPLY_OK, VERSION, ProtocolError,
                    crc32, decode, encode, error_payload)
 
+try:  # failures of the bridge become crash reports (sysbridge/crashwatch.py); the unit tests may run without it
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sysbridge"))
+    import crashwatch
+except ImportError:  # pragma: no cover
+    crashwatch = None
+
 MAX_CHUNK = 256 * 1024
+FAILS = {"IO": "io", "VERIFY": "verify"}   # the codes that are the device's fault; a refused file, a full card or a bad path are answers
 UNKNOWN = 0xFFFFFFFFFFFFFFFF
 
 
@@ -35,8 +44,9 @@ def _int(o, k, default=None, lo=0):
 
 
 class Bridge:
-    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, music=None):
+    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None):
         self.files, self.info_fn, self.max_chunk, self.saves, self.homes_fn, self.music = files, info_fn, max_chunk, saves, homes_fn, music
+        self.crash_fn = crash_fn  # callable(sysbridge cmd) -> dict: crashes.list / logs.bundle over sysbridge's socket (usbd.py), None = not offered
 
     def hello(self):
         free = UNKNOWN
@@ -93,6 +103,13 @@ class Bridge:
             if _json(p).get("cmd") != "music.status":
                 raise ProtocolError(ERR["BAD_REQUEST"], "not a music command")
             return _jr(self.music.status())
+        if cmd in (CMD["CRASHES"], CMD["LOGS"]):  # read-only; LOGS is only ever sent by Connect after the user said yes
+            if self.crash_fn is None:
+                raise ProtocolError(ERR["UNSUPPORTED"], "no crash reports on this device")
+            try:
+                return _jr(self.crash_fn("crashes.list" if cmd == CMD["CRASHES"] else "logs.bundle"))
+            except (OSError, ValueError):
+                raise ProtocolError(ERR["IO"], "crash reports unavailable")
         if cmd in (CMD["BEGIN"], CMD["CHUNK"], CMD["END_ENTRY"], CMD["DONE"], CMD["ABORT"]):
             raise ProtocolError(ERR["UNSUPPORTED"], "install commands are only served by the installer loader")
         raise ProtocolError(ERR["UNSUPPORTED"], "unknown command")
@@ -121,9 +138,17 @@ class Bridge:
             cmd, seq, payload = decode(msg)
             return encode(cmd | REPLY_OK, seq, self.handle(cmd, payload))
         except ProtocolError as e:
+            self._note(seq, e.code)
             return encode(REPLY_ERR, seq, error_payload(e.code, e.message, e.aux))
         except OSError as e:
+            self._note(seq, ERR["IO"])
             return encode(REPLY_ERR, seq, error_payload(ERR["IO"], e.strerror or "i/o error"))
+
+    def _note(self, seq, code):
+        """A write error or a failed verify on the bridge is reported (docs/crash-reports.md); everything else the host did wrong is not."""
+        name = {v: k for k, v in ERR.items()}.get(code)
+        if crashwatch is not None and name in FAILS and not os.environ.get("ETERNALOS_NO_CRASH_EVENTS"):
+            crashwatch.record_error("usbd", "bridge", FAILS[name])
 
     def disconnect(self):
         self.files.abandon_all()

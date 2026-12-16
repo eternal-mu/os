@@ -13,6 +13,7 @@ class Supervisor:
         self.run, self.now = runner or subprocess.run, clock or time.monotonic
         self.last = None
         self.restarts = 0
+        self.on_restart = None  # callable(): a hang was found and the frontend restarted (crash reports)
         self.lock = threading.Lock()
 
     def beat(self):
@@ -27,6 +28,11 @@ class Supervisor:
             self.last = None  # disarm until the new instance beats
             self.restarts += 1
         self.run(["systemctl", "restart", "--no-block", self.unit], capture_output=True)
+        if self.on_restart:
+            try:
+                self.on_restart()
+            except Exception:  # noqa: BLE001
+                pass
         return True
 
     def loop(self, every=3):
