@@ -334,5 +334,54 @@ class UsbbridgeHook(unittest.TestCase):
             shutil.rmtree(t)
 
 
+class ConnectEndToEnd(Base):
+    """The Connect path on this host: a put through FileService (with the real game checks) triggers usbd.GamesSync, which installs the cart,
+    deletes the source and lets a re-copy keep the save. What the VM check does on the device, minus Azahar's HOME."""
+    def wait(self, hook):
+        for _ in range(200):
+            with hook.lock:
+                if not hook.running:
+                    return
+            time.sleep(0.05)
+        self.fail("sync did not finish")
+
+    def put(self, svc, path, data):
+        from usbbridge.wire import crc32
+        h, _ = svc.put_begin("games", path, len(data), crc32(data))
+        for o in range(0, len(data), 4096):
+            svc.put_chunk(h, o, data[o:o + 4096])
+        svc.put_end(h)
+
+    def test_copy_install_delete_save_survives_reinstall(self):
+        from usbbridge.files import FileService
+        from usbbridge.gamecheck import GAME_CHECKS
+        from usbbridge.usbd import GamesSync
+        logs = []
+        hook = GamesSync(Library(self.storage, self.user, settle=2.0, log=lambda m: None), logs.append)   # the real default settle: the hook passes 0
+        svc = FileService({"games": {"path": os.path.join(self.storage, "games")}}, checks=GAME_CHECKS, on_change=hook)
+        cart = mkcart.cart(TID, "Tiny Hello")
+        self.put(svc, "3ds/tiny.3ds", cart); self.wait(hook)
+        self.assertFalse(self.exists("3ds/tiny.3ds"), logs)
+        g = hook.library.games()
+        self.assertEqual([(e["title"], e["install"]["state"]) for e in g.values()], [("Tiny Hello", "installed")])
+        save = os.path.join(os.path.dirname(self.title_content()), "data"); os.makedirs(save)
+        with open(os.path.join(save, "s.sav"), "wb") as f: f.write(b"save")
+        gid = next(iter(g)); self.assertTrue(hook.library.remove(gid))
+        self.put(svc, "3ds/tiny.3ds", cart); self.wait(hook)                  # copied again
+        self.assertFalse(self.exists("3ds/tiny.3ds"))
+        with open(os.path.join(save, "s.sav"), "rb") as f: self.assertEqual(f.read(), b"save")
+        self.assertTrue(os.path.exists(os.path.join(self.title_content(), "00000000.app")))
+
+    def test_encrypted_copy_is_refused_at_the_door(self):
+        from usbbridge.files import FileService
+        from usbbridge.gamecheck import GAME_CHECKS
+        from usbbridge.wire import ProtocolError
+        enc = bytearray(mkcart.cart(TID)); enc[0x200 + 0x188 + 7] = 0
+        svc = FileService({"games": {"path": os.path.join(self.storage, "games")}}, checks=GAME_CHECKS)
+        with self.assertRaises(ProtocolError):
+            self.put(svc, "3ds/e.3ds", bytes(enc))
+        self.assertFalse(self.exists("3ds/e.3ds"))
+
+
 if __name__ == "__main__":
     unittest.main()

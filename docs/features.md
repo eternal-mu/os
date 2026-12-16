@@ -67,4 +67,5 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
   a loader (configfs + FunctionFS, WinUSB descriptors, chunked CRC protocol, resume) and a no-device test in a QEMU VM
   (`installer/test/run-vm.sh`). RG DS has no documented button combo into fastboot; entry is `adb reboot bootloader`.
 | RG DS launch checklist (beta, card-only, 3DS+DS+DSi) | planned | `docs/release-rgds.md` |
+| Games index and 3DS install: one index of the card's games (`state/games.json`: id, system, title, icon, homebrew flag, added/played) every home reads; 3DS carts and CIAs copied to the card (boot or after a Connect copy) are installed as HOME titles, verified from disk, then the extra copy is deleted; saves survive reinstall; removal uninstalls only what the index installed | beta (unit and host end-to-end tests green; `tests/games-vm.sh` written, not run) | `docs/games.md`, `games/` |
 | First-boot setup (language, Wi-Fi, time zone, system files from the card or Connect; missing-files and no-storage screens; boot-health `mark_good`) | beta | `docs/firstboot.md` |
