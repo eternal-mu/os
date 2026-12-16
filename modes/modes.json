@@ -20,6 +20,13 @@
       "home": "power_button", "games": [".dsi", ".nds", ".srl"]
     }
   },
+  "origins": {
+    "_note": "The home a game was launched from (mode.switch origin, eternalos-mode --origin). HOME / Return / the applet's Close go back to mode (+ the Games cart in applets/ for the cart origins; no cart installed: that mode's own menu). label = the melonDS overlay row; no entry or an unknown origin = this system's own menu (docs/ds-dsi-integration.md, Origin).",
+    "3ds": {"mode": "3ds", "label": "Return to HOME Menu"},
+    "dsimenu": {"mode": "dsi", "label": "Return to DSi Menu"},
+    "dscart": {"mode": "ds", "label": "Return to Games", "cart": "eternalos-games-ds.nds"},
+    "dsicart": {"mode": "dsi", "label": "Return to Games", "cart": "eternalos-games-dsi.nds"}
+  },
   "transition": {
     "_note": "eternalos-mode's switch overlay (modes/common/transition.py): fade out, the logo while the next system starts (at least min_hold_ms), fade into it once it drew a real frame; timeout_s then falls back to 3DS under the logo.",
     "fade_out_ms": 250, "fade_in_ms": 300, "min_hold_ms": 600, "timeout_s": 60,

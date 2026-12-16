@@ -188,12 +188,62 @@ static void test_rows(const char* rows_json) {
     CHECK(ra->rows.size() == before);
 }
 
+// Return to the origin home: the overlay's last row follows /run/eternalos/home.json (label, native) written by eternalos-mode.
+static void test_return_row(const char* rows_json) {
+    std::ifstream f(rows_json);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    auto base = [&](bool dsi) { auto rs = ParseRows(ss.str()); AdaptRowsForDs(*rs, dsi); return *rs; };
+    auto last = [](const RowSet& r) { return r.rows.back(); };
+    // no origin, or the DSi Menu in DSi mode: nothing changes, the emulator's own shortcut does it
+    for (bool dsi : {false, true}) {
+        RowSet rs = base(dsi);
+        const Row before = last(rs);
+        ApplyReturnRow(rs, ReturnPlan{});
+        CHECK(last(rs).label == before.label && last(rs).src == "native" && last(rs).confirm == before.confirm);
+    }
+    RowSet dsi_menu = base(true);
+    ApplyReturnRow(dsi_menu, ReturnPlan{"Return to DSi Menu", true});
+    CHECK(last(dsi_menu).label == "Return to DSi Menu" && last(dsi_menu).src == "native" && last(dsi_menu).id == "home.return");
+    // origin 3DS: the row asks sysbridge for mode.return, from DS and DSi, with the origin's label and a confirm that names it
+    for (bool dsi : {false, true}) {
+        RowSet rs = base(dsi);
+        ApplyReturnRow(rs, ReturnPlan{"Return to HOME Menu", false});
+        const Row r = last(rs);
+        CHECK(r.id == "home.return" && r.label == "Return to HOME Menu" && r.src == "cmd" && r.cmd == "mode.return" && r.kind == "action");
+        CHECK(r.confirm.rfind("Return to HOME Menu?", 0) == 0 && r.confirm.find("Unsaved progress") != std::string::npos);
+        const std::string once = r.label + r.confirm;
+        ApplyReturnRow(rs, ReturnPlan{"Return to HOME Menu", false}); // idempotent
+        CHECK(last(rs).label + last(rs).confirm == once && rs.rows.size() == base(dsi).rows.size());
+    }
+    RowSet cart = base(false);
+    ApplyReturnRow(cart, ReturnPlan{"Return to Games", false});
+    CHECK(last(cart).label == "Return to Games" && last(cart).cmd == "mode.return");
+    // a leave without a label (cart not installed, other mode) keeps the default text but still leaves
+    RowSet nolabel = base(true);
+    const std::string def = last(nolabel).label;
+    ApplyReturnRow(nolabel, ReturnPlan{"", false});
+    CHECK(last(nolabel).label == def && last(nolabel).cmd == "mode.return");
+    // junk plan files fall back to today's behaviour
+    CHECK(ParseReturnPlan("").label.empty() && ParseReturnPlan("").native);
+    CHECK(ParseReturnPlan("not json").label.empty() && ParseReturnPlan("not json").native);
+    CHECK(ParseReturnPlan("{\"label\":null,\"native\":true}").native && ParseReturnPlan("{\"label\":null,\"native\":true}").label.empty());
+    const ReturnPlan p = ParseReturnPlan("{\"origin\":\"3ds\",\"mode\":\"3ds\",\"label\":\"Return to HOME Menu\",\"native\":false}");
+    CHECK(p.label == "Return to HOME Menu" && !p.native);
+    CHECK(ParseReturnPlan("{\"label\":\"x\"}").native); // missing native = the safe default
+    // the row still gets its RetroAchievements neighbour in front and stays last
+    RowSet ra = base(false);
+    ApplyReturnRow(ra, ReturnPlan{"Return to HOME Menu", false});
+    ApplyRaRow(ra, "Achievements 1/2");
+    CHECK(ra.rows.back().id == "home.return" && ra.rows.back().cmd == "mode.return" && ra.rows[ra.rows.size() - 3].id == "ra.progress");
+}
+
 int main(int argc, char** argv) {
     test_mailbox();
     test_guest_transport();
     test_maps();
     test_ctl();
-    if (argc > 1) test_rows(argv[1]);
+    if (argc > 1) test_rows(argv[1]), test_return_row(argv[1]);
     std::printf("%d checks, %d failed\n", runs, fails);
     return fails ? 1 : 0;
 }

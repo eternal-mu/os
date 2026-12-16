@@ -39,7 +39,7 @@ API = 1  # socket protocol version; bump only on breaking changes. Additive comm
 
 def run_mode_switch(mode, game=None, origin=None):
     """Start `eternalos-mode <mode> [--game FILE] [--origin HOME]` detached (a switch takes seconds and stops the app that asked for it).
-    origin = the home the game was launched from; carried and recorded only, the return-to-origin logic is the homes work (docs, D5)."""
+    origin = the home the game was launched from (3ds, dsimenu, dscart, dsicart); `eternalos-mode return` goes back to it (docs, D5). mode "return" = that."""
     import subprocess
     argv = ["eternalos-mode", mode] + (["--game", game] if game else []) + (["--origin", origin] if origin else [])
     if os.geteuid() == 0:   # the session user owns the mode state (/run/eternalos, /storage/eternalos), the same as at session start
@@ -302,14 +302,24 @@ class Bridge:
                 d = self.report["dir"]
                 names = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else []) if n.startswith("eternalos-report-") and n.endswith(".tar.gz"))
                 return {"path": os.path.join(d, names[-1]) if names else ""}
-            if cmd == "mode.switch":  # {mode, origin?}: the session stops the running emulator, writes the next config and starts the new one
+            if cmd == "mode.switch":  # {mode, game?, origin?}: the session stops the running emulator, writes the next config and starts the new one
                 if req.get("mode") not in MODES:
                     raise ValueError("bad_value")
-                extra = {"origin": req["origin"]} if isinstance(req.get("origin"), str) and req["origin"] else {}
-                if "origin" in extra and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", extra["origin"]):
-                    raise ValueError("bad_value")
+                extra = {}
+                if req.get("origin") not in (None, ""):
+                    if not isinstance(req["origin"], str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", req["origin"]):
+                        raise ValueError("bad_value")
+                    extra["origin"] = req["origin"]
+                if "game" in req:  # a DS/DSi game to start straight away (a forwarder, the Games cart); eternalos-mode checks the extension again
+                    g = req["game"]
+                    if req["mode"] == "3ds" or not isinstance(g, str) or not os.path.isabs(g) or "\n" in g or not os.path.isfile(g):
+                        raise ValueError("bad_value")
+                    extra["game"] = g
                 self.store.set("session.mode", req["mode"])
                 self.mode_runner(req["mode"], **extra)
+                return {}
+            if cmd == "mode.return":  # HOME / the applet's Close: back to the home the running game was launched from (eternalos-mode return)
+                self.mode_runner("return")
                 return {}
             if cmd == "settings.set":
                 self._check_user(req["key"], req["value"])

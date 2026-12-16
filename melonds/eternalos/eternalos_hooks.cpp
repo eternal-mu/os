@@ -573,6 +573,12 @@ struct Hooks::Impl {
         h.fast_forward = [this](bool on) { ei->fastForwardToggled = on; };
         h.ra_summary = [this] { return ra->Summary(); };
         h.screenshot = [this] { Screenshot(); };
+        h.return_plan = [] {
+            std::ifstream f(RunDir() + "/home.json");
+            std::stringstream ss;
+            ss << f.rdbuf();
+            return ss.str();
+        };
         h.return_home = [this] {
             melonDS::NDS* n = ei->getNDS();
             if (n && n->ConsoleType == 1) RunOnEmu([this] { PowerButton(true); RunAfter(0.15, [this] { PowerButton(false); }); }); // tap: the DSi Menu

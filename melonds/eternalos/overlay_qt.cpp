@@ -225,9 +225,10 @@ public:
         keys.swallowed.clear();
         qApp->installEventFilter(&keys);
         host.pause(true);
-        if (host.ra_summary) { // the progress row is rebuilt at every open from a fresh copy of the adapted rows
+        { // the progress and return rows are rebuilt at every open from a fresh copy of the adapted rows
             RowSet rs = base_rows;
-            ApplyRaRow(rs, host.ra_summary());
+            if (host.return_plan) ApplyReturnRow(rs, ParseReturnPlan(host.return_plan()));
+            if (host.ra_summary) ApplyRaRow(rs, host.ra_summary());
             model.SetRows(std::move(rs));
         }
         model.Reset();

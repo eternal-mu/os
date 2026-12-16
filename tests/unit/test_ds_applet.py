@@ -84,6 +84,24 @@ class DsKeys(unittest.TestCase):
         self.assertFalse(self.call("mode.switch", mode="dsi", origin="a b; rm")["ok"])   # a bad origin is refused, nothing started
         self.assertEqual(len(self.ran), 1)
 
+    def test_switch_passes_a_game_and_its_origin_to_the_switcher(self):
+        g = self.d + "/g.nds"; open(g, "w").close()
+        self.assertTrue(self.call("mode.switch", mode="ds", game=g, origin="3ds")["ok"])
+        self.assertTrue(self.call("mode.switch", mode="dsi", game=g)["ok"])
+        self.assertEqual(self.ran, [("ds", g, "3ds"), ("dsi", g)])
+
+    def test_switch_refuses_a_bad_game_or_origin_and_starts_nothing(self):
+        g = self.d + "/g.nds"; open(g, "w").close()
+        for bad in ({"mode": "3ds", "game": g}, {"mode": "ds", "game": self.d + "/missing.nds"}, {"mode": "ds", "game": "g.nds"},
+                    {"mode": "ds", "game": 5}, {"mode": "ds", "game": g + "\n"}, {"mode": "ds", "game": self.d}, {"mode": "ds", "origin": 5},
+                    {"mode": "ds", "origin": "x" * 65}, {"mode": "ds", "game": g, "origin": "../x"}):
+            self.assertEqual(self.call("mode.switch", **bad).get("error"), "bad_value", bad)
+        self.assertEqual(self.ran, [])
+
+    def test_mode_return_asks_the_switcher_to_go_to_the_origin_home(self):
+        self.assertTrue(self.call("mode.return")["ok"])
+        self.assertEqual(self.ran, [("return", None)])
+
     def test_report_last(self):
         self.assertEqual(self.call("report.last")["result"], {"path": ""})
         for n in ("eternalos-report-20261215-100000.tar.gz", "eternalos-report-20261215-104200.tar.gz", "other.txt"):

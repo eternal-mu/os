@@ -19,13 +19,45 @@ def write_run_mode(mode):
     os.chmod(tmp, 0o644); os.replace(tmp, f"{RUN}/mode")
 
 
-def write_run_origin(origin):
-    """The home a game was launched from (mode.switch {mode, origin}); only recorded here, the return logic is the homes work."""
+def _atomic(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f: f.write(text)
+    os.chmod(tmp, 0o644); os.replace(tmp, path)
+
+
+def read_origin(storage):
+    """The home the running game was launched from, or None. The copy in <storage>/eternalos/origin is the record: it survives a crash restart and a
+    sleep to power-off, /run does not. Junk reads as no origin."""
     try:
-        os.makedirs(RUN, exist_ok=True); tmp = f"{RUN}/origin.tmp"
-        with open(tmp, "w") as f: f.write(origin + "\n")
-        os.chmod(tmp, 0o644); os.replace(tmp, f"{RUN}/origin")
+        with open(f"{storage}/eternalos/origin") as f: o = f.read(80).strip()
+    except OSError: return None
+    return o if modelib.valid_origin(o) else None
+
+
+def write_origin(storage, origin, plan):
+    """Record the origin: the persistent copy, plus /run/eternalos/origin (kept for tests/scripts) and /run/eternalos/home.json (the plan: the melonDS
+    overlay's "Return to ..." row reads label and native from it). A bad origin writes nothing."""
+    if not modelib.valid_origin(origin): return
+    try:
+        os.makedirs(f"{storage}/eternalos", exist_ok=True); _atomic(f"{storage}/eternalos/origin", origin + "\n")
+        os.makedirs(RUN, exist_ok=True); _atomic(f"{RUN}/origin", origin + "\n")
+        _atomic(f"{RUN}/home.json", json.dumps({k: plan[k] for k in ("origin", "mode", "label", "native")}) + "\n")
     except OSError: pass
+
+
+def clear_origin(storage):
+    for p in (f"{storage}/eternalos/origin", f"{RUN}/origin", f"{RUN}/home.json"):
+        try: os.remove(p)
+        except OSError: pass
+
+
+def read_plan():
+    """/run/eternalos/home.json: {origin, mode, label, native}; the plan for no origin when absent."""
+    try:
+        with open(f"{RUN}/home.json") as f: j = json.load(f)
+        if isinstance(j, dict) and isinstance(j.get("native"), bool): return j
+    except (OSError, ValueError): pass
+    return {"origin": None, "mode": None, "label": None, "native": True}
 
 
 def sway_env():
@@ -109,11 +141,13 @@ class Real(modelib.Controller):
         p = path
         while p.startswith(top) and len(p) >= len(top): self._own(p); p = os.path.dirname(p)
 
+    native_home = True     # eternalos-mode sets False when HOME leaves for another home (modelib.return_plan)
+
     def write_config(self, mode, game):
         settings = sbclient.settings()
         dual = outputs() >= 2
         text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual,
-                                        profile=modelib.load_profile())
+                                        profile=modelib.load_profile(), home_native=self.native_home)
         d = f"{env['XDG_CONFIG_HOME']}/melonDS"
         for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log"): self._mkdir(p)
         with open(f"{d}/melonDS.toml", "w") as f: f.write(text)

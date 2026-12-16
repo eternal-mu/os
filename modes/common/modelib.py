@@ -139,8 +139,9 @@ def merge_ini(base, frag):
     return "".join((f"[{k}]\n" if k else "") + "".join(l + "\n" for l in v) + ("\n" if k else "") for k, v in b.items())
 
 
-def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True):
-    """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values."""
+def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True):
+    """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values.
+    home_native=False: HOME leaves for another home (return_plan), so the DSi power-button hotkey stays unbound and the keeper handles the key."""
     storage = storage or modes.get("storage", "/storage")
     m, mel = modes["modes"][mode], modes["melonds"]
     if m["emulator"] != "melonds": raise SwitchError(f"{mode} is not a melonDS mode")
@@ -198,7 +199,7 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     c[I + "Window0.Enabled"], c[I + "Window1.Enabled"] = True, dual  # single output: one window with both screens
     # input from the device profile
     for k, v in modes["input"]["keyboard"].items(): c[f"{I}Keyboard.{k}"] = v
-    if mode in modes["input"]["hotkeys"]:
+    if mode in modes["input"]["hotkeys"] and home_native:
         for k, v in modes["input"]["hotkeys"][mode].items(): c[f"{I}Keyboard.{k}"] = v
     if ((profile or {}).get("inputs") or {}).get("gamepad"):
         for k, v in modes["input"]["gamepad"].items():
@@ -219,6 +220,52 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
            "ETERNALOS_RA_HARDCORE": "1" if settings.get("ra.hardcore", False) is True else "0",
            "ETERNALOS_RA_DIR": f"{storage}/eternalos/ra"}
     return to_toml(c), env
+
+
+# ---- origin: the home a game was launched from (homes design D5, docs/ds-dsi-integration.md "Origin") ----
+ORIGIN_RE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+
+
+def valid_origin(o): return isinstance(o, str) and ORIGIN_RE.fullmatch(o) is not None
+
+
+def is_applet(game):
+    """True for the read-only settings applet carts (eternalos-settings-<mode>.nds in the applets dir): launching one keeps the session's origin."""
+    return isinstance(game, str) and re.fullmatch(r"eternalos-settings-[a-z0-9]+\.nds", os.path.basename(game)) is not None
+
+
+def return_plan(origin, mode, modes, applets_dir=None, exists=os.path.exists):
+    """Where HOME / "Return to ..." / the applet's Close goes for a game running in `mode` that was launched from `origin`.
+    -> {origin, mode, game, label, native}. mode/game = the switch to make (game = the Games cart, only when it is installed); label = the
+    overlay row's text (None = keep the system's own default); native = the emulator's own shortcut already does it (the DS firmware relaunch,
+    the DSi power button), so no switch is needed. An unknown, absent or invalid origin plans today's behaviour: this system's own menu."""
+    o = (modes.get("origins") or {}).get(origin) if valid_origin(origin) else None
+    if not isinstance(o, dict): return {"origin": None, "mode": mode, "game": None, "label": None, "native": True}
+    game = None
+    if o.get("cart"):
+        p = f"{applets_dir or modes.get('applets', '/usr/share/eternalos/applets')}/{o['cart']}"
+        game = p if exists(p) else None
+        if game is None: return {"origin": origin, "mode": o["mode"], "game": None, "label": None, "native": o["mode"] == mode}
+    return {"origin": origin, "mode": o["mode"], "game": game, "label": o["label"], "native": o["mode"] == mode and game is None}
+
+
+def agent_handles_home(mode, modes, plan):
+    """DS: the keeper relaunches the menu (or leaves) on the HOME key. DSi: melonDS's power button does it, unless HOME leaves the DSi Menu."""
+    return modes["modes"][mode].get("home") == "relaunch" or not plan["native"]
+
+
+def next_switch(mode, game, origin, persisted, cur_mode, modes, boot=False, applets_dir=None, exists=os.path.exists):
+    """What a eternalos-mode call really switches to -> (mode, game, origin to record).
+    `return` (HOME, Close): the persisted origin's home. `--boot` into a melonDS mode with an origin on record: the session died with a game
+    running (crash, supervisor restart, reboot), so it boots the origin's home instead of a blank DS mode. A plain switch clears a stale origin;
+    the settings applet keeps it so its Close goes home."""
+    if origin is not None and not valid_origin(origin): raise SwitchError(f"bad origin {origin!r}")
+    leaving = mode == "return" or (boot and persisted and modes["modes"].get(mode, {}).get("emulator") == "melonds")
+    if leaving:
+        p = return_plan(persisted, cur_mode if mode == "return" else mode, modes, applets_dir, exists)
+        return p["mode"], p["game"], None
+    if origin: return mode, game, origin
+    return mode, game, (persisted if is_applet(game) else None)
 
 
 # ---- switching ----

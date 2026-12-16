@@ -170,7 +170,10 @@ static void activate_row(UI *u, int row)
 static void do_close(UI *u)
 {
     char r[256];
-    call(u, "mode.switch", "mode", u->cur[0] ? u->cur : (u->dsi ? "dsi" : "ds"), r, sizeof r); /* same mode, no game: back to the system's own menu */
+    /* back to the home the running game was launched from (3DS HOME, the DSi Menu, the Games cart); an older sysbridge lacks mode.return:
+       the same mode, no game = this system's own menu */
+    if (!call(u, "mode.return", NULL, NULL, r, sizeof r))
+        call(u, "mode.switch", "mode", u->cur[0] ? u->cur : (u->dsi ? "dsi" : "ds"), r, sizeof r);
     u->quit = 1;
     ui_modal(u, "Closing Settings...", 0, 0, M_INFO, 0);
 }
