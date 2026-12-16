@@ -1,3 +1,19 @@
+diff --git a/src/common/logging/backend.cpp b/src/common/logging/backend.cpp
+index 256c528..a256caf 100644
+--- a/src/common/logging/backend.cpp
++++ b/src/common/logging/backend.cpp
+@@ -177,7 +177,10 @@ public:
+         // Prevent logs from exceeding a set maximum size in the event that log entries are spammed.
+         const auto write_limit = 100_MiB;
+         const bool write_limit_exceeded = bytes_written > write_limit;
+-        if (entry.log_level >= Level::Error || write_limit_exceeded) {
++        // eternalos: the file is only flushed for Error and up, so our own "eternalos:" lines (system update phases) sat in the stdio buffer and
++        // never showed while Azahar ran. Flush after each of them (a handful per update; the per-poll Debug ones stay buffered).
++        const bool eternalos_line = entry.log_level >= Level::Info && entry.message.compare(0, 7, "eternalos:") == 0;
++        if (entry.log_level >= Level::Error || write_limit_exceeded || eternalos_line) {
+             if (write_limit_exceeded) {
+                 // Stop writing after the write limit is exceeded.
+                 // Don't close the file so we can print a stacktrace if necessary
 diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
 index ea8cc13..d2b9200 100644
 --- a/src/core/CMakeLists.txt
@@ -123,7 +139,7 @@ index e64b148..d565163 100644
  void NIM_U::Unknown2B(Kernel::HLERequestContext& ctx) {
 diff --git a/src/core/hle/service/nim/nim_update_bridge.cpp b/src/core/hle/service/nim/nim_update_bridge.cpp
 new file mode 100644
-index 0000000..05cab03
+index 0000000..dc46cbf
 --- /dev/null
 +++ b/src/core/hle/service/nim/nim_update_bridge.cpp
 @@ -0,0 +1,236 @@

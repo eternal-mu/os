@@ -31,4 +31,6 @@ if [ ! -e /run/eternalos/splash-done ]; then
   touch /run/eternalos/azahar-start
   /usr/local/bin/eternalos-splash-fade &
 fi
+# test-only (tests/system-update.sh): boot this file instead of HOME. /run is tmpfs, so it is never there on a real device and is gone after a reboot.
+[ -r /run/eternalos-test/boot-file ] && APP=$(cat /run/eternalos-test/boot-file)
 exec /opt/azahar/usr/bin/azahar -f "$APP"
