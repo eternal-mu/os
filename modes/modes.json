@@ -3,6 +3,7 @@
   "default": "3ds",
   "storage": "/storage",
   "applets": "/usr/share/eternalos/applets",
+  "dsi_import": "/opt/eternalos/tools/dsi_import.py",
   "modes": {
     "3ds": {
       "label": "3DS", "emulator": "azahar", "process": "azahar", "app_id": "org.azahar_emu.Azahar",
@@ -17,7 +18,10 @@
       "label": "DSi", "emulator": "melonds", "console_type": 1, "menu": "DSi Menu",
       "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "bios9i": "dsi/bios9i.bin", "bios7i": "dsi/bios7i.bin",
                 "firmware": "dsi/firmware.bin", "nand": "dsi/nand.bin"},
-      "home": "power_button", "games": [".dsi", ".nds", ".srl"]
+      "home": "power_button", "games": [".dsi", ".nds", ".srl"],
+      "workcopy": "state/dsi/nand.bin",
+      "tiles": [{"code": "ZDSA", "name": "EternalOS Settings", "nds": "eternalos-settings-dsi.nds"},
+                {"code": "ZDGC", "name": "EternalOS Games", "nds": "eternalos-games-dsi.nds"}]
     }
   },
   "origins": {
