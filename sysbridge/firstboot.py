@@ -1,0 +1,379 @@
+#!/usr/bin/env python3
+"""First boot (docs/firstboot.md): which screen a boot shows, the user's system-files check, the wizard's settings writes, the
+install of the user's files and the "this boot is good" rule. No UI here: the fullscreen client (firstboot/) and the settings
+app are plain sysbridge clients (`firstboot.*` commands). Nothing in this file names, hashes or ships a Nintendo file: the
+checks are on layout, size and container headers only.
+
+User files live in a folder tree ("roots", default /data/eternalos/system, the card's `eternalos/system/`):
+  sysdata/aes_keys.txt  firmware/*.cia  [nand/ sdmc/]        3DS mode (required)
+  ds/bios7.bin bios9.bin firmware.bin                         DS mode (optional)
+  dsi/bios7.bin bios9.bin firmware.bin nand.bin               DSi mode (optional)
+CLI (for the session script): `firstboot.py phase|home-app|install`."""
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+STATE_SCHEMA = 1
+DEFAULT_ROOTS = ["/data/eternalos/system", "/data/private"]
+DEFAULT_NAND = "/home/kiosk/.local/share/azahar-emu/nand"
+DEFAULT_DEST = "/home/kiosk/.local/share/azahar-emu"
+DEFAULT_STATE = "/var/lib/eternalos/firstboot.json"
+TOOLS = "/opt/eternalos/tools"
+
+# Azahar's SystemLanguage ids (the 3DS config block). `native` is what the wizard shows; `name` is what is stored/sent.
+LANGUAGES = [{"id": i, "name": n, "english": e} for i, n, e in [
+    (1, "English", "English"), (2, "Français", "French"), (3, "Deutsch", "German"), (5, "Español", "Spanish"), (4, "Italiano", "Italian"),
+    (8, "Nederlands", "Dutch"), (9, "Português", "Portuguese"), (10, "Русский", "Russian"), (0, "日本語", "Japanese"), (7, "한국어", "Korean"),
+    (6, "简体中文", "Chinese (Simplified)"), (11, "繁體中文", "Chinese (Traditional)")]]
+
+ZONES = [{"zone": z, "city": c, "label": l} for z, c, l in [
+    ("America/Chicago", "Chicago", "UTC-6 · Central Time"), ("America/New_York", "New York", "UTC-5 · Eastern Time"),
+    ("America/Denver", "Denver", "UTC-7 · Mountain Time"), ("America/Los_Angeles", "Los Angeles", "UTC-8 · Pacific Time"),
+    ("America/Sao_Paulo", "São Paulo", "UTC-3 · Brasília"), ("UTC", "UTC", "UTC+0 · Universal"), ("Europe/London", "London", "UTC+0 · Greenwich"),
+    ("Europe/Paris", "Paris", "UTC+1 · Central Europe"), ("Europe/Berlin", "Berlin", "UTC+1 · Central Europe"), ("Europe/Athens", "Athens", "UTC+2 · Eastern Europe"),
+    ("Europe/Moscow", "Moscow", "UTC+3 · Moscow"), ("Asia/Kolkata", "Mumbai", "UTC+5:30 · India"), ("Asia/Shanghai", "Shanghai", "UTC+8 · China"),
+    ("Asia/Tokyo", "Tokyo", "UTC+9 · Japan"), ("Asia/Seoul", "Seoul", "UTC+9 · Korea"), ("Australia/Sydney", "Sydney", "UTC+10 · Eastern Australia"),
+    ("Pacific/Auckland", "Auckland", "UTC+12 · New Zealand")]]
+
+ZONE_URLS = ["https://ipapi.co/timezone", "https://worldtimeapi.org/api/ip"]
+_ZONE_RE = re.compile(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,2}$")
+_KEY_LINE = re.compile(r"^[A-Za-z0-9_\-]+\s*=\s*[0-9A-Fa-f]{16,}\s*$")
+MIB = 1024 * 1024
+
+# (id, mode, label, required)
+ITEMS = [("3ds.home", "3ds", "HOME Menu data", True), ("3ds.keys", "3ds", "Console keys", True), ("ds.files", "ds", "DS BIOS and firmware", False),
+         ("dsi.files", "dsi", "DSi BIOS and firmware", False), ("dsi.nand", "dsi", "DSi NAND image", False)]
+MODES = {"3ds": ["3ds.home", "3ds.keys"], "ds": ["ds.files"], "dsi": ["dsi.files", "dsi.nand"]}
+
+
+# ---- the files check ----
+def _plain(root, rel):
+    """Path of a regular file under root, or None. Symlinks (at any level) are never followed: a card can hold anything."""
+    if not isinstance(root, str) or not root:
+        return None
+    p = root
+    for part in rel.split("/"):
+        p = os.path.join(p, part)
+        if os.path.islink(p):
+            return None
+    return p if os.path.isfile(p) else None
+
+
+def _size_ok(root, rel, sizes=None, lo=None, hi=None):
+    p = _plain(root, rel)
+    if p is None:
+        return False
+    n = os.path.getsize(p)
+    return n in sizes if sizes else lo <= n <= hi
+
+
+def valid_cias(roots):
+    """Package files in firmware/: a regular file whose header word is 0x2020 and that is not cut off."""
+    out = []
+    for r in roots:
+        d = os.path.join(r, "firmware") if isinstance(r, str) and r else None
+        if not d or os.path.islink(d) or not os.path.isdir(d):
+            continue
+        for n in sorted(os.listdir(d)):
+            p = _plain(r, "firmware/" + n)
+            if p and n.lower().endswith(".cia") and os.path.getsize(p) >= 64 * 1024:
+                try:
+                    with open(p, "rb") as f:
+                        if struct.unpack("<I", f.read(4))[0] == 0x2020:
+                            out.append(p)
+                except (OSError, struct.error):
+                    pass
+    return out
+
+
+def _keys_ok(root):
+    p = _plain(root, "sysdata/aes_keys.txt")
+    if p is None or not 64 <= os.path.getsize(p) <= 256 * 1024:
+        return False
+    try:
+        with open(p, errors="replace") as f:
+            lines = [l.strip() for l in f.read().splitlines() if l.strip() and not l.strip().startswith("#")]
+    except OSError:
+        return False
+    return len(lines) >= 4 and all(_KEY_LINE.match(l) for l in lines)
+
+
+def _item_found(item, roots):
+    for r in roots:
+        if item == "3ds.keys" and _keys_ok(r):
+            return True
+        if item == "ds.files" and _size_ok(r, "ds/bios7.bin", [16384]) and _size_ok(r, "ds/bios9.bin", [4096]) and _size_ok(r, "ds/firmware.bin", [131072, 262144, 524288]):
+            return True
+        if item == "dsi.files" and _size_ok(r, "dsi/bios7.bin", [65536]) and _size_ok(r, "dsi/bios9.bin", [65536]) and _size_ok(r, "dsi/firmware.bin", [131072, 262144]):
+            return True
+        if item == "dsi.nand" and _size_ok(r, "dsi/nand.bin", lo=128 * MIB, hi=512 * MIB):
+            return True
+    return item == "3ds.home" and bool(valid_cias(roots))
+
+
+def scan(roots):
+    """{ready, items:[{id,mode,label,required,found}], modes:{3ds|ds|dsi:{required,ok}}}. Never raises; odd roots count as empty."""
+    roots = [r for r in (roots or []) if isinstance(r, str) and r]
+    items = [{"id": i, "mode": m, "label": l, "required": req, "found": _item_found(i, roots)} for i, m, l, req in ITEMS]
+    ok = {i["id"]: i["found"] for i in items}
+    modes = {m: {"required": m == "3ds", "ok": all(ok[i] for i in ids)} for m, ids in MODES.items()}
+    return {"ready": modes["3ds"]["ok"], "items": items, "modes": modes}
+
+
+# ---- which screen ----
+def phase(done, installed, ready):
+    if not done:
+        return "wizard"
+    if installed:
+        return "home"
+    return "install" if ready else "missing"
+
+
+def home_app(nand):
+    """Path of the installed HOME Menu's content, any region (title 00040030/<region id>), or None."""
+    if not isinstance(nand, str) or not os.path.isdir(nand):
+        return None
+    try:
+        for idd in sorted(os.listdir(nand)):
+            t = os.path.join(nand, idd, "title", "00040030")
+            if not os.path.isdir(t):
+                continue
+            for tid in sorted(os.listdir(t)):
+                c = os.path.join(t, tid, "content")
+                for n in sorted(os.listdir(c)) if os.path.isdir(c) else []:
+                    if n.endswith(".app") and os.path.isfile(os.path.join(c, n)):
+                        return os.path.join(c, n)
+    except OSError:
+        pass
+    return None
+
+
+# ---- zone and language ----
+def zone_ok(z, zoneinfo="/usr/share/zoneinfo"):
+    return isinstance(z, str) and bool(_ZONE_RE.match(z)) and (z in {q["zone"] for q in ZONES} or os.path.isfile(os.path.join(zoneinfo, z)))
+
+
+def _fetch(url):
+    import urllib.request
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "EternalOS"}), timeout=4).read(4096).decode("utf-8", "replace")
+
+
+def detect_zone(fetch=_fetch, urls=None):
+    """The time zone for this network's public address (one request, no account, nothing sent but the request itself), or None."""
+    for u in urls or ZONE_URLS:
+        try:
+            body = fetch(u).strip()
+            try:
+                d = json.loads(body)
+                body = str(d.get("timezone", "")) if isinstance(d, dict) else ""
+            except ValueError:
+                pass
+            if zone_ok(body):
+                return body
+        except Exception:  # noqa: BLE001  (offline, blocked, odd answer: all mean "ask the user")
+            continue
+    return None
+
+
+# ---- install ----
+def _walk_copy(src, dst):
+    """Copy regular files only (no symlinks, no special files); merges into dst."""
+    n = 0
+    for base, dirs, files in os.walk(src, followlinks=False):
+        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(base, d))]
+        rel = os.path.relpath(base, src)
+        os.makedirs(os.path.join(dst, rel) if rel != "." else dst, exist_ok=True)
+        for f in files:
+            p = os.path.join(base, f)
+            if os.path.isfile(p) and not os.path.islink(p):
+                shutil.copyfile(p, os.path.join(dst, rel, f) if rel != "." else os.path.join(dst, f)); n += 1
+    return n
+
+
+def _run(cmd, **kw):
+    return subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, **kw).returncode
+
+
+def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3"):
+    """Put the user's 3DS files where Azahar looks: copy sysdata/ nand/ sdmc/, decrypt and install each firmware package.
+    Refuses (touching nothing) unless the required files are all there. Never modifies or deletes the user's source files."""
+    P = progress or (lambda pct, label: None)
+    if not scan(roots)["ready"]:
+        return {"state": "failed", "error": "files_missing"}
+    roots = [r for r in roots if isinstance(r, str) and r]
+    os.makedirs(dest, exist_ok=True)
+    P(2, "Copying")
+    for r in roots:
+        for d in ("sysdata", "nand", "sdmc"):
+            s = os.path.join(r, d)
+            if os.path.isdir(s) and not os.path.islink(s):
+                _walk_copy(s, os.path.join(dest, d))
+    keys, nand = os.path.join(dest, "sysdata", "aes_keys.txt"), os.path.join(dest, "nand")
+    if not os.path.isfile(keys):  # keys came from a root that had no sysdata copy path (cannot happen after scan); fail safe
+        return {"state": "failed", "error": "files_missing"}
+    os.makedirs(nand, exist_ok=True)
+    tmp = os.path.join(dest, ".firstboot-tmp")
+    os.makedirs(tmp, exist_ok=True)
+    cias, done = valid_cias(roots), []
+    try:
+        for k, c in enumerate(cias):
+            out = os.path.join(tmp, "%03d.cia" % k)
+            P(10 + 70 * k // len(cias), "Preparing %d of %d" % (k + 1, len(cias)))
+            if run([python, os.path.join(tools, "decrypt_cia.py"), keys, c, out]) != 0:
+                return {"state": "failed", "error": "step_failed"}
+            done.append(out)
+        P(85, "Installing")
+        if run([python, os.path.join(tools, "install_cias.py"), nand] + done) != 0:
+            return {"state": "failed", "error": "step_failed"}
+    finally:
+        if tmp.startswith(dest.rstrip("/") + "/") and os.path.basename(tmp) == ".firstboot-tmp":
+            shutil.rmtree(tmp, ignore_errors=True)
+    P(100, "Done")
+    return {"state": "done"}
+
+
+# ---- state ----
+class FirstBoot:
+    def __init__(self, state_path, store=None, roots=None, nand=DEFAULT_NAND, on_zone=None):
+        self.path, self.store, self.roots, self.nand, self.on_zone = state_path, store, list(roots or DEFAULT_ROOTS), nand, on_zone
+        self.progress, self.result = None, None  # install(): {"pct","label"} while running, then its result, for firstboot.status
+        self._lock = threading.Lock()
+
+    def _load(self):
+        try:
+            with open(self.path) as f:
+                d = json.load(f)
+            if isinstance(d, dict) and d.get("schema") == STATE_SCHEMA:
+                return d
+        except (OSError, ValueError):
+            pass
+        return {"schema": STATE_SCHEMA, "done": False, "language_pending": None}  # unreadable or newer: show the wizard, never crash
+
+    def _save(self, d):
+        os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(d, f)
+        os.replace(tmp, self.path)
+
+    def files(self):
+        return scan(self.roots)
+
+    def detect(self):
+        return detect_zone()
+
+    def status(self):
+        d, sc = self._load(), self.files()
+        app = home_app(self.nand)
+        return {"phase": phase(bool(d.get("done")), app is not None, sc["ready"]), "done": bool(d.get("done")), "installed": app is not None,
+                "home_app": app, "ready": sc["ready"], "language_pending": d.get("language_pending") is not None, "progress": self.progress, "install": self.result}
+
+    def complete(self, language=None, zone=None):
+        lang = None
+        if language is not None:
+            lang = next((l["id"] for l in LANGUAGES if l["name"] == language), None)
+            if lang is None:
+                raise ValueError("bad_value")
+        if zone is not None and not zone_ok(zone):
+            raise ValueError("bad_value")
+        if zone is not None and self.store is not None:
+            self.store.set("time.zone", zone)
+            if self.on_zone:
+                self.on_zone(zone)
+        d = self._load()
+        d["done"] = True
+        if lang is not None:
+            d["language_pending"] = lang
+        self._save(d)
+
+    def take_language(self):
+        """The wizard's language as a system-language id, once: Azahar applies it to its own config and the value is dropped, so
+        the 3DS System Settings value is never overridden later."""
+        d = self._load()
+        v = d.get("language_pending")
+        if v is not None:
+            d["language_pending"] = None
+            self._save(d)
+        return v
+
+    def reset(self):
+        self._save({"schema": STATE_SCHEMA, "done": False, "language_pending": None})
+
+    def start_install(self, run=_run):
+        """Run install() in the background; poll status()["progress"] / ["install"]. A second call while one runs is a no-op."""
+        with self._lock:
+            if self.progress is not None:
+                return False
+            self.progress, self.result = {"pct": 0, "label": ""}, None
+
+        def work():
+            r = install(self.roots, os.path.dirname(self.nand.rstrip("/")) or DEFAULT_DEST, run=run,
+                        progress=lambda pct, label: setattr(self, "progress", {"pct": pct, "label": label}))
+            self.result, self.progress = r, None
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+
+class BootHealth:
+    """Marks the running slot good once the boot has really worked: HOME drew its first frame, or the setup screen (first boot,
+    missing files) did. A boot that misses its window is never marked, so the bootloader's try counter rolls the slot back."""
+
+    def __init__(self, markers, mark_good, timeout=90, now=time.monotonic):
+        self.markers, self.mark_good, self.timeout, self.now = list(markers), mark_good, timeout, now
+        self.t0, self.state = now(), "wait"
+
+    def step(self):
+        if self.state in ("marked", "done"):
+            self.state = "done"
+            return "done"
+        if self.state == "timeout" or self.now() - self.t0 > self.timeout:
+            self.state = "timeout"
+            return "timeout"
+        if not any(os.path.exists(m) for m in self.markers):
+            return "wait"
+        try:
+            self.mark_good()
+        except Exception:  # noqa: BLE001  (OTA not configured, engine busy: try again on the next step)
+            return "retry"
+        self.state = "marked"
+        return "marked"
+
+
+def load_config(path="/etc/eternalos/firstboot.json"):
+    try:
+        d = json.load(open(path))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def default(store=None, on_zone=None, config="/etc/eternalos/firstboot.json"):
+    c = load_config(config)
+    return FirstBoot(c.get("state", DEFAULT_STATE), store, c.get("roots") or DEFAULT_ROOTS, c.get("nand", DEFAULT_NAND), on_zone), c
+
+
+def main(argv):
+    fb, cfg = default()
+    cmd = argv[1] if len(argv) > 1 else "phase"
+    if cmd == "phase":
+        print(fb.status()["phase"])
+    elif cmd == "home-app":
+        print(fb.status()["home_app"] or "")
+    elif cmd == "install":
+        r = install(fb.roots, cfg.get("dest", DEFAULT_DEST), progress=lambda p, l: print("%d %s" % (p, l), flush=True))
+        print(r["state"] + (" " + r["error"] if r.get("error") else ""))
+        return 0 if r["state"] == "done" else 1
+    else:
+        print("usage: firstboot.py phase|home-app|install", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
