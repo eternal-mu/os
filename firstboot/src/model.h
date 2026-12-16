@@ -32,6 +32,7 @@ struct Backend {
     virtual bool startInstall() = 0;
     virtual InstallState install() = 0;
     virtual std::string complete(const std::string& language, const std::string& zone) = 0;  ///< "" = ok
+    virtual std::string setCrashReports(const std::string& choice) = 0;  ///< automatic | ask | never (the `reports.auto` setting); "" = ok
     virtual void powerOff() = 0;
 };
 
@@ -50,7 +51,7 @@ struct View {
     enum Top { Hero, Panel, Files, How, Warn } top = Panel;
     std::string icon, title, body, body2, aside;
     std::vector<Row> rows; std::vector<std::string> how;  // Files rows; How lines
-    int step = -1, steps = 5;
+    int step = -1, steps = 6;
     std::string label; std::vector<Button> btns; std::vector<Tab> tabs;
     int page = 0, pages = 0, focus = -1, pct = -1;
     bool keyboard = false; std::string field; bool fieldEmpty = false;
@@ -109,11 +110,11 @@ private:
     struct Modal { bool open = false, cancel = false; int top = 0; std::string text; std::function<void()> ok; } modal_;
     Backend& b_; Mode mode_;
     std::vector<Lang> langs_; std::vector<Zone> zones_; std::vector<Net> nets_; Files files_;
-    std::vector<Frame> st_; std::string lang_, zone_, pw_; Net net_; bool shift_ = false, autoZone_ = false, installed_ = false, finished_ = false, wifiOn_ = true, netsLoaded_ = false;
+    std::vector<Frame> st_; std::string lang_, zone_, pw_, reports_ = "ask"; Net net_; bool shift_ = false, autoZone_ = false, installed_ = false, finished_ = false, wifiOn_ = true, netsLoaded_ = false;
     int pct_ = 0; std::string label_;
 
     void key_(Key k) { key(k); }
-    void push(const std::string& id, int sel = 0) { st_.push_back({id, sel}); if (id == "wifi") { wifiOn_ = b_.wifiEnabled(); if (!wifiOn_) { b_.wifiEnable(); wifiOn_ = b_.wifiEnabled(); } nets_ = b_.scan(); } if (id == "files" || id == "missing") files_ = b_.files(); }
+    void push(const std::string& id, int sel = 0) { st_.push_back({id, id == "privacy" ? 1 : sel}); if (id == "wifi") { wifiOn_ = b_.wifiEnabled(); if (!wifiOn_) { b_.wifiEnable(); wifiOn_ = b_.wifiEnabled(); } nets_ = b_.scan(); } if (id == "files" || id == "missing") files_ = b_.files(); }
     void swapTo(const std::string& id) { st_.pop_back(); push(id); }
     int focus() const { return st_.back().sel; }
     void say(const std::string& t, bool cancel = false, std::function<void()> ok = nullptr, int top = 0) { modal_ = {true, cancel, top, t, std::move(ok)}; }
@@ -132,9 +133,13 @@ private:
         const std::string id = screen();
         if (id == "language") push("wifi");
         else if (id == "wifi") push("tz");
-        else if (id == "tz" && !autoZone_) push("files");
+        else if (id == "tz" && !autoZone_) push("privacy");
+        else if (id == "privacy") nextFromPrivacy();
         else if (id == "tzlist") st_.pop_back();
     }
+
+    /// The one-time question (docs/crash-reports.md): saved when the user moves on, so Next on the default is an answer too.
+    void nextFromPrivacy() { const std::string e = b_.setCrashReports(reports_); if (!e.empty()) { say("Couldn't save your choice.\n(" + e + ")"); return; } push("files"); }
 
     // The buttons of the current screen, in focus order. Same numbers as the mockup.
     std::vector<Button> buttons() const {
@@ -145,6 +150,10 @@ private:
         else if (id == "language") { for (int k = 0; k < 4 && page * 4 + k < (int)langs_.size(); ++k) { auto* b = B(page * 4 + k, Kind::Opt, 22, 34 + k * 42, 276, 36, langs_[page * 4 + k].name, langs_[page * 4 + k].english); b->chosen = langs_[page * 4 + k].name == lang_; } }
         else if (id == "wifi") { for (int k = 0; k < 4 && page * 4 + k < (int)nets_.size(); ++k) { const Net& n = nets_[page * 4 + k]; B(page * 4 + k, Kind::Net, 22, 34 + k * 42, 276, 36, n.ssid, std::to_string(n.signal) + "%", n.security == "open" ? "" : "lock"); } }
         else if (id == "wifipw") return keyboard();
+        else if (id == "privacy") {
+            static const char* L[3] = {"Yes", "Ask each time", "Never"}; static const char* V[3] = {"automatic", "ask", "never"};
+            for (int k = 0; k < 3; ++k) { auto* b = B(k, Kind::Opt, 22, 34 + k * 42, 276, 36, L[k]); b->chosen = reports_ == V[k]; }
+        }
         else if (id == "tz" && autoZone_) { B(0, Kind::Primary, 21, 18, 278, 58, "Use " + cityOf(zone_)); B(1, Kind::Pill, 32, 96, 256, 34, "Choose another", "", "pin"); }
         else if (id == "tz" || id == "tzlist") { for (int k = 0; k < 4 && page * 4 + k < (int)zones_.size(); ++k) { auto* b = B(page * 4 + k, Kind::Opt, 22, 34 + k * 42, 276, 36, zones_[page * 4 + k].city, offsetOf(zones_[page * 4 + k].label)); b->chosen = zones_[page * 4 + k].zone == zone_; } }
         else if (id == "files") {
@@ -179,8 +188,9 @@ private:
         else if (id == "language") lang_ = langs_[i].name;
         else if (id == "wifi") { net_ = nets_[i]; pw_.clear(); if (net_.security == "open") connect(); else push("wifipw"); }
         else if (id == "wifipw") typeKey(b->sub[0]);
-        else if (id == "tz" && autoZone_) { if (i == 0) push("files"); else { size_t k = 0; for (; k < zones_.size(); ++k) if (zones_[k].zone == zone_) break; autoZone_ = false; push("tzlist", (int)(k < zones_.size() ? k : 0)); } }
+        else if (id == "tz" && autoZone_) { if (i == 0) push("privacy"); else { size_t k = 0; for (; k < zones_.size(); ++k) if (zones_[k].zone == zone_) break; autoZone_ = false; push("tzlist", (int)(k < zones_.size() ? k : 0)); } }
         else if (id == "tz" || id == "tzlist") zone_ = zones_[i].zone;
+        else if (id == "privacy") { static const char* V[3] = {"automatic", "ask", "never"}; reports_ = V[i]; }
         else if (id == "files" || id == "missing") filesButton(id, i);
         else if (id == "done") { finished_ = true; }
     }
@@ -231,7 +241,8 @@ private:
             return;
         }
         const int step = dy ? dy : dx;
-        if (id == "language" || id == "wifi" || id == "tzlist" || (id == "tz" && !autoZone_)) {
+        if (id == "privacy") { f.sel = std::max(0, std::min(2, f.sel + step)); }
+        else if (id == "language" || id == "wifi" || id == "tzlist" || (id == "tz" && !autoZone_)) {
             const int n = id == "language" ? (int)langs_.size() : id == "wifi" ? (int)nets_.size() : (int)zones_.size(); if (n) f.sel = (f.sel + step + n) % n;
         } else if (id == "files" || id == "missing") {
             static const int g[3][2] = {{0, 1}, {2, -1}, {3, -1}}; int r = 0; for (int k = 0; k < 3; ++k) if (g[k][0] == f.sel || g[k][1] == f.sel) r = k;
@@ -240,7 +251,7 @@ private:
         } else { int idx = 0; for (size_t k = 0; k < bs.size(); ++k) if (bs[k].i == f.sel) idx = (int)k; f.sel = bs[std::max(0, std::min((int)bs.size() - 1, idx + step))].i; }
     }
 
-    int stepOf(const std::string& id) const { static const char* S[] = {"language", "wifi", "tz", "files", "setup"}; for (int k = 0; k < 5; ++k) if (id == S[k]) return k; if (id == "wifipw") return 1; if (id == "tzlist") return 2; return -1; }
+    int stepOf(const std::string& id) const { static const char* S[] = {"language", "wifi", "tz", "privacy", "files", "setup"}; for (int k = 0; k < 6; ++k) if (id == S[k]) return k; if (id == "wifipw") return 1; if (id == "tzlist") return 2; return -1; }
 
     View build() const {
         View v; const std::string id = screen(); const Frame& f = st_.back(); v.btns = buttons(); v.focus = f.sel; v.step = mode_ == Mode::Wizard ? stepOf(id) : -1;
@@ -252,6 +263,7 @@ private:
         else if (id == "wifipw") { v.icon = "lock"; v.title = "Password"; v.body = "Enter the password for"; v.body2 = net_.ssid; v.aside = net_.security + " · signal " + std::to_string(net_.signal) + "%"; v.keyboard = true; v.fieldEmpty = pw_.empty(); v.field = pw_.empty() ? "Password" : std::string(std::min<size_t>(pw_.size(), 20), '*'); v.tabs = {{'l', "Cancel", 'B'}}; }
         else if (id == "tz" && autoZone_) { v.icon = "clock"; v.title = "Time Zone"; v.body = "Detected from your network"; v.body2 = cityFor(zone_); v.aside = labelFor(zone_); v.tabs = {{'l', "Back", 'B'}}; }
         else if (id == "tz" || id == "tzlist") { v.icon = id == "tz" ? "clock" : "pin"; v.title = id == "tz" ? "Time Zone" : "Choose Time Zone"; const Zone& z = zones_[std::min<size_t>(f.sel, zones_.size() - 1)]; v.body = id == "tz" ? "No network time zone here. Pick the zone you are in." : z.city; v.body2 = z.city + " · " + z.label; v.aside = "Current: " + cityFor(zone_); v.tabs = id == "tz" ? std::vector<Tab>{{'l', "Back", 'B'}, {'r', "Next", 'X'}} : std::vector<Tab>{{'l', "Back", 'B'}}; }
+        else if (id == "privacy") { v.icon = "lock"; v.title = "Crash Reports"; v.body = "Send crash reports automatically?"; v.body2 = "Logs only, with names and addresses removed. Never your games or saves."; v.aside = "Change it any time in Settings."; v.tabs = {{'l', "Back", 'B'}, {'r', "Next", 'X'}}; }
         else if (id == "files") { v.top = View::Files; v.icon = "load"; v.title = "Your System Files"; v.label = "Add your files"; v.rows = rows(); v.tabs = {{'l', "Back", 'B'}}; if (!files_.storage) noStorage(v); }
         else if (id == "setup") { v.icon = "clock"; v.title = "Setting Up"; v.body = "Preparing your system files…"; v.body2 = "This takes a few minutes the first time.\nKeep the system on."; v.label = label_.empty() ? "Installing 3DS system files" : label_; v.pct = pct_; }
         else if (id == "done") { v.top = View::Hero; v.title = "You're all set"; v.body = doneBody(); }

@@ -26,6 +26,7 @@ if test "${mode}" = badkernel; then load ${d} ${kernel_addr_r} eternalos/dtb/rk3
 if load ${d} ${kernel_addr_r} eternalos/Image && load ${d} ${ramdisk_addr_r} eternalos/initrd.img; then
   setenv rdsize ${filesize}
   if load ${d} ${fdt_addr_r} eternalos/dtb/rk3568-anbernic-rg-ds.dtb; then
+    fdt addr ${fdt_addr_r}; fdt resize 4096; fdt mknode / reserved-memory; fdt set /reserved-memory '#address-cells' <2>; fdt set /reserved-memory '#size-cells' <2>; fdt set /reserved-memory ranges; fdt mknode /reserved-memory ramoops@7ff00000; fdt set /reserved-memory/ramoops@7ff00000 compatible ramoops; fdt set /reserved-memory/ramoops@7ff00000 reg <0x0 0x7ff00000 0x0 0x100000>; fdt set /reserved-memory/ramoops@7ff00000 no-map; fdt set /reserved-memory/ramoops@7ff00000 record-size <0x20000>; fdt set /reserved-memory/ramoops@7ff00000 console-size <0x80000>; fdt set /reserved-memory/ramoops@7ff00000 pmsg-size <0x0>; fdt set /reserved-memory/ramoops@7ff00000 ftrace-size <0x0>
     setenv bootargs rdinit=/init eternalos.file=eternalos/system-arm64.img eternalos.dir=eternalos eternalos.slot=a eternalos.wdt=1 console=ttyS2,1500000 console=tty0 loglevel=4 panic=5 fsck.mode=skip
     if test "${mode}" = wdt; then setenv bootargs ${bootargs} systemd.mask=kiosk.service; fi
     booti ${kernel_addr_r} ${ramdisk_addr_r}:${rdsize} ${fdt_addr_r}

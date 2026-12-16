@@ -171,12 +171,12 @@ int gfx_icon(const char *name, int px, int x, int y, uint32_t c, int a)
     return 0;
 }
 
-void gfx_mark(int x, int y)
+void gfx_mark(int x, int y, int about)
 {
     int i, j;
     for (j = 0; j < 44; j++)
         for (i = 0; i < 44; i++) {
-            const unsigned char *p = &mark_rgba[(j * 44 + i) * 4];
+            const unsigned char *p = &(about ? upstream_rgba : mark_rgba)[(j * 44 + i) * 4];
             if (p[3]) plot(x + i, y + j, (uint32_t)(p[0] << 16 | p[1] << 8 | p[2]), p[3]);
         }
 }

@@ -38,7 +38,7 @@ never a crash or an empty list.
 
 | Phase | When | Client |
 |---|---|---|
-| `wizard` | the wizard has not been completed | `eternalos-firstboot wizard`: Welcome, Language, Wi-Fi, Time zone, System files, then Done (or Setting Up) |
+| `wizard` | the wizard has not been completed | `eternalos-firstboot wizard`: Welcome, Language, Wi-Fi, Time zone, Crash Reports ("Send crash reports automatically?": Yes / Ask each time / Never, focus on Ask each time; writes `reports.auto`, `docs/crash-reports.md`), System files, then Done (or Setting Up) |
 | `install` | done, HOME not installed, the files are there | `eternalos-firstboot install`: Setting Up with progress |
 | `missing` | done, HOME not installed, no files (removed, card swapped) | `eternalos-firstboot missing`: the missing-files screen; it starts the install by itself once the files are back |
 | `home` | HOME Menu is installed | no client; Azahar starts |

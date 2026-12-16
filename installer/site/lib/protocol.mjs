@@ -7,7 +7,7 @@ export const HEADER = 16;
 export const VERSION = 2;
 export const CMD = {
   HELLO: 1, BEGIN: 2, CHUNK: 3, END_ENTRY: 4, DONE: 5, ABORT: 6,
-  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18, SAVES: 0x19, HOMES: 0x1A,
+  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18, SAVES: 0x19, HOMES: 0x1A, CRASHES: 0x1C, LOGS: 0x1D,
 };
 export const MODE = { INSTALL: 1, RUNNING: 2 };
 export const CAP = { INSTALL: 1, FILES: 2 };
@@ -282,6 +282,12 @@ export class BridgeClient extends InstallerClient {
 
   /** Which homes are on (read-only): {ready, homes:[{id, label, enabled, missing:[role...]}]}. Copy a missing file into the `system` root, then ask again. */
   homes() { return this.json(CMD.HOMES, {}); }
+
+  /** Recent crash/error summaries (read-only): {records:[{code,title,kind,signature,created,count,state,auto}]}. No log text. */
+  crashes() { return this.json(CMD.CRASHES, {}); }
+
+  /** Scrubbed device log bundle for a Connect error report: {files:{name:text}, release:{version,build}}. Only call after the user agreed to send it. */
+  logs() { return this.json(CMD.LOGS, {}); }
 
   /** One saves.* command (device `saves/api.py`): saves.list | saves.backup | saves.restore {number|id} | saves.export {id?} | saves.import {path}. */
   saves(cmd, args = {}) { return this.json(CMD.SAVES, { ...args, cmd }); }

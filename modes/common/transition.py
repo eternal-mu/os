@@ -1,4 +1,4 @@
-"""The mode-switch transition: fade the running system out to the animated logo, switch behind it, fade the logo out into the
+"""The mode-switch transition: fade the running system out to the animated Fold logo, switch behind it, fade the logo out into the
 next system once that has drawn a real frame. One path for 3DS, DS and DSi, in both directions.
 
 This is only the state machine. It talks to two things it is handed, so tests run it with a fake clock and a fake compositor:

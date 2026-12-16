@@ -72,7 +72,7 @@ The 3DS applet hides Switch System until modes land; then the same page appears 
   scroll bar under it; tap a side icon to scroll it to the centre, tap the centre to open; D-pad/L/R scroll. Lists: flat rows
   with a right-hand scroll bar. Bottom bar Close | Open on home.
 - Both: Dark/Light from `ui.appearance` (one key across all three systems), Lucide-based icon set from
-  `eternalos-shared`, mark on the hero. Status line shows the system name.
+  `eternalos-shared`, Fold on the hero. Status line shows the system name.
 
 ## 4. Build targets
 
@@ -118,7 +118,7 @@ The 3DS applet hides Switch System until modes land; then the same page appears 
 variants (default unit code, so FreeBIOS on a DS console runs them). The shared page engine (`model.c`, `sbproto.c`) is staged unchanged; three additive
 `sbm_choice_*` helpers were added to `model.c/h` for option pages (the 3DS applet does not use them, its 185 checks stay green). The DS table is
 `DS_PAGES` in `sysbridge/schema.py` -> `source/pages_ds_gen.c` (`tools/gen-pages.py`; `pages_gen.c` for the 3DS is unchanged). Fonts and icons are
-rasterised once into `source/assets_gen.h` (`tools/gen-nds-assets.py`: Inter, Lucide, the mark).
+rasterised once into `source/assets_gen.h` (`tools/gen-nds-assets.py`: Inter, Lucide, Fold and About artwork).
 - `source/gfx.c` software renderer (RGB555), `source/ui.c` screens/navigation/stylus per `mockups/ds-shared/dsx.js` (numbers copied), `source/main.c` libnds,
   `source/transport_melonds.c` the mailbox (guest half `melonds/eternalos/mailbox_guest.h`), `source/selftest.c`.
 - New keys: `gfx.filter`, `audio.interp`, `audio.mic.input` (`audio.mic` stays the bool master), `ff.key`, `ff.speed`; commands `applet.open`, `report.last`;
