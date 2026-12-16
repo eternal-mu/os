@@ -1,0 +1,172 @@
+"""DS/DSi mode layer: config generator for melonDS and the mode-switch logic. Pure functions plus a small Switch driver with an
+injectable controller, so tests need neither a VM nor a running emulator. No Nintendo files, names or paths live here."""
+import json, os, re
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LANGS = {"ja": 0, "en": 1, "fr": 2, "de": 3, "it": 4, "es": 5}
+ZONE_RE = re.compile(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,2}$")
+SIZING = {"top": 4, "bottom": 5}  # melonDS ScreenSizing_TopOnly / BotOnly
+
+
+class SwitchError(Exception):
+    pass
+
+
+def load_modes(path=None):
+    with open(path or os.path.join(HERE, "..", "modes.json")) as f:
+        return json.load(f)
+
+
+# ---- TOML emit (flat dotted keys -> nested tables; scalars only) ----
+def _val(v):
+    if isinstance(v, bool): return "true" if v else "false"
+    if isinstance(v, int): return str(v)
+    if isinstance(v, float): return repr(v)
+    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ") + '"'
+
+
+def to_toml(flat):
+    tree = {}
+    for k, v in flat.items():
+        parts = k.split("."); d = tree
+        for p in parts[:-1]: d = d.setdefault(p, {})
+        d[parts[-1]] = v
+    out = []
+
+    def emit(d, path):
+        scal = {k: v for k, v in d.items() if not isinstance(v, dict)}
+        if scal:
+            out.append(f"[{'.'.join(path)}]" if path else "")
+            out.extend(f"{k} = {_val(v)}" for k, v in scal.items()); out.append("")
+        for k, v in d.items():
+            if isinstance(v, dict): emit(v, path + [k])
+    emit(tree, [])
+    return "\n".join(out).lstrip("\n")
+
+
+def files_dir(storage): return f"{storage}/eternalos/files"
+def state_dir(storage, mode): return f"{storage}/eternalos/states/{mode}"
+def run_dir(storage, mode): return f"{storage}/eternalos/run/{mode}"
+
+
+def file_path(storage, mode_def, role): return f"{files_dir(storage)}/{mode_def['files'][role]}"
+
+
+def missing_files(mode, modes, storage, exists=os.path.exists):
+    m = modes["modes"].get(mode, {})
+    return [r for r in m.get("files", {}) if not exists(file_path(storage, m, r))]
+
+
+def _user_overrides(settings):
+    """Optional settings keys (not in the schema yet: additive later). Bad values are ignored, never fatal."""
+    o = {}
+    n = settings.get("user.name")
+    if isinstance(n, str) and n.strip(): o["Username"] = n.strip()[:10]
+    l = settings.get("user.language")
+    if isinstance(l, str) and l.lower() in LANGS: o["Language"] = LANGS[l.lower()]
+    b = settings.get("user.birthday")
+    if isinstance(b, str):
+        m = re.fullmatch(r"(\d{1,2})-(\d{1,2})", b)
+        if m and 1 <= int(m[1]) <= 12 and 1 <= int(m[2]) <= 31: o["BirthdayMonth"], o["BirthdayDay"] = int(m[1]), int(m[2])
+    c = settings.get("user.colour")
+    if isinstance(c, int) and not isinstance(c, bool) and 0 <= c <= 15: o["FavouriteColour"] = c
+    return o
+
+
+def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None):
+    """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values."""
+    storage = storage or modes.get("storage", "/storage")
+    m, mel = modes["modes"][mode], modes["melonds"]
+    if m["emulator"] != "melonds": raise SwitchError(f"{mode} is not a melonDS mode")
+    dsi = m["console_type"] == 1
+    f = lambda role: file_path(storage, m, role)
+    c = {}
+    c["Emu.ConsoleType"] = m["console_type"]
+    c["Emu.DirectBoot"] = bool(game)
+    c["Emu.ExternalBIOSEnable"] = True  # DS BIOS pair is verified even in DSi mode (docs/ds-dsi-integration.md 6.1)
+    c["DS.BIOS9Path"], c["DS.BIOS7Path"] = f("bios9"), f("bios7")
+    if dsi:
+        c["DSi.ExternalBIOSEnable"] = True
+        c["DSi.BIOS9Path"], c["DSi.BIOS7Path"] = f("bios9i"), f("bios7i")
+        c["DSi.FirmwarePath"], c["DSi.NANDPath"] = f("firmware"), f("nand")
+        c["DSi.SD.Enable"] = False
+    else:
+        c["DS.FirmwarePath"] = f("firmware")
+        c["DLDI.Enable"] = False
+    # render: software by default (VM, llvmpipe); the device sets renderer=opengl. Size from gfx.resolution (auto/1x..4x)
+    rd = renderer or mel["render"]["renderer"]
+    res = settings.get("gfx.resolution", "auto"); mm = re.fullmatch(r"([1-4])x", res) if isinstance(res, str) else None
+    c["3D.Renderer"] = 1 if rd == "opengl" else 0
+    c["3D.GL.ScaleFactor"] = int(mm[1]) if mm and rd == "opengl" else mel["render"]["gl_scale"]
+    c["Screen.UseGL"] = rd == "opengl"
+    c["Screen.VSync"] = False
+    c["PauseLostFocus"] = False  # the two-window layout moves focus between panels; never pause on it
+    # audio: leave the guest at full scale, sysbridge's host mixer is the volume (same as 3DS mode)
+    I = "Instance0."
+    c[I + "Audio.Volume"] = 256
+    c[I + "Audio.DSiVolumeSync"] = False
+    c["Mic.InputType"] = 1 if settings.get("audio.mic", True) else 0
+    # clock: host-synced RTC, the zone arrives through TZ (env)
+    c[I + "RTC.SyncToHost"] = True
+    # battery: static until the D4 emu-thread poll exists
+    c[I + "DS.Battery.LevelOkay"] = True
+    c[I + "DSi.Battery.Level"] = 15
+    c[I + "DSi.Battery.Charging"] = False
+    # saves and states live in per-mode dirs
+    c[I + "SavestatePath"] = state_dir(storage, mode)
+    c[I + "SaveFilePath"] = f"{storage}/eternalos/saves/{mode}"
+    # two windows: Window0 = top screen, Window1 = bottom screen (sway rules route them to the panels)
+    for w, sz in (("Window0", SIZING["top"]), ("Window1", SIZING["bottom"])):
+        c[f"{I}{w}.ScreenSizing"] = sz
+        c[f"{I}{w}.ScreenLayout"] = 0
+        c[f"{I}{w}.ShowOSD"] = True
+    c[I + "Window0.Enabled"], c[I + "Window1.Enabled"] = True, True
+    # input from the device profile
+    for k, v in modes["input"]["keyboard"].items(): c[f"{I}Keyboard.{k}"] = v
+    if mode in modes["input"]["hotkeys"]:
+        for k, v in modes["input"]["hotkeys"][mode].items(): c[f"{I}Keyboard.{k}"] = v
+    if ((profile or {}).get("inputs") or {}).get("gamepad"):
+        for k, v in modes["input"]["gamepad"].items():
+            if not k.startswith("_"): c[f"{I}Joystick.{k}"] = v
+    # guest identity (DS only: in DSi mode melonDS applies it by writing the NAND, which is D6 work)
+    ov = {} if dsi else _user_overrides(settings)
+    c[I + "Firmware.OverrideSettings"] = bool(ov)
+    for k, v in ov.items(): c[f"{I}Firmware.{k}"] = v
+    tz = settings.get("time.zone", "UTC")
+    env = {"TZ": tz if isinstance(tz, str) and ZONE_RE.match(tz) else "UTC",
+           "XDG_CONFIG_HOME": f"{run_dir(storage, mode)}/xdg"}
+    return to_toml(c), env
+
+
+# ---- switching ----
+class Controller:
+    """What the switcher needs from the system. eternalos-mode implements it for real; tests fake it."""
+    def current_running(self): raise NotImplementedError   # "azahar" | "melonds" | None
+    def stop(self, kind): raise NotImplementedError        # graceful, True when gone
+    def write_config(self, mode, game): raise NotImplementedError
+    def start(self, mode, game): raise NotImplementedError
+    def set_mode(self, mode): raise NotImplementedError
+    def agent(self, on): raise NotImplementedError         # heartbeat + HOME + sleep keeper for melonDS modes
+
+
+def check_game(mode, modes, game):
+    m = modes["modes"][mode]
+    if game is None: return
+    if m["emulator"] != "melonds": raise SwitchError(f"{mode} mode takes no --game")
+    if not any(game.lower().endswith(e) for e in m["games"]): raise SwitchError(f"{mode} mode runs {'/'.join(m['games'])} files")
+
+
+def switch(mode, modes, ctl, game=None, missing=None):
+    if mode not in modes["modes"]: raise SwitchError(f"unknown mode {mode!r} (have {', '.join(modes['modes'])})")
+    m = modes["modes"][mode]
+    check_game(mode, modes, game)
+    if m["emulator"] == "melonds":
+        miss = (missing or (lambda mo: []))(mode)
+        if miss: raise SwitchError(f"{mode} mode needs your own files first: {', '.join(miss)}")
+    if m["emulator"] != "melonds": ctl.agent(False)
+    run = ctl.current_running()
+    if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")
+    if m["emulator"] == "melonds": ctl.write_config(mode, game)
+    ctl.start(mode, game)
+    ctl.set_mode(mode)
+    if m["emulator"] == "melonds": ctl.agent(True)

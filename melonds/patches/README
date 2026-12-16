@@ -1,0 +1,2 @@
+Patches to melonDS, applied in name order by melonds/build.sh (same scheme as azahar/patches/). Empty on purpose: the D1/D2 slices
+need no source change. 0001+ arrive with the D4 hooks that cannot be done from outside (see docs/ds-dsi-integration.md, "Built" column).

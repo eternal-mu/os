@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "default": "3ds",
+  "storage": "/storage",
+  "modes": {
+    "3ds": {
+      "label": "3DS", "emulator": "azahar", "process": "azahar", "app_id": "org.azahar_emu.Azahar",
+      "launch": ["/usr/local/bin/eternalos-azahar", "dual"]
+    },
+    "ds": {
+      "label": "DS", "emulator": "melonds", "console_type": 0, "menu": "DS firmware menu",
+      "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "firmware": "ds/firmware.bin"},
+      "home": "relaunch", "games": [".nds", ".srl"]
+    },
+    "dsi": {
+      "label": "DSi", "emulator": "melonds", "console_type": 1, "menu": "DSi Menu",
+      "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "bios9i": "dsi/bios9i.bin", "bios7i": "dsi/bios7i.bin",
+                "firmware": "dsi/firmware.bin", "nand": "dsi/nand.bin"},
+      "home": "power_button", "games": [".dsi", ".nds", ".srl"]
+    }
+  },
+  "melonds": {
+    "binary": "/opt/melonds/melonDS", "app_id": "net.kuribo64.melonDS", "process": "melonDS",
+    "title_top": "^\\[w1\\]", "title_bottom": "^\\[w2\\]",
+    "state_slot": 8,
+    "render": {"renderer": "software", "gl_scale": 1}
+  },
+  "input": {
+    "_note": "Qt key codes (letters = ASCII). B (HOME) and V (power menu) are what the system-key daemon taps for every mode, so no DS button uses them.",
+    "keyboard": {
+      "A": 88, "B": 90, "X": 83, "Y": 65, "L": 81, "R": 87, "Start": 16777220, "Select": 16777219,
+      "Up": 16777235, "Down": 16777237, "Left": 16777234, "Right": 16777236
+    },
+    "hotkeys": {
+      "_note": "DSi only: HK_PowerButton on B = the DSi power button, a tap resets to the DSi Menu (DSi_I2C.cpp). No pause hotkey is bound: sleep pauses with SIGSTOP/SIGCONT.",
+      "dsi": {"HK_PowerButton": 66}
+    },
+    "gamepad": {
+      "_note": "SDL joystick button indexes for a DualSense-style pad (InputPlumber on the RG DS). UNVERIFIED: no one has pressed the real keys.",
+      "A": 1, "B": 0, "X": 3, "Y": 2, "L": 9, "R": 10, "Start": 6, "Select": 4,
+      "Up": 257, "Right": 258, "Down": 260, "Left": 264
+    }
+  },
+  "sleep_slot_key": {"save": ["shift", "f8"], "load": ["f8"]}
+}

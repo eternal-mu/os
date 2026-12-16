@@ -1,0 +1,183 @@
+"""Unit tests for the DS/DSi mode layer: config generator (modelib) and the switch logic. Run: python3 -m unittest discover -s modes/tests"""
+import json, os, sys, tomllib, unittest
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'common'))
+import modelib as ml
+
+MODES = ml.load_modes()
+SET = {"time.zone": "Asia/Tokyo", "audio.mic": True, "audio.volume": 40, "gfx.resolution": "2x", "screen.swap": False}
+
+
+def cfg(mode, settings=SET, **kw):
+    text, env = ml.build_config(mode, MODES, settings, storage="/storage", **kw)
+    return tomllib.loads(text), env
+
+
+class ModesFile(unittest.TestCase):
+    def test_three_modes_and_defaults(self):
+        self.assertEqual(sorted(MODES["modes"]), ["3ds", "ds", "dsi"])
+        self.assertEqual(MODES["default"], "3ds")
+
+    def test_every_melonds_mode_has_files_and_a_home_action(self):
+        for k, m in MODES["modes"].items():
+            if m["emulator"] == "melonds":
+                self.assertIn(m["home"], ("relaunch", "power_button"), k)
+                self.assertIn("bios9", m["files"]); self.assertIn("firmware", m["files"])
+
+    def test_no_personal_or_absolute_user_paths(self):
+        self.assertNotIn("/Users/", open(os.path.join(os.path.dirname(ml.__file__), "..", "modes.json")).read())
+
+
+class DsConfig(unittest.TestCase):
+    def test_console_type_and_bios_paths(self):
+        c, _ = cfg("ds")
+        self.assertEqual(c["Emu"]["ConsoleType"], 0)
+        self.assertTrue(c["Emu"]["ExternalBIOSEnable"])
+        self.assertEqual(c["DS"]["BIOS9Path"], "/storage/eternalos/files/ds/bios9.bin")
+        self.assertEqual(c["DS"]["BIOS7Path"], "/storage/eternalos/files/ds/bios7.bin")
+        self.assertEqual(c["DS"]["FirmwarePath"], "/storage/eternalos/files/ds/firmware.bin")
+        self.assertNotIn("NANDPath", c.get("DSi", {}))
+
+    def test_menu_boot_has_no_direct_boot(self):
+        c, _ = cfg("ds")
+        self.assertFalse(c["Emu"]["DirectBoot"])
+
+    def test_game_boot_direct(self):
+        c, _ = cfg("ds", game="/storage/games/x.nds")
+        self.assertTrue(c["Emu"]["DirectBoot"])
+
+    def test_windows_top_and_bottom_only(self):
+        c, _ = cfg("ds"); i = c["Instance0"]
+        self.assertEqual(i["Window0"]["ScreenSizing"], 4); self.assertEqual(i["Window1"]["ScreenSizing"], 5)
+        self.assertTrue(i["Window1"]["Enabled"])
+
+    def test_states_per_mode(self):
+        a, _ = cfg("ds"); b, _ = cfg("dsi")
+        self.assertEqual(a["Instance0"]["SavestatePath"], "/storage/eternalos/states/ds")
+        self.assertEqual(b["Instance0"]["SavestatePath"], "/storage/eternalos/states/dsi")
+
+
+class DsiConfig(unittest.TestCase):
+    def test_paths_and_switches(self):
+        c, _ = cfg("dsi")
+        self.assertEqual(c["Emu"]["ConsoleType"], 1)
+        self.assertTrue(c["Emu"]["ExternalBIOSEnable"], "DS BIOS switch is checked in DSi mode too (doc 6.1)")
+        self.assertTrue(c["DSi"]["ExternalBIOSEnable"])
+        self.assertEqual(c["DSi"]["NANDPath"], "/storage/eternalos/files/dsi/nand.bin")
+        self.assertEqual(c["DSi"]["BIOS9Path"], "/storage/eternalos/files/dsi/bios9i.bin")
+        self.assertEqual(c["DSi"]["FirmwarePath"], "/storage/eternalos/files/dsi/firmware.bin")
+        self.assertFalse(c["Emu"]["DirectBoot"])
+
+    def test_power_button_hotkey_on_home_key(self):
+        c, _ = cfg("dsi")
+        self.assertEqual(c["Instance0"]["Keyboard"]["HK_PowerButton"], 66)
+        d, _ = cfg("ds"); self.assertNotIn("HK_PowerButton", d["Instance0"]["Keyboard"])
+
+    def test_dsi_volume_sync_off_and_full_volume(self):
+        c, _ = cfg("dsi"); a = c["Instance0"]["Audio"]
+        self.assertFalse(a["DSiVolumeSync"]); self.assertEqual(a["Volume"], 256)
+
+
+class Hooks(unittest.TestCase):
+    def test_tz_into_environment_and_rtc_synced_to_host(self):
+        c, env = cfg("ds")
+        self.assertEqual(env["TZ"], "Asia/Tokyo")
+        self.assertTrue(c["Instance0"]["RTC"]["SyncToHost"])
+
+    def test_bad_zone_falls_back_to_utc(self):
+        _, env = cfg("ds", {"time.zone": "../../etc/passwd"}); self.assertEqual(env["TZ"], "UTC")
+        _, env = cfg("ds", {}); self.assertEqual(env["TZ"], "UTC")
+
+    def test_mic_follows_setting(self):
+        self.assertEqual(cfg("ds", {"audio.mic": True})[0]["Mic"]["InputType"], 1)
+        self.assertEqual(cfg("ds", {"audio.mic": False})[0]["Mic"]["InputType"], 0)
+
+    def test_render_size_from_gfx_resolution(self):
+        c, _ = cfg("ds", SET, renderer="opengl"); self.assertEqual(c["3D"]["Renderer"], 1); self.assertEqual(c["3D"]["GL"]["ScaleFactor"], 2)
+        c, _ = cfg("ds", SET); self.assertEqual(c["3D"]["Renderer"], 0)
+        c, _ = cfg("ds", {"gfx.resolution": "auto"}, renderer="opengl"); self.assertEqual(c["3D"]["GL"]["ScaleFactor"], 1)
+
+    def test_firmware_override_only_when_user_keys_exist(self):
+        c, _ = cfg("ds"); self.assertFalse(c["Instance0"]["Firmware"]["OverrideSettings"])
+        c, _ = cfg("ds", dict(SET, **{"user.name": "Ada", "user.language": "fr", "user.birthday": "07-04", "user.colour": 5}))
+        f = c["Instance0"]["Firmware"]
+        self.assertTrue(f["OverrideSettings"]); self.assertEqual(f["Username"], "Ada"); self.assertEqual(f["Language"], 2)
+        self.assertEqual((f["BirthdayMonth"], f["BirthdayDay"]), (7, 4)); self.assertEqual(f["FavouriteColour"], 5)
+
+    def test_firmware_override_never_in_dsi_mode(self):
+        c, _ = cfg("dsi", dict(SET, **{"user.name": "Ada"})); self.assertFalse(c["Instance0"]["Firmware"]["OverrideSettings"])
+
+    def test_bad_user_values_ignored(self):
+        c, _ = cfg("ds", dict(SET, **{"user.name": "", "user.language": "klingon", "user.birthday": "13-45", "user.colour": 99}))
+        f = c["Instance0"]["Firmware"]; self.assertFalse(f["OverrideSettings"])
+
+    def test_toml_string_escaping(self):
+        c, _ = cfg("ds", dict(SET, **{"user.name": 'A"b\\c'})); self.assertEqual(c["Instance0"]["Firmware"]["Username"], 'A"b\\c')
+
+    def test_gamepad_profile(self):
+        c, _ = cfg("ds", SET, profile={"inputs": {"gamepad": "dualsense"}}); self.assertEqual(c["Instance0"]["Joystick"]["Up"], 257)
+        c, _ = cfg("ds", SET, profile={"inputs": {"keyboard": "virtio"}}); self.assertNotIn("Joystick", c["Instance0"])
+
+    def test_battery_static_defaults(self):
+        c, _ = cfg("dsi"); self.assertEqual(c["Instance0"]["DSi"]["Battery"]["Level"], 15)
+
+
+class MissingFiles(unittest.TestCase):
+    def test_reports_missing_roles_per_mode(self):
+        have = {"ds/bios9.bin", "ds/bios7.bin"}
+        self.assertEqual(ml.missing_files("ds", MODES, "/s", exists=lambda p: p[len("/s/eternalos/files/"):] in have), ["firmware"])
+        self.assertEqual(sorted(ml.missing_files("dsi", MODES, "/s", exists=lambda p: False)),
+                         sorted(["bios9", "bios7", "bios9i", "bios7i", "firmware", "nand"]))
+        self.assertEqual(ml.missing_files("3ds", MODES, "/s", exists=lambda p: False), [])
+
+
+class FakeCtl:
+    """Records what the switcher asks the system to do."""
+    def __init__(self, running=None, stop_ok=True):
+        self.log = []; self.running = running; self.stop_ok = stop_ok
+    def current_running(self): return self.running
+    def stop(self, kind): self.log.append(("stop", kind)); self.running = None; return self.stop_ok
+    def write_config(self, mode, game): self.log.append(("config", mode, game))
+    def start(self, mode, game): self.log.append(("start", mode, game)); self.running = MODES["modes"][mode]["emulator"]
+    def set_mode(self, mode): self.log.append(("mode", mode))
+    def agent(self, on): self.log.append(("agent", on))
+
+
+class Switch(unittest.TestCase):
+    def test_3ds_to_ds(self):
+        c = FakeCtl("azahar"); ml.switch("ds", MODES, c)
+        self.assertEqual(c.log, [("stop", "azahar"), ("config", "ds", None), ("start", "ds", None), ("mode", "ds"), ("agent", True)])
+
+    def test_ds_to_dsi_stops_melonds_first(self):
+        c = FakeCtl("melonds"); ml.switch("dsi", MODES, c)
+        self.assertEqual(c.log[0], ("stop", "melonds")); self.assertEqual(c.log[2], ("start", "dsi", None))
+
+    def test_back_to_3ds_turns_agent_off_and_writes_no_config(self):
+        c = FakeCtl("melonds"); ml.switch("3ds", MODES, c)
+        self.assertEqual(c.log, [("agent", False), ("stop", "melonds"), ("start", "3ds", None), ("mode", "3ds")])
+
+    def test_game_passed_through(self):
+        c = FakeCtl(None); ml.switch("ds", MODES, c, game="/g/a.nds"); self.assertIn(("start", "ds", "/g/a.nds"), c.log)
+
+    def test_game_rejected_for_3ds_and_wrong_type(self):
+        with self.assertRaises(ml.SwitchError): ml.switch("3ds", MODES, FakeCtl(), game="/g/a.nds")
+        with self.assertRaises(ml.SwitchError): ml.switch("ds", MODES, FakeCtl(), game="/g/a.3dsx")
+
+    def test_unknown_mode(self):
+        with self.assertRaises(ml.SwitchError): ml.switch("gba", MODES, FakeCtl())
+
+    def test_stop_failure_aborts_before_start(self):
+        c = FakeCtl("melonds", stop_ok=False)
+        with self.assertRaises(ml.SwitchError): ml.switch("ds", MODES, c)
+        self.assertNotIn("start", [x[0] for x in c.log])
+
+    def test_missing_files_refuse_before_stopping_anything(self):
+        c = FakeCtl("azahar")
+        with self.assertRaises(ml.SwitchError) as e: ml.switch("dsi", MODES, c, missing=lambda m: ["nand"])
+        self.assertIn("nand", str(e.exception)); self.assertEqual(c.log, [])
+
+    def test_restart_same_mode_is_a_restart(self):
+        c = FakeCtl("melonds"); ml.switch("ds", MODES, c); self.assertEqual(c.log[0], ("stop", "melonds"))
+
+
+if __name__ == "__main__":
+    unittest.main()
