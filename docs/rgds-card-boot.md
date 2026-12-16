@@ -205,6 +205,15 @@ time limit 2 h of wall time, then commit, push and report. Report: preflight out
 Clean build outputs when done (find <dir> -mindepth 1 -delete on rust/target, build/, .gradle/, .cxx/, out/ caches).
 ```
 
+### Corrections found by the first build (2026-12-16, `devices/rgds/card/`)
+- **rkbin pin:** `74213af...` (the generic `packages/tools/rkbin`) has no `rk3568_ddr_1560MHz_v1.26.bin`, only v1.23. ROCKNIX's RK3566 project overrides it
+  (`projects/ROCKNIX/packages/tools/rkbin`) with **`3e288fe814e059dd06833495f845cab04ac20a5c`**, tarball sha256 `db37f808...397edd8`, which has v1.26. `pins.txt` uses that.
+- **Kernel pin:** the tag's RK3566 branch of `projects/ROCKNIX/packages/linux/package.mk` pins **7.3.5** (sha256 `8f293f83...f0990`), not the 7.1.2 of the generic file. All
+  50 patches (3 `mainline`, 6 `mainline-rockchip`, 4 `7.3`, 37 device) apply in ROCKNIX's order with `patch --dry-run` first; no failures. `generic-dsi` is not a module: ROCKNIX copies `panel-generic-dsi.c` into the tree and builds it in (`obj-y`). `rtw88` is the in-kernel one (`CONFIG_RTW88_8821CS=m`), no out-of-tree copy. Config deltas on the pinned `.config`: `RD_ZSTD` on (it had only `RD_LZO`), `DRM_LIMA`/`DRM_PANFROST` off.
+- **idblock magic:** U-Boot 2026.01's `mkimage -T rksd` writes `RKNS` at LBA 64, not `0xfcdc8c3b`; `devices/rgds.md` records that the ROCKNIX card, which has that same idbloader, is started by its own on-card U-Boot 2026.01. `preflight.sh` accepts `RKNS` (and `0xfcdc8c3b`) and checks the zero word at 0x268.
+- **Layout:** a 7th partition `games` (exFAT, label `ETERNALOS`, last, grown on first boot) and a fixed 2 GiB `data`: `docs/image.md`.
+- The `rk817_hp.conf` UCM file under `conf.d/simple-card/` is a symlink to the **RG-DS-Plus** directory: not used.
+
 ## 5. Open questions (only those that change what gets built)
 
 **Decided by Kyle 2026-12-15:** questions 1 and 2 are yes: the public image ships the Rockchip DDR blob and libmali, each with its licence/notice text. The "fetch at install time" note in `devices/rgds.md` is superseded.

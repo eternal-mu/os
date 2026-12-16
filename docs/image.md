@@ -23,7 +23,19 @@ hardware.
 | 3 | `boot_b` | same, other slot | 256 MiB | OTA |
 | 4 | `system_a` | the shared system image, **raw squashfs** written at the start of the partition | image + 64 MiB (rounded to 16 MiB) | installer, then OTA |
 | 5 | `system_b` | same, other slot | same | OTA |
-| 6 | `data` | ext4 label `eternalos-data`: `/home`, `/var`, the user's 3DS files, sysbridge settings, OTA state | rest of the disk | installer; never touched by OTA |
+| 6 | `data` | ext4 label `eternalos-data`: OS state only (`/home`, `/var`, sysbridge settings, OTA state, queued bug reports). **Fixed 2 GiB**, never grows, never touched by OTA | 2 GiB | installer |
+| 7 | `games` | **exFAT, volume label `ETERNALOS`, always the LAST partition.** What the user handles with a card reader (Windows and macOS cannot read ext4): mounted at `/storage/eternalos`. First boot grows it to fill the card | 128 MiB in the shipped image, then the rest of the card | installer; first boot grows it |
+
+### The `games` volume (contract with Connect and first-boot setup)
+Mounted at `/storage/eternalos` (exFAT, `uid/gid` 1000). Folder names are fixed:
+`system/3ds`, `system/ds`, `system/dsi` (the user's own system files), `games/3ds`, `games/ds`, `games/dsi`, `saves/`, `updates/` (signed
+update files for a manual update), `screenshots/`, `reports/` (queued bug reports may also stay on `data`).
+`/etc/eternalos/storage.sh` (devpack, run by `eternalos-storage.service`) mounts it, creates the folders and, **once**, grows it: it extends
+partition 7 to the end of the card (`sfdisk --relocate gpt-bak-std`, `sfdisk -N 7`), re-creates the exFAT (`mkfs.exfat -L ETERNALOS`) only
+when the shipped volume is still completely empty (exFAT has no resize tool and no file can be put in the image without root), then
+writes `/data/.eternalos-games-grown`. It needs `fdisk` and `exfatprogs` in the system image (added to `image/packages.txt`); without
+them it logs `grow skipped` to `/run/eternalos/storage.log` and the volume keeps its shipped size. Anything else already on `games` is never reformatted.
+The grow targets `games`, never `data`.
 
 Partition numbers 1/2/3 are fixed because the boot loader scripts address the slot's boot partition by number (GRUB and
 U-Boot cannot search GPT names). Real devices: the Qualcomm/Android-style A/B of `docs/ota.md` maps `boot_a/b` to the same
@@ -106,6 +118,6 @@ decrypted with `tools/decrypt_cia.py`, never in the repo or in `system-*.img`), 
 | Device | Boot loader | Piece | State |
 |---|---|---|---|
 | `qemu-arm64` | UEFI + GRUB (stand-in for OpenABL/U-Boot) | Debian 7.3.4 kernel, no DTB | **built, boots to HOME** |
-| `rgds` | ROCKNIX's U-Boot from the SD (idblock LBA 64), `boot.scr` + extlinux | ROCKNIX 7.3.5 kernel + modules + libmali + DTB | built, not flashed, unverified on the device (`devices/rgds.md`) |
+| `rgds` | U-Boot 2026.01 built from source, loader at LBA 64 / 16384 on the card, `boot.scr` + extlinux | kernel.org 7.3.5 + ROCKNIX patch set built from source, modules, mali_kbase, libmali, DTB (`devices/rgds/card/`, `docs/rgds-card-boot.md`) | card image built, not flashed (`devices/rgds/card/README.md`) |
 | `duo` | OpenABL, BLS entries / UKI / `\EFI\BOOT\BOOTAA64.EFI` | Retroid's Linux tree + Armada patches | recipe only, all unverified (`devices/duo/boot/README.md`) |
 | `thor`, `rgdds` | OpenABL (Qualcomm; DDS can share the Duo-family piece) | not started | after the Duo |

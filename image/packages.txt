@@ -1,5 +1,5 @@
 # Shared system image package set (Debian 13). No kernel, no boot loader, no firmware: those are per-device boot pieces.
-systemd systemd-sysv dbus udev kmod libpam-systemd dbus-user-session login passwd util-linux kbd e2fsprogs procps iproute2 ca-certificates dropbear-bin busybox-static
+systemd systemd-sysv dbus udev kmod libpam-systemd dbus-user-session login passwd util-linux kbd e2fsprogs procps iproute2 ca-certificates dropbear-bin busybox-static fdisk exfatprogs
 cage sway jq xwayland seatd libseat1 grim xauth xvfb fonts-dejavu-core
 libgl1 libegl1 libgbm1 libgles2 libglx-mesa0 libgl1-mesa-dri libegl-mesa0 mesa-vulkan-drivers libvulkan1
 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxcb-shape0 libxcb-randr0 libxcb-xfixes0 libxcb-shm0 libxcb-sync1
