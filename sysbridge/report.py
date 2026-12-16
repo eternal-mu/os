@@ -233,14 +233,15 @@ def prune_queue(qdir, now, max_items=QUEUE_MAX_ITEMS, max_bytes=QUEUE_MAX_BYTES,
 
 
 # ---- transport -------------------------------------------------------------------------------------------------------------------
-def check_base(url):
-    """The base URL without a trailing slash, or None when it is not https (or http to this machine, the local stack)."""
+def check_base(url, allow_http=False):
+    """The base URL without a trailing slash, or None when it is not https (or http to this machine, the local stack; any http when `allow_http`,
+    which only a test image's report.json sets)."""
     try:
         s = urllib.parse.urlsplit(url.strip())
         host = (s.hostname or "").lower()
     except ValueError:
         return None
-    if not host or not (s.scheme == "https" or (s.scheme == "http" and host in ("localhost", "127.0.0.1", "::1"))):
+    if not host or not (s.scheme == "https" or (s.scheme == "http" and (allow_http or host in ("localhost", "127.0.0.1", "::1")))):
         return None
     return url.strip().rstrip("/")
 
@@ -357,9 +358,9 @@ def read_config(path="/etc/eternalos/report.json"):
     try:
         with open(path) as f:
             d = json.load(f)
-        return {"url": str(d.get("url") or DEFAULT_URL), "key": str(d.get("key") or "")}
+        return {"url": str(d.get("url") or DEFAULT_URL), "key": str(d.get("key") or ""), "allow_http": d.get("allow_http") is True}
     except (OSError, ValueError):
-        return {"url": DEFAULT_URL, "key": ""}
+        return {"url": DEFAULT_URL, "key": "", "allow_http": False}
 
 
 def read_mode(path="/run/eternalos/mode"):
@@ -375,7 +376,7 @@ def read_mode(path="/run/eternalos/mode"):
 # ---- the reporter ----------------------------------------------------------------------------------------------------------------
 class Reports:
     def __init__(self, store, profile, release, dir, units=(), files=(), journal=None, grab=None, outputs=(), http=None, now=time.time,
-                 names=None, ssids=None, deny=None, channel=None, mode=None, url=DEFAULT_URL, key="", tail=500, max_bytes=MAX_BYTES):
+                 names=None, ssids=None, deny=None, channel=None, mode=None, url=DEFAULT_URL, key="", tail=500, max_bytes=MAX_BYTES, allow_http=False):
         self.store, self.profile, self.release, self.dir = store, profile or {}, release or {}, dir
         self.units, self.files = list(units), list(files)
         self.journal = journal or (lambda u, n: "")
@@ -385,6 +386,7 @@ class Reports:
         self.deny = deny or ra_secrets
         self.channel, self.mode = channel or (lambda: ""), mode or (lambda: "3ds")
         self.url, self.key, self.tail, self.max_bytes = url.rstrip("/"), key, tail, max_bytes
+        self.allow_http = allow_http
         self.category, self.screenshots = "bug", True
         self.caps = dict(CAPS)
         self.lock = threading.Lock()
@@ -603,7 +605,7 @@ class Reports:
 
     def upload(self, data, meta):
         """begin -> PUT each part -> finish. Returns the stored code. Raises OSError (try again later) or Refused (never will work)."""
-        base = check_base(self.url)
+        base = check_base(self.url, self.allow_http)
         if not base:
             raise Refused("bad_url")
         try:

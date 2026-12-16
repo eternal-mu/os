@@ -491,6 +491,19 @@ class Upload(unittest.TestCase):
         g.r.begin()
         self.assertEqual(g.r.send("bug", "", False)["state"], "sent")
 
+    def test_plain_http_to_another_host_only_when_the_test_image_says_so(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "report.json")
+            open(p, "w").write('{"url": "http://10.0.2.2:18099", "key": ""}')
+            self.assertFalse(R.read_config(p)["allow_http"])
+            open(p, "w").write('{"url": "http://10.0.2.2:18099", "key": "", "allow_http": true}')
+            self.assertTrue(R.read_config(p)["allow_http"])
+            self.assertFalse(R.read_config(os.path.join(d, "none.json"))["allow_http"])
+        g = Rig(self)
+        g.r.url, g.r.allow_http = "http://10.0.2.2:18099", True
+        g.r.begin()
+        self.assertEqual(g.r.send("bug", "", False)["state"], "sent")
+
     def test_offline_queues_then_flush_sends(self):
         g = Rig(self)
         g.net_down = True
