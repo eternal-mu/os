@@ -114,6 +114,12 @@ def recent_event(spool=None, within=15, now=None):
     now = now if now is not None else time.time()
     try:
         return any(n.startswith("ev-") and n.endswith(".json") and now - os.path.getmtime(os.path.join(spool, n)) <= within for n in os.listdir(spool))
+    except PermissionError:
+        # the kiosk user (kiosk.service's ExecStopPost) can search the spool but not list it: its directory mtime moves with every event written
+        try:
+            return now - os.path.getmtime(spool) <= within
+        except OSError:
+            return False
     except OSError:
         return False
 

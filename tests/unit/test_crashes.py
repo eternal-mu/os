@@ -110,6 +110,21 @@ class Spool(unittest.TestCase):
         self.assertIsNotNone(p)
         self.assertEqual(len(self.events()), 1)
 
+    def test_recent_event_works_when_the_spool_can_not_be_listed(self):
+        """kiosk.service's ExecStopPost runs as the kiosk user: the emulator's crash event must still suppress the session-end one without a listing."""
+        real = os.listdir
+        def deny(path="."):
+            if os.fspath(path) == self.sp:
+                raise PermissionError(13, "denied")
+            return real(path)
+        W.write_event({"process": "azahar", "signal": "SIGABRT"}, spool=self.sp)
+        os.listdir = deny
+        try:
+            self.assertTrue(W.recent_event(spool=self.sp))
+            self.assertFalse(W.recent_event(spool=self.sp, now=time.time() + 60))
+        finally:
+            os.listdir = real
+
     def test_error_fields_are_trimmed(self):
         W.record_error("x" * 100, "s" * 100, "c" * 100, "d" * 500, spool=self.sp)
         ev, = self.events()
