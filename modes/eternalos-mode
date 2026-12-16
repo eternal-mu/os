@@ -6,18 +6,18 @@
    eternalos-mode state save|load              the reserved sleep slot of the running melonDS mode (same path the sleep hook uses)
    eternalos-mode --boot                       session start: the last mode (default 3ds); a melonDS mode whose files are gone falls back to 3ds
 Only the settings store survives a switch (docs/ds-dsi-integration.md, 5). Config: modes/modes.json. Files: <storage>/eternalos/system/<mode>/."""
-import argparse, json, os, sys
+import argparse, json, os, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "common"))
-import modelib, runtime, sbclient
+import modelib, runtime, sbclient, transition
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="eternalos-mode", add_help=True)
     ap.add_argument("mode", nargs="?"); ap.add_argument("arg", nargs="?")
     ap.add_argument("--game"); ap.add_argument("--out"); ap.add_argument("--storage")
-    ap.add_argument("--boot", action="store_true")
+    ap.add_argument("--boot", action="store_true"); ap.add_argument("--no-transition", action="store_true")
     a = ap.parse_args(argv)
     if not a.mode and not a.boot: ap.error("mode required")
     modes = modelib.load_modes(); storage = a.storage or os.environ.get("ETERNALOS_STORAGE") or modes.get("storage", "/storage")
@@ -56,10 +56,37 @@ def main(argv=None):
         if mode not in modes["modes"] or missing(mode): mode = modes["default"]
     try:
         real = runtime.Real(modes, storage)
-        modelib.switch(mode, modes, real, game=a.game, missing=missing)
-        if modes["modes"][mode]["emulator"] == "melonds": real.arrange()
+        modelib.validate(mode, modes, a.game, missing)
+        if a.boot or a.no_transition or os.environ.get("ETERNALOS_NO_TRANSITION"):   # a session start has the boot splash over it already
+            modelib.switch(mode, modes, real, game=a.game, missing=missing)
+            if modes["modes"][mode]["emulator"] == "melonds": real.arrange()
+            print(f"mode: {mode}"); return 0
+        return switch_with_transition(mode, a.game, modes, real, storage, missing)
     except modelib.SwitchError as e:
         print(f"eternalos-mode: {e}", file=sys.stderr); return 2
+
+
+def switch_with_transition(mode, game, modes, real, storage, missing):
+    """fade out -> logo while the next system starts -> fade into it (modes/common/transition.py). The first-frame wait is bounded by
+    transition.timeout_s; past it the default system starts under the same logo (like --boot does for missing files)."""
+    cfg = modes.get("transition", {}); overlay = runtime.Overlay(cfg)
+    def go(m, g):
+        def attempt():
+            since = time.time()
+            modelib.switch(m, modes, real, game=g, missing=missing)
+            if modes["modes"][m]["emulator"] == "melonds": real.arrange()
+            return lambda: overlay.first_frame(m, since)
+        return attempt
+    default = modes["default"]
+    t = transition.Transition(overlay, cfg=cfg)
+    res = t.run(go(mode, game), go(default, None) if mode != default else None)
+    try:
+        os.makedirs(f"{storage}/eternalos/log", exist_ok=True)
+        with open(f"{storage}/eternalos/log/transition.log", "a") as f: f.write(json.dumps(dict(res, mode=mode, at=int(time.time()))) + "\n")
+    except OSError: pass
+    if res["fell_back"]:
+        print(f"eternalos-mode: {mode} did not come up in {cfg.get('timeout_s', transition.DEFAULTS['timeout_s'])} s, back on {default}", file=sys.stderr)
+        print(f"mode: {default}"); return 3
     print(f"mode: {mode}"); return 0
 
 

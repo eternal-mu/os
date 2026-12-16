@@ -1,6 +1,6 @@
 """The real side of the mode switch: find the kiosk session, start and stop emulators in it, write the generated config.
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
-import glob, json, os, pwd, shlex, signal, subprocess, time
+import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
 import modelib, sbclient
 
@@ -29,12 +29,16 @@ def sway_env():
     return e
 
 
-def as_user(argv, env=None, **kw):
-    """Run argv as the session user (via runuser when we are root)."""
+def user_argv(argv, env=None):
     e = dict(sway_env(), **(env or {}))
     pre = ["runuser", "-u", USER, "--", "env"] if os.geteuid() == 0 else ["env"]
     pre += [f"{k}={v}" for k, v in e.items()]
-    return subprocess.run(pre + list(argv), capture_output=True, text=True, **kw)
+    return pre + list(argv)
+
+
+def as_user(argv, env=None, **kw):
+    """Run argv as the session user (via runuser when we are root)."""
+    return subprocess.run(user_argv(argv, env), capture_output=True, text=True, **kw)
 
 
 def swaymsg(*args):
@@ -185,3 +189,92 @@ class Real(modelib.Controller):
             open(pidf, "w").write(str(p.pid))
         elif not on and running:
             os.kill(pid, signal.SIGTERM)
+
+
+def lit_strip(ppm):
+    """The boot splash's first-frame test (overlay.c probe_client) on one 64x1 strip: 'lit' = at least 16 of 64 pixels with a channel >= 64."""
+    parts = ppm.split(None, 4)
+    if len(parts) < 5 or parts[0] != b"P6": return None
+    w = int(parts[1]); px = ppm[len(ppm) - w * 3:]
+    return sum(1 for i in range(0, len(px) - 2, 3) if (px[i] | px[i + 1] | px[i + 2]) & 0xc0) >= 16
+
+
+class Overlay:
+    """The transition compositor (modes/common/transition.py): the eternalos-transition layer-shell client in the kiosk's sway, driven over
+    its stdin/stdout (protocol in stage/splash/transition.c). first_frame() is the boot splash's first-real-frame check: the client
+    punches two 64x1 strips in the logo over void-coloured pixels, and a lit strip means the emulator behind drew something."""
+    def __init__(self, cfg, log=print):
+        self.cfg, self.log, self.proc, self.probes = cfg or {}, log, None, []
+        self.bin = self.cfg.get("bin", "/usr/local/bin/eternalos-transition")
+
+    def _send(self, line):
+        try: self.proc.stdin.write(line + "\n"); self.proc.stdin.flush()
+        except (OSError, ValueError): pass
+
+    def _expect(self, prefix, timeout):
+        """Read client lines until one starts with prefix (returned); None on timeout, EOF or a dead client. probe lines are kept."""
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.proc.poll() is not None: return None
+            if not select.select([self.proc.stdout], [], [], 0.05)[0]: continue
+            line = self.proc.stdout.readline().strip()
+            if not line: return None
+            if line.startswith("probe "):
+                f = line.split()
+                self.probes.append((f[1], *map(int, f[2:6])))
+            if line.startswith(prefix): return line
+        return None
+
+    def open(self):
+        if not os.path.exists(self.bin) or not sway_env().get("SWAYSOCK"): return False
+        try:
+            self.proc = subprocess.Popen(user_argv([self.bin]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        except OSError: return False
+        if self._expect("ready", 5): return True
+        self.close(); self.log("transition: overlay did not start (no layer shell?), switching without it"); return False
+
+    def fade(self, to, ms):
+        self._send(f"fade {to} {ms}")
+        self._expect(f"faded {to}", ms / 1000 + 3)
+
+    def peep(self, on):
+        self.probes = [] if on else self.probes
+        self._send(f"peep {int(on)}")
+        if on: self._expect("probe", 1.0)
+
+    def close(self):
+        if not self.proc: return
+        self._send("quit")
+        try: self.proc.wait(3)
+        except subprocess.TimeoutExpired: self.proc.kill()
+        self.proc = None
+
+    def _rects(self):
+        r = swaymsg("-t", "get_outputs", "-r")
+        try: return {o["name"]: o["rect"] for o in json.loads(r.stdout) if o.get("active")}
+        except ValueError: return {}
+
+    def first_frame(self, mode, since):
+        """True when every probed output shows a lit strip through the logo. 3DS also waits for Azahar's own HOME-ready log line, as the
+        boot does (a fresh Azahar window is lit by its loading text long before HOME), or a 25 s grace when the log has none."""
+        if not self.probes: return False
+        if mode == "3ds":
+            log = self.cfg.get("azahar_log", "/home/kiosk/.local/share/azahar-emu/log/azahar_log.txt")
+            try:
+                fresh = os.path.getmtime(log) >= since
+                marker = fresh and any("Service.NDM" in l and "ResumeDaemons" in l for l in open(log, errors="replace"))
+            except OSError: fresh = marker = False
+            if not marker and time.time() - since < 25: return False
+        rects, seen = self._rects(), 0
+        by = {}
+        for name, x, y, w, h in self.probes: by.setdefault(name, []).append((x, y, w, h))
+        for name, strips in by.items():
+            r = rects.get(name)
+            if not r: continue
+            for x, y, w, h in strips:
+                g = subprocess.run(user_argv(["grim", "-g", f"{r['x'] + x},{r['y'] + y} {w}x{h}", "-t", "ppm", "-"]), capture_output=True).stdout
+                lit = lit_strip(g)
+                if lit is None: continue
+                seen += 1
+                if not lit: return False
+        return seen > 0

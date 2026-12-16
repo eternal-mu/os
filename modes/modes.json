@@ -20,6 +20,11 @@
       "home": "power_button", "games": [".dsi", ".nds", ".srl"]
     }
   },
+  "transition": {
+    "_note": "eternalos-mode's switch overlay (modes/common/transition.py): fade out, the logo while the next system starts (at least min_hold_ms), fade into it once it drew a real frame; timeout_s then falls back to 3DS under the logo.",
+    "fade_out_ms": 250, "fade_in_ms": 300, "min_hold_ms": 600, "timeout_s": 60,
+    "bin": "/usr/local/bin/eternalos-transition", "azahar_log": "/home/kiosk/.local/share/azahar-emu/log/azahar_log.txt"
+  },
   "melonds": {
     "binary": "/opt/melonds/melonDS", "app_id": "net.kuribo64.melonDS", "process": "melonDS",
     "title_top": "^\\[w1\\]", "title_bottom": "^\\[w2\\]",
