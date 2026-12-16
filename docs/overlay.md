@@ -17,13 +17,13 @@ to HOME asks first. No rewind (Azahar has none), no RetroAchievements, no "open 
 | Trigger | `.../overlay_trigger.h` (`ToggleWatcher`) | Pure. The key is not ours: the system-key daemon (`sysbridge/buttons.py`, `devices/<id>/buttons.toml`; button decision: system actions never use game buttons, the overlay is HOME held 1 s) sends sysbridge `overlay.toggle`; the frontend polls `overlay.state` (150 ms) and a rise of the counter toggles the overlay. The first reading is a baseline, a counter that goes backwards (sysbridge restart) is re-baselined, and while `overlay.enabled` is false presses are swallowed, not replayed |
 | Row model | `.../overlay_model.h`, `overlay_json.h` | Pure and portable (a melonDS build reuses it): rows in, buttons/touch in, `Effect`s out (set a key, run a sysbridge command, a native action, close) |
 | Look | `.../overlay_style.h` | `Style3ds()`: palette (upstream, dark and light from `ui.appearance`), radii, spacing, fonts, layout per screen. A DS or DSi mode adds its own `Style` |
-| Drawing + glue | `azahar/overlay/src/citra_qt/eternalos_overlay.cpp`, `eternalos_overlay_icons.h` (generated from the mockup's Lucide icons by `tools/gen-overlay-icons.py`) | One frameless transient window per Azahar window (top: status card; bottom: controls, touch), a single window with both halves in single-window layouts |
+| Drawing + glue | `azahar/overlay/src/citra_qt/eternalos_overlay.cpp`, `eternalos_overlay_icons.h` (generated from the mockup's Lucide icons by `tools/gen-overlay-icons.py`) | One frameless tooltip-type (Wayland `xdg_popup`) window per Azahar window; a transient top-level never got a configure from cage and drew nothing (top: status card; bottom: controls, touch), a single window with both halves in single-window layouts |
 | Hooks in Azahar | `azahar/patches/0004-overlay.patch` | `GMainWindow::InstallEternalOSOverlay()` (pause/resume with the volume muted, save/load state, turbo, screenshot, HOME press), Qt6::Svg |
 
 ## Behaviour
 - The toggle pauses with Azahar's own pause (`OnPauseGame`), mutes Azahar's volume while paused and restores it on resume; closing (the same key, or B) resumes exactly there.
 - Every change goes through sysbridge `settings.set` / `wifi.enable` / `power.sleep` and applies live (the screen mode, swap and resolution change behind the panel through the existing display service).
-- Keys the overlay swallows never reach the game; a key released while the overlay had focus is released in Azahar's keyboard device so nothing sticks on resume.
+- Keys the overlay swallows never reach the game; the overlay takes keys with an application-level filter (a popup has no keyboard focus), and the release of a key pressed before opening still reaches the game so nothing sticks on resume.
 - Navigation: the user's own keyboard bindings for A/B/D-pad plus arrows, Enter and Esc/Backspace; controller buttons are polled from the 3DS profile's bindings.
 
 ## The key per device

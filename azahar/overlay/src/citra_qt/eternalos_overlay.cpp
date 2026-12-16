@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <deque>
 #include <memory>
+#include <set>
 #include <mutex>
 #include <thread>
 #include <QApplication>
@@ -25,7 +26,6 @@
 #include "core/eternalos/overlay_style.h"
 #include "core/eternalos/sb_client.h"
 #include "core/frontend/input.h"
-#include "input_common/keyboard.h"
 #include "input_common/main.h"
 
 namespace EternalOS {
@@ -117,8 +117,6 @@ public:
 
 protected:
     void paintEvent(QPaintEvent*) override;
-    void keyPressEvent(QKeyEvent* e) override;
-    void keyReleaseEvent(QKeyEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
 
 private:
@@ -219,6 +217,9 @@ public:
         if (open || !host.game_running || !host.game_running() || model.Rows().empty())
             return;
         open = true;
+        keys.o = this;
+        keys.swallowed.clear();
+        qApp->installEventFilter(&keys);
         host.pause(true);
         model.Reset();
         model.SetSlots(host.list_states());
@@ -238,10 +239,31 @@ public:
         Refresh();
     }
 
+    // A popup takes no keyboard focus, so keys are taken at the application while the overlay is open. A press is swallowed (the game
+    // never sees it); the release of a key pressed before opening passes through, so nothing stays held in the game.
+    struct KeyFilter : QObject {
+        Overlay* o = nullptr;
+        std::set<int> swallowed;
+        bool eventFilter(QObject*, QEvent* e) override {
+            if (e->type() == QEvent::KeyPress) {
+                auto* k = static_cast<QKeyEvent*>(e);
+                swallowed.insert(k->key());
+                if (auto in = o->MapKey(k->key()))
+                    o->Nav(*in);
+                o->Repaint();
+                return true;
+            }
+            if (e->type() == QEvent::KeyRelease)
+                return swallowed.erase(static_cast<QKeyEvent*>(e)->key()) > 0;
+            return false;
+        }
+    } keys;
+
     void Close() {
         if (!open)
             return;
         open = false;
+        qApp->removeEventFilter(&keys);
         pad.stop();
         pads.clear();
         CloseWindows();
@@ -375,11 +397,12 @@ private:
 
 // ---- window implementation ----------------------------------------------------------------------------------------
 OverlayWindow::OverlayWindow(Overlay& o, QWidget* parent_top_level, Role role)
-    : QWidget(parent_top_level, Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint), o_(o), role_(role) {
+    // A tooltip-type child is an xdg_popup on Wayland. A transient xdg_toplevel never got a configure from cage (WAYLAND_DEBUG on the VM:
+    // surface committed, no reply, nothing ever drawn); a popup is placed by the compositor on top of its parent in any compositor.
+    : QWidget(parent_top_level, Qt::ToolTip | Qt::FramelessWindowHint), o_(o), role_(role) {
     setAttribute(Qt::WA_TranslucentBackground);
-    setAttribute(Qt::WA_ShowWithoutActivating, false);
+    setAttribute(Qt::WA_ShowWithoutActivating, true);
     setWindowTitle(QStringLiteral("ds-os quick overlay"));
-    setFocusPolicy(Qt::StrongFocus);
 }
 
 void OverlayWindow::Place(QWidget* over) {
@@ -388,8 +411,6 @@ void OverlayWindow::Place(QWidget* over) {
     move(tl->mapToGlobal(QPoint(0, 0)));
     show();
     raise();
-    activateWindow();
-    setFocus();
 }
 
 std::vector<OverlayWindow::Region> OverlayWindow::Regions() const {
@@ -490,7 +511,7 @@ void OverlayWindow::DrawTop(QPainter& p, const Style& s, const Palette& pal) {
     Text(p, body, body_r, s.bodySize, C(pal.ink), Qt::AlignCenter | Qt::TextWordWrap, false, QFont::Normal);
     if (!extra.isEmpty())
         Text(p, extra, QRectF(panel.left(), panel.bottom() - 26, panel.width(), 20), 13, C(pal.accentInk), Qt::AlignCenter, false, QFont::DemiBold);
-    const QString hint = QStringLiteral("Paused \xC2\xB7 Hold HOME or B to resume");
+    const QString hint = QString::fromUtf8("Paused \xC2\xB7 Hold HOME or B to resume");
     QFont hf;
     hf.setFamilies(QString::fromUtf8(s.fontBody).split(QStringLiteral(", ")));
     hf.setPixelSize(s.hintSize);
@@ -652,17 +673,6 @@ void OverlayWindow::mousePressEvent(QMouseEvent* e) {
             return;
         }
     }
-}
-
-void OverlayWindow::keyPressEvent(QKeyEvent* e) {
-    if (auto in = o_.MapKey(e->key()))
-        o_.Nav(*in);
-    o_.Repaint();
-}
-
-void OverlayWindow::keyReleaseEvent(QKeyEvent* e) {
-    // the game never saw the release of a key let go while the overlay had the focus: clear it so nothing stays pressed on resume
-    InputCommon::GetKeyboard()->ReleaseKey(e->key());
 }
 
 } // namespace
