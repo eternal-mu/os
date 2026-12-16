@@ -72,6 +72,11 @@ mkdir -p "$L/etc/systemd/system.conf.d"; printf '[Manager]\nRuntimeWatchdogSec=3
 mkdir -p "$L/etc/eternalos" "$L/etc/systemd/system/multi-user.target.wants"
 cp "$D/eternalos-usbnet.sh" "$L/etc/eternalos/usbnet.sh"; chmod 755 "$L/etc/eternalos/usbnet.sh"
 printf '[Unit]\nDescription=eternalos USB network gadget, ssh, boot_ok mark\nAfter=local-fs.target\n[Service]\nType=simple\nExecStart=/etc/eternalos/usbnet.sh\nRestart=no\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-usbnet.service"
+# rescue listener (sysbridge/rescue.py, stage/overlay/etc/systemd/system/eternalos-rescue.service): status/logs/reboot over the USB link on port 2222 in EVERY mode, even with
+# sysbridge, the kiosk or eternalos-ssh dead. The devpack carries its own copy (and the scrubber it imports) so an older shared system image cannot leave a boot without it.
+mkdir -p "$L/etc/eternalos/rescue"; cp "$HERE/sysbridge/rescue.py" "$HERE/sysbridge/report.py" "$L/etc/eternalos/rescue/"; chmod 755 "$L/etc/eternalos/rescue/rescue.py"
+sed 's#/opt/eternalos/sysbridge/#/etc/eternalos/rescue/#' "$HERE/stage/overlay/etc/systemd/system/eternalos-rescue.service" > "$L/etc/systemd/system/eternalos-rescue.service"
+ln -sf /etc/systemd/system/eternalos-rescue.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-rescue.service"
 cp "$D/eternalos-state.sh" "$L/etc/eternalos/state.sh"; cp "$D/eternalos-selftest.sh" "$L/etc/eternalos/selftest.sh"; chmod 755 "$L/etc/eternalos/state.sh" "$L/etc/eternalos/selftest.sh"
 cp "$D/eternalos-clear-shader-flag.sh" "$L/etc/eternalos/clear-shader-flag.sh"; cp "$D/eternalos-azahar-run.sh" "$L/etc/eternalos/azahar-run.sh"; cp "$D/eternalos-corehook.sh" "$L/etc/eternalos/corehook.sh"
 cp "$D/eternalos-selftest-wdt.sh" "$L/etc/eternalos/selftest-wdt.sh"; chmod 755 "$L/etc/eternalos/selftest-wdt.sh"

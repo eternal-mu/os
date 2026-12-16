@@ -23,6 +23,7 @@ mkdir -p /run/eternalos/ssh /data/ssh; chmod 700 /run/eternalos/ssh; cp $ST/.ssh
 echo "boot_ok $(date -u +%FT%TZ) uptime $(cut -d. -f1 /proc/uptime)s kernel $(uname -r)" > $ST/eternalos/boot_ok; sync
 echo "ETERNALOS boot_ok" > /dev/kmsg
 case " $(cat /proc/cmdline) " in *" eternalos.selftest=1 "*) /etc/eternalos/selftest.sh;; *" eternalos.selftest=wdt-hang "*|*" eternalos.selftest=wdt-panic "*) /etc/eternalos/selftest-wdt.sh;; esac
-# main's eternalos-ssh.service (docs/dev.md) owns port 22 when present
-[ -e /etc/systemd/system/eternalos-ssh.service ] || [ -e /usr/lib/systemd/system/eternalos-ssh.service ] && exit 0
+# main's eternalos-ssh.service (docs/dev.md) owns port 22 only once it is ACTIVE (its unit exists in the image but only starts after sysbridge writes /run/eternalos-ssh/env;
+# 2026-12-16 the unit existed, sysbridge never wrote it, and port 22 was refused): wait up to 20 s for it, else keep our own dropbear. eternalos-rescue.service (port 2222) is separate.
+if [ -e /etc/systemd/system/eternalos-ssh.service ] || [ -e /usr/lib/systemd/system/eternalos-ssh.service ]; then i=0; while [ $i -lt 20 ]; do systemctl is-active --quiet eternalos-ssh.service && exit 0; i=$((i+1)); sleep 1; done; fi
 exec dropbear -F -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -p 22

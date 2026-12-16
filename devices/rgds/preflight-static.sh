@@ -132,5 +132,7 @@ for n in sorted(enabled):
 print('UNITS-OK' if not bad else 'UNITS-BAD')
 PY
 grep -E '^FAIL' "$W/units.out"; if grep -q UNITS-OK "$W/units.out"; then ok "every ExecStart of an enabled unit exists (masked units skipped)"; else fail=1; fi
+# the rescue listener (USB port 2222, status/logs/reboot) is in the devpack and enabled: it must exist in every mode, independent of sysbridge/kiosk/eternalos-ssh
+if grep -qx '/etc/eternalos/rescue/rescue.py' "$W/devfiles" && grep -qx '/etc/eternalos/rescue/report.py' "$W/devfiles" && [ -e "$W/devx/etc/systemd/system/multi-user.target.wants/eternalos-rescue.service" ] && grep -q '^ExecStart=/etc/eternalos/rescue/rescue.py serve' "$W/devx/etc/systemd/system/eternalos-rescue.service"; then ok "rescue listener (eternalos-rescue.service, rescue.py + scrubber) is in the devpack and enabled"; else bad "rescue listener missing from the devpack (eternalos-rescue.service / rescue.py / report.py)"; fi
 find "${W:?}" -mindepth 1 -delete; rmdir "$W"
 [ $fail = 0 ] && echo "STATIC: PASS" || echo "STATIC: FAIL"; exit $fail
