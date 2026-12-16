@@ -37,11 +37,13 @@ listening() { ss -ltn 2>/dev/null | awk -v a="$USBA:22" '$4==a || $4=="0.0.0.0:2
 bad=0
 while :; do
   ip -4 -o addr show dev "$UIF" 2>/dev/null | grep -q " $USBA/" || { ip address add "$USBA/${ETERNALOS_USB_PLEN:-16}" dev "$UIF" 2>/dev/null; ip link set "$UIF" up 2>/dev/null; echo "usbnet: re-added $USBA on $UIF" > /dev/kmsg; }
-  # the  reaches the device over the link-local IPv6 address (ROCKNIX's sshd listens on :::22), and main's eternalos-ssh binds only the IPv4 address: a second key-only dropbear
-  # on fe80::2 (v6 only, never clashes with the IPv4 listener; same host key and authorized_keys). 2026-12-16: without it the lease said "the ssh tunnel does not reach the device".
-  if ip -6 -o addr show dev "$UIF" 2>/dev/null | grep -q ' fe80::2/' && ! { [ -f /run/eternalos/dropbear6.pid ] && kill -0 "$(cat /run/eternalos/dropbear6.pid)" 2>/dev/null; }; then
-    dropbear -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -P /run/eternalos/dropbear6.pid -p "[fe80::2%$UIF]:22" 2>/dev/kmsg && echo "usbnet: ssh also on fe80::2%$UIF" > /dev/kmsg
-  fi
+  # the  pings ff02::1 on the link and connects to the address that ANSWERS: the kernel's EUI-64 link-local (fe80::80ba:1cff:fe92:78b1, from the gadget MAC), not our fe80::2.
+  # So one key-only dropbear (v6 only, same host key and authorized_keys) on EVERY link-local address of the USB interface, started as each shows up. 2026-12-16 tries 2-3: listeners on
+  # 169.254.170.2 and fe80::2 only, the gateway's SYN went to the EUI-64 address (refused, never logged) and the lease said "the ssh tunnel does not reach the device".
+  for a6 in $(ip -6 -o addr show dev "$UIF" 2>/dev/null | grep " fe80:" | awk '{sub(/\/.*/,"",$4); print $4}'); do
+    pf=/run/eternalos/dropbear6-$(echo "$a6" | tr -c 'a-f0-9\n' _).pid
+    { [ -f "$pf" ] && kill -0 "$(cat "$pf")" 2>/dev/null; } || { dropbear -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -P "$pf" -p "[$a6%$UIF]:22" 2>/dev/kmsg && echo "usbnet: ssh also on $a6%$UIF" > /dev/kmsg; }
+  done
   if listening; then bad=0
   else
     bad=$((bad+1))
