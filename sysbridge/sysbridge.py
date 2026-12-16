@@ -29,6 +29,7 @@ import ota_hook  # noqa: E402
 from ra import Ra as RaAccount  # noqa: E402
 import extras  # noqa: E402
 import localplay as localplay_mod  # noqa: E402
+import lpemu  # noqa: E402
 import crashes  # noqa: E402
 import crashwatch  # noqa: E402
 import report  # noqa: E402
@@ -104,7 +105,7 @@ class Bridge:
         self.connect = connect or Connect(self.store, self.profile)  # no state_dir: in-memory, no systemd (docs/connect-wifi.md)
         self.adb = adb or Adb(self.store, self.profile)  # no state_dir: in-memory, no configfs or systemd (docs/dev.md, adb)
         if self.localplay is None:
-            self.localplay = localplay_mod.LocalPlay.for_bridge(self.store, self.wifi)   # no emulator hookup yet: host/join answer not_wired
+            self.localplay = localplay_mod.LocalPlay.for_bridge(self.store, self.wifi)   # main() passes the wired one (lpemu); without it host/join answer not_wired
         self.sleeper = sleeper  # sleep.Sleeper or None: without it power.sleep is a plain suspend (docs/sleep.md)
         self.saves = saves  # saves.SavesApi or None (docs/saves.md)
         self.themes = themes  # themes.api.ThemesApi or None (docs/themes.md)
@@ -700,7 +701,8 @@ def main():
                     profile=prof, screens=screens, report=report_src,
                     screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),
                     release=release, supervisor=sup, ota=ota,
-                    saves=saves_from_profile(prof, lambda: release_version(a.ota)), themes=themes_from_profile(prof))  # games storage: Bridge._games reads profile games.storage
+                    saves=saves_from_profile(prof, lambda: release_version(a.ota)), themes=themes_from_profile(prof),
+                    localplay=lpemu.localplay_for(store, wifi, sleeper.emu))  # games storage: Bridge._games reads profile games.storage; local play: melonDS control line / Azahar room ops (docs/local-play.md)
     if bridge.fb is not None:  # native onboarding: the 3DS/DS home's first-run answers sync while it runs (docs/native-onboarding.md)
         threading.Thread(target=firstboot_mod.run_onboard_poll, args=(bridge.fb,), daemon=True).start()
     if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back

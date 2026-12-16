@@ -11,4 +11,5 @@ pin rebases by fixing a few lines.
   0005-ndsid-arm7        ARM7 reads of 0x04FFFA00..0F return "no$gba v2.6a  " (TWiLight Menu++ SD driver spins forever without it)
   0006-eternalos-matched-scale  Matched screen mode: Window<N>.MatchedW/H (the picture's size as a fraction of the window, 0 = off) lays the screen out in a smaller
                           centred area; ScreenLayout::Inset shifts the layout and the touch matrices together
+Local play (`lan host|join|leave|status` on the control line) needed no patch: LAN/MPInterface are public API and the code is in eternalos/ (docs/local-play.md 3b).
 Design, wire formats and the test: docs/melonds-patch.md.

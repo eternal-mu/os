@@ -27,12 +27,13 @@ own `{"ok":false,"error":"unavailable"}` line as the reply, so the applet's code
 
 ## Control line and status (for the sleep hook, the key daemon, tests)
 `$ETERNALOS_CTL` (default `$ETERNALOS_RUN/melonds.sock`, `/run/eternalos`): one text line in, one JSON line out: `lid open|closed`, `power hold|release|tap|off`,
-`overlay toggle|open|close`, `pause`, `resume`, `state save|load N`, `ff on|off`, `screenshot`, `status`; with `ETERNALOS_TEST_HOOKS=1` also `hang SECONDS`
+`overlay toggle|open|close`, `pause`, `resume`, `state save|load N`, `ff on|off`, `screenshot`, `status`, and local play (`docs/local-play.md` 3b) `lan host NAME N` / `lan join IPV4 NAME` / `lan leave` / `lan status`; with `ETERNALOS_TEST_HOOKS=1` also `hang SECONDS`
 and `guestbright STEP`. `melonds-status.json` in `$ETERNALOS_RUN` is the same object as `status`, written every second (pid, `ticks`, `beats`, battery/lid/
-brightness as sent and as the guest has them, mailbox counters, overlay, states, screenshots). sysbridge address: `$ETERNALOS_SYSBRIDGE` (default `/run/sysbridge.sock`).
+brightness as sent and as the guest has them, mailbox counters, overlay, states, screenshots, `lan`: mode/players/max). sysbridge address: `$ETERNALOS_SYSBRIDGE` (default `/run/sysbridge.sock`).
 
 ## Tests
-- `tests/melonds/run.sh`: host unit tests, 143 checks (codec incl. bad headers, wrap, oversize, header destroyed mid-request; battery/brightness maps and
+- `tests/melonds/headless-lan.sh`: two patched melonDS processes on one host (docker, offscreen Qt), LAN host/join/leave through sysbridge's `lpemu.MelondsLink` (`docs/local-play.md` section 4).
+- `tests/melonds/run.sh`: host unit tests, 143+ checks (incl. the `lan` lines) (codec incl. bad headers, wrap, oversize, header destroyed mid-request; battery/brightness maps and
   the one-value round trip; control parser; DS rows through the real `OverlayModel`), the guest header's layout as C99, and `agent.patched()` gating (7 tests).
 - `tests/melonds-hooks.sh` (Mac, HVF VM, own scratch dir, a fake sysbridge `tests/guest/fake-sysbridge.py`, our own homebrew stub `tests/guest/mkmbx.py`
   that carries a finished mailbox block): DS part on FreeBIOS needs no user files; the DSi part runs when the user's own files are in `DS_FILES` and
