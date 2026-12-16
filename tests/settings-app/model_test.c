@@ -223,7 +223,9 @@ static void walk(void)
     tap(3,BACK); CHECK(!ra_logins);
     tap(4,OPEN); press(ACCEPT,OK); CHECK(ra_logouts==1);  /* Sign out asks first */
     press(ACCEPT,OK);
-    tap(7,OPEN); CHECK(app.page==CLASSIC && app_count(&app)==6);   /* Overlay > Classic Consoles: a sub-page, no home tile */
+    tap(7,OPEN); CHECK(app.page==CLASSIC && app_count(&app)==7);   /* Overlay > Classic Consoles: a sub-page, no home tile */
+    CHECK(!app_disabled(&app,1));                                    /* Integer Scale is open with Fit (or nothing read yet) */
+    { char keep[sizeof app.model.values[0]]; strcpy(keep,app.model.values[0]); strcpy(app.model.values[0],"Fill"); CHECK(app_disabled(&app,1) && !app_disabled(&app,0) && !app_disabled(&app,2)); strcpy(app.model.values[0],keep); }   /* ... and unavailable with Fill */
     press(CANCEL,BACK); CHECK(app.page==OVERLAY);                    /* B returns to Overlay, not Home */
     press(CANCEL,BACK);
     CHECK(app.page==HOME);

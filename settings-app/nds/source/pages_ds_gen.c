@@ -107,10 +107,11 @@ static const sb_row rows_8[] = {
     {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "connect.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0, NULL}
 };
 
-static const char *const ch_9_0[] = {"original", "fill"};
-static const char *const cl_9_0[] = {"Original", "Fill"};
+static const char *const ch_9_0[] = {"fit", "fill"};
+static const char *const cl_9_0[] = {"Fit", "Fill"};
 static const sb_row rows_9[] = {
-    {SB_ROW_SETTING, "Screen", "classic.screen", SB_V_STR, 0, 0, 1, ch_9_0, cl_9_0, 2, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Screen", "classic.screen.mode", SB_V_STR, 0, 0, 1, ch_9_0, cl_9_0, 2, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Integer scale", "classic.screen.integer", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_SETTING, "Smoothing", "classic.smooth", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_SETTING, "Handheld LCD look", "classic.lcd", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_SETTING, "Save on exit", "classic.resume", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
@@ -128,7 +129,7 @@ const sb_page sb_pages[] = {
     {"about", "About", rows_6, 10, NULL},
     {"crashes", "Crash reports", rows_7, 8, NULL},
     {"connect", "Connect over Wi-Fi", rows_8, 5, NULL},
-    {"classic", "Classic consoles", rows_9, 6, NULL},
+    {"classic", "Classic consoles", rows_9, 7, NULL},
 };
 const int sb_npages = 10;
 
@@ -141,5 +142,5 @@ static const char *const help_5[] = {"Listens only on the USB cable's network. O
 static const char *const help_6[] = {"The installed EternalOS release.", "Name, language and the other settings of this system are in its own Settings.", "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only.", "Open-source software and its licences.", "Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept.", "Copy all your saves into a new backup.", "Put a backup's saves back. Enter its number from the list. Your current saves are kept in a backup first.", "Write all your saves to one file, transfer/saves-export.zip on the card, to copy to a computer.", "Load saves from transfer/saves-import.zip on the card. Your current saves are kept in a backup first.", "Choose whether crashes and install errors are sent to the developers, and look at the ones waiting."};
 static const char *const help_7[] = {"When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose.", "", "", "What the next report says. Names, paths and addresses are already removed.", "", "", "", ""};
 static const char *const help_8[] = {"Manage this device from a browser on the same Wi-Fi: open the address shown here and enter the password. The connection is not encrypted, so use it only on a network you trust; the password is what protects it. Off by default.", "Open this in a browser on the same Wi-Fi.", "Use this one if the name above does not open.", "Shown once after the first time you turn this on. Choose New password to get another.", "Make a new random password. The old one stops working and open sessions end."};
-static const char *const help_9[] = {"Original keeps the console's shape with whole-number scaling and black bars. Fill stretches the picture to the whole screen.", "Soften the picture when it is scaled up. Off keeps hard pixels.", "A faint pixel grid like the original Game Boy and Game Boy Advance screens. Other consoles are not changed.", "Keep your place when you leave a game and pick it up again next time. Off starts every game fresh.", "How many games each older console has on the card.", "Consoles whose games need a BIOS file you have not added yet. Add it with EternalOS Connect."};
+static const char *const help_9[] = {"Fit keeps the console's shape with black bars. Fill stretches the picture to the whole screen.", "Scale the picture by whole numbers so pixels stay square. Works with Fit. Not with Fill.", "Soften the picture when it is scaled up. Off keeps hard pixels.", "A faint pixel grid like the original Game Boy and Game Boy Advance screens. Other consoles are not changed.", "Keep your place when you leave a game and pick it up again next time. Off starts every game fresh.", "How many games each older console has on the card.", "Consoles whose games need a BIOS file you have not added yet. Add it with EternalOS Connect."};
 const char *const *const sb_help[] = {help_0, help_1, help_2, help_3, help_4, help_5, help_6, help_7, help_8, help_9};

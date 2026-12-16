@@ -65,14 +65,15 @@ def build_cfg(settings, system, storage, gid, modes, profile=None, ra_dir=None, 
     ra = modes["retroarch"]
     eternalos = f"{storage}/eternalos"
     g = gid if GID_RE.match(gid or "") else "shared"
-    screen = settings.get("classic.screen", "original")
+    fill = settings.get("classic.screen.mode", "fit") == "fill"
+    integer = settings.get("classic.screen.integer", True) is not False and not fill   # Integer scale is for Fit only
     resume = settings.get("classic.resume", True) is not False
     acct = ra_account(ra_dir or f"{eternalos}/ra") if settings.get("ra.enabled", True) is not False else None
     hardcore = bool(acct) and settings.get("ra.classic.hardcore", False) is True
     lcd = settings.get("classic.lcd", False) is True and consoles.has_lcd(system)
     c = {
         "video_fullscreen": "true", "video_windowed_fullscreen": "true", "video_vsync": "true", "video_font_enable": "false",
-        "video_scale_integer": _b(screen != "fill"), "aspect_ratio_index": str(ra["aspect"]["fill" if screen == "fill" else "original"]),
+        "video_scale_integer": _b(integer), "aspect_ratio_index": str(ra["aspect"]["fill" if fill else "fit"]),
         "video_smooth": _b(settings.get("classic.smooth", False) is True),
         "video_shader_enable": _b(lcd), **({"video_shader": ra["shader"]} if lcd else {}),
         "audio_driver": ra.get("audio_driver", "sdl2"),

@@ -113,10 +113,11 @@ static const sb_row rows_9[] = {
     {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "connect.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0, NULL}
 };
 
-static const char *const ch_10_0[] = {"original", "fill"};
-static const char *const cl_10_0[] = {"Original", "Fill"};
+static const char *const ch_10_0[] = {"fit", "fill"};
+static const char *const cl_10_0[] = {"Fit", "Fill"};
 static const sb_row rows_10[] = {
-    {SB_ROW_SETTING, "Screen", "classic.screen", SB_V_STR, 0, 0, 1, ch_10_0, cl_10_0, 2, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Screen", "classic.screen.mode", SB_V_STR, 0, 0, 1, ch_10_0, cl_10_0, 2, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Integer scale", "classic.screen.integer", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_SETTING, "Smoothing", "classic.smooth", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_SETTING, "Handheld LCD look", "classic.lcd", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_SETTING, "Save on exit", "classic.resume", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
@@ -135,6 +136,6 @@ const sb_page sb_pages[] = {
     {"crashes", "Crash reports", rows_7, 8, NULL},
     {"switch", "Switch System", rows_8, 5, NULL},
     {"connect", "Connect over Wi-Fi", rows_9, 5, NULL},
-    {"classic", "Classic consoles", rows_10, 6, NULL},
+    {"classic", "Classic consoles", rows_10, 7, NULL},
 };
 const int sb_npages = 11;

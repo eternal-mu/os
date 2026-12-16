@@ -60,11 +60,13 @@ class Classic(unittest.TestCase):
 
     # ---- settings
     def test_the_four_settings_exist_with_their_defaults_and_ranges(self):
-        r = self.call("settings.get", key="classic.screen")["result"]
-        self.assertEqual(r["value"], "original")
-        self.assertTrue(self.call("settings.set", key="classic.screen", value="fill")["ok"])
-        self.assertFalse(self.call("settings.set", key="classic.screen", value="integer")["ok"])
-        for k, default in (("classic.smooth", False), ("classic.lcd", False), ("classic.resume", True)):
+        r = self.call("settings.get", key="classic.screen.mode")["result"]
+        self.assertEqual(r["value"], "fit")
+        self.assertTrue(self.call("settings.set", key="classic.screen.mode", value="fill")["ok"])
+        for bad in ("integer", "original"):
+            self.assertFalse(self.call("settings.set", key="classic.screen.mode", value=bad)["ok"], bad)
+        self.assertFalse(self.call("settings.get", key="classic.screen")["ok"])   # the old key is gone
+        for k, default in (("classic.screen.integer", True), ("classic.smooth", False), ("classic.lcd", False), ("classic.resume", True)):
             self.assertEqual(self.call("settings.get", key=k)["result"]["value"], default, k)
             self.assertFalse(self.call("settings.set", key=k, value="x")["ok"], k)
 
@@ -75,8 +77,11 @@ class Classic(unittest.TestCase):
             h = pages[ids.index(host)]
             self.assertEqual([r["arg"] for r in h["rows"] if r.get("cmd") == "@page"], ["classic"])
             cl = pages[ids.index("classic")]
-            self.assertEqual([r.get("key") for r in cl["rows"] if r["kind"] == "setting"], ["classic.screen", "classic.smooth", "classic.lcd", "classic.resume"])
-            self.assertEqual(len(cl["rows"]), 6)
+            self.assertEqual([r.get("key") for r in cl["rows"] if r["kind"] == "setting"], ["classic.screen.mode", "classic.screen.integer", "classic.smooth", "classic.lcd", "classic.resume"])
+            self.assertEqual(len(cl["rows"]), 7)
+            labels = {r["key"]: schema.META[r["key"]]["label"] for r in cl["rows"] if r["kind"] == "setting"}
+            self.assertEqual((labels["classic.screen.mode"], labels["classic.screen.integer"]), ("Screen", "Integer scale"))
+            self.assertEqual([schema.CHOICE_LABELS[c] for c in schema.META["classic.screen.mode"]["choices"]], ["Fit", "Fill"])
 
     # ---- status
     def test_status_counts_games_per_console_and_names_consoles_missing_a_bios(self):

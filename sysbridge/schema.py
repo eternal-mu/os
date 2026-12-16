@@ -10,7 +10,7 @@ ACTIONS quick-overlay actions that are commands, not stored values."""
 SCREEN_MODES = ["original", "fill", "integer"]
 MODES = ["3ds", "ds", "dsi", "hb", "twilight"]
 GAME_MODES = ["retro"]   # modes that only run one game and are no home (older consoles, docs/classic-consoles.md): `mode.switch {mode, game}` takes them, MODES (the homes) does not
-CLASSIC_SCREENS = ["original", "fill"]
+CLASSIC_SCREENS = ["fit", "fill"]
 USER_LANGUAGES = ["ja", "en", "fr", "de", "it", "es"]
 RESOLUTIONS = ["auto", "1x", "2x", "3x", "4x"]
 GFX_FILTERS = ["nearest", "smooth"]
@@ -68,7 +68,8 @@ KEYS = {
     "online.ds": (str, None, None, "off"),
     "localplay.enabled": (bool, None, None, False),
     # older consoles (docs/classic-consoles.md): the four basic settings, applied to every console's game at launch (modes/common/retro.py)
-    "classic.screen": (str, None, None, "original"),
+    "classic.screen.mode": (str, None, None, "fit"),
+    "classic.screen.integer": (bool, None, None, True),
     "classic.smooth": (bool, None, None, False),
     "classic.lcd": (bool, None, None, False),
     "classic.resume": (bool, None, None, True),
@@ -103,8 +104,10 @@ META = {
     "screen.swap": {"label": "Swap screens", "page": None, "quick": True},
     "gfx.resolution": {"label": "Internal resolution", "page": "resolution", "choices": RESOLUTIONS,
                        "help": "Auto picks 1x-4x from live frame times."},
-    "classic.screen": {"label": "Screen", "page": "classic", "choices": CLASSIC_SCREENS,
-                       "help": "Original keeps the console's shape with whole-number scaling and black bars. Fill stretches the picture to the whole screen."},
+    "classic.screen.mode": {"label": "Screen", "page": "classic", "choices": CLASSIC_SCREENS,
+                            "help": "Fit keeps the console's shape with black bars. Fill stretches the picture to the whole screen."},
+    "classic.screen.integer": {"label": "Integer scale", "page": "classic",
+                             "help": "Scale the picture by whole numbers so pixels stay square. Works with Fit. Not with Fill."},
     "classic.smooth": {"label": "Smoothing", "page": "classic", "help": "Soften the picture when it is scaled up. Off keeps hard pixels."},
     "classic.lcd": {"label": "Handheld LCD look", "page": "classic", "help": "A faint pixel grid like the original Game Boy and Game Boy Advance screens. Other consoles are not changed."},
     "classic.resume": {"label": "Save on exit", "page": "classic", "help": "Keep your place when you leave a game and pick it up again next time. Off starts every game fresh."},
@@ -139,7 +142,7 @@ META = {
 }
 CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "Controller", "wont_start": "Game won't start",
                  "crash": "Crash", "other": "Something else",
-                 "original": "Original", "fill": "Fill", "integer": "Integer", "auto": "Auto",
+                 "original": "Original", "fit": "Fit", "fill": "Fill", "integer": "Integer", "auto": "Auto",
                  "1x": "1x", "2x": "2x", "3x": "3x", "4x": "4x",
                  "nearest": "Nearest", "smooth": "Smooth", "none": "None", "linear": "Linear", "cosine": "Cosine", "cubic": "Cubic",
                  "automatic": "Automatically", "ask": "Ask each time", "never": "Never",
@@ -249,7 +252,8 @@ PAGES = [
     ]},
     # Older consoles (docs/classic-consoles.md): reached from the controls-like page (3DS: Overlay, DS/DSi: Controls); a sub-page, not a home tile.
     {"id": "classic", "title": "Classic consoles", "rows": [
-        {"kind": "setting", "key": "classic.screen"},
+        {"kind": "setting", "key": "classic.screen.mode"},
+        {"kind": "setting", "key": "classic.screen.integer"},
         {"kind": "setting", "key": "classic.smooth"},
         {"kind": "setting", "key": "classic.lcd"},
         {"kind": "setting", "key": "classic.resume"},
@@ -347,7 +351,8 @@ DS_PAGES = [
     ]},
     # Older consoles (docs/classic-consoles.md): reached from the controls-like page (3DS: Overlay, DS/DSi: Controls); a sub-page, not a home tile.
     {"id": "classic", "title": "Classic consoles", "rows": [
-        {"kind": "setting", "key": "classic.screen"},
+        {"kind": "setting", "key": "classic.screen.mode"},
+        {"kind": "setting", "key": "classic.screen.integer"},
         {"kind": "setting", "key": "classic.smooth"},
         {"kind": "setting", "key": "classic.lcd"},
         {"kind": "setting", "key": "classic.resume"},

@@ -74,12 +74,13 @@ static const Item menus[][10] = {
         {"Send All","Send every waiting report.",6},
         {"Delete All","Delete every waiting report.",7}},
     [CLASSIC] = {
-        {"Screen","Original keeps the console's shape with black bars. Fill stretches the picture.",0},
-        {"Smoothing","Soften the picture when it is scaled up.",1},
-        {"Handheld LCD Look","A faint pixel grid for Game Boy and Game Boy Advance games.",2},
-        {"Save on Exit","Keep your place when you leave a game.",3},
-        {"Games Found","How many games each older console has on the card.",4},
-        {"Needs BIOS","Consoles whose games need a BIOS file. Add it with EternalOS Connect.",5}},
+        {"Screen","Fit keeps the console's shape with black bars. Fill stretches the picture.",0},
+        {"Integer Scale","Scale by whole numbers so pixels stay square. Works with Fit, not Fill.",1},
+        {"Smoothing","Soften the picture when it is scaled up.",2},
+        {"Handheld LCD Look","A faint pixel grid for Game Boy and Game Boy Advance games.",3},
+        {"Save on Exit","Keep your place when you leave a game.",4},
+        {"Games Found","How many games each older console has on the card.",5},
+        {"Needs BIOS","Consoles whose games need a BIOS file. Add it with EternalOS Connect.",6}},
     [CONNECT] = {
         {"Connect over Wi-Fi","Open the address below in a browser on the same Wi-Fi and enter the password.\nNot encrypted: use it only on a network you trust. Off by default.",0},
         {"Address","Open this in a browser on the same Wi-Fi.",1},
@@ -122,6 +123,7 @@ Item app_item(const Applet *a, int i)
 int app_disabled(const Applet *a, int i)
 {
     if (a->page == SWITCH) return switch_off(a,i);
+    if (a->page == CLASSIC) return i == 1 && !strcmp(a->model.values[0],"Fill");   /* Integer scale belongs to Fit */
     return i == 1 && a->page == OVERLAY && strcmp(a->model.values[0],"On");
 }
 
@@ -139,7 +141,7 @@ int app_count(const Applet *a)
             if (!a->model.home_cur[0] || !sb_pages[SWITCH].rows[r].val || strcmp(sb_pages[SWITCH].rows[r].val,a->model.home_cur)) n++;
         return n;
     }
-    if (!a->choice) return (int[]){7,8,3,1,4,10,10,8,0,5,6}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
+    if (!a->choice) return (int[]){7,8,3,1,4,10,10,8,0,5,7}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -279,7 +281,7 @@ static void activate(Applet *a, int confirmed)
     }
     if (a->choice) { save(a); return; }
     if (app_disabled(a,a->row)) {
-        message(a,a->page == SWITCH ? "Add its files in Connect\nto use this system." : "Enable the overlay first.",0,ERROR_CUE);
+        message(a,a->page == SWITCH ? "Add its files in Connect\nto use this system." : a->page == CLASSIC ? "Not with Fill." : "Enable the overlay first.",0,ERROR_CUE);
         return;
     }
     int row = app_item(a,a->row).model_row;

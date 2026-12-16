@@ -9,7 +9,7 @@ import modelib as ml, retro, homes
 from games import consoles as C
 
 MODES = ml.load_modes()
-SET = {"classic.screen": "original", "classic.smooth": False, "classic.lcd": False, "classic.resume": True}
+SET = {"classic.screen.mode": "fit", "classic.screen.integer": True, "classic.smooth": False, "classic.lcd": False, "classic.resume": True}
 TOKEN = "tok-SECRET-0123456789"
 
 
@@ -83,13 +83,18 @@ class Mapping(unittest.TestCase):
         s = dict(SET); s.update(kw.pop("settings", {}))
         return retro.build_cfg(s, system, "/storage", "0123456789abcdef", MODES, profile=kw.pop("profile", {}), **kw)
 
-    def test_screen_original_is_integer_scaling_with_the_cores_aspect(self):
-        c = self.cfg()
-        self.assertEqual((c["video_scale_integer"], c["aspect_ratio_index"]), ("true", str(MODES["retroarch"]["aspect"]["original"])))
+    def test_screen_fit_with_integer_scale_is_integer_scaling_with_the_cores_aspect(self):
+        c = self.cfg()   # defaults: Fit, Integer scale on
+        self.assertEqual((c["video_scale_integer"], c["aspect_ratio_index"]), ("true", str(MODES["retroarch"]["aspect"]["fit"])))
 
-    def test_screen_fill_stretches(self):
-        c = self.cfg(settings={"classic.screen": "fill"})
-        self.assertEqual((c["video_scale_integer"], c["aspect_ratio_index"]), ("false", str(MODES["retroarch"]["aspect"]["fill"])))
+    def test_screen_fit_without_integer_scale_scales_freely_but_keeps_the_aspect(self):
+        c = self.cfg(settings={"classic.screen.mode": "fit", "classic.screen.integer": False})
+        self.assertEqual((c["video_scale_integer"], c["aspect_ratio_index"]), ("false", str(MODES["retroarch"]["aspect"]["fit"])))
+
+    def test_screen_fill_stretches_and_integer_scale_do_nothing_with_it(self):
+        for integer in (True, False):
+            c = self.cfg(settings={"classic.screen.mode": "fill", "classic.screen.integer": integer})
+            self.assertEqual((c["video_scale_integer"], c["aspect_ratio_index"]), ("false", str(MODES["retroarch"]["aspect"]["fill"])))
 
     def test_smoothing(self):
         self.assertEqual(self.cfg()["video_smooth"], "false")

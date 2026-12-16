@@ -13,11 +13,12 @@ forwarder system (`docs/forwarders.md`), so there is nothing to launch by hand. 
    no maker logo, no box art, no scraping, no network).
 3. Tapping the tile plays the EternalOS transition, then the game runs full screen on the top screen. The bottom screen shows a small EternalOS
    panel: the console name and "HOME: back". The emulator's own menu is never shown. HOME returns to the home the tile came from.
-4. Settings: Overlay > Classic Consoles in the 3DS settings app, Controls > Classic consoles in the DS and DSi apps (a sub-page, not a tile).
+4. Settings (key names are ours until the shared screen keys land on main, then repoint): Overlay > Classic Consoles in the 3DS settings app, Controls > Classic consoles in the DS and DSi apps (a sub-page, not a tile).
 
 | Row | Values | RetroArch config |
 |---|---|---|
-| Screen | Original / Fill | `aspect_ratio_index` (21 core, 23 full; **not yet checked in a VM**, `modes.json` `retroarch.aspect`), `video_scale_integer` |
+| Screen (`classic.screen.mode`) | Fit / Fill | `aspect_ratio_index` (21 core-provided for Fit, 23 Full for Fill; **not yet checked in a VM**, `modes.json` `retroarch.aspect`) |
+| Integer scale (`classic.screen.integer`, default on) | Off / On; works with Fit, not with Fill (greyed in the 3DS app, which says "Not with Fill."; the DS/DSi apps show it and the launch ignores it with Fill) | `video_scale_integer` |
 | Smoothing | Off / On | `video_smooth` |
 | Handheld LCD look | Off / On (GB, GBC, GBA only) | `video_shader_enable` with `retroarch/shaders/eternalos-lcd.glslp`, our own shader |
 | Save on exit | On / Off | `savestate_auto_save`, `savestate_auto_load` |
