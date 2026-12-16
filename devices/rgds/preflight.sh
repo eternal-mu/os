@@ -5,6 +5,8 @@
 #  2. qemu (this Mac, HVF): the same initrd + devpack + system image, disks laid out like /flash and /storage:
 #       A  boots to our marker, state binds work, a clean `systemctl reboot` actually reboots          B  a failing init (no system image) logs to the FAT and reboots
 #       C  the real ROCKNIX Image on -M virt runs OUR init, not ROCKNIX's built-in one (no virtio there: it ends in die(), which must reboot)
+#       A2 a card that crashed before: the stale shader-cache marker is cleared at boot (cache file kept), runtime dir, core hook
+#       D  hung PID 1 and E kernel panic (panic=0) are RESET by the watchdog (qemu i6300esb; same initramfs watchdog hand-over to systemd's RuntimeWatchdogSec as on the device)
 # Needs the builder (tools/build-vm.sh), qemu-system-aarch64 with hvf, mtools (mcopy). Env: BOOT_MAX (default 120 s to boot_ok), WORK.
 set -u; HERE=$(cd "$(dirname "$0")/../.." && pwd); WORK=${WORK:-$HOME/.cache/eternalos-build-vm}; CARD=${1:-$WORK/out/rgds-card}; PF=$WORK/preflight; BOOT_MAX=${BOOT_MAX:-120}
 BV=$HERE/tools/build-vm.sh; mkdir -p "$PF"; fail=0
@@ -17,7 +19,7 @@ APPEND=$(grep 'setenv bootargs' "$HERE/devices/rgds/boot/boot-rocknix.cmd" | hea
 runvm() { # name kernel initrd storage-img extra-append timeout  -> sets T_EXIT (seconds) and ALIVE (1 = had to be killed)
   local n=$1 ser="$PF/$1.serial"; : > "$ser"; cp "$PF/vm/flash.img" "$PF/$n-flash.img"; cp "$PF/vm/$4" "$PF/$n-storage.img"
   qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host -smp 2 -m 2048 -nographic -monitor none -no-reboot -serial "file:$ser" \
-    -kernel "$2" -initrd "$3" -append "$APPEND $5" -drive "file=$PF/$n-flash.img,if=virtio,format=raw" -drive "file=$PF/$n-storage.img,if=virtio,format=raw" >/dev/null 2>&1 &
+    -device i6300esb -action watchdog=reset -kernel "$2" -initrd "$3" -append "$APPEND $5" -drive "file=$PF/$n-flash.img,if=virtio,format=raw" -drive "file=$PF/$n-storage.img,if=virtio,format=raw" >/dev/null 2>&1 &
   local pid=$! t0=$(date +%s); ALIVE=0
   while kill -0 $pid 2>/dev/null; do [ $(( $(date +%s) - t0 )) -ge "$6" ] && { ALIVE=1; kill $pid; break; }; sleep 1; done; wait $pid 2>/dev/null; T_EXIT=$(( $(date +%s) - t0 ))
 }
@@ -32,6 +34,25 @@ has A "ETERNALOS-SELFTEST state-visible" && ok "A Azahar state visible under the
 has A "ETERNALOS-SELFTEST state-writable" && ok "A kiosk user can write the state (own copy under /storage/eternalos/data/azahar)" || bad "A state not writable by kiosk"
 has A "ETERNALOS-SELFTEST rocknix-owner-untouched" && ok "A ROCKNIX Azahar state keeps its root ownership (copy, no chown)" || bad "A ROCKNIX state ownership changed"
 has A "ETERNALOS-SELFTEST rebooting" && [ $ALIVE = 0 ] && ok "A clean 'systemctl reboot' ended in a reboot after ${T_EXIT} s total" || bad "A clean reboot did not happen (qemu still running at the limit: the real-device hang)"
+has A "ETERNALOS-SELFTEST runtime-dir" && ok "A /run/eternalos exists and the kiosk user can write in it (fade script, splash-done)" || bad "A /run/eternalos missing or not writable by kiosk"
+has A "ETERNALOS-SELFTEST corehook-saved" && ok "A a crashing azahar leaves maps + core under /data/crash (core hook)" || bad "A core hook: $(grep -a 'corehook-MISSING' "$PF/A.serial" | head -1 | cut -c1-200)"
+has A "watchdog armed on" && ok "A initramfs armed the watchdog (eternalos.wdt=1)" || bad "A initramfs did not arm a watchdog"
+echo "-- A2: a card that crashed before (stale shader marker, cache file)"
+runvm A2 "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage-stale.img "eternalos.selftest=1" $(( BOOT_MAX + 60 ))
+has A2 "ETERNALOS-SELFTEST stale-marker-cleared" && ok "A2 stale shader-cache marker cleared at boot" || bad "A2 stale marker still there"
+has A2 "ETERNALOS-SELFTEST cache-kept" && ok "A2 the pipeline cache file survived" || bad "A2 cache file lost"
+has A2 "ETERNALOS-SELFTEST state-writable" && ok "A2 existing state copy is kept and writable" || bad "A2 state not writable"
+echo "-- D/E: the hardware watchdog resets a hung userspace and a dead kernel"
+wdt_case() { # name mode panic-arg marker
+  runvm "$1" "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage.img "eternalos.selftest=$2 $3" 240
+  has "$1" "ETERNALOS-WDT-TEST systemd-holds-watchdog" && ok "$1 systemd holds the watchdog (RuntimeWatchdogSec) after the initramfs hand-over" || bad "$1 systemd does not hold the watchdog (see $PF/$1.serial)"
+  has "$1" "ETERNALOS-WDT-TEST $4" || { bad "$1 never reached the $4 step"; return; }
+  local th; th=$(t_of "$1" "ETERNALOS-WDT-TEST $4")
+  if [ $ALIVE = 0 ] && ! has "$1" "reboot: Restarting system" && ! has "$1" "Rebooting."; then ok "$1 machine reset by the watchdog about $(( T_EXIT - ${th%.*} - 2 )) s after the $4 (total ${T_EXIT} s, no clean reboot message)"
+  else bad "$1 no watchdog reset after the $4 (alive at limit: $ALIVE)"; fi
+}
+wdt_case D wdt-hang "" hang-now
+wdt_case E wdt-panic "panic=0" panic-now
 echo "-- B: a failing init logs to the FAT and reboots"
 runvm B "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage-nosys.img "" 90
 has B "FATAL: missing /storage/eternalos/system-arm64.img" && ok "B failure detected and named" || bad "B no FATAL line"

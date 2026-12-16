@@ -20,3 +20,5 @@ fi
 chown 1000:1000 "$D"
 mount --bind "$D" "$U"
 echo "eternalos-state: $U <- $D ($(ls "$D" | tr '\n' ' '))"
+# a stale "shader cache load crashed" marker (left by a crash of a previous boot) would open Azahar's "Shader Cache Crash" dialog: clear it (our copy only; the script refuses anything else)
+[ -x /etc/eternalos/clear-shader-flag.sh ] && /etc/eternalos/clear-shader-flag.sh "$U"

@@ -34,14 +34,26 @@ cp -a "$W"/sys/usr/lib/libmali* "$W"/sys/usr/lib/libMali* "$W"/sys/usr/lib/libVk
 mkdir -p "$L/etc/vulkan/implicit_layer.d"; cp "$W/sys/usr/share/vulkan/implicit_layer.d/VkLayer_window_system_integration.json" "$L/etc/vulkan/implicit_layer.d/"
 # the extract keeps only the versioned files: make the sonames the loader asks for (libmali-hook.so.1, libmali.so.1)
 for f in "$L"/usr/lib/eternalos-gpu/*.so.*.*; do b=$(basename "$f"); so=${b%.*.*}; [ -e "$L/usr/lib/eternalos-gpu/$so" ] || ln -s "$b" "$L/usr/lib/eternalos-gpu/$so"; done
+# sway (wlroots GLES2 on gbm) needs an EGL/GBM that talks to the Mali kernel driver: Mesa's has no GPU here (panfrost is blacklisted) and falls back to llvmpipe, which crashed sway
+# when Azahar's first buffer arrived. libmali.so.1 is its own EGL + GLESv2 + GBM; these links live in their own dir that only sway's library path starts with (Azahar keeps
+# /usr/lib/eternalos-gpu alone: Vulkan through libmali, Qt and the rest from the system)
+mkdir -p "$L/usr/lib/eternalos-gpu/egl"; for n in libEGL.so.1 libGLESv2.so.2 libgbm.so.1; do ln -sf ../libmali.so.1 "$L/usr/lib/eternalos-gpu/egl/$n"; done
 find "${W:?}/sys" -mindepth 1 -delete; rmdir "$W/sys"
 # 4. device layer: screens map (matches touch by I2C path), libmali ICD + library path for the kiosk session, console name
 python3 "$HERE/tools/screens_conf.py" "$HERE/devices/rgds.screens.toml" "$L"
 printf '{"file_format_version":"1.0.0","ICD":{"library_path":"/usr/lib/eternalos-gpu/libMaliVulkan.so.1","api_version":"1.3.276"}}\n' > "$L/etc/vulkan/icd.d/mali.json"
-printf '[Service]\nEnvironment=LD_LIBRARY_PATH=/usr/lib/eternalos-gpu\nEnvironment=VK_ICD_FILENAMES=/etc/vulkan/icd.d/mali.json\n' > "$L/etc/systemd/system/kiosk.service.d/gpu.conf"
+# kiosk.service drop-in: sway-only Mali EGL/GBM first in the library path (eternalos-azahar-run.sh narrows it to /usr/lib/eternalos-gpu for Azahar); the base unit's
+# "StartLimitIntervalSec=0   # comment" line does not parse (systemd has no trailing comments), so the default start limit (5 in 10 s) would end a crash loop in a black screen: set it here;
+# the base ExecStopPost pkill dies with "Failed to set up PAM session" under User=kiosk: run it as root (+); cores of azahar/sway go to /etc/eternalos/corehook.sh;
+# /data/kiosk.env (optional, over ssh) can override any of this without a rebuild (e.g. WLR_RENDERER_ALLOW_SOFTWARE=1)
+printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nEnvironment=LD_LIBRARY_PATH=/usr/lib/eternalos-gpu/egl:/usr/lib/eternalos-gpu\nEnvironment=VK_ICD_FILENAMES=/etc/vulkan/icd.d/mali.json\nEnvironmentFile=-/data/kiosk.env\nLimitCORE=infinity\nExecStopPost=\nExecStopPost=-+/usr/bin/pkill -KILL -u kiosk -x azahar\n' > "$L/etc/systemd/system/kiosk.service.d/gpu.conf"
 echo 'L+ /dev/ttyS0 - - - - ttyS2' > "$L/etc/tmpfiles.d/eternalos-console.conf"; echo rgds > "$L/etc/eternalos/device"
 # libmali allocates from /dev/dma_heap/system, which is root-only (0600) by default: without this the kiosk user's vkCreateDevice fails (ErrorOutOfHostMemory)
 echo 'z /dev/dma_heap/system 0660 root video -' > "$L/etc/tmpfiles.d/eternalos-dmaheap.conf"
+# runtime dir of the fade script / splash hand-over / sysbridge helpers (/run/eternalos/{splash.log,splash-done,azahar-start,azahar-run.log}): the splash unit that owns it via RuntimeDirectory= is masked
+# here, and the kiosk user's fade script cannot mkdir under /run, so it never ran and every window stayed at opacity 0 (black). World-writable like that unit made it.
+printf 'd /run/eternalos 0777 root root -\nd /data/crash 0755 root root -\n' > "$L/etc/tmpfiles.d/eternalos-runtime.conf"
+mkdir -p "$L/etc/sysctl.d"; echo 'kernel.core_pattern=|/etc/eternalos/corehook.sh %p %e %s %t' > "$L/etc/sysctl.d/99-eternalos-core.conf"
 # sway's background is /usr/share/eternalos/splash-{top,bottom}.png; the shared build only renders them on the Mac (tools/splash_render.py needs rsvg-convert + PIL, not in the builder):
 # plain #0B0814 panels (the splash colour, no mark) so sway has no config error and no swaynag bar. The devpack only overlays /etc and three /usr/lib dirs, so they live in
 # /etc/eternalos and the generated sway.conf is pointed at them
@@ -61,6 +73,11 @@ mkdir -p "$L/etc/eternalos" "$L/etc/systemd/system/multi-user.target.wants"
 cp "$D/eternalos-usbnet.sh" "$L/etc/eternalos/usbnet.sh"; chmod 755 "$L/etc/eternalos/usbnet.sh"
 printf '[Unit]\nDescription=eternalos USB network gadget, ssh, boot_ok mark\nAfter=local-fs.target\n[Service]\nType=simple\nExecStart=/etc/eternalos/usbnet.sh\nRestart=no\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-usbnet.service"
 cp "$D/eternalos-state.sh" "$L/etc/eternalos/state.sh"; cp "$D/eternalos-selftest.sh" "$L/etc/eternalos/selftest.sh"; chmod 755 "$L/etc/eternalos/state.sh" "$L/etc/eternalos/selftest.sh"
+cp "$D/eternalos-clear-shader-flag.sh" "$L/etc/eternalos/clear-shader-flag.sh"; cp "$D/eternalos-azahar-run.sh" "$L/etc/eternalos/azahar-run.sh"; cp "$D/eternalos-corehook.sh" "$L/etc/eternalos/corehook.sh"
+cp "$D/eternalos-selftest-wdt.sh" "$L/etc/eternalos/selftest-wdt.sh"; chmod 755 "$L/etc/eternalos/selftest-wdt.sh"
+chmod 755 "$L/etc/eternalos/clear-shader-flag.sh" "$L/etc/eternalos/azahar-run.sh" "$L/etc/eternalos/corehook.sh"
+# sway starts Azahar through the relaunch wrapper (stale marker cleared, relaunch within 20 s of a death); the splash-path sed below keeps working on the same file
+sed -i 's#^exec /usr/local/bin/eternalos-azahar dual#exec /etc/eternalos/azahar-run.sh dual#' "$L/etc/eternalos/sway.conf"
 printf '[Unit]\nDescription=eternalos: ROCKNIX Azahar state under the kiosk user (own writable copy, ROCKNIX tree untouched)\nAfter=local-fs.target\nBefore=kiosk.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/etc/eternalos/state.sh\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-state.service"
 ln -sf /etc/systemd/system/eternalos-state.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-state.service"
 ln -sf /dev/null "$L/etc/systemd/system/eternalos-splash.service"   # the shared image build never compiles stage/splash (only host/mac/build.sh did): no binary, no assets
