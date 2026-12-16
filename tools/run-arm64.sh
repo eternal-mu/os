@@ -3,7 +3,7 @@
 # Linux). Same interface as run.sh: --headless --shot out.png | --keep | --two-screens | --persist. Two virtio-gpu heads
 # (Virtual-1 top, Virtual-2 bottom), multitouch on head 1 (bottom panel), tablet on head 0 (the top panel's controller).
 # No GL on this host path: the guest renders with llvmpipe, so HOME is slower than on the x86 virgl VM.
-#   R=<run dir (sockets, vars)> DISK=<disk-qemu-arm64.qcow2> tools/run-arm64.sh --headless --keep --two-screens
+#   R=<run dir (sockets, vars)> DISK=<disk-qemu-arm64.qcow2> [QEMU_EXTRA='extra qemu args, e.g. a second -drive'] tools/run-arm64.sh --headless --keep --two-screens
 set -euo pipefail
 R=${R:-$HOME/.cache/eternalos-run}; HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); mkdir -p "$R"
 DISK=${DISK:-$HOME/.cache/eternalos-build-vm/out/disk-qemu-arm64.qcow2}
@@ -21,7 +21,7 @@ else DISP=(-device virtio-gpu-pci,xres=640,yres=480 -device virtio-keyboard-pci 
 qemu-system-aarch64 -machine virt,gic-version=3 -accel $ACC -cpu host -smp ${CPUS:-4} -m ${MEM:-4096} -name eternalos-arm64 \
   -drive if=pflash,format=raw,readonly=on,file="$CODE" -drive if=pflash,format=raw,file="$R/vars.fd" \
   -drive file="$DISK",if=virtio,format=qcow2,snapshot=$SNAP \
-  "${DISP[@]}" -display none -nic none \
+  "${DISP[@]}" ${QEMU_EXTRA:-} -display none -nic none \
   -serial unix:$R/ser.sock,server=on,wait=off -qmp unix:$SOCK,server=on,wait=off -daemonize -pidfile $R/qemu.pid
 T0=$(date +%s.%N)
 read BT GUESTUP < <(python3 $HERE/boottime.py $R/ser.sock $T0 ${BOOT_TIMEOUT:-180}) || { echo "no HOME frame"; [ $KEEP = 1 ] || kill $(cat $R/qemu.pid); exit 1; }

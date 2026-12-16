@@ -21,13 +21,23 @@ bridge() { gx "printf '%s\\n' '$1' | python3 -c \"import socket,sys; s=socket.so
 
 echo "== unit tests"; python3 -m unittest discover -s modes/tests 2>&1 | tail -3; check "unit tests" 'python3 -m unittest discover -s modes/tests >/dev/null 2>&1'
 [ "$1" = --no-build-disk ] || tests/modes-disk.sh >/dev/null 2>&1 || { echo "FAIL  data disk build"; exit 1; }
-[ -f $V/out/eternalos.img ] || /bin/cp -c $ETERNALOS_WORK/out/eternalos.img $V/out/eternalos.img
 export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on -device virtio-blk-pci,drive=hd1"
-host/mac/run.sh --headless --keep --two-screens | tail -1
-trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
-gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-install.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/' | tail -1
-gx 'sed -i "s#\"binary\": \"[^\"]*\"#\"binary\": \"/opt/melonds/melonDS\"#" /opt/eternalos/modes/modes.json'
-DM='ETERNALOS_LIBS=/opt/melonds/libs eternalos-mode'
+if [ "${SHARED:-0}" = 1 ]; then
+  # the shared system image on the 7-partition test disk (image/assemble-disk.sh; modes, melonDS and the libs are in the image, the
+  # user's files go to the `games` volume at /storage/eternalos/files like the installer will put them). DISK needs the user's 3DS data for HOME.
+  DISK=${DISK:-$HOME/.cache/eternalos-build-vm/out/disk-qemu-arm64-private.qcow2} tools/run-arm64.sh --headless --keep --two-screens | tail -1
+  trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
+  gx 'mkdir -p /mnt/dsdata /storage/eternalos/files /storage/eternalos/games/ds && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && cp -R /mnt/dsdata/files/. /storage/eternalos/files/ && cp /mnt/dsdata/games/* /storage/eternalos/games/ds/ && ls /storage/eternalos/files/* | wc -l' | tail -1
+  DM='eternalos-mode'; GAME=/storage/eternalos/games/ds/loop.nds
+else
+[ -f $V/out/eternalos.img ] || /bin/cp -c $ETERNALOS_WORK/out/eternalos.img $V/out/eternalos.img
+  export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on -device virtio-blk-pci,drive=hd1"
+  host/mac/run.sh --headless --keep --two-screens | tail -1
+  trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
+  gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-install.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/' | tail -1
+  gx 'sed -i "s#\"binary\": \"[^\"]*\"#\"binary\": \"/opt/melonds/melonDS\"#" /opt/eternalos/modes/modes.json'
+  DM='ETERNALOS_LIBS=/opt/melonds/libs eternalos-mode'; GAME=/storage/games/loop.nds
+fi
 # sysbridge settings the generator reads
 bridge '{"id":1,"cmd":"settings.set","key":"time.zone","value":"Asia/Tokyo"}' >/dev/null
 bridge '{"id":2,"cmd":"settings.set","key":"gfx.resolution","value":"2x"}' >/dev/null
@@ -89,7 +99,7 @@ check "load state after a cold restart answers ok and melonDS stays up with no l
 check "both panels are still lit after the load" 'nonblack "$(panel Virtual-1)" && nonblack "$(panel Virtual-2)"'
 
 echo "== game boot: eternalos-mode ds --game <homebrew>"
-gx -t 120 "$DM ds --game /storage/games/loop.nds" | tail -1; sleep 8
+gx -t 120 "$DM ds --game $GAME" | tail -1; sleep 8
 check "a game passed with --game reaches melonDS as its argument and selects direct boot" 'gx "tr \"\\0\" \" \" < /proc/\$(pgrep -u kiosk -x melonDS | head -1)/cmdline" | grep -q "loop.nds" && gx "grep -q \"DirectBoot = true\" /storage/eternalos/run/ds/xdg/melonDS/melonDS.toml"'
 
 echo "== back to 3DS"; gx -t 120 "$DM 3ds" | tail -1; sleep 15; A=$(panel Virtual-1); B=$(panel Virtual-2)

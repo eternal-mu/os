@@ -11,7 +11,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 ARCH=${ARCH:-arm64}; OUT=${OUT:-/work/out}; T=${T:-/work/tmp}; OVERLAY=${OVERLAY:-$HERE/stage/overlay}
 : "${AZAHAR_DIR:?AZAHAR_DIR: dir with azahar + runtime-packages.txt (build it with image/build-azahar.sh)}"
-MELONDS_DIR=${MELONDS_DIR:-/work/melonds-$ARCH}; EWDB_BIN=${EWDB_BIN:-/work/ewdb/ewdbd-$ARCH}
+FIRSTBOOT_BIN=${FIRSTBOOT_BIN:-$([ -f /work/firstboot/eternalos-firstboot ] && echo /work/firstboot/eternalos-firstboot)}; MELONDS_DIR=${MELONDS_DIR:-/work/melonds-$ARCH}; EWDB_BIN=${EWDB_BIN:-/work/ewdb/ewdbd-$ARCH}
 [ -x "$MELONDS_DIR/melonDS" ] && [ -f "$MELONDS_DIR/runtime-packages.txt" ] || { echo "MELONDS_DIR: dir with melonDS + runtime-packages.txt (melonds/build.sh output)"; exit 1; }
 mkdir -p "$OUT" "$T"
 # Our own programs, staged as one tree (root-owned in the image) and synced in below: sysbridge, OTA engine, USB bridge, test helpers,

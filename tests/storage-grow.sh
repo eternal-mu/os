@@ -15,7 +15,7 @@ S=$(mktemp -d "${TMPDIR:-/tmp}/storage-grow.XXXXXX"); export R=$S/run; mkdir -p 
 stopvm() { if [ -f "$R/qemu.pid" ]; then p=$(cat "$R/qemu.pid"); kill "$p" 2>/dev/null; for _ in $(seq 20); do kill -0 "$p" 2>/dev/null || break; sleep .5; done; rm -f "$R/qemu.pid"; fi; }
 trap 'stopvm; [ -d "${S:-}" ] && find "$S" -mindepth 1 -delete && rmdir "$S"' EXIT
 check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; FAILED=1; fi; }
-gx() { python3 tools/gx.py "$@" | tail -n +1 | tr -d '\r'; }
+gx() { python3 tools/gx.py "$@" | tr -d '\r'; }
 # boot DISK (persisting), wait until eternalos-storage.service has finished
 boot() {
   stopvm; BOOT_TIMEOUT=5 DISK=$1 tools/run-arm64.sh --headless --keep --persist >/dev/null 2>&1   # no HOME frame is expected here: only the unit matters
@@ -35,7 +35,8 @@ read -r START SIZE DISKSZ FST LABEL MNT <<<"$(facts)"; echo "boot 1: games start
 check "boot 1: games was grown to the end of the disk (ends within 1 MiB of the backup GPT)" '[ -n "$SIZE" ] && [ $((START + SIZE)) -ge $((DISKSZ - 33 - 2048)) ] && [ "$SIZE" -gt 262144 ]'
 check "boot 1: games is exFAT, label ETERNALOS" '[ "$FST" = exfat ] && [ "$LABEL" = ETERNALOS ]'
 check "boot 1: mounted at /storage/eternalos" '[ "$MNT" = /storage/eternalos ]'
-check "boot 1: the folder set exists (system/{3ds,ds,dsi} games/{3ds,ds,dsi} saves updates screenshots reports)" '[ "$(gx "cd /storage/eternalos && ls -d system/3ds system/ds system/dsi games/3ds games/ds games/dsi saves updates screenshots reports | wc -l" | tail -1)" = 9 ]'
+FOLDERS=$(gx 'cd /storage/eternalos && n=0; for d in system/3ds system/ds system/dsi games/3ds games/ds games/dsi saves updates screenshots reports; do [ -d "$d" ] && n=$((n+1)); done; echo folders=$n' | grep -o 'folders=[0-9]*' | tail -1)
+check "boot 1: the folder set exists (system/{3ds,ds,dsi} games/{3ds,ds,dsi} saves updates screenshots reports)" '[ "$FOLDERS" = folders=9 ]'
 check "boot 1: usable size matches the partition (df is within 4 MiB of it)" '[ "$(gx "df -m --output=size /storage/eternalos | tail -1" | tail -1 | tr -d " ")" -ge $(( SIZE / 2048 - 4 )) ]'
 check "boot 1: the grow mark is on /data" 'gx "test -e /data/.eternalos-games-grown && echo y" | tail -1 | grep -q y'
 check "boot 1: the log says it grew" 'gx "grep -c \"games grown\" /run/eternalos/storage.log" | tail -1 | grep -q "^1$"'

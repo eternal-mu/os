@@ -8,7 +8,7 @@
 #   tools/build-vm.sh pull REMOTE LOCAL  copy a file or dir out of the builder
 #   tools/build-vm.sh image ARCH         sync + run image/build-all.sh in the builder; artifacts land in $OUT
 #   tools/build-vm.sh down | destroy     power off | power off and delete the builder disk (keeps the downloaded base image)
-# Env: AZAHAR_OUT (dir with azahar + runtime-packages.txt, arm64), MELONDS_OUT (dir with melonDS + runtime-packages.txt, melonds/build.sh), APP_CIA (eternalos-settings.cia), EWDB_OUT (dir with ewdbd-arm64, third_party/ewdb/build.sh), PRIVATE_SRC (dir with fixes/ america/ game/, test only), WORK (default ~/.cache/eternalos-build-vm: base image, builder disk, ssh key), OUT (default $WORK/out), CPUS, MEM, DISK.
+# Env: AZAHAR_OUT (dir with azahar + runtime-packages.txt, arm64), MELONDS_OUT (dir with melonDS + runtime-packages.txt, melonds/build.sh), APP_CIA (eternalos-settings.cia), EWDB_OUT (dir with ewdbd-arm64, third_party/ewdb/build.sh), FIRSTBOOT_BIN (firstboot/build.sh's eternalos-firstboot.stripped), PRIVATE_SRC (dir with fixes/ america/ game/, test only), WORK (default ~/.cache/eternalos-build-vm: base image, builder disk, ssh key), OUT (default $WORK/out), CPUS, MEM, DISK.
 # The builder keeps big temporary trees on a tmpfs (/work/tmp, MEM-backed), so its disk stays small (about 2 GB real).
 set -euo pipefail
 HERE=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
@@ -81,6 +81,7 @@ sync() {
   [ -n "${MELONDS_OUT:-}" ] && "${SSH[@]}" "mkdir -p /work/melonds-arm64" && "${rs[@]}" "$MELONDS_OUT/melonDS" "$MELONDS_OUT/runtime-packages.txt" build@127.0.0.1:/work/melonds-arm64/
   [ -n "${APP_CIA:-}" ] && "${SSH[@]}" "mkdir -p /work/app" && "${rs[@]}" "$APP_CIA" build@127.0.0.1:/work/app/eternalos-settings.cia
   [ -n "${EWDB_OUT:-}" ] && "${SSH[@]}" "mkdir -p /work/ewdb" && "${rs[@]}" "$EWDB_OUT/ewdbd-arm64" build@127.0.0.1:/work/ewdb/
+  [ -n "${FIRSTBOOT_BIN:-}" ] && "${SSH[@]}" "mkdir -p /work/firstboot" && "${rs[@]}" "$FIRSTBOOT_BIN" build@127.0.0.1:/work/firstboot/eternalos-firstboot   # firstboot/build.sh output (the stripped client)
   # TEST ONLY: the user's own files (fixes/ america/ game/) go to /work/private in the builder and from there into the test disk's data partition
   [ -n "${PRIVATE_SRC:-}" ] && "${rs[@]}" --exclude re "$PRIVATE_SRC/" build@127.0.0.1:/work/private/ || true
 }
