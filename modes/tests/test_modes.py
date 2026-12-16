@@ -216,6 +216,30 @@ class FastForward(unittest.TestCase):
         self.assertIn("turbo_limit=0", ml.azahar_ff_ini({"ff.speed": "unlimited"}, self.PROF))
         self.assertNotIn("KeySeq", ml.azahar_ff_ini({}, {"reserved_keys": ["f12"]}))
 
+    def test_azahar_motion_ini(self):
+        """3DS motion comes from sysbridge's local DSU server: the input profile's motion device is otherhook UDP on 127.0.0.1:26760 (docs/input.md)."""
+        t = ml.azahar_motion_ini({}, {"motion": {"iio": "icm42607p"}})
+        self.assertIn("[Controls]\nprofiles\\1\\motion_device\\default=false\nprofiles\\1\\motion_device=engine:otherhookudp", t)
+        self.assertIn("profiles\\1\\udp_input_address=127.0.0.1", t); self.assertIn("profiles\\1\\udp_input_port=26760", t)
+        self.assertIn("profiles\\size=1", ml.azahar_motion_ini({}, {"motion": {"iio": "x"}}, base=""))
+        self.assertNotIn("profiles\\size", ml.azahar_motion_ini({}, {"motion": {"iio": "x"}}, base="[Controls]\nprofiles\\size=2\n"))
+
+    def test_azahar_motion_ini_off_or_no_imu_leaves_the_stock_motion_device(self):
+        self.assertEqual(ml.azahar_motion_ini({}, {}), "")                                                   # no IMU on this device
+        self.assertEqual(ml.azahar_motion_ini({}, {"motion": {"iio": None}}), "")
+        t = ml.azahar_motion_ini({"input.motion": False}, {"motion": {"iio": "icm42607p"}})
+        self.assertIn("motion_device=engine:motion_emu", t); self.assertNotIn("otherhookudp", t)            # off: nothing listens, no stray UDP client
+
+    def test_azahar_motion_ini_merges_into_an_existing_config(self):
+        base = "[Controls]\nprofile=0\nprofiles\\size=1\nprofiles\\1\\motion_device=engine:motion_emu,update_period:100\nprofiles\\1\\name=Default\n\n[Renderer]\nfoo=1\n"
+        prof = {"motion": {"iio": "icm42607p"}}
+        out = ml.merge_ini(base, ml.azahar_ff_ini({}, {"reserved_keys": ["f12"]}) + ml.azahar_motion_ini({}, prof, base=base))
+        self.assertIn("profiles\\1\\motion_device=engine:otherhookudp\n", out)
+        self.assertNotIn("motion_emu", out)
+        self.assertEqual(out.count("profiles\\size=1"), 1); self.assertIn("profiles\\1\\name=Default", out); self.assertIn("foo=1", out)
+        back = ml.merge_ini(out, ml.azahar_motion_ini({"input.motion": False}, prof, base=out))   # turning it off puts the stock device back
+        self.assertIn("motion_device=engine:motion_emu", back); self.assertNotIn("otherhookudp", back)
+
     def test_merge_ini_replaces_in_section(self):
         base = "[Renderer]\nturbo_limit=200\nfoo=1\n\n[Layout]\na=b\n"
         out = ml.merge_ini(base, "[Renderer]\nturbo_limit=300\n\n[Shortcuts]\nk=v\n")

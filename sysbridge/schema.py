@@ -40,7 +40,8 @@ KEYS = {
     # DS/DSi applets (docs/ds-dsi-applets.md 2); ff.* apply to every system (one shared setting)
     "gfx.filter": (str, None, None, "nearest"),
     "audio.interp": (str, None, None, "cubic"),
-    "audio.mic.input": (str, None, None, "device"),  # what a DS/DSi game hears when audio.mic is on
+    "audio.mic.input": (str, None, None, "device"),  # what a game hears when audio.mic is on: every system (3DS, DS, DSi)
+    "input.motion": (bool, None, None, True),        # 3DS motion controls from the device's IMU (no effect on a device whose profile has no `motion.iio`)
     "ff.key": (str, None, None, "default"),          # "default" = the device's last reserved key; never the overlay's
     "ff.speed": (str, None, None, "2x"),
     # hybrid sleep (docs/sleep.md): after this long asleep, or below this battery %, save a state and power off
@@ -92,6 +93,7 @@ META = {
                    "help": "Nearest keeps hard pixels. Smooth softens scaled pictures."},
     "audio.interp": {"label": "Sound quality", "page": "audio", "choices": AUDIO_INTERPS,
                      "help": "Smoothing for the original sound chip. Cubic sounds best; None is the original."},
+    "input.motion": {"label": "Motion controls", "page": "overlay", "help": "Tilt and turn the console in games that use motion. Off holds the console still."},
     "audio.mic.input": {"label": "Microphone", "page": "audio", "choices": MIC_INPUTS,
                         "help": "What games hear when they use the microphone: the device's, a steady blow noise, or silence."},
     "ff.key": {"label": "Fast forward key", "page": "controls", "choices_from": "profile.reserved_keys",
@@ -149,6 +151,11 @@ PAGES = [
         {"kind": "setting", "key": "overlay.enabled"},
         {"kind": "setting", "key": "overlay.hotkey"},
         *RA_ROWS,
+        # Microphone for 3DS games (the DS applets list the same key on their Audio page) and motion controls (no effect on a device without an IMU: the page
+        # model is compiled into the applet, so a row cannot be hidden per device yet).
+        # The 3DS home stays at seven tiles, so these live on the Overlay page (the only controls-like page) instead of a page of their own.
+        {"kind": "setting", "key": "audio.mic.input"},
+        {"kind": "setting", "key": "input.motion"},
     ]},
     {"id": "screen", "title": "Screen", "rows": [
         {"kind": "setting", "key": "screen.top.mode"},

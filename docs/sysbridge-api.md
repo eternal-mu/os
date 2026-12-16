@@ -179,7 +179,7 @@ pushes it to settings, the clock and Wi-Fi slot 1, once; `docs/native-onboarding
 
 | cmd | args | result |
 |---|---|---|
-| `audio.status` | | `jack` (headphones plugged), `output` (`speaker`\|`headphones`), `volume` `{speaker,headphones}`, `mic` `{present,enabled,active,source}`, `seq` |
+| `audio.status` | | `jack` (headphones plugged), `output` (`speaker`\|`headphones`), `volume` `{speaker,headphones}`, `mic` `{present,enabled,active,source,input,mode}`, `seq` |
 | `audio.events` | `since?` (seq) | `seq`, `events`: `[{seq,type: jack\|output\|mic,value}]` (last 64; poll with the last seq) |
 
 - Jack: input switch `SW_HEADPHONE_INSERT` found by `audio.jack.name` / `.path` in the profile, polled every 0.3 s. Plugged → the profile's `audio.route.headphones`
@@ -189,5 +189,7 @@ pushes it to settings, the clock and Wi-Fi slot 1, once; `docs/native-onboarding
 - Mic: `audio.mic` (bool, default true) in the store. `mic.present` comes from the profile (`audio.mic.source` null = no mic); `mic.source` is the capture
   source name for the emulator ("" = system default). `active` = present and enabled. An emulator with `active=false` gives the game silence, not an error.
   The mic is opened by the emulator only when a game starts sampling.
+- `audio.mic.input` (`device`|`blow`|`off`, default `device`): what a game hears. `mic.mode` is the result: `device`, `blow` (steady noise, works with no mic) or `off`; the master `audio.mic` off or a missing mic (for `device`) gives `off`. `mic.input` is the stored choice. `audio.events` emits `mic` with the new mode.
 - 3DS side: Azahar polls `settings.all` / `audio.status`, sets `simulate_headphones_plugged` (DSP `GetHeadphoneStatus`) from `jack`, and picks the
-  null or the real (cubeb) mic input from `mic.active` / `mic.source`.
+  real (cubeb), static noise or null mic input from `mic.mode` / `mic.source` (`docs/input.md`).
+- `motion.status` -> `{available, enabled, port, rotate}`: the profile has an IMU (`motion.iio`), `input.motion` is on, the local DSU UDP port Azahar reads (26760) and the picture rotation. The IMU is served by `sysbridge/motion.py`, not over this socket.

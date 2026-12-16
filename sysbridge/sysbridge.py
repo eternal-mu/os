@@ -31,6 +31,7 @@ import crashes  # noqa: E402
 import crashwatch  # noqa: E402
 import report  # noqa: E402
 import overlay  # noqa: E402
+import motion as motion_mod  # noqa: E402
 import firstboot as firstboot_mod  # noqa: E402
 from schema import MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
 import hbmenu as hbmenu_mod  # noqa: E402
@@ -124,7 +125,7 @@ class Bridge:
     def _apply(self, key, v):
         if key == "display.brightness":
             self.backlight.set(v)
-        elif key in ("audio.volume", "audio.mute", "audio.mic"):
+        elif key in ("audio.volume", "audio.mute", "audio.mic", "audio.mic.input"):
             self.audio.on_setting(key)
         if key in ("audio.volume", "audio.mute"):
             self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
@@ -457,6 +458,10 @@ class Bridge:
                 self.store.set(req["key"], req["value"])
                 self._apply(req["key"], req["value"])
                 return {}
+            if cmd == "motion.status":  # whether this device has an IMU, the motion setting, and the local DSU port Azahar reads it from (docs/input.md)
+                m = motion_mod.from_profile(self.profile)
+                return {"available": m is not None, "enabled": m is not None and bool(self.store.get("input.motion")),
+                        "port": motion_mod.DSU_PORT, "rotate": (m or {}).get("rotate", 0)}
             if cmd == "audio.status":  # jack, active output, per-output volume, mic (docs/sysbridge-api.md)
                 return self.audio.status()
             if cmd == "audio.events":
@@ -627,6 +632,13 @@ def main():
               devices_dir=((prof.get("dev") or {}).get("adb") or {}).get("devices_dir", "/opt/eternalos/devices"))
     threading.Thread(target=adb.loop, daemon=True).start()
     threading.Thread(target=audio.loop, daemon=True).start()
+    mo = motion_mod.from_profile(prof)
+    if mo is not None:  # the IMU is read only while Azahar is asking (docs/input.md); a port that is taken just means no motion
+        try:
+            motion_mod.MotionService(motion_mod.IioImu(name=mo["name"], matrix=mo["matrix"]), enabled=lambda: store.get("input.motion"),
+                                     rotate=mo["rotate"]).start()
+        except OSError as e:
+            print("motion: no DSU server:", e, file=sys.stderr)
     threading.Thread(target=sup.loop, daemon=True).start()
     battery, backlight, ota = SysfsBattery(bat.get("path")), SysfsBacklight(bl.get("path")), ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA)
     sleeper = Sleeper(store, battery, PowerCtl(), EmuLink(), Marker(a.resume_marker), backlight=backlight)
