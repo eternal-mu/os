@@ -84,7 +84,11 @@ def build_bootctl(c):
     if t == "android_ab":
         return AndroidAB(c["targets"])
     if t == "uboot":
-        return UBootEnv(c["targets"])
+        kw = {k: c[k] for k in ("env_path", "mountpoint", "slot_file", "lock_path") if k in c}
+        if c.get("esp"):
+            kw["esp_dev"] = c["esp"]
+            kw.setdefault("env_path", c.get("mountpoint", "/run/eternalos/esp") + "/eternalos/env.txt")
+        return UBootEnv(c.get("targets"), **kw)
     raise OtaError("bad_config", f"bootctl type {t!r}")
 
 

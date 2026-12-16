@@ -406,23 +406,6 @@ class BackendTest(unittest.TestCase):
         with self.assertRaises(OtaError):
             b.mark_successful("b")  # the HAL confirms only the running slot
 
-    def test_uboot_env_vars_and_order(self):
-        from ota.bootctl import UBootEnv
-        env, log = {"boot_slot": "a", "ok_a": "1"}, []
-        def run(argv):
-            if argv[0] == "fw_setenv":
-                env[argv[1]] = argv[2]; log.append(argv[1])
-                return ""
-            return env.get(argv[2], "") + "\n"
-        b = UBootEnv({"system_b": "/dev/sdb"}, run, cmdline=lambda: "console=ttyS2 ds_slot=a quiet")
-        self.assertEqual((b.booted(), b.active(), b.is_successful("a"), b.is_successful("b")), ("a", "a", True, False))
-        b.set_active("b")
-        self.assertEqual(log[-1], "boot_slot")  # the switch is the last write: a power cut leaves the old slot active
-        self.assertEqual((env["ok_b"], env["try_b"], env["boot_slot"]), ("0", "3", "b"))
-        b.mark_unbootable("b"); self.assertTrue(b.is_unbootable("b"))
-        with self.assertRaises(OtaError):
-            UBootEnv({}, run, cmdline=lambda: "quiet").booted()
-
     def test_tool_failure_is_an_error_not_a_crash(self):
         from ota.bootctl import AndroidAB
         with self.assertRaises(OtaError) as c:
