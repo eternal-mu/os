@@ -127,37 +127,37 @@ kind = "git"
 pinfile = "retroarch/cores/yabasanshiro.pin"
 
 [[source]]
-component = "mupen64plus"
+component = "retro-cores"
 kind = "git"
 pinfile = "mupen64plus/audio-sdl.pin"
 
 [[source]]
-component = "mupen64plus"
+component = "retro-cores"
 kind = "git"
 pinfile = "mupen64plus/core.pin"
 
 [[source]]
-component = "mupen64plus"
+component = "retro-cores"
 kind = "git"
 pinfile = "mupen64plus/input-sdl.pin"
 
 [[source]]
-component = "mupen64plus"
+component = "retro-cores"
 kind = "git"
 pinfile = "mupen64plus/rsp-hle.pin"
 
 [[source]]
-component = "mupen64plus"
+component = "retro-cores"
 kind = "git"
 pinfile = "mupen64plus/ui-console.pin"
 
 [[source]]
-component = "mupen64plus"
+component = "retro-cores"
 kind = "git"
 pinfile = "mupen64plus/video-rice.pin"
 
 [[source]]
-component = "mupen64plus"
+component = "retro-cores"
 kind = "repo"
 paths = ["mupen64plus"]
 

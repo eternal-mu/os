@@ -316,20 +316,9 @@ note = "Run in their own process by the older-console games; source is offered w
 id = "retro-cores"
 label = "Older-console cores"
 tag = "GPL / AGPL / MPL, per core"
-name = "Older-console cores: arqNES, Supafaust, mGBA, ClownMDEmu, Beetle PCE Fast, PCSX ReARMed, PPSSPP, Flycast, Yaba Sanshiro"
+name = "Older-console cores and Mupen64Plus (N64)"
 version = "pinned"
-licence = "GPL-2.0-or-later, AGPL-3.0-or-later, MPL-2.0, per core (our lock; see docs/classic-consoles.md)"
-source = "https://github.com/Arqulation/arqNES, https://github.com/libretro (supafaust, mgba, beetle-pce-fast, pcsx_rearmed, yabause), https://github.com/hrydgard/ppsspp, https://github.com/flyinghead/flycast, https://github.com/Clownacy/clownmdemu-libretro; pins in retroarch/cores"
+licence = "GPL-2.0+, AGPL-3.0+, MPL-2.0, per core"
+source = "https://github.com/mupen64plus, https://github.com/Arqulation/arqNES, https://github.com/libretro (supafaust, mgba, beetle-pce-fast, pcsx_rearmed, yabause), https://github.com/hrydgard/ppsspp, https://github.com/flyinghead/flycast, https://github.com/Clownacy/clownmdemu-libretro; pins in retroarch/cores"
 texts = ["gpl-2.0.txt", "gpl-3.0.txt", "agpl-3.0.txt", "mpl-2.0.txt"]
-note = "Each core runs in RetroArch's process on its own; source of every core is offered with each release"
-
-[[component]]
-id = "mupen64plus"
-label = "N64 emulator"
-tag = "GPL-2.0+"
-name = "Mupen64Plus (N64 games): core, console frontend, rice video, SDL audio and input, HLE RSP"
-version = "pinned"
-licence = "GPL-2.0-or-later"
-source = "https://github.com/mupen64plus (pins in mupen64plus/)"
-texts = ["gpl-2.0.txt"]
-note = "Runs in its own process for N64 games; source is offered with each release"
+note = "Each core runs in RetroArch's process on its own, N64 in its own app; source of every core is offered with each release"
