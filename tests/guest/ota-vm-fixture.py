@@ -41,7 +41,7 @@ def init(a):
     json.dump({"version": "0.1.0", "build": 10, "system_sha256": sha(sysimg), "boot_sha256": sha(bootimg), "boot_rev": 1},
               open("/etc/eternalos/ota-release.json", "w"))
     open("/etc/eternalos/ota-pubkeys", "w").write(TEST_PUBLIC.hex() + "\n")
-    json.dump({"base_url": "http://127.0.0.1:8099/", "pubkeys": "/etc/eternalos/ota-pubkeys", "release": "/etc/eternalos/ota-release.json",
+    json.dump({"manifest_url": {c: f"http://127.0.0.1:8099/{c}/manifest.json" for c in ("stable", "beta")}, "allow_http": True, "pubkeys": "/etc/eternalos/ota-pubkeys", "release": "/etc/eternalos/ota-release.json",
                "state_dir": D + "/state", "bootctl": {"type": "fake", "root": DISK, "slot_size": a.slot_mib << 20}},
               open("/etc/eternalos/ota.json", "w"))
     open(IMGS + "/boot", "wb").write(bootimg)

@@ -28,5 +28,6 @@ int gfx_font_h(int font);
 /* Draws s with its baseline-derived top at y; returns the width. Stops at '\n'. */
 int gfx_text(int font, int x, int y, const char *s, uint32_t c, int alpha);
 int gfx_icon(const char *name, int px, int x, int y, uint32_t c, int alpha);                 /* 1 if that icon/size exists */
-void gfx_mark(int x, int y);                                                                 /* the 44px mark */
+void gfx_icon32(int x, int y, int scale, const uint16_t *pal, const uint8_t *px);              /* a banner icon, see gfx.c */
+void gfx_mark(int x, int y, int about);                                                                 /* 44px Fold or About credit */
 #endif

@@ -61,6 +61,54 @@ class Scrub(unittest.TestCase):
         self.assertEqual(R.scrub_note("   "), "")
 
 
+class ScrubRetroAchievements(unittest.TestCase):
+    """docs/retroachievements.md: the RetroAchievements token and password never reach a bug report."""
+    TOKEN = "ApiTokenXYZ123"
+
+    def test_json_and_key_value_fields(self):
+        t = R.scrub('{"user":"Tester","token":"%s"} password=hunter2hunter passwd: "abcd1234"' % self.TOKEN)
+        for x in (self.TOKEN, "hunter2hunter", "abcd1234"):
+            self.assertNotIn(x, t)
+        self.assertIn("[secret]", t)
+
+    def test_request_lines(self):
+        t = R.scrub("POST https://retroachievements.org/dorequest.php r=awardachievement&u=Tester&t=%s&a=5501&h=1&m=3181caaa" % self.TOKEN)
+        self.assertNotIn(self.TOKEN, t)
+        self.assertNotIn("u=Tester", t)
+        self.assertIn("a=5501", t)  # the achievement id is not a secret
+        self.assertNotIn("Tester", R.scrub("r=login2&u=Tester&p=Pa%24%24w0rd"))
+        self.assertNotIn("w0rd", R.scrub("r=login2&u=Tester&p=Pa%24%24w0rd"))
+        self.assertEqual(R.scrub("x=1&t=abc other line"), "x=1&t=abc other line")  # only RetroAchievements request lines
+
+    def test_exact_token_anywhere(self):
+        t = R.scrub("opaque %s in the middle" % self.TOKEN, deny=[self.TOKEN])
+        self.assertNotIn(self.TOKEN, t)
+        self.assertIn("opaque", R.scrub_note("opaque", deny=[self.TOKEN]))
+        self.assertNotIn(self.TOKEN, R.scrub_note("my token is %s ok" % self.TOKEN, deny=[self.TOKEN]))
+        self.assertEqual(R.scrub("abc ab", deny=["ab"]), "abc ab")  # a short deny entry would match everywhere: ignored
+
+    def test_secrets_come_from_the_token_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(R.ra_secrets(d), [])  # no file
+            open(os.path.join(d, "token.json"), "w").write('{"user":"Tester","token":"%s"}\n' % self.TOKEN)
+            self.assertEqual(R.ra_secrets(d), [self.TOKEN])
+            open(os.path.join(d, "token.json"), "w").write("not json")
+            self.assertEqual(R.ra_secrets(d), [])  # a broken file is "none", never an exception
+
+    def test_bundle_has_no_token_even_when_a_log_has_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "token.json"), "w").write('{"user":"Tester","token":"%s"}\n' % self.TOKEN)
+            g = Rig(self)
+            g.r.deny = lambda: R.ra_secrets(d)
+            g.r.journal = lambda u, n: "ra login ok, session %s for Tester\nr=awardachievement&u=Tester&t=zzzzzzzz&a=1\n" % self.TOKEN
+            g.r.begin()
+            z, _ = g.r.build("bug", "token %s" % self.TOKEN, True)
+            zf = zipfile.ZipFile(io.BytesIO(z))
+            for n in zf.namelist():
+                self.assertNotIn(self.TOKEN.encode(), zf.read(n), n)
+                self.assertNotIn(b"zzzzzzzz", zf.read(n), n)
+
+
 def jpeg(n=100):
     return b"\xff\xd8" + b"x" * n
 

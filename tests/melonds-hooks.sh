@@ -28,5 +28,5 @@ host/mac/run.sh --headless --keep --two-screens | tail -1
 gx() { python3 tools/gx.py "$@"; }
 gx 'mkdir -p /mnt/dsdata /opt/eternalos/tests && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-install.sh && cp /mnt/dsdata/tests/* /opt/eternalos/tests/' | tail -1
 [ -n "${SETUP_ONLY:-}" ] && { echo "setup only: VM up, R=$R"; exit 0; }
-gx -t 900 'python3 /opt/eternalos/tests/melonds-hooks-guest.py; echo "exit=$?"; grep -iE "ds-os" /storage/eternalos/log/melonds.log | head -5' | tee $V/run.log | grep -vE '^\s*$'
+gx -t 900 'python3 /opt/eternalos/tests/melonds-hooks-guest.py; echo "exit=$?"; grep -iE "EternalOS" /storage/eternalos/log/melonds.log | head -5' | tee $V/run.log | grep -vE '^\s*$'
 grep -q '^exit=0' $V/run.log && echo "melonds-hooks: ALL PASS" || { echo "melonds-hooks: FAILURES"; cp $V/run.log /tmp/melonds-hooks-last.log; exit 1; }

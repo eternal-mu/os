@@ -27,6 +27,8 @@ import uuid
 import zipfile
 
 CATEGORIES = ["bug", "display", "controller", "wont_start", "crash", "other"]
+AUTO_CATEGORIES = ["crash", "error"]    # the automatic reports (crashes.py); the page never offers them
+KINDS = ["user", "crash", "error", "boot"]
 MODES = ["3ds", "ds", "dsi"]
 NOTE_MAX = 500
 MAX_BYTES = 24 * 1024 * 1024        # the function refuses over 25 MiB
@@ -34,7 +36,7 @@ QUEUE_MAX_ITEMS, QUEUE_MAX_BYTES, QUEUE_MAX_AGE = 5, 60 * 1024 * 1024, 30 * 8640
 DEFAULT_URL = "https://jewbwfjewwftjospntfy.supabase.co"
 _ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 CODE = re.compile(r"^KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$")
-_QUEUE_FILE = re.compile(r"^(KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4})\.(zip|json|zip\.part)$")
+_QUEUE_FILE = re.compile(r"^(KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4})\.(zip|json|txt|zip\.part)$")
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
@@ -56,6 +58,22 @@ _QUOTED = re.compile(r"'([^'\n]{1,64})'")
 _WIN_PATH = re.compile(r"[A-Za-z]:\\\S*")
 _UNIX_PATH = re.compile(r"(?:/[^\s/]+){2,}")
 _LONG = re.compile(r"[A-Za-z0-9_\-]{24,}")
+# RetroAchievements (docs/retroachievements.md): the token, the password, and the user name in a request line or a JSON field. The exact token value
+# is also removed wherever it appears (`deny`, read from the token file).
+_RA_FIELD = re.compile(r"""(?i)(["']?\b(?:token|password|passwd|apitoken)\b["']?\s*[:=]\s*["']?)[^\s"'&,;}]+""")
+_RA_REQ = re.compile(r"\br=(?:login2|achievementsets|startsession|awardachievement|ping|gameid|patch|unlocks)\b")
+_RA_PARAM = re.compile(r"(?<![\w])(?:u|t|p)=[^&\s\"']+")
+RA_DIR = os.environ.get("ETERNALOS_RA_DIR", "/storage/eternalos/ra")
+
+
+def ra_secrets(ra_dir=None):
+    """The values a log must never show: the stored RetroAchievements token (and nothing else; the password is never stored)."""
+    try:
+        with open(os.path.join(ra_dir or RA_DIR, "token.json")) as f:
+            tok = json.load(f).get("token")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [tok] if isinstance(tok, str) and len(tok) >= 4 else []
 
 
 def _names(text, names, tag):
@@ -64,12 +82,17 @@ def _names(text, names, tag):
     return text
 
 
-def scrub(text, games=(), ssids=()):
+def scrub(text, games=(), ssids=(), deny=()):
     """Removes what a log must never carry: the user's games (library names, game and system folders, file names, title ids), Wi-Fi
     names, IP and MAC addresses, e-mail addresses. Our own paths (/var/lib/eternalos, /usr, ...) stay: a developer needs them."""
     if not text:
         return ""
-    t = _names(text, ssids, "[ssid]")
+    t = text
+    for sec in sorted({x for x in deny or () if isinstance(x, str) and len(x) >= 4}, key=len, reverse=True):
+        t = t.replace(sec, "[secret]")
+    t = _RA_FIELD.sub(lambda m: m.group(1) + "[secret]", t)
+    t = "\n".join(_RA_PARAM.sub("[secret]", ln) if _RA_REQ.search(ln) else ln for ln in t.split("\n"))
+    t = _names(t, ssids, "[ssid]")
     t = _SSID_KV.sub(lambda m: m.group(1) + m.group(2) + "[ssid]", t)
     t = "\n".join(_QUOTED.sub("'[ssid]'", ln) if _WIFI_LINE.search(ln) else ln for ln in t.split("\n"))
     t = _names(t, games, "[game]")
@@ -84,10 +107,10 @@ def scrub(text, games=(), ssids=()):
     return t
 
 
-def scrub_note(text, games=(), ssids=()):
+def scrub_note(text, games=(), ssids=(), deny=()):
     """A user's note: everything `scrub` removes plus any path, file name and long token, cut to 500 characters."""
     s = (text or "").strip()[:NOTE_MAX * 2]
-    s = _WIN_PATH.sub("[path]", scrub(s, games, ssids))
+    s = _WIN_PATH.sub("[path]", scrub(s, games, ssids, deny))
     s = _UNIX_PATH.sub("[path]", s)
     s = _LONG.sub("[token]", s)
     return s.strip()[:NOTE_MAX]
@@ -119,7 +142,7 @@ def prune_queue(qdir, now, max_items=QUEUE_MAX_ITEMS, max_bytes=QUEUE_MAX_BYTES,
     for code, parts in files.items():
         doomed += [p for k, p in parts.items() if k == "zip.part"]
         if "zip" not in parts:
-            doomed += [p for k, p in parts.items() if k == "json"]
+            doomed += [p for k, p in parts.items() if k in ("json", "txt")]
             continue
         st = os.stat(parts["zip"])
         if now - st.st_mtime > max_age:
@@ -246,13 +269,14 @@ def read_mode(path="/run/eternalos/mode"):
 # ---- the reporter ----------------------------------------------------------------------------------------------------------------
 class Reports:
     def __init__(self, store, profile, release, dir, units=(), files=(), journal=None, grab=None, outputs=(), http=None, now=time.time,
-                 names=None, ssids=None, channel=None, mode=None, url=DEFAULT_URL, key="", tail=500, max_bytes=MAX_BYTES):
+                 names=None, ssids=None, deny=None, channel=None, mode=None, url=DEFAULT_URL, key="", tail=500, max_bytes=MAX_BYTES):
         self.store, self.profile, self.release, self.dir = store, profile or {}, release or {}, dir
         self.units, self.files = list(units), list(files)
         self.journal = journal or (lambda u, n: "")
         self.grab, self.outputs = grab or (lambda o, p: None), list(outputs)
         self.http, self.now = http or UrlHttp(), now
         self.names, self.ssids = names or (lambda: []), ssids or (lambda: [])
+        self.deny = deny or ra_secrets
         self.channel, self.mode = channel or (lambda: ""), mode or (lambda: "3ds")
         self.url, self.key, self.tail, self.max_bytes = url.rstrip("/"), key, tail, max_bytes
         self.category, self.screenshots = "bug", True
@@ -316,49 +340,70 @@ class Reports:
         self.shots = {}
 
     # -- the bundle
-    def _read_tail(self, path):
+    def _read_tail(self, path, n=None):
         try:
             with open(path, "rb") as f:
                 f.seek(0, os.SEEK_END)
                 f.seek(max(0, f.tell() - 2_000_000))
-                return tail_lines(f.read().decode("utf-8", "replace"), self.tail)
+                return tail_lines(f.read().decode("utf-8", "replace"), n or self.tail)
         except OSError:
             return None
 
-    def build(self, category, note, shots=True, mode=None):
-        """(zip bytes, meta). Screenshots are left out when `shots` is false, none were taken, or the bundle would pass the size cap."""
-        if category not in CATEGORIES:
+    def scrubber(self):
+        """text -> scrubbed text with the current game names, Wi-Fi names and secrets (what crashes.py runs its log lines through)."""
+        games, ssids, deny = self.names(), self.ssids(), self.deny()
+        return lambda s: scrub(s, games, ssids, deny)
+
+    def build(self, category, note, shots=True, mode=None, auto=None):
+        """(zip bytes, meta). Screenshots are left out when `shots` is false, none were taken, or the bundle would pass the size cap.
+        `auto` (crashes.py) makes it an automatic report: {kind: crash|error|boot, signature, count, summary, backtrace?, logs: {name: scrubbed text},
+        record: {...}}; its text is already scrubbed, it has no screenshots and no note, and the manifest, `device.json` and the upload say so."""
+        if category not in CATEGORIES and not (auto and category in AUTO_CATEGORIES):
             raise ValueError("bad_category")
-        games, ssids = self.names(), self.ssids()
-        sc = lambda s: scrub(s, games, ssids)  # noqa: E731
+        games, ssids, deny = self.names(), self.ssids(), self.deny()
+        sc = lambda s: scrub(s, games, ssids, deny)  # noqa: E731
         code = new_code()
         entries = {}  # section -> {name: bytes}
         logs = {}
-        for u in self.units:
-            logs["logs/journal-%s.txt" % u] = sc(tail_lines(self.journal(u, self.tail), self.tail)).encode()
-        for src, arc in self.files:
-            t = self._read_tail(src)
-            if t is not None:
-                logs["logs/" + arc] = sc(t).encode()
+        if auto:
+            shots = False
+            for n, t in sorted((auto.get("logs") or {}).items()):
+                logs["logs/" + n] = sc(t).encode()
+        else:
+            for u in self.units:
+                logs["logs/journal-%s.txt" % u] = sc(tail_lines(self.journal(u, self.tail), self.tail)).encode()
+            for src, arc in self.files:
+                t = self._read_tail(src)
+                if t is not None:
+                    logs["logs/" + arc] = sc(t).encode()
         entries["logs"] = logs
         dev = {"name": "eternalos", "version": str(self.release.get("version", "dev")), "build": self.release.get("build", 0),
                "channel": self.channel() or "", "model": str(self.profile.get("name") or ""), "mode": mode if mode in MODES else self.mode()}
         entries["device"] = {"device.json": json.dumps(dev, indent=1).encode()}
         vals = {k: v for k, v in self.store.values.items() if isinstance(v, (bool, int))}
         entries["settings"] = {"settings.json": json.dumps({"keys": sorted(self.store.values), "values": vals}, indent=1).encode()}
-        clean = scrub_note(note, games, ssids)
+        clean = scrub_note(note, games, ssids, deny)
         entries["note"] = {"note.txt": clean.encode()} if clean else {}
+        extra = {"kind": "user", "source": "device", "auto": False, "signature": "", "count": 1}
+        if auto:
+            extra = {"kind": auto["kind"], "source": "device", "auto": True, "signature": str(auto["signature"])[:160], "count": int(auto.get("count", 1))}
+            crash = {"crash/summary.txt": sc(auto.get("summary", "")).encode()}
+            if auto.get("backtrace"):
+                crash["crash/backtrace.txt"] = sc(auto["backtrace"]).encode()
+            if auto.get("record"):
+                crash["crash/record.json"] = json.dumps(auto["record"], indent=1).encode()
+            entries["crash"] = crash
         pics = {"screenshots/%s.jpg" % k: v for k, v in sorted(self.shots.items())} if shots else {}
         entries["screenshots"] = pics
-        data = self._zip(code, category, dev, entries)
+        data = self._zip(code, category, dev, entries, extra)
         if len(data) > self.max_bytes and pics:
             entries["screenshots"] = {}
-            data = self._zip(code, category, dev, entries)
+            data = self._zip(code, category, dev, entries, extra)
         sections = [s for s, files in entries.items() if files]
         return data, {"code": code, "category": category, "sections": sections, "note": clean, "mode": dev["mode"],
-                      "app_version": "eternalos " + dev["version"], "device_model": dev["model"], "build_type": dev["channel"]}
+                      "app_version": "eternalos " + dev["version"], "device_model": dev["model"], "build_type": dev["channel"], **extra}
 
-    def _zip(self, code, category, dev, entries):
+    def _zip(self, code, category, dev, entries, extra=None):
         kept = {s: f for s, f in entries.items() if f}
         manifest = {"format": "kdreport", "version": 1, "code": code, "created": int(self.now() * 1000), "category": category,
                     "app": {"name": "eternalos", "version": dev["version"], "build": str(dev["build"]), "channel": dev["channel"]},
@@ -366,6 +411,8 @@ class Reports:
                     "sections": [{"id": s, "files": [{"name": n, "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()} for n, b in f.items()]}
                                  for s, f in kept.items()],
                     "redaction": {"rules": "v1"}, "consent": {"sections": list(kept)}}
+        if extra:
+            manifest.update({k: extra[k] for k in ("kind", "source", "auto", "signature", "count")})
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("manifest.json", json.dumps(manifest))
@@ -384,7 +431,9 @@ class Reports:
         st, r = self.http.post_json(self.url + "/functions/v1/diag-report", self._headers(), {
             "action": "prepare", "install_id": install, "category": meta["category"], "size": len(data),
             "sha256": hashlib.sha256(data).hexdigest(), "app_version": meta["app_version"], "device_model": meta["device_model"],
-            "build_type": meta["build_type"], "note": meta["note"], "sections": meta["sections"], "code": meta["code"]})
+            "build_type": meta["build_type"], "note": meta["note"], "sections": meta["sections"], "code": meta["code"],
+            "kind": meta.get("kind", "user"), "source": meta.get("source", "device"), "auto": bool(meta.get("auto", False)),
+            "signature": meta.get("signature", ""), "count": int(meta.get("count", 1))})
         self._check(st, r)
         code, path, token = r.get("code"), r.get("path"), r.get("token")
         if not (code and path and token):
@@ -410,14 +459,18 @@ class Reports:
         with self.lock:
             data, meta = self.build(category, note, shots, mode)
             self.clear_shots()
-            try:
-                code = self.upload(data, meta)
-                return {"state": "sent", "code": code, "message": "Sent. Your report code is %s" % code}
-            except Refused as e:
-                return {"state": "refused", "code": meta["code"], "message": "The report was not accepted (%s)." % e}
-            except OSError:
-                self._enqueue(meta, data)
-                return {"state": "queued", "code": meta["code"], "message": "Saved. It will be sent when Wi-Fi is on.\nCode %s" % meta["code"]}
+            return self.deliver(data, meta)
+
+    def deliver(self, data, meta):
+        """Uploads a built report, or queues it when the network is down. Caller holds the lock for a user report; crashes.py calls it bare."""
+        try:
+            code = self.upload(data, meta)
+            return {"state": "sent", "code": code, "message": "Sent. Your report code is %s" % code}
+        except Refused as e:
+            return {"state": "refused", "code": meta["code"], "message": "The report was not accepted (%s)." % e}
+        except OSError:
+            self._enqueue(meta, data)
+            return {"state": "queued", "code": meta["code"], "message": "Saved. It will be sent when Wi-Fi is on.\nCode %s" % meta["code"]}
 
     def _enqueue(self, meta, data):
         q = self.queue_dir()

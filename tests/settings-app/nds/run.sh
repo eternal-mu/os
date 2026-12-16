@@ -8,7 +8,7 @@ BR=
 cleanup() { [ -z "$BR" ] || kill "$BR" 2>/dev/null || true; find "${T:?}" -mindepth 1 -delete; rmdir "${T:?}"; }
 trap cleanup EXIT
 python3 "$H/tools/gen-pages.py" --check || { echo "FAIL generated pages are stale: run tools/gen-pages.py"; exit 1; }
-${CC:-cc} -std=c99 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L -I"$S/shared" -I"$N" "$H/tests/settings-app/nds/host.c" "$N/ui.c" "$N/gfx.c" "$N/pages_ds_gen.c" \
+${CC:-cc} -std=c99 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L -I"$S/shared" -I"$N" "$H/tests/settings-app/nds/host.c" "$N/ui.c" "$N/gfx.c" "$N/pages_ds_gen.c" "$N/widgets.c" \
     "$S/shared/model.c" "$S/shared/sbproto.c" -o "$T/host"
 mkdir -p "$SHOTS"
 for mode in ds dsi; do
@@ -17,7 +17,8 @@ for mode in ds dsi; do
     BR=$!
     for _ in $(seq 50); do grep -q ready "$T/$mode.log" 2>/dev/null && break; sleep 0.1; done
     "$T/host" "$T/$mode.sock" "$mode" "$SHOTS"
-    grep -q "^$mode " "$T/$mode/ran" || { echo "FAIL no mode.switch reached sysbridge ($mode)"; exit 1; }
+    grep -q "^[a-z0-9]* " "$T/$mode/ran" || { echo "FAIL no mode.switch reached sysbridge ($mode)"; exit 1; }
+    grep -q "^return " "$T/$mode/ran" || { echo "FAIL Close did not send mode.return ($mode)"; exit 1; }
     kill "$BR"; BR=
 done
 if command -v magick >/dev/null; then

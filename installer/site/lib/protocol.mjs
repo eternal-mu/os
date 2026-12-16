@@ -7,7 +7,7 @@ export const HEADER = 16;
 export const VERSION = 2;
 export const CMD = {
   HELLO: 1, BEGIN: 2, CHUNK: 3, END_ENTRY: 4, DONE: 5, ABORT: 6,
-  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18,
+  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18, SAVES: 0x19, HOMES: 0x1A, MUSIC: 0x1B, CRASHES: 0x1C, LOGS: 0x1D, CRASH_SEND: 0x1E,
 };
 export const MODE = { INSTALL: 1, RUNNING: 2 };
 export const CAP = { INSTALL: 1, FILES: 2 };
@@ -278,6 +278,46 @@ export class BridgeClient extends InstallerClient {
     }
     await this.request(CMD.PUT_END, (() => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, handle, true); return b; })());
     return { size: blob.size, resumedFrom, crc };
+  }
+
+  /** Which homes are on (read-only): {ready, homes:[{id, label, enabled, missing:[role...]}]}. Copy a missing file into the `system` root, then ask again. */
+  homes() { return this.json(CMD.HOMES, {}); }
+
+  /** Recent crash/error summaries (read-only): {records:[{code,title,kind,signature,created,count,state,auto}]}. No log text. */
+  crashes() { return this.json(CMD.CRASHES, {}); }
+
+  /** Scrubbed device log bundle for a Connect error report: {files:{name:text}, release:{version,build}}. Only call after the user agreed to send it. */
+  logs() { return this.json(CMD.LOGS, {}); }
+
+  /** Ask the device to send one crash record (the applet's Send, any `reports.auto` choice): -> {state: sent|queued|refused|none, code, message}.
+   *  `id` is a record code from crashes(); includeLogs false sends it without log files. Errors: BAD_REQUEST (malformed id), NOT_FOUND (unknown id), UNSUPPORTED (older device). */
+  crashSend(id, includeLogs) { return this.json(CMD.CRASH_SEND, { id, include_logs: !!includeLogs }); }
+
+  /** One saves.* command (device `saves/api.py`): saves.list | saves.backup | saves.restore {number|id} | saves.export {id?} | saves.import {path}. */
+  saves(cmd, args = {}) { return this.json(CMD.SAVES, { ...args, cmd }); }
+  musicStatus() { return this.json(CMD.MUSIC, { cmd: 'music.status' }); }
+
+  /**
+   * Export the saves (or backup `opts.backup`) as a zip. The device writes it to its `transfer` root; this reads it
+   * off and removes it. Returns { blob, files, size }. opts.onProgress({sent, total}).
+   */
+  async exportSaves(opts = {}) {
+    const r = await this.saves('saves.export', opts.backup ? { id: opts.backup } : {});
+    const parts = [];
+    try { await this.download(r.root, r.path, { write: (d, o) => { parts.push([o, Uint8Array.from(d)]); } }, { onProgress: opts.onProgress }); }
+    finally { try { await this.delete(r.root, r.path); } catch {} }
+    parts.sort((a, b) => a[0] - b[0]);
+    return { blob: new Blob(parts.map((p) => p[1]), { type: 'application/zip' }), files: r.files, size: r.size };
+  }
+
+  /**
+   * Import a zip made by exportSaves. It goes to the `transfer` root, then the device validates it (manifest, sha256, paths),
+   * backs up the current saves and places the files. Returns { imported, safety, message }. Nothing on the device changes if it is refused.
+   */
+  async importSaves(file, opts = {}) {
+    const name = 'saves-import.zip';
+    await this.put('transfer', name, file, { overwrite: true, resume: false, onProgress: opts.onProgress });
+    return this.saves('saves.import', { path: name });
   }
 
   async retry(fn, ctx) {

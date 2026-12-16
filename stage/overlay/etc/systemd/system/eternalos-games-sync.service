@@ -1,0 +1,15 @@
+[Unit]
+Description=Sync the card's games index and install new 3DS games into Azahar (docs/games.md)
+After=local-fs.target eternalos-storage.service eternalos-applets.service
+Before=kiosk.service
+RequiresMountsFor=/storage/eternalos
+
+[Service]
+Type=oneshot
+# root: the card's files may belong to the USB daemon; games/install.py hands what it creates to the Azahar tree's owner.
+# A failed sync must not hold HOME back.
+WorkingDirectory=/opt/eternalos
+ExecStart=-/usr/bin/python3 -m games --storage /storage/eternalos --azahar /home/kiosk/.local/share/azahar-emu sync
+
+[Install]
+WantedBy=multi-user.target

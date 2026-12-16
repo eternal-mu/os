@@ -155,3 +155,34 @@ int sb_str_array(const char *reply, const char *k, char *pool, size_t pool_cap, 
     }
     return n;
 }
+
+const char *sb_obj_array(const char *reply, const char *k)
+{
+    const char *res = find_key(reply, "result");
+    const char *p = find_key(res ? res : reply, k);
+    return p && *p == '[' ? p + 1 : NULL;
+}
+
+const char *sb_obj_next(const char *cur, char *out, size_t cap)
+{
+    const char *p = cur, *start;
+    int depth = 0;
+    size_t n;
+    if (!cur || !cap) return NULL;
+    while (*p && *p != '{' && *p != ']') p++;
+    if (*p != '{') return NULL;
+    start = p;
+    for (; *p; p++) {
+        if (*p == '"') {
+            for (p++; *p && *p != '"'; p++) if (*p == '\\' && p[1]) p++;
+            if (!*p) return NULL;
+        } else if (*p == '{') depth++;
+        else if (*p == '}' && --depth == 0) break;
+    }
+    if (*p != '}') return NULL;
+    n = (size_t)(p - start) + 1;
+    if (n >= cap) n = cap - 1;     /* a too-long object is cut: the caller's fields are short, and a cut object never reads past out */
+    memcpy(out, start, n);
+    out[n] = 0;
+    return p + 1;
+}

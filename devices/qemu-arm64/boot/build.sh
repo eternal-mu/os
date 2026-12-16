@@ -15,12 +15,12 @@ make_devpack "$P/piece/devpack.sqfs" "$L"
 "$HERE/image/mkinitramfs.sh" "$K" "$KVER" "$D/modules.txt" "$P/piece/initrd.img"
 cp "$K/usr/lib/modules/$KVER/vmlinuz" "$P/piece/Image"; echo "$KVER" > "$P/piece/kver"
 cp "$D/eternalos-boot.conf" "$P/piece/"
-make_fat "$OUT/boot-qemu-arm64.img" "${BOOT_MIB:-256}" ETERNALOSBOOT "$P/piece"
+make_fat "$OUT/boot-qemu-arm64.img" "${BOOT_MIB:-256}" ETERNALBOOT "$P/piece"
 # ESP: GRUB (arm64-efi, standalone) + slot flag (grubenv). The slot flag lives here, outside both slots.
 mkdir -p "$P/esp/EFI/BOOT" "$P/esp/grub" "$P/esp/eternalos"
 grub-mkimage -O arm64-efi -o "$P/esp/EFI/BOOT/BOOTAA64.EFI" -p /grub -c "$D/early.cfg" \
   part_gpt fat ext2 normal configfile linux search search_fs_file regexp echo test loadenv gzio boot reboot halt serial
 cp "$D/grub.cfg" "$P/esp/grub/grub.cfg"; echo eternalos-esp > "$P/esp/eternalos/esp.id"
 grub-editenv "$P/esp/eternalos/grubenv" create; grub-editenv "$P/esp/eternalos/grubenv" set boot_slot=a boot_try=3 boot_ok=1
-make_fat "$OUT/esp-qemu-arm64.img" 64 ETERNALOSESP "$P/esp"
+make_fat "$OUT/esp-qemu-arm64.img" 64 ETERNALESP "$P/esp"
 find "${P:?}" -mindepth 1 -delete; ls -l "$OUT"/boot-qemu-arm64.img "$OUT"/esp-qemu-arm64.img

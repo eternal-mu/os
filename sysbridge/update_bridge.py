@@ -41,6 +41,8 @@ ERRORS = {
     "empty_image":         (922, SUMMARY_INVALID_STATE, "The downloaded update is empty."),
     "low_battery":         (930, SUMMARY_OUT_OF_RESOURCE, "Battery too low to update. Plug in the charger."),
     "no_space":            (940, SUMMARY_OUT_OF_RESOURCE, "Not enough free space for the update."),
+    "saves_no_space":      (942, SUMMARY_OUT_OF_RESOURCE, "Free up %s MB so saves can be backed up first."),    # detail = MB to free (docs/saves.md)
+    "saves_backup_failed": (943, SUMMARY_INTERNAL, "Saves could not be backed up, so the update was not started."),
     "too_big":             (941, SUMMARY_OUT_OF_RESOURCE, "The update does not fit this system."),
     "no_boot_for_device":  (950, SUMMARY_NOT_FOUND, "This update is not for this device."),
     "too_old":             (951, SUMMARY_INVALID_STATE, "This system is too old to update directly."),
@@ -54,7 +56,8 @@ ERRORS = {
     "bad_keyfile":         (992, SUMMARY_INTERNAL, "The update keys are damaged."),
     "internal":            (999, SUMMARY_INTERNAL, "The update failed."),
 }
-ALIASES = {"nothing_to_apply": "internal", "no_previous": "internal", "bad_value": "internal"}
+ALIASES = {"nothing_to_apply": "internal", "no_previous": "internal", "bad_value": "internal",
+           "bad_host": "bad_manifest", "insecure_url": "bad_manifest"}  # a signed manifest naming a host or scheme the device refuses
 
 
 def result_code(description, summary, module=NIM_MODULE, level=LEVEL_PERMANENT):
@@ -65,6 +68,8 @@ def result_code(description, summary, module=NIM_MODULE, level=LEVEL_PERMANENT):
 def error_info(ota_code, detail=""):
     key = ALIASES.get(ota_code, ota_code)
     desc, summ, text = ERRORS.get(key) or ERRORS["internal"]
+    if "%s" in text:
+        text = text % (detail or "some")
     return {"ota": ota_code, "code": "%03d-%04d" % (NIM_MODULE, desc), "result": result_code(desc, summ), "text": text}
 
 
@@ -72,8 +77,9 @@ class UpdateBridge:
     """ota: ota.api.OtaApi. battery(): {percent, charging}. free_bytes(): free space on the data partition. reboot(): system reboot.
     All of these are injected so the unit tests drive every error without a device."""
 
-    def __init__(self, ota, battery=None, free_bytes=None, reboot=None, min_battery=30, min_free=32 << 20, clock=time.time):
+    def __init__(self, ota, battery=None, free_bytes=None, reboot=None, min_battery=30, min_free=32 << 20, clock=time.time, saves=None):
         self.ota, self.battery, self.free_bytes, self.do_reboot = ota, battery, free_bytes, reboot
+        self.saves = saves      # saves.api.SavesApi: the saves are backed up before an update is applied (docs/saves.md)
         self.min_battery, self.min_free, self.clock = min_battery, min_free, clock
         self.lock = threading.RLock()
         self.worker = None      # the thread running check -> precheck -> ota.apply
@@ -152,7 +158,7 @@ class UpdateBridge:
             return {"started": True, "result": self._do_check(), "status": self.status()}
         except OtaError as e:
             with self.lock:
-                self.error = error_info(e.code)
+                self.error = error_info(e.code, e.detail)
             return {"started": True, "result": "error", "status": self.status()}
 
     def start(self, owner="app"):
@@ -203,11 +209,26 @@ class UpdateBridge:
         if self.free_bytes is not None and self.free_bytes() < self.min_free:
             raise OtaError("no_space", "free space below %d bytes" % self.min_free)
 
+    def _backup_saves(self):
+        """The one hook of the saves backup: before ota.apply (so before anything is downloaded to the other slot or marked), back up the
+        saves. No room -> refuse the update and say how much to free; any other failure refuses too (never update without the backup)."""
+        if self.saves is None:
+            return
+        try:
+            r = self.saves.backup_for_update(self._engine_status()["version"])
+        except OtaError:
+            raise
+        except Exception:
+            raise OtaError("saves_backup_failed")
+        if r.get("status") == "skipped":
+            raise OtaError("saves_no_space", str(r.get("free_mb", 1)))
+
     def _run(self):
         try:
             if self._do_check() == "up_to_date":
                 return
             self._precheck()
+            self._backup_saves()
             with self.lock:
                 self.applying = True
                 try:
@@ -220,7 +241,7 @@ class UpdateBridge:
                 time.sleep(0.2)
         except OtaError as e:
             with self.lock:
-                self.error, self.applying = error_info(e.code), False
+                self.error, self.applying = error_info(e.code, e.detail), False
         except OSError as e:
             with self.lock:
                 self.error, self.applying = error_info("no_space" if getattr(e, "errno", 0) == 28 else "internal"), False
@@ -244,7 +265,7 @@ class UpdateBridge:
         raise ValueError("unknown_cmd")
 
 
-def build(ota, battery, power, state_dir="/var/lib/eternalos"):
+def build(ota, battery, power, state_dir="/var/lib/eternalos", saves=None):
     """UpdateBridge for sysbridge, or None when this build has no OTA."""
     if ota is None:
         return None
@@ -252,7 +273,7 @@ def build(ota, battery, power, state_dir="/var/lib/eternalos"):
     def free():
         st = os.statvfs(state_dir if os.path.isdir(state_dir) else "/")
         return st.f_bavail * st.f_frsize
-    return UpdateBridge(ota, battery=battery.status, free_bytes=free, reboot=lambda: power.act("reboot"))
+    return UpdateBridge(ota, battery=battery.status, free_bytes=free, reboot=lambda: power.act("reboot"), saves=saves)
 
 
 def dispatch(api, cmd, req):

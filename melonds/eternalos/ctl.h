@@ -2,6 +2,7 @@
 // For the sleep hook, the key daemon and the VM tests; sysbridge stays the only thing the settings app talks to. Pure parser, host-tested.
 //   lid open|closed          power hold|release|tap|off      overlay toggle|open|close     pause | resume
 //   state save N | state load N (N = 0..9)                   ff on|off                     screenshot     status
+//   ra hardcore on|off (RetroAchievements hardcore, mid-game on = reset)    ra fake (test hooks only: a fake unlock toast)
 //   hang SECONDS | guestbright STEP (only with ETERNALOS_TEST_HOOKS=1: block the emulation loop for the liveness test; write the DSi's own brightness
 //   register, as the guest would, for the one-value test)
 #pragma once
@@ -12,7 +13,7 @@
 namespace EternalOS {
 
 struct CtlCmd {
-    enum class T { Bad, Lid, Power, Overlay, Pause, Resume, StateSave, StateLoad, Ff, Screenshot, Status, Hang, GuestBright } t = T::Bad;
+    enum class T { Bad, Lid, Power, Overlay, Pause, Resume, StateSave, StateLoad, Ff, Screenshot, Status, Hang, GuestBright, RaHardcore, RaFake } t = T::Bad;
     std::string arg;
     int n = 0;
 };
@@ -32,6 +33,8 @@ inline CtlCmd ParseCtl(const std::string& line) {
     else if (verb == "power") set(CtlCmd::T::Power, pw, a);
     else if (verb == "overlay") set(CtlCmd::T::Overlay, ov, a);
     else if (verb == "ff") set(CtlCmd::T::Ff, ff, a);
+    else if (verb == "ra" && a == "fake") c.t = CtlCmd::T::RaFake;
+    else if (verb == "ra" && a == "hardcore") set(CtlCmd::T::RaHardcore, ff, b);
     else if (verb == "pause") set(CtlCmd::T::Pause, none, a);
     else if (verb == "resume") set(CtlCmd::T::Resume, none, a);
     else if (verb == "screenshot") set(CtlCmd::T::Screenshot, none, a);

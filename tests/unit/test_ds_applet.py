@@ -19,7 +19,7 @@ class DsKeys(unittest.TestCase):
         self.store = Store(self.d + "/st.json")
         self.files = "yours"
         self.srv = make_server(self.d + "/s", Bridge(
-            FakeWifi({}), store=self.store, mode_file=self.mf, mode_runner=lambda m, game=None: self.ran.append((m, game)),
+            FakeWifi({}), store=self.store, mode_file=self.mf, mode_runner=lambda m, game=None, origin=None: self.ran.append((m, game) if origin is None else (m, game, origin)),
             applet_dir=self.d + "/applets", files_probe=lambda: self.files, report={"dir": self.d + "/reports", "units": [], "files": []},
             profile={"name": "t", "reserved_keys": ["select+r", "select+l", "start+select"]}))
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
@@ -78,6 +78,24 @@ class DsKeys(unittest.TestCase):
         self.assertTrue(self.call("mode.switch", mode="ds")["ok"])
         self.assertEqual(self.ran, [("ds", None)])   # no game: the firmware menu comes back
 
+    def test_switch_carries_an_origin_for_the_homes_return_logic(self):
+        self.assertTrue(self.call("mode.switch", mode="dsi", origin="home:ds")["ok"])
+        self.assertEqual(self.ran, [("dsi", None, "home:ds")])
+        self.assertFalse(self.call("mode.switch", mode="dsi", origin="a b; rm")["ok"])   # a bad origin is refused, nothing started
+        self.assertEqual(len(self.ran), 1)
+
+    def test_switch_refuses_a_raw_path_or_a_bad_origin_and_starts_nothing(self):  # a game is an index id (tests/unit/test_games_cart.py), never a path
+        g = self.d + "/g.nds"; open(g, "w").close()
+        for bad in ({"mode": "3ds", "game": g}, {"mode": "ds", "game": self.d + "/missing.nds"}, {"mode": "ds", "game": "g.nds"},
+                    {"mode": "ds", "game": 5}, {"mode": "ds", "game": g + "\n"}, {"mode": "ds", "game": self.d}, {"mode": "ds", "origin": 5},
+                    {"mode": "ds", "origin": "x" * 65}, {"mode": "ds", "game": g, "origin": "../x"}):
+            self.assertEqual(self.call("mode.switch", **bad).get("error"), "bad_value", bad)
+        self.assertEqual(self.ran, [])
+
+    def test_mode_return_asks_the_switcher_to_go_to_the_origin_home(self):
+        self.assertTrue(self.call("mode.return")["ok"])
+        self.assertEqual(self.ran, [("return", None)])
+
     def test_report_last(self):
         self.assertEqual(self.call("report.last")["result"], {"path": ""})
         for n in ("eternalos-report-20261215-100000.tar.gz", "eternalos-report-20261215-104200.tar.gz", "other.txt"):
@@ -91,9 +109,11 @@ class DsKeys(unittest.TestCase):
         open(self.mf, "w").write("dsi\n")
         self.assertEqual(self.call("about.get")["result"]["system"], "DSi")
 
-    def test_licences_name_melonds_and_blocksds(self):
-        names = [e["name"] for e in extras.LICENCES]
-        self.assertTrue(any("melonDS" in n for n in names) and any("BlocksDS" in n for n in names))
+    def test_licence_table_names_melonds_and_blocksds(self):
+        import tomllib
+        with open(os.path.join(os.path.dirname(__file__), "..", "..", "licences", "components.toml"), "rb") as f:
+            ids = [c["id"] for c in tomllib.load(f)["component"]]
+        self.assertTrue("melonds" in ids and "blocksds" in ids)
 
 
 class Report(unittest.TestCase):
@@ -107,15 +127,22 @@ class Report(unittest.TestCase):
 class DsPages(unittest.TestCase):
     def test_pages_cover_section_2_and_use_real_keys_and_commands(self):
         ids = [p["id"] for p in schema.DS_PAGES]
-        self.assertEqual(ids, ["display", "audio", "controls", "updates", "report", "developer", "about"])   # Switch System is native UI
+        self.assertEqual(ids, ["display", "audio", "controls", "updates", "report", "developer", "about", "crashes"])   # Switch System is native UI; Crash reports is a sub-page of About
         for p in schema.DS_PAGES:
             for r in p["rows"]:
                 if r["kind"] == "setting":
                     self.assertIn(r["key"], schema.KEYS)
         keys = [r["key"] for p in schema.DS_PAGES for r in p["rows"] if r["kind"] == "setting"]
         for k in ("screen.top.mode", "screen.bottom.mode", "gfx.resolution", "gfx.filter", "ui.appearance", "audio.interp", "audio.mic.input",
-                  "overlay.enabled", "overlay.hotkey", "ff.key", "ff.speed", "dev.ssh.usb", "dev.ssh.wifi", "dev.adb.usb"):
+                  "overlay.enabled", "overlay.hotkey", "ra.enabled", "ff.key", "ff.speed", "dev.ssh.usb", "dev.ssh.wifi", "dev.adb.usb"):
             self.assertIn(k, keys)
+        self.assertNotIn("ra.hardcore", keys)   # softcore only: no hardcore row (schema.RA_HARDCORE_ALLOWED is False)
+        self.assertNotIn("ra.hardcore", [r.get("key") for p in schema.PAGES for r in p["rows"]])
+        self.assertEqual([p["id"] for p in schema.PAGES + schema.DS_PAGES if p["id"] == "saves"], [])   # Saves is rows of About, not a home page
+        for pages in (schema.PAGES, schema.DS_PAGES):
+            about = next(p for p in pages if p["id"] == "about")
+            self.assertEqual([r["cmd"] for r in about["rows"] if r.get("cmd", "").startswith("saves.")],
+                             ["saves.list", "saves.backup", "saves.restore", "saves.export", "saves.import"])
 
     def test_generated_ds_table_is_current(self):
         import subprocess

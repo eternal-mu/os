@@ -1,14 +1,27 @@
 """Protocol v2 command dispatch for the running OS (installer/PROTOCOL.md). Pure bytes in, bytes out: no USB here, so
 the same code runs under the FunctionFS daemon, the unit tests and a socket test rig."""
 import json
+import os
+import re
 import struct
+import sys
+
+from saves.errors import SavesError
 
 from .files import FileService
 from .wire import (CAP_FILES, CMD, ERR, HEADER, MAGIC, MODE_RUNNING, REPLY_ERR, REPLY_OK, VERSION, ProtocolError,
                    crc32, decode, encode, error_payload)
 
+try:  # failures of the bridge become crash reports (sysbridge/crashwatch.py); the unit tests may run without it
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sysbridge"))
+    import crashwatch
+except ImportError:  # pragma: no cover
+    crashwatch = None
+
 MAX_CHUNK = 256 * 1024
+FAILS = {"IO": "io", "VERIFY": "verify"}   # the codes that are the device's fault; a refused file, a full card or a bad path are answers
 UNKNOWN = 0xFFFFFFFFFFFFFFFF
+CRASH_CODE = re.compile(r"^KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$")  # sysbridge/report.py CODE
 
 
 def _json(payload):
@@ -33,8 +46,9 @@ def _int(o, k, default=None, lo=0):
 
 
 class Bridge:
-    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK):
-        self.files, self.info_fn, self.max_chunk = files, info_fn, max_chunk
+    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None):
+        self.files, self.info_fn, self.max_chunk, self.saves, self.homes_fn, self.music = files, info_fn, max_chunk, saves, homes_fn, music
+        self.crash_fn = crash_fn  # callable(sysbridge cmd) -> dict: crashes.list / logs.bundle over sysbridge's socket (usbd.py), None = not offered
 
     def hello(self):
         free = UNKNOWN
@@ -46,7 +60,7 @@ class Bridge:
             return self.hello()
         if cmd == CMD["INFO"]:
             info = dict(self.info_fn())
-            info.update(proto=VERSION, max_chunk=self.max_chunk,
+            info.update(proto=VERSION, max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None,
                         roots=[{"name": n, "readonly": r["readonly"]} for n, r in f.roots.items()])
             return _jr(info)
         if cmd == CMD["LIST"]:
@@ -79,9 +93,58 @@ class Bridge:
             if len(p) != 4:
                 raise ProtocolError(ERR["BAD_REQUEST"], "bad request")
             return struct.pack("<Q", f.put_end(struct.unpack("<I", p)[0])["size"])
+        if cmd == CMD["SAVES"]:
+            return self.saves_cmd(p)
+        if cmd == CMD["HOMES"]:  # read-only; recomputed on every request, so a home whose files just arrived is already on
+            if self.homes_fn is None:
+                raise ProtocolError(ERR["UNSUPPORTED"], "no homes on this device")
+            return _jr(self.homes_fn())
+        if cmd == CMD["MUSIC"]:
+            if self.music is None:
+                raise ProtocolError(ERR["UNSUPPORTED"], "no music library on this device")
+            if _json(p).get("cmd") != "music.status":
+                raise ProtocolError(ERR["BAD_REQUEST"], "not a music command")
+            return _jr(self.music.status())
+        if cmd in (CMD["CRASHES"], CMD["LOGS"]):  # read-only; LOGS is only ever sent by Connect after the user said yes
+            if self.crash_fn is None:
+                raise ProtocolError(ERR["UNSUPPORTED"], "no crash reports on this device")
+            try:
+                return _jr(self.crash_fn("crashes.list" if cmd == CMD["CRASHES"] else "logs.bundle"))
+            except (OSError, ValueError):
+                raise ProtocolError(ERR["IO"], "crash reports unavailable")
+        if cmd == CMD["CRASH_SEND"]:  # the one write verb of the crash records: the applet's Send for a named record (docs/crash-reports.md)
+            if self.crash_fn is None:
+                raise ProtocolError(ERR["UNSUPPORTED"], "no crash reports on this device")
+            o = _json(p)
+            code, logs = o.get("id"), o.get("include_logs")
+            if not (isinstance(code, str) and CRASH_CODE.match(code)) or not isinstance(logs, bool):
+                raise ProtocolError(ERR["BAD_REQUEST"], "need {id: report code, include_logs: bool}")
+            try:
+                return _jr(self.crash_fn("crashes.send_one", {"code": code, "include_logs": logs}))
+            except ValueError as e:
+                raise ProtocolError(ERR["NOT_FOUND"] if str(e) == "not_found" else ERR["BAD_REQUEST"] if str(e) == "bad_value" else ERR["IO"], "crash send failed")
+            except OSError:
+                raise ProtocolError(ERR["IO"], "crash reports unavailable")
         if cmd in (CMD["BEGIN"], CMD["CHUNK"], CMD["END_ENTRY"], CMD["DONE"], CMD["ABORT"]):
             raise ProtocolError(ERR["UNSUPPORTED"], "install commands are only served by the installer loader")
         raise ProtocolError(ERR["UNSUPPORTED"], "unknown command")
+
+    SAVES_ERR = {"no_space": "NO_SPACE", "not_found": "NOT_FOUND", "bad_request": "BAD_REQUEST", "bad_archive": "BAD_REQUEST",
+                 "damaged": "VERIFY", "busy": "BAD_STATE"}
+
+    def saves_cmd(self, p):
+        """{cmd: "saves.export" | "saves.import" | "saves.list" | "saves.restore" | "saves.backup", ...args}: saves/api.py. Export and
+        import move the zip through the `transfer` root with the ordinary GET / PUT verbs."""
+        if self.saves is None:
+            raise ProtocolError(ERR["UNSUPPORTED"], "no saves service on this device")
+        o = _json(p)
+        cmd = o.get("cmd")
+        if not isinstance(cmd, str) or not cmd.startswith("saves."):
+            raise ProtocolError(ERR["BAD_REQUEST"], "not a saves command")
+        try:
+            return _jr(self.saves.handle(cmd, o))
+        except SavesError as e:
+            raise ProtocolError(ERR[self.SAVES_ERR.get(e.code, "IO")], "%s: %s" % (e.code, e.detail))
 
     def process(self, msg):
         """One request transfer -> one reply transfer (always: errors are replies too)."""
@@ -90,9 +153,17 @@ class Bridge:
             cmd, seq, payload = decode(msg)
             return encode(cmd | REPLY_OK, seq, self.handle(cmd, payload))
         except ProtocolError as e:
+            self._note(seq, e.code)
             return encode(REPLY_ERR, seq, error_payload(e.code, e.message, e.aux))
         except OSError as e:
+            self._note(seq, ERR["IO"])
             return encode(REPLY_ERR, seq, error_payload(ERR["IO"], e.strerror or "i/o error"))
+
+    def _note(self, seq, code):
+        """A write error or a failed verify on the bridge is reported (docs/crash-reports.md); everything else the host did wrong is not."""
+        name = {v: k for k, v in ERR.items()}.get(code)
+        if crashwatch is not None and name in FAILS and not os.environ.get("ETERNALOS_NO_CRASH_EVENTS"):
+            crashwatch.record_error("usbd", "bridge", FAILS[name])
 
     def disconnect(self):
         self.files.abandon_all()

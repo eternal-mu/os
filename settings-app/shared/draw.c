@@ -2,7 +2,7 @@
 #include <string.h>
 #include "applet.h"
 typedef struct { Sprite rect; float advance; } Glyph;
-#include "upstream_gen.h"
+#include "atlas_gen.h"
 
 static Palette p;
 static const Glyph *glyph(int font, unsigned char c)
@@ -93,7 +93,9 @@ static void solid(Box b, uint32_t c)
     blit((Sprite){card.x+14,card.y+14,1,1},b,c);
 }
 
-static const char *title[] = {"Updates","Overlay","Screen","Internal Resolution","Report a Problem","Developer","About"};
+static const char *title[] = {"Updates","Overlay","Screen","Internal Resolution","Report a Problem","Developer","About","Crash Reports"};
+/* The atlas has one icon per page for the first seven; Crash Reports borrows the Report one (a new icon needs the Chromium atlas run). */
+static int page_icon(int page) { return page==CRASHES ? REPORT : page; }
 static const char *description(const Applet *a, Item it)
 {
     if (a->choice && a->page==RESOLUTION)
@@ -126,9 +128,9 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
         Box b = {17,30,366,164};
         box(card,b,0,p.surface);
         blit(wash,b,0);
-        blit(icons[IC_MARK],(Box){140,26,120,120},0);
+        blit(icons[IC_MARK],(Box){150,27,100,100},0);
         center(HERO,"Settings",17,140,366,p.ink);
-        center(SMALL,"eternalos-os \x7f upstream",17,167,366,p.soft);
+        center(SMALL,"EternalOS",17,167,366,p.soft);
         snprintf(text,sizeof text,"Version %s",a->version);
         line(SMALL,text,18,223,364,p.soft,1,1);
         return;
@@ -139,7 +141,7 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
     if (a->choice && a->page==OVERLAY && a->row==1) name="Overlay Hotkey";
     if (a->page==HOME && a->message) name="Settings";
     int w = width(TITLE,name);
-    blit(icons[IC_HEAD+(a->page==HOME && a->message?IC_SETTINGS:page)],(Box){186-w/2,28,20,20},p.icon);
+    blit(icons[IC_HEAD+(a->page==HOME && a->message?IC_SETTINGS:page_icon(page))],(Box){186-w/2,28,20,20},p.icon);
     center(TITLE,name,30,38,368,p.ink);
     solid((Box){17,58,366,1},(p.ink&0xffffff)|0x19000000);
     box(card,(Box){17,64,366,161},0,p.surface);
@@ -147,11 +149,17 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
     int detail = a->long_message != NULL;
     if (detail) d=a->message;
     else if (a->page==ABOUT && a->row<2) {
-        snprintf(text,sizeof text,"%s %s",a->row ? "Device:" : "eternalos-os",a->model.values[a->row]);
+        snprintf(text,sizeof text,"%s %s",a->row ? "Device:" : "EternalOS",a->model.values[a->row]);
         d=text;
     }
     else if (a->page==HOME && a->message) d=a->offline ? a->message : "Close Settings?";
     if (detail) paragraph(a->message,145,330,6,1,1);
+    else if (a->page==ABOUT && !a->message) {
+        blit(icons[IC_UPSTREAM],(Box){168,70,64,64},0);
+        center(BODY,"Made by upstream",17,139,366,p.ink);
+        center(SMALL,"eternal.mu",17,157,366,p.soft);
+        paragraph(d,192,330,3,1,0);
+    }
     else paragraph(d,a->choice?129:145,330,a->choice?4:6,d==text,0);
     if (a->choice) {
         const char *v=value(a,it.model_row);
@@ -199,10 +207,10 @@ static void button(const Applet *a, int i)
     Item it=app_item(a,i);
     if (home && !i) {
         solid((Box){4,0,312,14},p.surface);
-        blit(icons[IC_ROW+i],(Box){117,y-9,18,18},p.icon);
+        blit(icons[IC_ROW+page_icon(i)],(Box){117,y-9,18,18},p.icon);
         center(UI,it.label,26,y,294,p.ink);
     } else if (home) {
-        blit(icons[i],(Box){b.x+10,y-11,22,22},p.icon);
+        blit(icons[page_icon(i)],(Box){b.x+10,y-11,22,22},p.icon);
         char label[48];
         strcpy(label,it.label);
         char *next=strchr(label,'\n');
@@ -215,7 +223,7 @@ static void button(const Applet *a, int i)
         int disabled=app_disabled(a,i);
         const char *v=it.model_row>=0 ? value(a,it.model_row) : "";
         if (a->page==UPDATES && i==3) v="";
-        if (big) blit(icons[IC_ROW+a->page],(Box){b.x+12,y-9,18,18},disabled?p.dim:p.icon);
+        if (big) blit(icons[IC_ROW+page_icon(a->page)],(Box){b.x+12,y-9,18,18},disabled?p.dim:p.icon);
         int left=b.x+(big?39:(b.w-width(UI,it.label))/2);
         int right=b.x+b.w-12;
         int space=right-left-width(UI,it.label)-6;

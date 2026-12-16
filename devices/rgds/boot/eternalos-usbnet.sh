@@ -26,7 +26,7 @@ mkdir -p /run/eternalos/ssh /data/ssh; chmod 700 /run/eternalos/ssh; cp $ST/.ssh
 [ -f /data/ssh/host_ed25519 ] || dropbearkey -t ed25519 -f /data/ssh/host_ed25519 >/dev/null
 # boot_ok: marker on the ROCKNIX /storage side (the one-shot flag itself was consumed by U-Boot before the kernel started)
 echo "boot_ok $(date -u +%FT%TZ) uptime $(cut -d. -f1 /proc/uptime)s kernel $(uname -r)" > $ST/eternalos/boot_ok; sync
-echo "ETERNALOS boot_ok" > /dev/kmsg
+echo "EternalOS boot_ok" > /dev/kmsg
 case " $(cat /proc/cmdline) " in *" eternalos.selftest=1 "*) /etc/eternalos/selftest.sh;; *" eternalos.selftest=wdt-hang "*|*" eternalos.selftest=wdt-panic "*) /etc/eternalos/selftest-wdt.sh;; esac
 # ssh on the USB link. main's eternalos-ssh.service (sysbridge) is welcome to serve it, but "active" is not "reachable": the 2026-12-16 real try had eternalos-ssh active and
 # port 22 closed on usb0 (while rescue on 2222 answered). So this script stays up as a supervisor: it checks that something LISTENS on the USB address :22 and,

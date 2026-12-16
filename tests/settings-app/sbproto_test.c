@@ -55,6 +55,21 @@ int main(void)
         CHECK(sb_str_array(t, "nope", pool, sizeof pool, ptrs, 8) == 0);
         CHECK(sb_str_array(t, "keys", pool, sizeof pool, ptrs, 2) == 2);
     }
+    {   /* an array of objects (games.list): nested braces and braces inside strings do not end an object */
+        const char *t = "{\"ok\": true, \"result\": {\"total\": 2, \"games\": [{\"id\": \"a1\", \"title\": \"x}\\\" {y\", \"homebrew\": true}, {\"id\": \"b2\", \"o\": {\"k\": 1}, \"title\": \"t2\"}]}}";
+        char obj[200];
+        const char *cur = sb_obj_array(t, "games");
+        CHECK(cur != NULL && sb_obj_array(t, "nope") == NULL);
+        cur = sb_obj_next(cur, obj, sizeof obj);
+        CHECK(cur && sb_field(obj, "id", v, sizeof v) && strcmp(v, "a1") == 0 && sb_field(obj, "title", v, sizeof v) && strcmp(v, "x}\" {y") == 0);
+        CHECK(sb_field(obj, "homebrew", v, sizeof v) && strcmp(v, "true") == 0);
+        cur = sb_obj_next(cur, obj, sizeof obj);
+        CHECK(cur && sb_field(obj, "id", v, sizeof v) && strcmp(v, "b2") == 0 && sb_field(obj, "title", v, sizeof v) && strcmp(v, "t2") == 0);
+        CHECK(sb_obj_next(cur, obj, sizeof obj) == NULL);
+        CHECK(sb_obj_next("[{\"a\": 1", obj, sizeof obj) == NULL);        /* cut off: no object */
+        CHECK(sb_obj_next("[{\"a\": \"long value here\"}]", obj, 8) != NULL && strlen(obj) == 7);   /* a small buffer truncates, stays terminated */
+        CHECK(sb_obj_next(NULL, obj, sizeof obj) == NULL);
+    }
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

@@ -45,6 +45,7 @@ void sbm_init(sb_model *m, sb_transport tr, sb_ui ui);
 int sbm_connect(sb_model *m);
 /* Loads page `p`: refreshes every row's value. */
 void sbm_open_page(sb_model *m, int p);
+int sbm_page_index(const char *id);   /* the index of the page with this schema id, -1 if none (the `@page` rows open one) */
 const char *sbm_row_value(const sb_model *m, int row);
 /* A / tap on a row: toggle, next choice, or run the action. */
 void sbm_activate(sb_model *m, int row);

@@ -57,10 +57,11 @@ class Upload:
 
 
 class FileService:
-    def __init__(self, roots, free_fn=None, checks=None):
+    def __init__(self, roots, free_fn=None, checks=None, on_change=None):
         """roots: {name: {"path": dir, "readonly": bool}}. Root directories are resolved once, here.
         checks: {root: gamecheck.GameCheck}, content rules for puts into that root (usbbridge/gamecheck.py)."""
         self.checks = checks or {}
+        self.on_change = on_change  # on_change(root, path, "put" | "delete") after a file was committed or removed; its errors are ignored
         self.roots = {}
         for n, r in roots.items():
             self.roots[n] = {"path": os.path.realpath(r["path"]), "readonly": bool(r.get("readonly"))}
@@ -197,6 +198,13 @@ class FileService:
             raise _err("NOT_FOUND", "root directory missing")
         return {"total": total, "free": free}
 
+    def _changed(self, root, path, kind):
+        if self.on_change:
+            try:
+                self.on_change(root, path, kind)
+            except Exception:
+                pass
+
     # ---- delete ----
     def delete(self, root, path):
         """One regular file. Directories, symlinks and anything outside the root are refused and left alone."""
@@ -217,6 +225,7 @@ class FileService:
                 raise _err("IO", e.strerror or "unlink")
         finally:
             os.close(dfd)
+        self._changed(root, path, "delete")
 
     # ---- put ----
     def put_begin(self, root, path, size, crc, overwrite=False, resume=False):
@@ -351,6 +360,7 @@ class FileService:
         except OSError as e:
             raise _err("IO", e.strerror or "rename")
         self._drop(h)
+        self._changed(u.root, "/".join(u.comps), "put")
         return {"size": u.size}
 
     def _drop(self, h):

@@ -4,11 +4,24 @@
     "model": "Anbernic RG DS",
     "roots": {
       "games": {"path": "/storage/roms/3ds"},
-      "saves": {"path": "/storage/roms/3ds/azahar/sdmc"},
+      "music": {"path": "/storage/eternalos/music"},
+      "music": {"azahar": "/storage/roms/3ds/azahar", "dsi_sd": "/storage/eternalos/dsi-sd", "state": "/storage/eternalos/state"},
+  "saves": {"path": "/storage/roms/3ds/azahar/sdmc"},
       "states": {"path": "/storage/roms/3ds/azahar/states"},
       "screenshots": {"path": "/storage/eternalos/screenshots"},
-      "reports": {"path": "/storage/eternalos/reports"}
+      "reports": {"path": "/storage/eternalos/reports"},
+      "transfer": {"path": "/storage/eternalos/transfer"},
+      "system": {"path": "/storage/eternalos/system"}
     },
     "gadget": {"adopt": "REPLACE-WITH-ROCKNIX-GADGET-NAME", "max_speed": "high-speed"}
+  },
+  "saves": {
+    "note": "Save backup/restore/export/import (saves/, docs/saves.md). azahar = ROCKNIX's Azahar user dir (the same tree as the games/saves roots above); eternalos-saves = melonDS DS/DSi saves (modes/common/modelib.py). nand/extdata patterns are assumptions to confirm on the device.",
+    "backups_dir": "/storage/eternalos/backups",
+    "transfer_dir": "/storage/eternalos/transfer",
+    "roots": {
+      "azahar": {"path": "/storage/roms/3ds/azahar", "include": ["sdmc/Nintendo 3DS/*/*/title/00040000/*/data/**", "sdmc/Nintendo 3DS/*/*/extdata/**", "nand/data/*/sysdata/**", "nand/data/*/extdata/**", "nand/*/title/*/*/data/**"]},
+      "eternalos-saves": {"path": "/storage/eternalos/saves", "include": ["**"]}
+    }
   }
 }

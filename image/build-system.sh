@@ -6,36 +6,43 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 ARCH=${ARCH:-arm64}; OUT=${OUT:-/work/out}; T=${T:-/work/tmp}; OVERLAY=${OVERLAY:-$HERE/stage/overlay}
-: "${APPLETS_DIR:=$([ -f /work/applets/eternalos-settings-ds.nds ] && echo /work/applets)}"   # optional: dir with eternalos-settings-{ds,dsi}.nds (settings-app/nds/build.sh output); installed read-only in /usr/share/eternalos/applets
+: "${APPLETS_DIR:=$([ -f /work/applets/eternalos-settings-ds.nds ] && echo /work/applets)}"   # optional: dir with eternalos-settings-{ds,dsi}.nds (settings-app/nds/build.sh output) and, optionally, eternalos-games-{ds,dsi}.nds (gamescart/build.sh output: DS mode's Games cart); installed read-only in /usr/share/eternalos/applets
 : "${MELONDS_DIR:=$([ -x /work/melonds-$ARCH/melonDS ] && echo /work/melonds-$ARCH)}"   # optional: dir with melonDS + runtime-packages.txt (melonds/build.sh output); without it the image has the mode scripts but no DS/DSi emulator
 : "${AZAHAR_DIR:?AZAHAR_DIR: dir with azahar + runtime-packages.txt (build it with image/build-azahar.sh)}"
 mkdir -p "$OUT" "$T"
 # Our own programs, staged as one tree and synced in below: sysbridge, OTA engine, USB bridge, test helpers, the adb daemon (EWDB_BIN, optional,
 # default /work/ewdb/ewdbd-$ARCH), the eternalos-mode and sleep-hook links (modes/ and melonDS themselves are installed by the hook further down).
-# The settings app CIA (APP_DIR: eternalos-settings.cia + eternalos-settings.manifest.json from settings-app/3ds/build.sh) rides in the image as
+# The EternalOS settings app CIA (APP_DIR: eternalos-settings.cia + eternalos-settings.manifest.json from settings-app/3ds/build.sh) rides in the image as
 # /usr/share/eternalos/applets/3ds/{eternalos-settings.cia,manifest.json}; eternalos-applets.service installs it into the data partition on first boot and again
 # whenever a later system image ships a different build (docs/image.md "Applets"). `tools/release check --manifest` accepts it by provenance only.
 # No manifest, no CIA: the image then has no settings app and the check below refuses any stray .cia.
-APP_DIR=${APP_DIR:-$([ -f /work/app/eternalos-settings.manifest.json ] && echo /work/app)}
+APP_DIR=${APP_DIR:-$([ -f /work/app/eternalos-settings.manifest.json ] && echo /work/app || true)}
+# The forwarder template (FWD_DIR: forwarder.tpl from forwarder/build.sh; an NCCH by content, named .tpl so the release guard's *.cxi rule needs no exception) rides as
+# /usr/share/eternalos/forwarder/forwarder.tpl: games/forwarder.py patches a copy per DS/DSi/.3dsx game. No template, no forwarder tiles (the games sync works without).
+FWD_DIR=${FWD_DIR:-$([ -f /work/forwarder/forwarder.tpl ] && echo /work/forwarder || true)}
 # Boot splash (stage/splash): the program, its LD_PRELOAD hand-over library and the default splash.conf + images (qemu's two heads; a device layer carries its own).
 # Built here, not in a container: needs gcc, libdrm-dev, libwlroots-0.18-dev, python3-pil on the builder (tools/build-vm.sh installs them).
-FIRSTBOOT_BIN=${FIRSTBOOT_BIN:-$([ -f /work/firstboot/eternalos-firstboot ] && echo /work/firstboot/eternalos-firstboot)}
+FIRSTBOOT_BIN=${FIRSTBOOT_BIN:-$([ -f /work/firstboot/eternalos-firstboot ] && echo /work/firstboot/eternalos-firstboot || true)}
 EWDB_BIN=${EWDB_BIN:-/work/ewdb/ewdbd-$ARCH}
 X=$T/extra; [ -d "$X" ] && sudo find "${X:?}" -mindepth 1 -delete; mkdir -p "$X/opt/eternalos" "$X/opt/eternalos/tests" "$X/usr/local/bin" "$X/usr/lib/systemd/system-sleep"
 cp_tree() { mkdir -p "$2"; tar -C "$1" --exclude __pycache__ --exclude tests -cf - . | tar -C "$2" -xf -; }
-for d in sysbridge ota usbbridge; do cp_tree "$HERE/$d" "$X/opt/eternalos/$d"; done
+for d in sysbridge ota usbbridge games saves music; do cp_tree "$HERE/$d" "$X/opt/eternalos/$d"; done
 mkdir -p "$X/opt/eternalos/settings-app" && cp "$HERE/settings-app/titles.conf" "$X/opt/eternalos/settings-app/"   # ota/applets.py reads the title-id range from here
 SPL=$T/splash-out; [ -d "$SPL" ] && sudo find "${SPL:?}" -mindepth 1 -delete; mkdir -p "$SPL"
 "$HERE/stage/splash/build.sh" "$HERE/devices/${SPLASH_DEVICE:-qemu}.screens.toml" "$SPL" >/dev/null
-for f in usr/local/bin/eternalos-splash usr/local/lib/eternalos-splash.so etc/eternalos/splash.conf usr/share/eternalos/splash-top.bin usr/share/eternalos/splash-bottom.bin; do install -Dm755 "$SPL/$f" "$X/$f"; done   # not screens.json/sway.conf: the device layer owns the screen map
+for f in usr/local/bin/eternalos-splash usr/local/bin/eternalos-transition usr/local/lib/eternalos-splash.so etc/eternalos/splash.conf usr/share/eternalos/splash-top.bin usr/share/eternalos/splash-bottom.bin; do install -Dm755 "$SPL/$f" "$X/$f"; done   # not screens.json/sway.conf: the device layer owns the screen map
 chmod 644 "$X/etc/eternalos/splash.conf" "$X"/usr/share/eternalos/splash-*.bin "$X/usr/local/lib/eternalos-splash.so"
 mkdir -p "$X/opt/eternalos/tests"; cp "$HERE"/tests/guest/* "$X/opt/eternalos/tests/"; cp "$HERE/tests/guest/panelstat.py" "$HERE/tests/guest/swayfs.py" "$X/opt/eternalos/tests/"; chmod 755 "$X/opt/eternalos/sysbridge/sysbridge.py"
 ln -s /opt/eternalos/modes/eternalos-mode "$X/usr/local/bin/eternalos-mode"; ln -s /opt/eternalos/modes/common/sleep-hook "$X/usr/lib/systemd/system-sleep/eternalos-modes"
 [ -f "$EWDB_BIN" ] && { install -m755 "$EWDB_BIN" "$X/usr/local/bin/ewdbd"; for t in getprop logcat input screencap bugreportz; do ln -s ewdbd "$X/usr/local/bin/ewdb-$t"; done; }
+# third-party licences (docs/licences.md): one table, the build stops when a shipped package or card download has no entry; the folder rides in the image
+# at /usr/share/eternalos/licences and storage.sh copies it to the ETERNALOS volume as licences/
+python3 "$HERE/tools/gen-licences" --out "$X/usr/share/eternalos/licences" --packages "$HERE/image/packages.txt" --packages "$AZAHAR_DIR/runtime-packages.txt" \
+  ${MELONDS_DIR:+--packages "$MELONDS_DIR/runtime-packages.txt"} --pins "$HERE/devices/rgds/card/pins.txt"
 pk=$( (grep -v '^#' "$HERE/image/packages.txt"; cat "$AZAHAR_DIR/runtime-packages.txt"; [ -z "$MELONDS_DIR" ] || cat "$MELONDS_DIR/runtime-packages.txt") | tr ' ' '\n' | grep -v '^$' | sort -u | paste -sd, -)
 # hooks run inside the new root; overlay order: the repo's stage/overlay, then the shared-image overlay (fstab), Azahar, customize.sh
 sudo mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" --components=main --include="$pk" \
-  --dpkgopt='path-exclude=/usr/share/doc/*' --dpkgopt='path-exclude=/usr/share/man/*' --dpkgopt='path-exclude=/usr/share/info/*' \
+  --dpkgopt='path-exclude=/usr/share/doc/*' --dpkgopt='path-include=/usr/share/doc/*/copyright' --dpkgopt='path-exclude=/usr/share/man/*' --dpkgopt='path-exclude=/usr/share/info/*' \
   --dpkgopt='path-exclude=/usr/share/locale/*' --dpkgopt='path-include=/usr/share/locale/locale.alias' \
   --customize-hook="sync-in '$OVERLAY' /" \
   --customize-hook="sync-in '$HERE/image/overlay' /" \
@@ -43,8 +50,8 @@ sudo mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" --componen
   --customize-hook="f=\"\$1/home/kiosk/.config/azahar-emu/qt-config.ini\"; grep -q '^layout_option=' \"\$f\" || cat '$HERE/image/qt-layout.ini' >> \"\$f\"" \
   --customize-hook="find \"\$1\" -xdev -exec chown -h 0:0 {} + 2>/dev/null; chmod 755 \"\$1\"" \
   --customize-hook="mkdir -p \"\$1/opt/azahar/usr/bin\" && cp '$AZAHAR_DIR/azahar' \"\$1/opt/azahar/usr/bin/azahar\" && chmod 755 \"\$1/opt/azahar/usr/bin/azahar\"" \
-  --customize-hook="mkdir -p \"\$1/opt/eternalos/tools\" && cp '$HERE/tools/decrypt_cia.py' '$HERE/tools/install_cias.py' '$HERE/tools/install_app.py' '$HERE/tools/install_applets.py' '$HERE/tools/home_layout.py' \"\$1/opt/eternalos/tools/\"; { [ -z '${APP_DIR:-}' ] || { mkdir -p \"\$1/usr/share/eternalos/applets/3ds\" && install -m 644 '${APP_DIR:-}/eternalos-settings.cia' \"\$1/usr/share/eternalos/applets/3ds/\" && install -m 644 '${APP_DIR:-}/eternalos-settings.manifest.json' \"\$1/usr/share/eternalos/applets/3ds/manifest.json\"; }; } && if [ -n '${FIRSTBOOT_BIN:-}' ]; then cp '${FIRSTBOOT_BIN:-}' \"\$1/opt/azahar/usr/bin/eternalos-firstboot\" && chmod 755 \"\$1/opt/azahar/usr/bin/eternalos-firstboot\"; fi" \
-  --customize-hook="mkdir -p \"\$1/opt/eternalos\" && cp -R '$HERE/modes' \"\$1/opt/eternalos/modes\" && find \"\$1/opt/eternalos\" -name __pycache__ -type d -prune -exec find {} -delete \\; ; { [ -z '$APPLETS_DIR' ] || { mkdir -p \"\$1/usr/share/eternalos/applets\" && install -m 644 '$APPLETS_DIR'/eternalos-settings-ds.nds '$APPLETS_DIR'/eternalos-settings-dsi.nds \"\$1/usr/share/eternalos/applets/\"; }; }; { [ -z '$MELONDS_DIR' ] || { mkdir -p \"\$1/opt/melonds\" && install -m 755 '$MELONDS_DIR/melonDS' \"\$1/opt/melonds/melonDS\"; }; }" \
+  --customize-hook="mkdir -p \"\$1/opt/eternalos/tools\" && cp '$HERE/tools/decrypt_cia.py' '$HERE/tools/install_cias.py' '$HERE/tools/install_app.py' '$HERE/tools/install_applets.py' '$HERE/tools/dsi_import.py' '$HERE/tools/home_layout.py' \"\$1/opt/eternalos/tools/\"; { [ -z '${FWD_DIR:-}' ] || { mkdir -p \"\$1/usr/share/eternalos/forwarder\" && install -m 644 '${FWD_DIR:-}/forwarder.tpl' \"\$1/usr/share/eternalos/forwarder/\"; }; } && { [ -z '${APP_DIR:-}' ] || { mkdir -p \"\$1/usr/share/eternalos/applets/3ds\" && install -m 644 '${APP_DIR:-}/eternalos-settings.cia' \"\$1/usr/share/eternalos/applets/3ds/\" && install -m 644 '${APP_DIR:-}/eternalos-settings.manifest.json' \"\$1/usr/share/eternalos/applets/3ds/manifest.json\"; }; } && if [ -n '${FIRSTBOOT_BIN:-}' ]; then cp '${FIRSTBOOT_BIN:-}' \"\$1/opt/azahar/usr/bin/eternalos-firstboot\" && chmod 755 \"\$1/opt/azahar/usr/bin/eternalos-firstboot\"; fi" \
+  --customize-hook="mkdir -p \"\$1/opt/eternalos\" && cp -R '$HERE/modes' \"\$1/opt/eternalos/modes\" && find \"\$1/opt/eternalos\" -name __pycache__ -type d -prune -exec find {} -delete \\; ; { [ -z '$APPLETS_DIR' ] || { mkdir -p \"\$1/usr/share/eternalos/applets\" && install -m 644 '$APPLETS_DIR'/eternalos-settings-ds.nds '$APPLETS_DIR'/eternalos-settings-dsi.nds \"\$1/usr/share/eternalos/applets/\" && for g in '$APPLETS_DIR'/eternalos-games-ds.nds '$APPLETS_DIR'/eternalos-games-dsi.nds; do [ ! -f \"\$g\" ] || install -m 644 \"\$g\" \"\$1/usr/share/eternalos/applets/\"; done; }; }; { [ -z '$MELONDS_DIR' ] || { mkdir -p \"\$1/opt/melonds\" && install -m 755 '$MELONDS_DIR/melonDS' \"\$1/opt/melonds/melonDS\"; }; }" \
   --customize-hook="cp '$HERE/stage/customize.sh' \"\$1/customize.sh\" && chroot \"\$1\" /customize.sh && rm \"\$1/customize.sh\"" \
   --customize-hook="chroot \"\$1\" systemctl enable sysbridge.service eternalos-rescue.service NetworkManager.service && chroot \"\$1\" systemctl mask ModemManager.service NetworkManager-wait-online.service hostapd.service" \
   --customize-hook="mkdir -p \"\$1/data\" \"\$1/storage\" \"\$1/usr/lib/modules\" \"\$1/usr/lib/firmware\" \"\$1/usr/lib/eternalos-gpu\" && chroot \"\$1\" chown -R 1000:1000 /home/kiosk && chroot \"\$1\" apt-get clean && find \"\$1/var/lib/apt/lists\" -mindepth 1 -delete && rm -f \"\$1/etc/machine-id\" && : > \"\$1/etc/machine-id\"" \

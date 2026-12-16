@@ -29,6 +29,7 @@
 #include <QWidget>
 
 #include "DSi.h"
+#include "dsi_launch.h"
 #include "DSi_I2C.h"
 #include "EmuInstance.h"
 #include "EmuThread.h"
@@ -42,6 +43,7 @@
 #include "hw_map.h"
 #include "mailbox.h"
 #include "overlay_qt.h"
+#include "ra_hooks.h"
 
 namespace EternalOS {
 
@@ -150,8 +152,11 @@ struct Hooks::Impl {
 
     Jobs jobs; // beat + mailbox round trips: never behind a slow poll
     std::thread poller, ctl;
+    std::unique_ptr<RaHooks> ra;          // RetroAchievements (docs/retroachievements.md)
+    DsiLaunch dsi_launch;                 // DSi Menu tiles of EternalOS titles direct-boot their .nds (dsi_launch.h)
+    std::atomic<bool> resume_load{false}; ///< the next state load is the sleep keeper's resume, not the player's: hardcore ends instead of refusing
 
-    explicit Impl(EmuInstance* e) : ei(e), et(e->getEmuThread()) {
+    explicit Impl(EmuInstance* e) : ei(e), et(e->getEmuThread()), ra(std::make_unique<RaHooks>(e, e->getEmuThread())), dsi_launch(e) {
         poller = std::thread([this] { PollLoop(); });
         ctl = std::thread([this] { CtlLoop(); });
     }
@@ -175,6 +180,7 @@ struct Hooks::Impl {
     void Tick() {
         const double now = Secs();
         ++ticks;
+        dsi_launch.Tick();
         if (now >= next_beat) { // a hung loop stops queueing beats: that is the whole point
             next_beat = now + 3.0;
             ++beats_queued;
@@ -209,6 +215,14 @@ struct Hooks::Impl {
             ApplyHardware(nds);
         }
         PumpMailbox(nds);
+        ra->Tick(nds, et->emuIsRunning());
+    }
+
+    bool Allow(Gate g) {
+        if (g == Gate::StateLoad && resume_load.exchange(false)) return ra->ResumedFromState(), true; // the keeper's wake-up load
+        using F = Ra::Feature;
+        return ra->Allow(g == Gate::StateLoad ? F::StateLoad : g == Gate::UndoStateLoad ? F::UndoStateLoad : g == Gate::SlowMo ? F::SlowMo
+                                                                                                         : g == Gate::FrameStep ? F::FrameStep : F::Cheats);
     }
 
     void ApplyHardware(melonDS::NDS* nds) {
@@ -278,6 +292,14 @@ struct Hooks::Impl {
         std::string req;
         if (port.Poll(nds->MainRAM, nds->MainRAMMask + 1, req)) {
             ++mbx_requests;
+            std::string ra_reply;
+            if (ra->Mailbox(req, ra_reply)) { // `ra.*`: answered here (the password must not reach sysbridge)
+                std::fill(req.begin(), req.end(), '\0');
+                port.Reply(nds->MainRAM, nds->MainRAMMask + 1, ra_reply);
+                ++mbx_served;
+                mbx_bound = port.Bound(), mbx_off = port.Offset(), mbx_rejected = port.Rejected();
+                return;
+            }
             // only the request line crosses to the worker; the guest's RAM is never touched off this thread
             jobs.Post([this, req = std::move(req)] {
                 std::string reply = SbRoundTrip(req, 5000);
@@ -316,6 +338,8 @@ struct Hooks::Impl {
         const std::string path = StatePath(slot);
         std::error_code ec;
         if (!std::filesystem::exists(path, ec)) return err = "state_missing", false;
+        // the emu thread applies the load later (and EmuInstance::loadState gates it again), so answer honestly here; the keeper's wake-up load passes
+        if (!resume_load.load() && !ra->Allow(Ra::Feature::StateLoad)) return err = "hardcore_blocked", false;
         if (et->loadState(QString::fromStdString(path)) == 0) return err = "load_failed", false;
         ++loaded;
         return true;
@@ -327,7 +351,7 @@ struct Hooks::Impl {
         std::string ack = R"({"cmd":"app.ack","seq":)" + std::to_string(seq), err, path;
         bool ok = false;
         if (op == "save") ok = SaveState(slot, path), err = ok ? "" : "save_timeout";
-        else if (op == "load") ok = LoadState(slot, err);
+        else if (op == "load") resume_load = true, ok = LoadState(slot, err), resume_load = false;
         else err = "unknown_op";
         ack += R"(,"title_id":")" + Esc(LaunchField("title_id")) + R"(","boot_file":")" + Esc(LaunchField("game")) + R"(","state":")" + Esc(path) +
                R"(","ok":)" + (ok ? "true" : "false");
@@ -391,7 +415,7 @@ struct Hooks::Impl {
           << R"(,"requests":)" << mbx_requests << R"(,"served":)" << mbx_served << R"(,"rejected":)" << mbx_rejected << R"(},"overlay":{"open":)"
           << (overlay_open ? "true" : "false") << R"(,"opens":)" << opens << R"(},"states":{"saved":)" << saved << R"(,"loaded":)" << loaded
           << R"(,"last":")" << Esc(last) << R"("},"screenshots":{"count":)" << shots << R"(,"last":")" << Esc(shot) << R"("},"ff":)"
-          << (ei->fastForwardToggled ? "true" : "false") << "}";
+          << (ei->fastForwardToggled ? "true" : "false") << R"(,"ra":)" << ra->StatusJson() << "}";
         return o.str();
     }
 
@@ -445,6 +469,11 @@ struct Hooks::Impl {
             return Reply(ok, ok ? "" : R"(,"error":")" + err + "\"");
         }
         case CtlCmd::T::Ff: ei->fastForwardToggled = c.arg == "on"; return Reply(true);
+        case CtlCmd::T::RaHardcore: RunOnEmu([this, on = c.arg == "on"] { ra->SetHardcore(on); }); return Reply(true);
+        case CtlCmd::T::RaFake:
+            if (!test_hooks) return Reply(false, R"(,"error":"test_hooks_off")");
+            RunOnEmu([this] { ra->TestUnlock(); });
+            return Reply(true);
         case CtlCmd::T::Screenshot: OnGui([this] { Screenshot(); }); return Reply(true);
         case CtlCmd::T::Status: return StatusJson();
         case CtlCmd::T::Hang:
@@ -472,7 +501,7 @@ struct Hooks::Impl {
         std::snprintf(a.sun_path, sizeof(a.sun_path), "%s", path.c_str());
         const int srv = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
         if (srv < 0 || ::bind(srv, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0 || ::listen(srv, 4) != 0) {
-            std::fprintf(stderr, "ds-os: control socket %s unavailable\n", path.c_str());
+            std::fprintf(stderr, "EternalOS: control socket %s unavailable\n", path.c_str());
             if (srv >= 0) ::close(srv);
             return;
         }
@@ -545,7 +574,14 @@ struct Hooks::Impl {
         h.save_state = [this](int s) { std::string p; SaveState(s, p); };
         h.load_state = [this](int s) { std::string e; LoadState(s, e); };
         h.fast_forward = [this](bool on) { ei->fastForwardToggled = on; };
+        h.ra_summary = [this] { return ra->Summary(); };
         h.screenshot = [this] { Screenshot(); };
+        h.return_plan = [] {
+            std::ifstream f(RunDir() + "/home.json");
+            std::stringstream ss;
+            ss << f.rdbuf();
+            return ss.str();
+        };
         h.return_home = [this] {
             melonDS::NDS* n = ei->getNDS();
             if (n && n->ConsoleType == 1) RunOnEmu([this] { PowerButton(true); RunAfter(0.15, [this] { PowerButton(false); }); }); // tap: the DSi Menu
@@ -565,5 +601,7 @@ struct Hooks::Impl {
 Hooks::Hooks(EmuInstance* ei) : d(std::make_unique<Impl>(ei)) { d->InstallOverlay(); }
 Hooks::~Hooks() = default;
 void Hooks::Tick() { d->Tick(); }
+bool Hooks::Allow(Gate g) { return d->Allow(g); }
+void Hooks::OnReset() { d->ra->OnReset(); }
 
 } // namespace EternalOS

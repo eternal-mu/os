@@ -2,11 +2,14 @@
 """Put our own title first in HOME's icon grid (docs/image.md "Applets: where HOME shows the tile").
   home_layout.py apply <azahar-emu user dir> <title id>     patch once, print waiting | placed | first | unknown format
   home_layout.py watch <azahar-emu user dir> <title id>     first boot: after HOME's first start writes Launcher.dat, prime its layout, restart HOME once
+Folders (fill_folders / apply_folders / watch_folders; the tiles come from games/ via `python3 -m games folders`): the DS and Homebrew folders of the forwarders.
 HOME (Nintendo's own code, run by Azahar) appends a title it has not seen before to the end of its grid, behind the system apps, and writes its
 layout at its first start. Two files hold it, each 360 title-id slots (u64, from 0x8) and a grid position per slot (u16, 0xFFFF = none):
 SaveData.dat (SD extdata 0000008F/009?/00A?, the titles on the card) and Launcher.dat (NAND sysdata/0002008F, the system apps). The positions
 are only a sort key (HOME draws the game card slot itself as the second tile), so "first" is: ours = 0, every other position + 1. HOME reads
 the files at its start, so it has to be restarted once after the patch; the user's own moves are never touched again (a stamp, see watch)."""
+import contextlib
+import fcntl
 import glob
 import json
 import os
@@ -24,6 +27,18 @@ EMPTY = 2 ** 64 - 1
 CACHE_SIZE, CACHEDAT_SIZE = 5768, 5045760
 STAMP = "eternalos-applets.json"
 KEY = "home_layout"
+# Folders (3dbrew "Home Menu": Launcher.dat holds the folder table, both files hold each title's folder id). One table for the NAND and SD titles.
+FOLDERS = 60
+SAVE_FOLDER_ID = 0xF80                  # SaveData.dat: 360 x s8, the folder a title is in (-1 = none), parallel to the slots and SAVE_POS
+L_FOLDER_ID = 0x106A                    # Launcher.dat: the same array for the system apps
+L_FOLDER_NEXT = 0xD80                   # u16: the number the next folder created gets (starts at 1)
+L_FOLDER_POS = 0x11DC                   # 60 x s16: the folder's own tile position, -1 = unused slot. Same sort key as the icons' positions
+L_FOLDER_ROWS = 0x1434                  # 60 x u8 (default 2)
+L_FOLDER_CURSOR, L_FOLDER_SCROLL = 0x1470, 0x14E8   # 60 x u16 each (default 0)
+L_FOLDER_NAME = 0x1560                  # 60 x 0x22 bytes UTF-16LE, not terminated: at most 17 characters
+L_FOLDER_NUMBER = 0x1D58                # 60 x u32: each folder's number
+FOLDER_NAME_MAX = 17
+FOLDER_STAMP = "eternalos-folders.json"    # {"placed": {title id: folder name}} in the Azahar user dir: tiles we filed once are never filed again
 
 
 class NotReady(Exception):
@@ -79,12 +94,152 @@ def place_first(save, launcher, tid):
     return bytes(s), bytes(l)
 
 
+def _s8(d, off):
+    return struct.unpack_from("<b", d, off)[0]
+
+
+def _check_folders(save, launcher):
+    _check(save, SAVE_SIZE, SAVE_POS); _check(launcher, LAUNCHER_SIZE, LAUNCHER_POS)
+    for d, off in ((save, SAVE_FOLDER_ID), (launcher, L_FOLDER_ID)):
+        for i in range(SLOTS):
+            if not -1 <= _s8(d, off + i) < FOLDERS:
+                raise Unknown("folder id out of range")
+    for i in range(FOLDERS):
+        p = struct.unpack_from("<h", launcher, L_FOLDER_POS + 2 * i)[0]
+        if p < -1:
+            raise Unknown("folder position out of range")
+
+
+def folders(launcher):
+    """{folder id: (name, position, number)} for the folders HOME has (position != -1)."""
+    out = {}
+    for i in range(FOLDERS):
+        pos = struct.unpack_from("<h", launcher, L_FOLDER_POS + 2 * i)[0]
+        if pos != -1:
+            raw = launcher[L_FOLDER_NAME + 0x22 * i:L_FOLDER_NAME + 0x22 * (i + 1)].decode("utf-16-le", "ignore").split("\0")[0]
+            out[i] = (raw, pos, struct.unpack_from("<I", launcher, L_FOLDER_NUMBER + 4 * i)[0])
+    return out
+
+
+def fill_folders(save, launcher, tiles, placed):
+    """File the titles in `tiles` ({title id: folder name}) into HOME folders, creating a folder that is not there. `placed`: titles filed before (never touched again,
+    so a tile the user dragged out stays out). -> (SaveData.dat, Launcher.dat, placed', report) with report {created, moved, waiting, folder_limit, full}.
+    A title HOME has not listed yet waits; a title already in some folder is left there (and counts as filed). Only folder ids, positions and the folder table change."""
+    _check_folders(save, launcher)
+    s, l = bytearray(save), bytearray(launcher)
+    placed = set(placed)
+    rep = {"created": [], "moved": [], "waiting": [], "folder_limit": [], "full": []}
+    slots = _slots(save)
+
+    def top_positions():
+        out = []
+        for d, pos_off, fid_off in ((s, SAVE_POS, SAVE_FOLDER_ID), (l, LAUNCHER_POS, L_FOLDER_ID)):
+            for i, t in enumerate(_slots(bytes(d))):
+                p = struct.unpack_from("<H", d, pos_off + 2 * i)[0]
+                if t != EMPTY and p != NONE and _s8(d, fid_off + i) == -1:
+                    out.append(p)
+        out += [v[1] for v in folders(bytes(l)).values()]
+        return out
+
+    def members(fid):
+        out = []
+        for d, pos_off, fid_off in ((s, SAVE_POS, SAVE_FOLDER_ID), (l, LAUNCHER_POS, L_FOLDER_ID)):
+            for i, t in enumerate(_slots(bytes(d))):
+                if t != EMPTY and _s8(d, fid_off + i) == fid:
+                    out.append(struct.unpack_from("<H", d, pos_off + 2 * i)[0])
+        return out
+
+    for tid in sorted(tiles):
+        if tid in placed:
+            continue
+        if tid not in slots:
+            rep["waiting"].append(tid)
+            continue
+        i = slots.index(tid)
+        if _s8(s, SAVE_FOLDER_ID + i) != -1:                      # already in a folder (the user's choice)
+            placed.add(tid)
+            continue
+        name = tiles[tid][:FOLDER_NAME_MAX]
+        found = [f for f, v in folders(bytes(l)).items() if v[0] == name]
+        if found:
+            fid = found[0]
+        else:
+            free = [f for f in range(FOLDERS) if struct.unpack_from("<h", l, L_FOLDER_POS + 2 * f)[0] == -1]
+            if not free:
+                rep["folder_limit"].append(tid)
+                continue
+            fid = free[0]
+            nums = [v[2] for v in folders(bytes(l)).values()]
+            num = max(nums + [struct.unpack_from("<H", l, L_FOLDER_NEXT)[0] - 1, 0]) + 1
+            pos = max(top_positions(), default=-1) + 1
+            struct.pack_into("<h", l, L_FOLDER_POS + 2 * fid, pos)
+            l[L_FOLDER_ROWS + fid] = 2
+            struct.pack_into("<H", l, L_FOLDER_CURSOR + 2 * fid, 0)
+            struct.pack_into("<H", l, L_FOLDER_SCROLL + 2 * fid, 0)
+            l[L_FOLDER_NAME + 0x22 * fid:L_FOLDER_NAME + 0x22 * (fid + 1)] = name.encode("utf-16-le").ljust(0x22, b"\0")
+            struct.pack_into("<I", l, L_FOLDER_NUMBER + 4 * fid, num)
+            struct.pack_into("<H", l, L_FOLDER_NEXT, num + 1)
+            rep["created"].append(name)
+        inside = members(fid)
+        if len(inside) >= SLOTS // 6:                             # a folder holds 60 icons
+            rep["full"].append(tid)
+            continue
+        struct.pack_into("<b", s, SAVE_FOLDER_ID + i, fid)
+        struct.pack_into("<H", s, SAVE_POS + 2 * i, max(inside, default=-1) + 1)
+        rep["moved"].append(tid)
+        placed.add(tid)
+    return bytes(s), bytes(l), placed, rep
+
+
 def find(user):
     """(SaveData.dat, Launcher.dat) paths under the Azahar user dir, None where HOME has not made them. HOME's extdata id and the id0/id1 dirs vary."""
     s = glob.glob(os.path.join(user, "sdmc", "Nintendo 3DS", "*", "*", "extdata", "00000000", "*", "user", "SaveData.dat"))
     l = glob.glob(os.path.join(user, "nand", "data", "*", "sysdata", "0002008F", "00000000", "Launcher.dat"))
     l = l or glob.glob(os.path.join(user, "nand", "data", "*", "sysdata", "000200*", "00000000", "Launcher.dat"))
     return (sorted(s)[0] if s else None), (sorted(l)[0] if l else None)
+
+
+def _replace(path, data):
+    """Atomic: a power cut never leaves HOME a torn layout file."""
+    tmp = path + ".new"
+    open(tmp, "wb").write(data)
+    os.chmod(tmp, os.stat(path).st_mode & 0o777)
+    os.replace(tmp, path)
+    st = os.stat(os.path.dirname(path))
+    os.chown(path, st.st_uid, st.st_gid)
+
+
+def apply_folders(user, tiles):
+    """Run fill_folders on HOME's files in `user` (the Azahar user dir); the stamp records what was filed. -> placed | nothing | waiting | unknown format.
+    `waiting`: nothing changed and some wanted title is not in HOME's list yet (its first start after the install writes it)."""
+    s, l = find(user)
+    if not s or not l:
+        return "waiting"
+    stamp_path = os.path.join(user, FOLDER_STAMP)
+    try:
+        old = json.load(open(stamp_path))["placed"]
+        placed = {int(k, 16) for k in old}
+    except (OSError, ValueError, KeyError, TypeError):
+        old, placed = {}, set()
+    sd, ld = open(s, "rb").read(), open(l, "rb").read()
+    try:
+        ns, nl, placed2, rep = fill_folders(sd, ld, tiles, placed)
+    except Unknown:
+        return "unknown format"
+    placed2 = {t for t in placed2 if t in tiles}                   # forget tiles that left: a reinstalled game is filed again
+    new = {"%016X" % t: tiles[t] for t in sorted(placed2)}
+    changed = (ns, nl) != (sd, ld)
+    if changed:
+        _replace(l, nl)                                            # the folder table first: a title never points at a folder that is not there
+        _replace(s, ns)
+    if new != old:
+        tmp = stamp_path + ".new"
+        json.dump({"placed": new}, open(tmp, "w"), indent=1, sort_keys=True)
+        os.replace(tmp, stamp_path)
+        _own(stamp_path, user)
+    if changed:
+        return "placed"
+    return "waiting" if rep["waiting"] else "nothing"
 
 
 def apply(user, tid):
@@ -101,12 +256,7 @@ def apply(user, tid):
     except Unknown:
         return "unknown format"
     for path, data in ((s, ns), (l, nl)):
-        tmp = path + ".new"
-        open(tmp, "wb").write(data)
-        os.chmod(tmp, os.stat(path).st_mode & 0o777)
-        os.replace(tmp, path)
-        st = os.stat(os.path.dirname(path))
-        os.chown(path, st.st_uid, st.st_gid)
+        _replace(path, data)
     return "placed"
 
 
@@ -186,6 +336,65 @@ def _stamp(user):
         return {}
 
 
+@contextlib.contextmanager
+def _layout_lock(user):
+    """One HOME stop/patch/start at a time: the first-boot watcher and the folder watcher both do it."""
+    f = open(os.path.join(user, "eternalos-layout.lock"), "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+    finally:
+        f.close()
+
+
+def _systemctl(*args):
+    subprocess.run(list(args), check=False)
+
+
+def pending(user, tiles):
+    """-> (would change HOME's files, [titles HOME has not listed yet]); reads only."""
+    s, l = find(user)
+    if not s or not l:
+        return False, sorted(tiles)
+    try:
+        placed = {int(k, 16) for k in json.load(open(os.path.join(user, FOLDER_STAMP)))["placed"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        placed = set()
+    sd, ld = open(s, "rb").read(), open(l, "rb").read()
+    try:
+        ns, nl, _, rep = fill_folders(sd, ld, tiles, placed)
+    except Unknown:
+        return False, []
+    return (ns, nl) != (sd, ld), rep["waiting"]
+
+
+def watch_folders(user, tiles, timeout=600, step=3, run=None):
+    """Boot: HOME lists a title it has not seen at its start and writes it to SaveData.dat soon after. Once every wanted title is listed (or at the timeout, for
+    those that are), stop HOME, file them into the folders, start HOME again (one restart, only when something moved). `run` = systemctl, injected by tests."""
+    run = run or _systemctl
+    end, last = time.time() + timeout, None
+    while True:
+        change, waiting = pending(user, tiles)
+        s, _ = find(user)
+        stable = s and last == (s, os.path.getmtime(s))
+        last = (s, os.path.getmtime(s)) if s else None
+        if change and stable and (not waiting or time.time() >= end):
+            with _layout_lock(user):
+                run("systemctl", "stop", "kiosk")
+                try:
+                    r = apply_folders(user, tiles)
+                finally:
+                    run("systemctl", "start", "kiosk")
+            print("folders", r)
+            return r
+        if not change and not waiting:
+            return "nothing"
+        if time.time() >= end:
+            print("folders: HOME never listed", len(waiting), "titles")
+            return "waiting"
+        time.sleep(step)
+
+
 def watch(user, tid, timeout=1800, step=3):
     """First boot: HOME starts and writes Launcher.dat within seconds; stop it, prime/patch the layout, start it again. Once per title.
     A card whose HOME already wrote its SD layout (an update, a restored card) gets the in-place patch instead."""
@@ -198,16 +407,17 @@ def watch(user, tid, timeout=1800, step=3):
         lp = glob.glob(os.path.join(user, "nand", "data", "*", "sysdata", "000200??", "00000000", "Launcher.dat"))
         size = os.path.getsize(lp[0]) if lp else None
         if size == LAUNCHER_SIZE and seen == (lp[0], size):      # same size on two polls: HOME is done writing it
-            subprocess.run(["systemctl", "stop", "kiosk"], check=False)
-            r = prime(user, int(tid, 16))
-            if r == "has layout":
-                r = apply(user, tid)
-            print(tid, r)
-            if r != "waiting":
-                st.setdefault(KEY, {})[tid] = r
-                json.dump(st, open(os.path.join(user, STAMP), "w"), indent=1, sort_keys=True)
-                _own(os.path.join(user, STAMP), user)
-            subprocess.run(["systemctl", "start", "kiosk"], check=False)
+            with _layout_lock(user):
+                subprocess.run(["systemctl", "stop", "kiosk"], check=False)
+                r = prime(user, int(tid, 16))
+                if r == "has layout":
+                    r = apply(user, tid)
+                print(tid, r)
+                if r != "waiting":
+                    st.setdefault(KEY, {})[tid] = r
+                    json.dump(st, open(os.path.join(user, STAMP), "w"), indent=1, sort_keys=True)
+                    _own(os.path.join(user, STAMP), user)
+                subprocess.run(["systemctl", "start", "kiosk"], check=False)
             if r != "waiting":
                 return 0
         seen = (lp[0], size) if lp else None

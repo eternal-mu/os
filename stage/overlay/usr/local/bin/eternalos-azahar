@@ -1,17 +1,22 @@
 #!/bin/bash
-# Launch Azahar on the HOME Menu. $1 = "dual": separate-windows layout (top screen in the primary window, bottom in the
+# Launch Azahar on the HOME Menu (or on $2, a .3dsx file). $1 = "dual": separate-windows layout (top screen in the primary window, bottom in the
 # secondary one; single-window mode stays on: the main window then carries the top screen) from a per-boot copy of the config, so the image's own qt-config.ini stays the single-window default.
 # First boot (docs/firstboot.md): the setup client runs first while the wizard is not done, the user's files need installing, or the
 # HOME Menu is missing. It exits 0 when its step is finished and the phase is asked again; a client that crashes three times, or a phase
 # that never moves on, falls through to Azahar so a fault in setup can never be a black screen.
 mkdir -p /run/eternalos 2>/dev/null   # the splash service owns it on the device; a dev VM has none
+# device layer hooks (devices/<id>/boot/build.sh puts them in its /etc overlay; absent on the VM and phones): an environment for Azahar (e.g. the Mali library path) and a program to run before every start
+[ -r /etc/eternalos/azahar.env ] && { set -a; . /etc/eternalos/azahar.env; set +a; }
+[ -x /etc/eternalos/pre-azahar ] && /etc/eternalos/pre-azahar
 FB=/opt/azahar/usr/bin/eternalos-firstboot; FBPY=/opt/eternalos/sysbridge/firstboot.py; fails=0; loops=0
+# docs/crash-reports.md: the watcher runs a program, passes its exit code on, and writes a crash record when it ends on a signal or an unexpected code
+CW=/opt/eternalos/sysbridge/crashwatch.py; [ -f "$CW" ] || CW=/dev/null
 while [ -x "$FB" ] && [ -f "$FBPY" ]; do
   phase=$(python3 "$FBPY" phase 2>/dev/null) || phase=home
   echo "$phase" > /run/eternalos/phase 2>/dev/null
   if [ "$phase" = home ] || [ "$fails" -ge 3 ] || [ "$loops" -ge 8 ]; then break; fi
   loops=$((loops+1))
-  if "$FB" "$phase"; then fails=0; else fails=$((fails+1)); sleep 1; fi
+  if python3 "$CW" run --name firstboot -- "$FB" "$phase"; then fails=0; else fails=$((fails+1)); sleep 1; fi
 done
 APP=$(python3 "$FBPY" home-app 2>/dev/null)
 [ -n "$APP" ] || APP=/home/kiosk/.local/share/azahar-emu/nand/00000000000000000000000000000000/title/00040030/00008f02/content/0000008a.app
@@ -21,6 +26,8 @@ RP=$(python3 -c 'import json;print(json.load(open("/var/lib/eternalos/resume-pen
 # pin Azahar's region to the installed HOME Menu's: a mismatch crashes Azahar, and only that region's languages show (docs/firstboot.md)
 RV=$(python3 "$FBPY" region-value 2>/dev/null)
 case "$RV" in [0-6]) sed -i "s/^region_value=.*/region_value=$RV/" /home/kiosk/.config/azahar-emu/qt-config.ini;; esac
+# fast forward (ff.key / ff.speed, docs/fast-forward.md): merge turbo_limit and the hold hotkey into the config before Azahar reads it (the dual copy below inherits them)
+python3 /opt/eternalos/modes/eternalos-mode azahar-ff /home/kiosk/.config/azahar-emu/qt-config.ini --game /home/kiosk/.config/azahar-emu/qt-config.ini 2>/dev/null
 if [ "$1" = dual ]; then
   export XDG_CONFIG_HOME
   XDG_CONFIG_HOME=/run/user/$(id -u)/eternalos-xdg
@@ -34,6 +41,10 @@ if [ ! -e /run/eternalos/splash-done ]; then
   touch /run/eternalos/azahar-start
   /usr/local/bin/eternalos-splash-fade &
 fi
+# a homebrew .3dsx from a forwarder tile (eternalos-mode 3ds --game FILE, games/forwarder.py): boot it instead of HOME
+case "$2" in *.3dsx|*.3DSX) [ -r "$2" ] && APP=$2;; esac
 # test-only (tests/system-update.sh): boot this file instead of HOME. /run is tmpfs, so it is never there on a real device and is gone after a reboot.
 [ -r /run/eternalos-test/boot-file ] && APP=$(cat /run/eternalos-test/boot-file)
-exec /opt/azahar/usr/bin/azahar -f "$APP"
+# not exec: the watcher stays as the parent so a SIGSEGV or a non-zero exit becomes a crash record; with no watcher on the image it is the plain exec
+[ "$CW" = /dev/null ] && exec /opt/azahar/usr/bin/azahar -f "$APP"
+exec python3 "$CW" run --name azahar -- /opt/azahar/usr/bin/azahar -f "$APP"

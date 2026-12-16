@@ -1,7 +1,7 @@
 .section .rodata
 .balign 4
 .global atlas, atlas_end
-atlas: .incbin "out/upstream.t3x"
+atlas: .incbin "out/atlas.t3x"
 atlas_end:
 
 .macro cue name

@@ -23,9 +23,19 @@ Clients call `hello` first and check `api`.
 | `profile.reserved_keys` | | `keys`: `["default", <the profile's reserved keys>]` (choices for `overlay.hotkey`) |
 | `report.collect` | | `path`, `bytes`, `files`: a tar.gz of the sysbridge/kiosk journals, Azahar log, melonDS log (`/storage/eternalos/log/melonds.log`), settings, profile, version. Never NAND, keys or games |
 | `report.begin` / `report.status` / `report.category{category}` / `report.screenshots{enabled}` / `report.send{note?, mode?}` / `report.flush` | | Bug reports (docs/bug-reports.md): `begin` captures both screens, `send` -> `state` (`sent`/`queued`/`refused`), `code`, `message` |
-| `about.get` / `about.licences` | | `version`,`build`,`device`,`api`,`system` (`3DS`/`DS`/`DSi`), `files` (`yours` = the running DS/DSi mode's own BIOS/firmware/NAND are on the card, else `built-in`; roles only, never paths) / `licences`,`text` |
-| `applet.open` | | the running DS/DSi mode's settings applet is direct-booted as the cart (`eternalos-mode <mode> --game /usr/share/eternalos/applets/eternalos-settings-<mode>.nds`); `bad_value` on a 3DS system or when the applet file is not installed. Closing the applet sends `mode.switch` for the same mode (no game: back to the menu) |
+| `about.get` / `about.licences` (`licences`: id, name, version, licence per component; `text`: one short line each, from `/usr/share/eternalos/licences`, docs/licences.md) | | `version`,`build`,`device`,`api`,`system` (`3DS`/`DS`/`DSi`), `files` (`yours` = the running DS/DSi mode's own BIOS/firmware/NAND are on the card, else `built-in`; roles only, never paths) / `licences`,`text` |
+| `mode.switch` | `mode` (`3ds`/`ds`/`dsi`), `origin` (a home name, `[A-Za-z0-9_.:-]{1,64}`), `game` (an index id) | stores `session.mode` and starts `eternalos-mode <mode>`. With `game`, that game's file from the index is booted (`--game`) and stamped played; `bad_value`, and nothing is stopped, for an id that is not in the index, a file that is gone, or a game the mode cannot run (DS mode runs `ds`; DSi mode `ds` and `dsi`; `3ds` takes none). `origin` is the home the game was launched from (`3ds`, `dsimenu`, `dscart`, `dsicart`; the Games cart sends `dscart` / `dsicart`): it is recorded, and HOME, the overlay's Return row and the applet's Close go back to it (`mode.return`; docs/ds-dsi-integration.md, Origin). Without `game`, DS mode boots the Games cart (`modes/eternalos-mode`, when installed), DSi mode its menu In `3ds` mode `game` is accepted only for a `.3dsx` homebrew file (a forwarder tile, `docs/forwarders.md`); raw paths are never taken. |
+| `mode.return` | | HOME / Return / the applet's Close: switch (with the transition) to the origin home of the running game, or this system's own menu when it has none (`eternalos-mode return`). The melonDS overlay's "Return to ..." row sends it when the origin is another home |
+| `applet.open` | | the running DS/DSi mode's settings applet is direct-booted as the cart (`eternalos-mode <mode> --game /usr/share/eternalos/applets/eternalos-settings-<mode>.nds`); `bad_value` on a 3DS system or when the applet file is not installed. Closing the applet sends `mode.return` (back to the origin home; an older sysbridge: `mode.switch` for the same mode) |
+| `games.list` | `systems` (`["ds","dsi"]` or `"ds,dsi"`; `3ds` is also valid), `offset` (0), `limit` (8, at most 40), `icons` (false) | the games index (`docs/games.md`) for a home that is not Azahar: `{total, offset, count, games: [{id, title, homebrew, played, system, icon?}]}`. Sorted for a list: games, then homebrew; inside each, played most recently first, then by title. `count` is what this reply holds: it stops short of the 8192-byte DS mailbox reply, so the next page starts at `offset + count`. Titles are cut at 48 characters. `icon` (only with `icons: true`) is the wire form of `games.icon`. `bad_value` for an empty or unknown `systems`, a negative offset or a limit under 1 |
+| `games.icon` | `game` (an id) | `{icon}`: the game's icon scaled to the DS banner size, as 1088 hex digits: 16 palette words (4 digits each, the DS's own BGR555, colour 0 transparent) then 32x32 pixels, one digit each (palette index), row by row; `""` when the game has no icon. `bad_value` for an id that is not in the index |
 | `report.last` | | `path`: the newest collected report bundle, `""` when none |
+| `crashes.status` | | `choice` (`automatic`/`ask`/`never`), `waiting`, `waiting_text`, `next`, `next_code` (Crash reports page, `docs/crash-reports.md`) |
+| `crashes.show` / `crashes.send` / `crashes.delete` | `code?` (newest waiting when absent) | `show` -> `text`; `send` -> `state` (`sent`/`queued`/`refused`/`none`), `message`; `delete` removes the record |
+| `crashes.send_all` / `crashes.delete_all` | | all waiting records |
+| `crashes.list` | | `records`: summaries for the USB bridge (`CRASHES` 0x1C) |
+| `logs.bundle` | `max_bytes?` | `files`, `release`: the scrubbed bundle (`LOGS` 0x1D) |
+| setting `reports.auto` | | `automatic` / `ask` (default) / `never` |
 | `dev.status` | | developer access (`docs/dev.md`): `running`, `usb` / `wifi` (`enabled`, `address`, `listening`), `addresses` (comma list, USB first), `port`, `user` (`root`), `fingerprint` (host key, `SHA256:...`). Never the password |
 | `dev.adb` | | USB debugging (`docs/dev.md`): `enabled`, `running`, `state`, `auth` (`none`: ewdbd has no adb AUTH), `warning`, `gadget` |
 | `dev.password` / `dev.password.new` | | `password`: reveal / rotate the per-device SSH password. The only commands that return it; it is not in the store, `settings.*`, logs or report bundles |
@@ -74,7 +84,7 @@ OTA errors: `network`, `empty_manifest`, `unsigned`, `bad_signature`, `bad_manif
 `no_boot_for_device`, `nothing_to_apply`, `too_old`, `busy`, `hash_mismatch`, `too_big`, `bad_blob`, `slot_unavailable`,
 `nothing_staged`, `no_previous`, `cancelled`, `bootctl_failed`, `bad_config`, `bad_keyfile`, `bad_value`, `ota_unavailable`.
 
-Device files: `/etc/eternalos/ota.json` `{base_url, pubkeys, release, state_dir?, channel_default?, bootctl:{type: android_ab|uboot|fake, targets|root}}`;
+Device files: `/etc/eternalos/ota.json` `{manifest_url:{stable,beta}, pubkeys, release, state_dir?, channel_default?, hosts?, allow_http?, bootctl:{type: android_ab|uboot|fake, targets|root}}`;
 `pubkeys` = file of hex ed25519 public keys; `release` = the image's own `{version, build, system_sha256, boot_sha256, boot_rev}`.
 `python3 -m ota status|check|apply|rollback|good|channel X|auto on|off` is the same engine for scripts and the boot-health timer.
 
@@ -99,16 +109,40 @@ not start another: it answers `running:true` with the owner and the same status,
 Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outside `reboot_required`. Failures during an update are reported in
 `status.error`, not as command errors.
 
+## Saves (`saves.*`, `saves/`, design in `docs/saves.md`)
+| cmd | args | reply |
+|---|---|---|
+| `saves.list` | | `{backups:[{id, created, version, kind, files, bytes}], count, summary}` newest first; `summary` = numbered lines for the Saves page |
+| `saves.backup` | | `{status:"created"\|"empty", id?, files?, bytes?, message}`; error `no_space` below 2x the saves |
+| `saves.restore` | `number` (1 = newest) or `id` | `{restored, safety, message}`; the current saves are kept in a `before-restore` backup first |
+| `saves.export` | `id?` | `{root:"transfer", path, size, files, message}` |
+| `saves.import` | `path?` (default `saves-import.zip`) | `{imported, safety, message}` |
+Errors: `no_space`, `damaged`, `bad_archive`, `not_found`, `busy`, `bad_request`, `saves_unavailable` (no `saves` block in the profile). The update glue backs up the saves before `ota.apply`: errors `saves_no_space` (`052-0942`) and `saves_backup_failed` (`052-0943`).
+
+## Music (bridge request `music.status`, `music/`, design in `docs/music.md`)
+Not a sysbridge socket command: a USB bridge request, verb **`MUSIC` = 0x1B**, payload `{"cmd":"music.status"}`; INFO has `music: true` when the device has a library, else the verb is `UNSUPPORTED`. Files go through the bridge files root **`music`**.
+Reply (read-only):
+```json
+{"tracks": 12, "bytes": 52428800, "free_bytes": 3000000000,
+ "per_app": {"3ds": {"visible": 12, "skipped": []},
+             "dsi":  {"visible": 10, "pending": false, "skipped": [{"path": "Album/x.mp3", "reason": "mp3_not_supported"}]}}}
+```
+`tracks`/`bytes` = playable files in the library; `visible` = copies currently in that app's folder; `skipped[].reason` = `mp3_not_supported` (DSi), `folder_limit` (over 100 in a folder), `total_limit` (over 3,000); `dsi.pending` = true while the DSi copy differs from the library (melonDS is running, or the next DSi start will apply it). Put refusals: GAME_REFUSED with `unknown_format`, `mismatch`, `bad_name`, `too_deep`, `no_space`.
+
 ## app.beat (liveness)
 
 `{"cmd":"app.beat"}` — the emulator sends this every ~3 s from its emulation thread. sysbridge's supervisor arms on the first beat
 and restarts `kiosk.service` after `--watchdog` seconds (default 45) of silence, so a hung emulator is recovered while a crashed one
 is restarted by systemd (`Restart=always`). Beats from a client that never sent one do not arm anything.
 
+## Homes (`homes.status`, `modes/common/homes.py`)
+No home is required on its own: a home is **enabled** when every file `modes/modes.json` lists for it is on the card (a plain file, plausible size; 3DS: HOME data + keys, checked by `firstboot.py`). Setup needs at least one enabled home (`ready`). DSi shares the DS BIOS, so a missing DS BIOS turns both off. Read from disk on every call: files that just arrived (a USB bridge copy) turn a home on with no reboot.
+`homes.status` -> `{"ready": true, "homes": [{"id": "3ds", "label": "3DS", "enabled": false, "missing": ["home", "keys"]}, {"id": "ds", "label": "DS", "enabled": true, "missing": []}, {"id": "dsi", "label": "DSi", "enabled": false, "missing": ["bios9i", "bios7i", "firmware", "nand"]}]}` (modes.json order; `missing` are the roles in modes.json `files`). `mode.switch` on a home that is off -> error `home_off`, and `session.mode` is not changed. `eternalos-mode ds|dsi` refuses the same way (exit 2, "DS is off: it needs your own files first (...). Add them from EternalOS Connect."); `--boot` starts the stored last home if it is on, else the first enabled home (3DS, DS, DSi), else exits 4 (no home has files: the missing-files screen).
+
 ## First boot (`firstboot.*`, `sysbridge/firstboot.py`, design in `docs/firstboot.md`)
 `hello` reports `"firstboot": true`. Without `/etc/eternalos/firstboot.json` the defaults apply (`/storage/eternalos`, `need_mount` true).
 `firstboot.status` -> `{phase: wizard|install|missing|home, done, installed, home_app, ready, storage, language_pending, progress, install}` ·
-`firstboot.files` -> `{ready, storage, items:[{id, mode, label, required, found}], modes}` (ids `3ds.home 3ds.keys ds.files dsi.files dsi.nand`;
+`firstboot.files` -> `{ready (at least one home complete), storage, items:[{id, mode, label, required (always false), found}], modes:{id:{ok, missing}}, homes}` (ids `3ds.home 3ds.keys ds.files dsi.files dsi.nand`;
 also creates the card folder tree when the volume is mounted) · `firstboot.options` -> `{languages, zones}` · `firstboot.detect_zone` -> `{zone}`
 (one HTTP request to a public IP service; empty when offline) · `firstboot.complete {language, zone}` (`bad_value`) · `firstboot.language_take`
 -> `{language}` once, then `null` (Azahar, patch 0005) · `firstboot.install` (background; poll `firstboot.status`; `files_missing`) ·

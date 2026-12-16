@@ -11,7 +11,8 @@
     }
   ],
   "reserved_keys": [
-    "f12"
+    "f12",
+    "f10"
   ],
   "inputs": {
     "keyboard": "virtio",
@@ -73,6 +74,9 @@
       "games": {
         "path": "/home/kiosk/games"
       },
+      "music": {
+        "path": "/storage/eternalos/music"
+      },
       "saves": {
         "path": "/home/kiosk/.local/share/azahar-emu/sdmc"
       },
@@ -84,11 +88,32 @@
       },
       "reports": {
         "path": "/var/lib/eternalos/reports"
+      },
+      "transfer": {
+        "path": "/storage/eternalos/transfer"
+      },
+      "system": {
+        "path": "/storage/eternalos/system"
       }
     },
     "gadget": {
       "ncm": true,
       "max_speed": "high-speed"
+    }
+  },
+  "saves": {
+    "note": "Save backup, restore, export and import (saves/, docs/saves.md). roots: what counts as a save (include globs are relative to path; games, BIOS and states are not saves). Paths follow the usb_bridge roots; confirm the nand/extdata layout on the device.",
+    "backups_dir": "/storage/eternalos/backups",
+    "transfer_dir": "/storage/eternalos/transfer",
+    "roots": {
+      "azahar": {
+        "path": "/home/kiosk/.local/share/azahar-emu",
+        "include": ["sdmc/Nintendo 3DS/*/*/title/00040000/*/data/**", "sdmc/Nintendo 3DS/*/*/extdata/**", "nand/data/*/sysdata/**", "nand/data/*/extdata/**", "nand/*/title/*/*/data/**"]
+      },
+      "eternalos-saves": {
+        "path": "/storage/eternalos/saves",
+        "include": ["**"]
+      }
     }
   },
   "dev": {

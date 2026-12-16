@@ -40,14 +40,14 @@ echo "$OUT" | cut -c1-160
 br '{"v":1,"cmd":"settings.set","key":"screen.top.mode","value":"original"}' >/dev/null
 run_app 60
 tapseq ui-pages >/dev/null
-check "app UI is up (dark background)" "[ \"\$(dark_bar ui-pages)\" = bar ]"
+check "app UI is up (Void dark background)" "[ \"\$(dark_bar ui-pages)\" = bar ]"
 W0=$(topw ui-pages)
 key g 4; key h 4; key a 6                            # Screen page
 key a 4; key g 4; key a 8                            # Upper Screen: Original -> Fill, OK
 tapseq ui-fill >/dev/null; W1=$(topw ui-fill)
 check "sysbridge screen.top.mode == fill" "[ \"\$(getv screen.top.mode)\" = fill ]"
 check "picture changed (top width $W0 -> $W1)" "[ $W1 -gt $W0 ]"
-check "azahar log shows the display service ticking" "gx \"grep -a 'ds-os:' /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt | tail -50\" | grep -q resolution"
+check "azahar log shows the display service ticking" "gx \"grep -a 'EternalOS:' /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt | tail -50\" | grep -q resolution"
 br '{"v":1,"cmd":"settings.set","key":"screen.top.mode","value":"original"}' >/dev/null
 back_home; tapseq ui-home >/dev/null
 echo "screenshots: $S/ui-pages.png $S/ui-fill.png $S/ui-home.png"

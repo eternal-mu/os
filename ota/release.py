@@ -23,28 +23,29 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def _blob(src, out_dir, ext):
+def _blob(src, out_dir, ext, url_prefix=None):
     sha = sha256_file(src)
     os.makedirs(os.path.join(out_dir, "blobs"), exist_ok=True)
     rel = f"blobs/{sha}.{ext}"
     dst = os.path.join(out_dir, rel)
     if not os.path.exists(dst):
         shutil.copyfile(src, dst)
-    return {"url": rel, "size": os.path.getsize(src), "sha256": sha}
+    return {"url": (url_prefix + rel) if url_prefix else rel, "size": os.path.getsize(src), "sha256": sha}
 
 
-def build_release(out, channel, version, build, system, boots, seed=TEST_SEED, min_build=0, notes="", released="", split_dir=True):
-    """boots: {device: (path, kind, rev)}. Writes <out>/<channel>/{manifest.json,manifest.json.sig,blobs/}; returns the manifest."""
+def build_release(out, channel, version, build, system, boots, seed=TEST_SEED, min_build=0, notes="", released="", url_prefix=None):
+    """boots: {device: (path, kind, rev)}. Writes <out>/<channel>/{manifest.json,manifest.json.sig,blobs/}; returns the manifest.
+    url_prefix: blob urls become url_prefix + 'blobs/<sha256>.<ext>' (absolute, e.g. a release host) instead of relative paths."""
     d = os.path.join(out, channel)
     os.makedirs(d, exist_ok=True)
     if os.path.getsize(system) == 0:
         raise OtaError("empty_image", system)
     m = {"format": 1, "channel": channel, "version": version, "build": build, "released": released, "min_build": min_build,
-         "notes": notes, "system": dict(_blob(system, d, "img"), kind="raw"), "boot": {}}
+         "notes": notes, "system": dict(_blob(system, d, "img", url_prefix), kind="raw"), "boot": {}}
     for dev, (path, kind, rev) in boots.items():
         if os.path.getsize(path) == 0:
             raise OtaError("empty_image", path)
-        m["boot"][dev] = dict(_blob(path, d, "boot"), kind=kind, rev=rev)
+        m["boot"][dev] = dict(_blob(path, d, "boot", url_prefix), kind=kind, rev=rev)
     raw = json.dumps(m, indent=1, sort_keys=True).encode()
     with open(os.path.join(d, "manifest.json"), "wb") as f:
         f.write(raw)
@@ -61,6 +62,16 @@ class RangeHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
     def send_head(self):
+        m = re.match(r"/r(\d+)(/.*)$", self.path)
+        if m:  # stands in for GitHub: /rN/<path> redirects N times (absolute Location, like the CDN hand-off), /r0/<path> serves <path>
+            self.server.hits.append((self.path, self.headers.get("Range")))
+            if int(m.group(1)) > 0:
+                self.send_response(302)
+                self.send_header("Location", f"http://{self.headers['Host']}/r{int(m.group(1)) - 1}{m.group(2)}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            self.path = m.group(2)
         path = self.translate_path(self.path)
         rng = self.headers.get("Range")
         if not rng or not os.path.isfile(path):
@@ -111,9 +122,9 @@ class _Srv(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 def serve(root, port=0, drop_after=None):
-    """Start in a thread. Returns (server, base_url); server.requests lists (path, Range) seen."""
+    """Start in a thread. Returns (server, base_url); server.requests lists (path, Range) of every body served; hits also lists the /rN/ redirect hops."""
     h = lambda *a, **k: RangeHandler(*a, directory=root, **k)  # noqa: E731
     srv = _Srv(("127.0.0.1", port), h)
-    srv.requests, srv.drop_after = [], drop_after
+    srv.requests, srv.hits, srv.drop_after = [], [], drop_after
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}/"

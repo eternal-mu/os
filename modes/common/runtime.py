@@ -1,8 +1,8 @@
 """The real side of the mode switch: find the kiosk session, start and stop emulators in it, write the generated config.
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
-import glob, json, os, pwd, shlex, signal, subprocess, time
+import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import modelib, sbclient
+import modelib, sbclient, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -19,6 +19,55 @@ def write_run_mode(mode):
     os.chmod(tmp, 0o644); os.replace(tmp, f"{RUN}/mode")
 
 
+def _atomic(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f: f.write(text)
+    os.chmod(tmp, 0o644); os.replace(tmp, path)
+
+
+def read_origin(storage):
+    """The home the running game was launched from, or None. The copy in <storage>/eternalos/origin is the record: it survives a crash restart and a
+    sleep to power-off, /run does not. Junk reads as no origin."""
+    try:
+        with open(f"{storage}/eternalos/origin") as f: o = f.read(80).strip()
+    except OSError: return None
+    return o if modelib.valid_origin(o) else None
+
+
+def write_origin(storage, origin, plan):
+    """Record the origin: the persistent copy, plus /run/eternalos/origin (kept for tests/scripts) and /run/eternalos/home.json (the plan: the melonDS
+    overlay's "Return to ..." row reads label and native from it). A bad origin writes nothing."""
+    if not modelib.valid_origin(origin): return
+    try:
+        os.makedirs(f"{storage}/eternalos", exist_ok=True); _atomic(f"{storage}/eternalos/origin", origin + "\n")
+        os.makedirs(RUN, exist_ok=True); _atomic(f"{RUN}/origin", origin + "\n")
+    except OSError: pass
+    write_plan(plan)
+
+
+def write_plan(plan):
+    """/run/eternalos/home.json alone: no origin on record but HOME still leaves the menu (DS mode's home is the Games cart)."""
+    try:
+        os.makedirs(RUN, exist_ok=True)
+        _atomic(f"{RUN}/home.json", json.dumps({k: plan[k] for k in ("origin", "mode", "label", "native")}) + "\n")
+    except OSError: pass
+
+
+def clear_origin(storage):
+    for p in (f"{storage}/eternalos/origin", f"{RUN}/origin", f"{RUN}/home.json"):
+        try: os.remove(p)
+        except OSError: pass
+
+
+def read_plan():
+    """/run/eternalos/home.json: {origin, mode, label, native}; the plan for no origin when absent."""
+    try:
+        with open(f"{RUN}/home.json") as f: j = json.load(f)
+        if isinstance(j, dict) and isinstance(j.get("native"), bool): return j
+    except (OSError, ValueError): pass
+    return {"origin": None, "mode": None, "label": None, "native": True}
+
+
 def sway_env():
     u = uid(); d = f"/run/user/{u}"
     socks = sorted(glob.glob(f"{d}/sway-ipc.*.sock"), key=os.path.getmtime)
@@ -29,12 +78,16 @@ def sway_env():
     return e
 
 
-def as_user(argv, env=None, **kw):
-    """Run argv as the session user (via runuser when we are root)."""
+def user_argv(argv, env=None):
     e = dict(sway_env(), **(env or {}))
     pre = ["runuser", "-u", USER, "--", "env"] if os.geteuid() == 0 else ["env"]
     pre += [f"{k}={v}" for k, v in e.items()]
-    return subprocess.run(pre + list(argv), capture_output=True, text=True, **kw)
+    return pre + list(argv)
+
+
+def as_user(argv, env=None, **kw):
+    """Run argv as the session user (via runuser when we are root)."""
+    return subprocess.run(user_argv(argv, env), capture_output=True, text=True, **kw)
 
 
 def swaymsg(*args):
@@ -45,6 +98,23 @@ def outputs():
     r = swaymsg("-t", "get_outputs", "-r")
     try: return len([o for o in json.loads(r.stdout) if o.get("active")])
     except ValueError: return 0
+
+
+CRASHWATCH = os.environ.get("ETERNALOS_CRASHWATCH", "/opt/eternalos/sysbridge/crashwatch.py")   # docs/crash-reports.md
+
+
+def watched(name, argv):
+    """argv run under the crash watcher (it passes the exit code on and writes a crash record on a signal or an unexpected code); plain argv when the image has none."""
+    return ["python3", CRASHWATCH, "run", "--name", name, "--"] + list(argv) if os.path.isfile(CRASHWATCH) else list(argv)
+
+
+def note_end(name, rc):
+    """A child this module started ended: write a crash record unless it ended normally or on a stop signal. Never raises."""
+    if rc in (None, 0) or not os.path.isfile(CRASHWATCH): return
+    try:
+        args = ["--signal", str(-rc)] if rc < 0 else ["--code", str(rc)]
+        subprocess.run(["python3", CRASHWATCH, "record", "--name", name] + args, timeout=5, capture_output=True)
+    except (OSError, subprocess.SubprocessError): pass
 
 
 def pids(name):
@@ -96,12 +166,31 @@ class Real(modelib.Controller):
         p = path
         while p.startswith(top) and len(p) >= len(top): self._own(p); p = os.path.dirname(p)
 
+    native_home = True     # eternalos-mode sets False when HOME leaves for another home (modelib.return_plan)
+
+    def prepare(self, mode):
+        """DSi: the NAND working copy and our tiles in it (modes/common/workcopy.py); a refusal stops the switch before anything starts."""
+        try: r = workcopy.prepare(mode, self.modes, self.storage, log=self.log)
+        except workcopy.WorkcopyError as e: raise modelib.SwitchError(str(e))
+        if r["path"]:                       # melonDS runs as the session user and writes the NAND (saves, settings): it owns the whole state/dsi tree
+            d = os.path.dirname(r["path"]); self._mkdir(d)
+            for root, dirs, files in os.walk(d):
+                for n in dirs + files: self._own(os.path.join(root, n))
+
+    def music_sync(self):
+        """Copy the music library into the DSi SD folder now that melonDS is stopped (music/, docs/music.md). Never fatal: no music, no problem."""
+        try:
+            subprocess.run(["python3", "-m", "music", "sync", "--force-dsi"], cwd="/opt/eternalos", timeout=120, capture_output=True,
+                           env={**os.environ, "PYTHONPATH": "/opt/eternalos"})
+        except (OSError, subprocess.SubprocessError): pass
+
     def write_config(self, mode, game):
         settings = sbclient.settings()
         dual = outputs() >= 2
-        text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual)
+        text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual,
+                                        profile=modelib.load_profile(), home_native=self.native_home)
         d = f"{env['XDG_CONFIG_HOME']}/melonDS"
-        for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log"): self._mkdir(p)
+        for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log", *([f"{self.storage}/eternalos/dsi-sd"] if mode == "dsi" else [])): self._mkdir(p)
         with open(f"{d}/melonDS.toml", "w") as f: f.write(text)
         self._own(f"{d}/melonDS.toml")
         self.env = env
@@ -119,7 +208,7 @@ class Real(modelib.Controller):
     def start(self, mode, game):
         m = self.modes["modes"][mode]
         if m["emulator"] == "azahar":
-            cmd = " ".join(shlex.quote(x) for x in m["launch"])
+            cmd = " ".join(shlex.quote(x) for x in m["launch"] + ([game] if game else []))   # a .3dsx homebrew file: eternalos-azahar boots it instead of HOME
         else:
             self._rules()
             e = " ".join(f"{k}={shlex.quote(v)}" for k, v in self.env.items())
@@ -127,7 +216,8 @@ class Real(modelib.Controller):
             if lib: e += f" LD_LIBRARY_PATH={shlex.quote(lib)}"
             log = f"{self.storage}/eternalos/log/melonds.log"
             args = shlex.quote(game) if game else "-b always"   # no game: boot the firmware (DS menu / DSi Menu) straight away
-            cmd = f"env {e} {shlex.quote(self.mel['binary'])} {args} >> {shlex.quote(log)} 2>&1"
+            run = " ".join(shlex.quote(x) for x in watched("melonDS", ["env"] + [f"{k}={v}" for k, v in self.env.items()] + ([f"LD_LIBRARY_PATH={lib}"] if lib else []) + [self.mel["binary"]]))
+            cmd = f"{run} {args} >> {shlex.quote(log)} 2>&1" if run.startswith("python3") else f"env {e} {shlex.quote(self.mel['binary'])} {args} >> {shlex.quote(log)} 2>&1"
             with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": game, "title_id": os.path.basename(game or mode)}, f)
         r = swaymsg("exec", cmd)
         if r.returncode: raise modelib.SwitchError(f"could not start {mode}: {r.stderr.strip() or r.stdout.strip()}")
@@ -185,3 +275,96 @@ class Real(modelib.Controller):
             open(pidf, "w").write(str(p.pid))
         elif not on and running:
             os.kill(pid, signal.SIGTERM)
+
+
+def lit_strip(ppm):
+    """The boot splash's first-frame test (overlay.c probe_client) on one 64x1 strip: 'lit' = at least 16 of 64 pixels with a channel >= 64."""
+    parts = ppm.split(None, 4)
+    if len(parts) < 5 or parts[0] != b"P6": return None
+    w = int(parts[1]); px = ppm[len(ppm) - w * 3:]
+    return sum(1 for i in range(0, len(px) - 2, 3) if (px[i] | px[i + 1] | px[i + 2]) & 0xc0) >= 16
+
+
+class Overlay:
+    """The transition compositor (modes/common/transition.py): the eternalos-transition layer-shell client in the kiosk's sway, driven over
+    its stdin/stdout (protocol in stage/splash/transition.c). first_frame() is the boot splash's first-real-frame check: the client
+    punches two 64x1 strips in the logo over void-coloured pixels, and a lit strip means the emulator behind drew something."""
+    def __init__(self, cfg, log=print):
+        self.cfg, self.log, self.proc, self.probes = cfg or {}, log, None, []
+        self.bin = self.cfg.get("bin", "/usr/local/bin/eternalos-transition")
+
+    def _send(self, line):
+        try: self.proc.stdin.write(line + "\n"); self.proc.stdin.flush()
+        except (OSError, ValueError): pass
+
+    def _expect(self, prefix, timeout):
+        """Read client lines until one starts with prefix (returned); None on timeout, EOF or a dead client. probe lines are kept."""
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.proc.poll() is not None:
+                if not getattr(self, "closing", False): note_end("transition", self.proc.returncode)   # the overlay died on its own
+                return None
+            if not select.select([self.proc.stdout], [], [], 0.05)[0]: continue
+            line = self.proc.stdout.readline().strip()
+            if not line: return None
+            if line.startswith("probe "):
+                f = line.split()
+                self.probes.append((f[1], *map(int, f[2:6])))
+            if line.startswith(prefix): return line
+        return None
+
+    def open(self):
+        if not os.path.exists(self.bin) or not sway_env().get("SWAYSOCK"): return False
+        self.closing = False
+        try:
+            self.proc = subprocess.Popen(user_argv([self.bin]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        except OSError: return False
+        if self._expect("ready", 5): return True
+        self.close(); self.log("transition: overlay did not start (no layer shell?), switching without it"); return False
+
+    def fade(self, to, ms):
+        self._send(f"fade {to} {ms}")
+        self._expect(f"faded {to}", ms / 1000 + 3)
+
+    def peep(self, on):
+        self.probes = [] if on else self.probes
+        self._send(f"peep {int(on)}")
+        if on: self._expect("probe", 1.0)
+
+    def close(self):
+        if not self.proc: return
+        self.closing = True
+        self._send("quit")
+        try: self.proc.wait(3)
+        except subprocess.TimeoutExpired: self.proc.kill()
+        self.proc = None
+
+    def _rects(self):
+        r = swaymsg("-t", "get_outputs", "-r")
+        try: return {o["name"]: o["rect"] for o in json.loads(r.stdout) if o.get("active")}
+        except ValueError: return {}
+
+    def first_frame(self, mode, since):
+        """True when every probed output shows a lit strip through the logo. 3DS also waits for Azahar's own HOME-ready log line, as the
+        boot does (a fresh Azahar window is lit by its loading text long before HOME), or a 25 s grace when the log has none."""
+        if not self.probes: return False
+        if mode == "3ds":
+            log = self.cfg.get("azahar_log", "/home/kiosk/.local/share/azahar-emu/log/azahar_log.txt")
+            try:
+                fresh = os.path.getmtime(log) >= since
+                marker = fresh and any("Service.NDM" in l and "ResumeDaemons" in l for l in open(log, errors="replace"))
+            except OSError: fresh = marker = False
+            if not marker and time.time() - since < 25: return False
+        rects, seen = self._rects(), 0
+        by = {}
+        for name, x, y, w, h in self.probes: by.setdefault(name, []).append((x, y, w, h))
+        for name, strips in by.items():
+            r = rects.get(name)
+            if not r: continue
+            for x, y, w, h in strips:
+                g = subprocess.run(user_argv(["grim", "-g", f"{r['x'] + x},{r['y'] + y} {w}x{h}", "-t", "ppm", "-"]), capture_output=True).stdout
+                lit = lit_strip(g)
+                if lit is None: continue
+                seen += 1
+                if not lit: return False
+        return seen > 0

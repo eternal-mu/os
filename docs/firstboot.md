@@ -38,7 +38,7 @@ never a crash or an empty list.
 
 | Phase | When | Client |
 |---|---|---|
-| `wizard` | the wizard has not been completed | `eternalos-firstboot wizard`: Welcome, Language, Wi-Fi, Time zone, System files, then Done (or Setting Up) |
+| `wizard` | the wizard has not been completed | `eternalos-firstboot wizard`: Welcome, Language, Wi-Fi, Time zone, Crash Reports ("Send crash reports automatically?": Yes / Ask each time / Never, focus on Ask each time; writes `reports.auto`, `docs/crash-reports.md`), System files, then Done (or Setting Up) |
 | `install` | done, HOME not installed, the files are there | `eternalos-firstboot install`: Setting Up with progress |
 | `missing` | done, HOME not installed, no files (removed, card swapped) | `eternalos-firstboot missing`: the missing-files screen; it starts the install by itself once the files are back |
 | `home` | HOME Menu is installed | no client; Azahar starts |
@@ -46,7 +46,7 @@ never a crash or an empty list.
 A client that crashes three times, or a phase that never moves on (8 loops), falls through to Azahar: a fault in setup is never a
 black screen. The HOME Menu is found by title (`00040030/<region id>`, HOME ids only), whatever its region.
 
-DS and DSi files are only checked and shown (optional). The mode switch reads `system/ds` and `system/dsi` directly.
+No home's files are required on their own: setup needs at least one complete home (3DS, DS or DSi, any one; `homes.status`, docs/sysbridge-api.md). Homes without files show "Not added (optional)" and are off until the files arrive (EternalOS Connect); the summary names them. A DS or DSi only card skips the 3DS install (phase `home`); the 3DS install runs once its files arrive. With no complete home the boot shows the missing-files screen.
 
 ## What is written, and where
 

@@ -22,6 +22,8 @@ struct Fake : Backend {
     bool startInstall() override { ++startCalls; return true; }
     InstallState install() override { return inst; }
     std::string complete(const std::string& l, const std::string& z) override { completedLang = l; completedZone = z; return completeErr; }
+    std::string setCrashReports(const std::string& c) override { crashChoice = c; return crashErr; }
+    std::string crashChoice, crashErr;
     void powerOff() override { powered = true; }
 };
 
@@ -40,12 +42,16 @@ int main() {
         w.key(Key::X); CHECK(w.screen() == "tz");                       // Skip: manual zone
         CHECK(w.view().btns.size() == 2);
         w.key(Key::Down); w.key(Key::A); CHECK(w.zone() == "Europe/Paris");
-        w.key(Key::X); CHECK(w.screen() == "files");
+        w.key(Key::X); CHECK(w.screen() == "privacy"); CHECK(w.view().step == 3); CHECK(w.view().btns.size() == 3);
+        CHECK(w.view().focus == 1 && w.view().btns[1].chosen && w.view().btns[1].text == "Ask each time");   // the safe answer is the default
+        CHECK(w.view().btns[0].text == "Yes" && w.view().btns[2].text == "Never"); CHECK(f.crashChoice.empty());
+        w.key(Key::Down); w.key(Key::A); CHECK(w.view().btns[2].chosen && !w.view().btns[1].chosen); CHECK(f.crashChoice.empty());   // choosing alone writes nothing
+        w.key(Key::X); CHECK(f.crashChoice == "never"); CHECK(w.screen() == "files");
         // Continue is dim and refused until the 3DS files are present; nothing is written
         w.key(Key::Down); w.key(Key::Down); w.key(Key::Down); CHECK(w.view().focus == 3); CHECK(w.view().btns[3].dim);
         w.key(Key::A); CHECK(w.modalOpen()); CHECK(f.completedLang.empty()); w.key(Key::A); CHECK(!w.modalOpen());
         f.ready = true; w.tick(); CHECK(!w.view().btns[3].dim);         // live: found without leaving the screen
-        auto rows = w.view().rows; CHECK(rows.size() == 5); CHECK(rows[0].header && rows[0].text == "3DS" && rows[0].status == "needed"); CHECK(rows[1].state == 0 && rows[4].state == 2);
+        auto rows = w.view().rows; CHECK(rows.size() == 5); CHECK(rows[0].header && rows[0].text == "3DS" && rows[0].status == ""); CHECK(rows[1].state == 0 && rows[4].state == 2 && rows[4].status == "Not added (optional)");
         w.key(Key::A);
         CHECK(f.completedLang == "Français" && f.completedZone == "Europe/Paris"); CHECK(w.screen() == "setup"); CHECK(f.startCalls == 1);
         f.inst = {true, 40, "Preparing 1 of 2", "", ""}; w.tick(); CHECK(w.view().pct == 40); CHECK(w.screen() == "setup");
@@ -53,14 +59,17 @@ int main() {
         CHECK(!w.finished()); w.key(Key::A); CHECK(w.finished());
     }
     { // already installed (primed image): files step goes straight to done, no install
-        Fake f; f.ready = true; f.isInstalled = true; Wizard w(f, Mode::Wizard); w.key(Key::A); walkTo(w, "language"); w.key(Key::X); w.key(Key::X); w.key(Key::X);
+        Fake f; f.ready = true; f.isInstalled = true; Wizard w(f, Mode::Wizard); w.key(Key::A); walkTo(w, "language"); w.key(Key::X); w.key(Key::X); w.key(Key::X); w.key(Key::X);
+        CHECK(f.crashChoice == "ask");   // Next on the default is an answer too
         CHECK(w.screen() == "files"); w.key(Key::Down); w.key(Key::Down); w.key(Key::Down); w.key(Key::A); CHECK(w.screen() == "done"); CHECK(f.startCalls == 0);
     }
     { // open network, then a secured one with a typed password; the zone is detected after the link
         Fake f; Wizard w(f, Mode::Wizard); w.key(Key::A); w.key(Key::X); CHECK(w.screen() == "wifi"); CHECK(w.view().pages == 2);
         w.key(Key::Down); w.key(Key::A); CHECK(w.modalOpen()); CHECK(w.view().msg.find("Connected to CafeGuest") == 0);
         w.key(Key::A); CHECK(w.screen() == "tz"); CHECK(w.zone() == "America/Chicago"); CHECK(w.view().body == "Detected from your network"); CHECK(w.view().btns[0].text == "Use Chicago");
-        w.key(Key::A); CHECK(w.screen() == "files");
+        w.key(Key::A); CHECK(w.screen() == "privacy"); w.key(Key::Up); CHECK(w.view().focus == 0); w.key(Key::A); w.key(Key::X); CHECK(f.crashChoice == "automatic"); CHECK(w.screen() == "files");
+        { Fake g; g.crashErr = "bad_value"; Wizard x(g, Mode::Wizard); x.key(Key::A); x.key(Key::X); x.key(Key::X); x.key(Key::X); x.key(Key::X); CHECK(x.screen() == "privacy"); CHECK(x.modalOpen()); x.key(Key::A); CHECK(x.screen() == "privacy"); }   // a failed save does not move on
+        { Wizard y(f, Mode::Wizard); y.key(Key::A); y.key(Key::X); y.key(Key::X); y.key(Key::X); y.key(Key::B); CHECK(y.screen() == "tz"); }   // Back goes to the zone
     }
     { // password keyboard: type, shift, backspace; a wrong password keeps you on the keyboard's list
         Fake f; f.connectErr = "bad_password"; Wizard w(f, Mode::Wizard); w.key(Key::A); w.key(Key::X); w.key(Key::A);       // HomeNet (wpa2)
@@ -83,11 +92,11 @@ int main() {
         Fake f; Wizard w(f, Mode::Wizard); w.key(Key::B); CHECK(w.modalOpen()); w.key(Key::B); CHECK(!f.powered); w.key(Key::B); w.key(Key::A); CHECK(f.powered);
     }
     { // complete() refusing the choices keeps the user on the screen
-        Fake f; f.ready = true; f.completeErr = "bad_value"; Wizard w(f, Mode::Wizard); w.key(Key::A); w.key(Key::X); w.key(Key::X); w.key(Key::X);
+        Fake f; f.ready = true; f.completeErr = "bad_value"; Wizard w(f, Mode::Wizard); w.key(Key::A); w.key(Key::X); w.key(Key::X); w.key(Key::X); w.key(Key::X);
         w.key(Key::Down); w.key(Key::Down); w.key(Key::Down); w.key(Key::A); CHECK(w.screen() == "files"); CHECK(w.modalOpen());
     }
     { // how-to modals
-        Fake f; Wizard w(f, Mode::Wizard); w.key(Key::A); w.key(Key::X); w.key(Key::X); w.key(Key::X); w.key(Key::A);
+        Fake f; Wizard w(f, Mode::Wizard); w.key(Key::A); w.key(Key::X); w.key(Key::X); w.key(Key::X); w.key(Key::X); w.key(Key::A);
         auto v = w.view(); CHECK(v.top == View::How); CHECK(v.how[0] == "Connect over USB"); CHECK(v.btns.empty()); w.key(Key::A); CHECK(w.view().top == View::Files);
     }
     { // missing-files screen: never exits while files are missing; leaves when they come back; power off asks first
@@ -107,7 +116,7 @@ int main() {
     { // the card's ETERNALOS volume isn't mounted: a clear warning on the files step and the missing screen, never a file list; Continue explains
         Fake f; f.storage = false; Wizard w(f, Mode::Missing);
         CHECK(w.view().top == View::Warn); CHECK(w.view().title == "Card storage not ready"); CHECK(w.view().rows.empty());
-        Fake g; g.storage = false; g.ready = true; Wizard x(g, Mode::Wizard); x.key(Key::A); x.key(Key::X); x.key(Key::X); x.key(Key::X); CHECK(x.screen() == "files");
+        Fake g; g.storage = false; g.ready = true; Wizard x(g, Mode::Wizard); x.key(Key::A); x.key(Key::X); x.key(Key::X); x.key(Key::X); x.key(Key::X); CHECK(x.screen() == "files");
         CHECK(x.view().title == "Card storage not ready");
         x.key(Key::Down); x.key(Key::Down); x.key(Key::Down); x.key(Key::A); CHECK(x.modalOpen()); CHECK(g.completedLang.empty());
         Fake h; Wizard y(h, Mode::Missing); CHECK(y.view().title == "System files missing");   // mounted: the normal screen

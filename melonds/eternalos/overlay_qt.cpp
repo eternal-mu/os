@@ -1,4 +1,4 @@
-// ds-os quick overlay, Qt frontend (see eternalos_overlay.h).
+// EternalOS quick overlay, Qt frontend (see eternalos_overlay.h).
 #include "overlay_qt.h"
 
 #include <condition_variable>
@@ -157,6 +157,7 @@ public:
     OverlayModel model;
     ToggleWatcher watcher;
     bool open = false, dark = true;
+    RowSet base_rows; ///< sysbridge rows adapted for the DS (before the per-open progress row)
     Worker worker;
 
     void Post(std::function<void()> gui) { QMetaObject::invokeMethod(qApp, std::move(gui), Qt::QueuedConnection); }
@@ -192,6 +193,7 @@ public:
                 if (!rows.empty())
                     if (auto rs = ParseRows(rows)) {
                         AdaptRowsForDs(*rs, host.dsi);
+                        base_rows = *rs;
                         model.SetRows(std::move(*rs));
                     }
             });
@@ -223,6 +225,12 @@ public:
         keys.swallowed.clear();
         qApp->installEventFilter(&keys);
         host.pause(true);
+        { // the progress and return rows are rebuilt at every open from a fresh copy of the adapted rows
+            RowSet rs = base_rows;
+            if (host.return_plan) ApplyReturnRow(rs, ParseReturnPlan(host.return_plan()));
+            if (host.ra_summary) ApplyRaRow(rs, host.ra_summary());
+            model.SetRows(std::move(rs));
+        }
         model.Reset();
         model.SetSlots(host.list_states());
         QWidget* top = host.top_window();
@@ -391,7 +399,7 @@ OverlayWindow::OverlayWindow(Overlay& o, QWidget* parent_top_level, Role role)
     : QWidget(parent_top_level, Qt::ToolTip | Qt::FramelessWindowHint), o_(o), role_(role) {
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_ShowWithoutActivating, true);
-    setWindowTitle(QStringLiteral("ds-os quick overlay"));
+    setWindowTitle(QStringLiteral("EternalOS quick overlay"));
 }
 
 void OverlayWindow::Place(QWidget* over) {

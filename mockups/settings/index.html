@@ -16,7 +16,7 @@
   <div class="wrap-top"><div class="scr" id="top"></div></div>
   <div class="wrap-bot"><div class="scr" id="bot"></div></div>
 </div>
-<div class="home"><div class="tile"><img id="homeicon" alt=""></div><span>HOME icon (SMDH 48x48, mark)</span></div>
+<div class="home"><div class="tile"><img id="homeicon" alt=""></div><span>HOME icon (SMDH 48x48, Fold mark)</span></div>
 <script src="../eternalos-shared/applet.js"></script>
 <script>
 document.getElementById("homeicon").src = ICON;
@@ -236,7 +236,7 @@ function render(press) {
   let body;
   const icon = p.icon ? IC[p.icon](COL[p.icon]) : `<img src="${ICON24}" style="border-radius:3px">`;
   if (p.kind === "home" && !modal && !f.moved) {
-    body = `<div class="hero">${MARK}<span class="name">Settings</span><span class="tag">eternalos-os · upstream</span></div><div class="ver">Version ${S.version}</div>`;
+    body = `<div class="hero">${MARK}<span class="name">Settings</span><span class="tag">EternalOS</span></div><div class="ver">Version ${S.version}</div>`;
   } else if (p.kind === "home" && !modal) {
     const it = p.items[f.sel];
     body = `<div class="title">${IC[it.id](COL[it.id])}<span>${esc(it.t || it.l.replace(/\n/g, " "))}</span></div><div class="dots" style="top:58px"></div>
@@ -245,6 +245,7 @@ function render(press) {
     let d;
     if (modal && modal.top) d = `<div class="panel list">${br(modal.text)}</div>`;
     else if (p.kind === "home") d = `<div class="panel">Close Settings?</div>`;
+    else if (p.icon === "about" && !modal) d = `<div class="panel credit">${UPSTREAM}<b>Made by upstream</b><small>eternal.mu</small><span>${br(ev(p.items[f.sel].d))}</span></div>`;
     else if (p.kind === "choice") { const o = p.opts[f.sel] || {}; d = `<div class="panel"><span>${br(o.d || p.desc || "")}</span>
         <span class="cv">Current setting: <b>${esc(S[p.key])}</b></span></div>`; }
     else { const it = p.items[f.sel]; d = `<div class="panel">${br(ev(it.d))}</div>`; }

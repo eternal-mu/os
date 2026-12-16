@@ -46,7 +46,7 @@ printf '{"file_format_version":"1.0.0","ICD":{"library_path":"/usr/lib/eternalos
 # "StartLimitIntervalSec=0   # comment" line does not parse (systemd has no trailing comments), so the default start limit (5 in 10 s) would end a crash loop in a black screen: set it here;
 # the base ExecStopPost pkill dies with "Failed to set up PAM session" under User=kiosk: run it as root (+); cores of azahar/sway go to /etc/eternalos/corehook.sh;
 # /data/kiosk.env (optional, over ssh) can override any of this without a rebuild (e.g. WLR_RENDERER_ALLOW_SOFTWARE=1)
-printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nEnvironment=LD_LIBRARY_PATH=/usr/lib/eternalos-gpu/egl:/usr/lib/eternalos-gpu\nEnvironment=VK_ICD_FILENAMES=/etc/vulkan/icd.d/mali.json\nEnvironmentFile=-/data/kiosk.env\nLimitCORE=infinity\nExecStopPost=\nExecStopPost=-+/usr/bin/pkill -KILL -u kiosk -x azahar\n' > "$L/etc/systemd/system/kiosk.service.d/gpu.conf"
+printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nEnvironment=LD_LIBRARY_PATH=/usr/lib/eternalos-gpu/egl:/usr/lib/eternalos-gpu\nEnvironment=VK_ICD_FILENAMES=/etc/vulkan/icd.d/mali.json\nEnvironmentFile=-/data/kiosk.env\nLimitCORE=infinity\nExecStopPost=\nExecStopPost=-+/usr/bin/python3 /opt/eternalos/sysbridge/crashwatch.py unit kiosk\nExecStopPost=-+/usr/bin/pkill -KILL -u kiosk -x azahar\n' > "$L/etc/systemd/system/kiosk.service.d/gpu.conf"
 echo 'L+ /dev/ttyS0 - - - - ttyS2' > "$L/etc/tmpfiles.d/eternalos-console.conf"; echo rgds > "$L/etc/eternalos/device"
 # libmali allocates from /dev/dma_heap/system, which is root-only (0600) by default: without this the kiosk user's vkCreateDevice fails (ErrorOutOfHostMemory)
 echo 'z /dev/dma_heap/system 0660 root video -' > "$L/etc/tmpfiles.d/eternalos-dmaheap.conf"
@@ -71,7 +71,7 @@ mkdir -p "$L/etc/systemd/system.conf.d"; printf '[Manager]\nRuntimeWatchdogSec=3
 # so the bench lease and `ssh rgds-rocknix` reach our image the same way. Root login by key only; keys = ROCKNIX's /storage/.ssh/authorized_keys.
 mkdir -p "$L/etc/eternalos" "$L/etc/systemd/system/multi-user.target.wants"
 cp "$D/eternalos-usbnet.sh" "$L/etc/eternalos/usbnet.sh"; chmod 755 "$L/etc/eternalos/usbnet.sh"
-printf '[Unit]\nDescription=eternalos USB network gadget, ssh, boot_ok mark\nAfter=local-fs.target\n[Service]\nType=simple\nExecStart=/etc/eternalos/usbnet.sh\nRestart=no\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-usbnet.service"
+printf '[Unit]\nDescription=EternalOS USB network gadget, ssh, boot_ok mark\nAfter=local-fs.target\n[Service]\nType=simple\nExecStart=/etc/eternalos/usbnet.sh\nRestart=no\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-usbnet.service"
 # rescue listener (sysbridge/rescue.py, stage/overlay/etc/systemd/system/eternalos-rescue.service): status/logs/reboot over the USB link on port 2222 in EVERY mode, even with
 # sysbridge, the kiosk or eternalos-ssh dead. The devpack carries its own copy (and the scrubber it imports) so an older shared system image cannot leave a boot without it.
 mkdir -p "$L/etc/eternalos/rescue"; cp "$HERE/sysbridge/rescue.py" "$HERE/sysbridge/report.py" "$L/etc/eternalos/rescue/"; chmod 755 "$L/etc/eternalos/rescue/rescue.py"
@@ -81,10 +81,24 @@ cp "$D/eternalos-state.sh" "$L/etc/eternalos/state.sh"; cp "$D/eternalos-selftes
 cp "$D/eternalos-clear-shader-flag.sh" "$L/etc/eternalos/clear-shader-flag.sh"; cp "$D/eternalos-azahar-run.sh" "$L/etc/eternalos/azahar-run.sh"; cp "$D/eternalos-corehook.sh" "$L/etc/eternalos/corehook.sh"
 cp "$D/eternalos-selftest-wdt.sh" "$L/etc/eternalos/selftest-wdt.sh"; chmod 755 "$L/etc/eternalos/selftest-wdt.sh"
 chmod 755 "$L/etc/eternalos/clear-shader-flag.sh" "$L/etc/eternalos/azahar-run.sh" "$L/etc/eternalos/corehook.sh"
-# sway starts Azahar through the relaunch wrapper (main's sway.conf execs eternalos-boot = eternalos-mode --boot: the RG DS runs 3DS only, so it goes straight to Azahar; stale marker cleared, relaunch within 20 s of a death); the splash-path sed below keeps working on the same file
-sed -i -e 's#^exec /usr/local/bin/eternalos-azahar dual#exec /etc/eternalos/azahar-run.sh dual#' -e 's#^exec /usr/local/bin/eternalos-boot$#exec /etc/eternalos/azahar-run.sh dual#' "$L/etc/eternalos/sway.conf"
-printf '[Unit]\nDescription=eternalos: ROCKNIX Azahar state under the kiosk user (own writable copy, ROCKNIX tree untouched)\nAfter=local-fs.target\nBefore=kiosk.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/etc/eternalos/state.sh\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-state.service"
+printf '[Unit]\nDescription=EternalOS: ROCKNIX Azahar state under the kiosk user (own writable copy, ROCKNIX tree untouched)\nAfter=local-fs.target\nBefore=kiosk.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/etc/eternalos/state.sh\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-state.service"
 ln -sf /etc/systemd/system/eternalos-state.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-state.service"
+# Azahar is started by eternalos-mode (sway conf: eternalos-boot -> eternalos-mode --boot -> swaymsg exec eternalos-azahar dual), so there is no sway.conf line to point at a wrapper any more. The shared
+# /usr/local/bin/eternalos-azahar sources /etc/eternalos/azahar.env and runs /etc/eternalos/pre-azahar when they exist: this is where the RG DS layer says what its Azahar needs
+#  - azahar.env: Azahar gets the Mali Vulkan libraries only (/usr/lib/eternalos-gpu; the sway-only EGL/GBM dir stays out of its path), then /data/azahar.env (bench experiments, written over ssh)
+#  - pre-azahar: clear a stale "shader cache load crashed" marker before every start (no "Shader Cache Crash" dialog)
+mkdir -p "$L/etc/eternalos"
+cat > "$L/etc/eternalos/azahar.env" <<'ENV'
+LD_LIBRARY_PATH=/usr/lib/eternalos-gpu
+export LD_LIBRARY_PATH
+[ -r /data/azahar.env ] && . /data/azahar.env
+ENV
+cat > "$L/etc/eternalos/pre-azahar" <<'PRE'
+#!/bin/sh
+[ -x /etc/eternalos/clear-shader-flag.sh ] && /etc/eternalos/clear-shader-flag.sh 2>&1 | while read -r l; do echo "pre-azahar: $l" >&2; done
+exit 0
+PRE
+chmod 755 "$L/etc/eternalos/pre-azahar"
 # bench tries: /flash/eternalos/bench-mute (a flag file tryboot.sh creates, never built into the card) mutes every playback control before the session and for 2 minutes after
 cp "$D/eternalos-bench-mute.sh" "$L/etc/eternalos/bench-mute.sh"; chmod 755 "$L/etc/eternalos/bench-mute.sh"
 printf '[Unit]\nDescription=eternalos: bench tries mute every playback control (flag /flash/eternalos/bench-mute)\nAfter=local-fs.target\nBefore=sysbridge.service kiosk.service\nConditionPathExists=/run/eternalos/boot/eternalos/bench-mute\n[Service]\nType=simple\nExecStart=/etc/eternalos/bench-mute.sh\nKillMode=process\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-bench-mute.service"
@@ -103,10 +117,10 @@ make_devpack "$P/piece/devpack.sqfs" "$L"
 mkdir -p "$P/kroot/usr/lib"; cp -a "$L/usr/lib/modules" "$P/kroot/usr/lib/"
 INITRD_COMP=none "$HERE/image/mkinitramfs.sh" "$P/kroot" "$KVER" "$D/modules.txt" "$P/piece/initrd.img"
 mkdir -p "$P/piece/extlinux"; cp "$D/extlinux.conf" "$P/piece/extlinux/extlinux.conf"; cp "$D/eternalos-boot.conf" "$P/piece/"; echo "$KVER" > "$P/piece/kver"
-BOOT_MIB=${BOOT_MIB:-256}; make_fat "$OUT/boot-rgds.img" "$BOOT_MIB" ETERNALOSBOOT "$P/piece"
+BOOT_MIB=${BOOT_MIB:-256}; make_fat "$OUT/boot-rgds.img" "$BOOT_MIB" ETERNALBOOT "$P/piece"
 # 6. partition 1: boot.scr (slot logic) + the slot env file
 mkimage -A arm64 -O linux -T script -C none -n eternalos-boot -d "$D/boot.cmd" "$P/esp/boot.scr" >/dev/null
-printf 'boot_slot=a\nboot_try=3\nboot_ok=1\n' > "$P/esp/eternalos/env.txt"; make_fat "$OUT/esp-rgds.img" 64 ETERNALOSESP "$P/esp"
+printf 'boot_slot=a\nboot_try=3\nboot_ok=1\n' > "$P/esp/eternalos/env.txt"; make_fat "$OUT/esp-rgds.img" 64 ETERNALESP "$P/esp"
 # 7. file layout for a card that already runs ROCKNIX (devices/rgds.md "Own image next to ROCKNIX"): $OUT/rgds-card/flash/eternalos/ goes into the
 #    FAT partition (label ROCKNIX, /flash), $OUT/rgds-card/storage/eternalos/ into /storage (system-arm64.img is copied there by tools/rgds-card.sh).
 #    eternalos/boot.scr + eternalos/tryboot.sh: the one-shot (devices/rgds.md). Nothing here changes ROCKNIX's own files; tryboot.sh does, on the device, later.

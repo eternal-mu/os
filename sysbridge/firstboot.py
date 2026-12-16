@@ -19,6 +19,13 @@ import sys
 import threading
 import time
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+for _d in (os.path.join(_HERE, "..", "modes", "common"), "/opt/eternalos/modes/common"):
+    if os.path.isdir(_d) and _d not in sys.path:
+        sys.path.append(_d)
+import crashwatch  # noqa: E402  (failures become crash reports: docs/crash-reports.md)
+import homes  # noqa: E402  (modes/common/homes.py: the one list of which home needs which files)
+
 STATE_SCHEMA = 1
 STORAGE = "/storage/eternalos"  # the exFAT games partition (label ETERNALOS): the folders below are the contract with the Connect site
 DEFAULT_ROOTS = [STORAGE + "/system"]  # <root>/3ds, <root>/ds, <root>/dsi
@@ -77,7 +84,8 @@ _KEY_LINE = re.compile(r"^[A-Za-z0-9_\-]+\s*=\s*[0-9A-Fa-f]{16,}\s*$")
 MIB = 1024 * 1024
 
 # (id, mode, label, required)
-ITEMS = [("3ds.home", "3ds", "HOME Menu data", True), ("3ds.keys", "3ds", "Console keys", True), ("ds.files", "ds", "DS BIOS and firmware", False),
+# No file is required on its own: setup needs at least one complete home (any of 3DS, DS, DSi).
+ITEMS = [("3ds.home", "3ds", "HOME Menu data", False), ("3ds.keys", "3ds", "Console keys", False), ("ds.files", "ds", "DS BIOS and firmware", False),
          ("dsi.files", "dsi", "DSi BIOS and firmware", False), ("dsi.nand", "dsi", "DSi NAND image", False)]
 MODES = {"3ds": ["3ds.home", "3ds.keys"], "ds": ["ds.files"], "dsi": ["dsi.files", "dsi.nand"]}
 
@@ -155,35 +163,41 @@ def _keys_ok(root):
     return len(lines) >= 4 and all(_KEY_LINE.match(l) for l in lines)
 
 
-def _item_found(item, roots):
+def _item_found(item, roots, modes=None):
+    if item in ("ds.files", "dsi.files", "dsi.nand"):
+        home = item.split(".")[0]
+        miss = homes.missing(home, modes or homes.load_modes(), roots)
+        return ("nand" not in miss) if item == "dsi.nand" else not [m for m in miss if m != "nand"]
     for r in roots:
         if item == "3ds.keys" and _keys_ok(r):
-            return True
-        if item == "ds.files" and _size_ok(r, "ds/bios7.bin", [16384]) and _size_ok(r, "ds/bios9.bin", [4096]) and _size_ok(r, "ds/firmware.bin", [131072, 262144, 524288]):
-            return True
-        if item == "dsi.files" and _size_ok(r, "dsi/bios7.bin", [65536]) and _size_ok(r, "dsi/bios9.bin", [65536]) and _size_ok(r, "dsi/firmware.bin", [131072, 262144]):
-            return True
-        if item == "dsi.nand" and _size_ok(r, "dsi/nand.bin", lo=128 * MIB, hi=512 * MIB):
             return True
     return item == "3ds.home" and bool(valid_cias(roots))
 
 
-def scan(roots):
-    """{ready, items:[{id,mode,label,required,found}], modes:{3ds|ds|dsi:{required,ok}}}. Never raises; odd roots count as empty."""
+def scan(roots, modes=None):
+    """{ready, items:[{id,mode,label,required,found}], modes:{3ds|ds|dsi:{ok}}, homes:[...]}. `ready`: at least one home is complete.
+    Never raises; odd roots count as empty."""
     roots = [r for r in (roots or []) if isinstance(r, str) and r]
-    items = [{"id": i, "mode": m, "label": l, "required": req, "found": _item_found(i, roots)} for i, m, l, req in ITEMS]
+    modes = modes or homes.load_modes()
+    items = [{"id": i, "mode": m, "label": l, "required": req, "found": _item_found(i, roots, modes)} for i, m, l, req in ITEMS]
     ok = {i["id"]: i["found"] for i in items}
-    modes = {m: {"required": m == "3ds", "ok": all(ok[i] for i in ids)} for m, ids in MODES.items()}
-    return {"ready": modes["3ds"]["ok"], "items": items, "modes": modes}
+    three = [r for r, i in (("home", "3ds.home"), ("keys", "3ds.keys")) if not ok[i]]
+    hs = homes.status(modes, roots, three)
+    return {"ready": any(h["enabled"] for h in hs), "items": items, "homes": hs,
+            "modes": {h["id"]: {"ok": h["enabled"], "missing": h["missing"]} for h in hs}}
 
 
 # ---- which screen ----
-def phase(done, installed, ready):
+def phase(done, installed, ready, three_ds=None):
+    """ready: some home is complete. three_ds: the 3DS files are complete (None = same as ready): they get installed first.
+    A DS/DSi-only card goes straight to "home" (the session starts that home); the 3DS install happens once its files arrive."""
     if not done:
         return "wizard"
     if installed:
         return "home"
-    return "install" if ready else "missing"
+    if (ready if three_ds is None else three_ds):
+        return "install"
+    return "home" if ready else "missing"
 
 
 def home_app(nand):
@@ -276,7 +290,7 @@ def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3",
     """Put the user's 3DS files where Azahar looks: copy sysdata/ nand/ sdmc/, decrypt and install each firmware package.
     Refuses (touching nothing) unless the required files are all there. Never modifies or deletes the user's source files."""
     P = progress or (lambda pct, label: None)
-    if not scan(roots)["ready"]:
+    if not scan(roots)["modes"]["3ds"]["ok"]:
         return {"state": "failed", "error": "files_missing"}
     roots = [r for r in roots if isinstance(r, str) and r]
     owner = owner or _parent_owner(dest)
@@ -351,6 +365,11 @@ class FirstBoot:
             self.prepare()  # the card folders exist whenever the volume does (a card grown after first power-on gets them too)
         return r
 
+    def homes(self):
+        """{ready, homes:[{id,label,enabled,missing}]}: `homes.status`. Read from disk every call; never raises."""
+        r = scan(self.roots)
+        return {"ready": r["ready"], "homes": r["homes"]}
+
     def detect(self):
         return detect_zone()
 
@@ -368,7 +387,7 @@ class FirstBoot:
     def status(self):
         d, sc = self._load(), self.files()
         app = home_app(self.nand)
-        return {"phase": phase(bool(d.get("done")), app is not None, sc["ready"]), "done": bool(d.get("done")), "installed": app is not None,
+        return {"phase": phase(bool(d.get("done")), app is not None, sc["ready"], sc["modes"]["3ds"]["ok"]), "done": bool(d.get("done")), "installed": app is not None,
                 "home_app": app, "ready": sc["ready"], "storage": sc["storage"], "language_pending": d.get("language_pending") is not None, "progress": self.progress, "install": self.result}
 
     def complete(self, language=None, zone=None):
@@ -410,8 +429,15 @@ class FirstBoot:
             self.progress, self.result = {"pct": 0, "label": ""}, None
 
         def work():
-            r = install(self.roots, os.path.dirname(self.nand.rstrip("/")) or DEFAULT_DEST, run=run,
-                        progress=lambda pct, label: setattr(self, "progress", {"pct": pct, "label": label}))
+            try:
+                r = install(self.roots, os.path.dirname(self.nand.rstrip("/")) or DEFAULT_DEST, run=run,
+                            progress=lambda pct, label: setattr(self, "progress", {"pct": pct, "label": label}))
+            except Exception as e:  # noqa: BLE001  (a thread that dies silently leaves the wizard on "Setting Up" for ever)
+                r = {"state": "failed", "error": "step_failed"}
+                crashwatch.record_error("firstboot", "install", "internal", type(e).__name__)
+            else:
+                if r.get("state") == "failed" and r.get("error") == "step_failed":  # files_missing is the user's to fix, not ours
+                    crashwatch.record_error("firstboot", "install", "step_failed")
             self.result, self.progress = r, None
         threading.Thread(target=work, daemon=True).start()
         return True

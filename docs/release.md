@@ -42,10 +42,14 @@ channels/<channel>/latest.json            unsigned index for pages/installer: ve
 channels/<channel>/manifest.json(.sig)    signed (ed25519 over the exact bytes), what devices fetch
 channels/<channel>/blobs/<sha256>.img     system squashfs; <sha256>.boot per device piece; immutable, cached for a year
 ```
-Device config: `base_url` = `https://<host>/channels/` (see `docs/ota.md` "Hosting"). `latest.json` is not trusted by devices; a page
+Device config: `manifest_url` per channel (see `docs/ota.md` "Hosting"; the test host is GitHub releases on `eternal-mu/docs`). `latest.json` is not trusted by devices; a page
 that shows it must still fetch and verify `manifest.json` before offering anything.
 
-## Hosting recommendation: Cloudflare R2 behind a custom domain
+## Test host: GitHub releases
+`tools/ota-make-release github` publishes a built dir to `eternal-mu/docs` (see `docs/ota.md` "Hosting"). The R2 notes below are the
+production option, undecided; `tools/release publish` (rclone) is the static-host uploader for it.
+
+## Hosting option for production: Cloudflare R2 behind a custom domain
 Pages is out: 25 MiB per file, and `system-arm64.img` is 244 MB. R2 has no per-object limit that matters (5 GiB per single PUT,
 multipart beyond), **no egress fee**, serves `Range` requests (the engine resumes with them), and its S3 API works with `rclone`
 (`wrangler r2 object put` caps at 315 MiB, so the tool uses rclone).

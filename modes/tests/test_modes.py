@@ -27,6 +27,38 @@ class ModesFile(unittest.TestCase):
         self.assertNotIn("/Users/", open(os.path.join(os.path.dirname(ml.__file__), "..", "modes.json")).read())
 
 
+class RetroAchievementsEnv(unittest.TestCase):
+    def test_defaults_enabled_softcore_with_token_dir_on_the_data_partition(self):
+        _, env = cfg("ds", {})
+        self.assertEqual((env["ETERNALOS_RA_ENABLED"], env["ETERNALOS_RA_HARDCORE"], env["ETERNALOS_RA_DIR"]), ("1", "0", "/storage/eternalos/ra"))
+
+    def test_settings_map_through_in_both_melonds_modes(self):
+        for mode in ("ds", "dsi"):
+            _, env = cfg(mode, {"ra.enabled": False, "ra.hardcore": True})
+            self.assertEqual((env["ETERNALOS_RA_ENABLED"], env["ETERNALOS_RA_HARDCORE"], env["ETERNALOS_RA_HARDCORE_ALLOWED"]), ("0", "0", "0"), mode)   # softcore only: a stored hardcore is ignored
+
+    def test_hardcore_reaches_melonds_only_when_the_flag_allows_it(self):
+        ml.RA_HARDCORE_ALLOWED = True
+        try:
+            _, env = cfg("ds", {"ra.hardcore": True})
+            self.assertEqual((env["ETERNALOS_RA_HARDCORE"], env["ETERNALOS_RA_HARDCORE_ALLOWED"]), ("1", "1"))
+        finally: ml.RA_HARDCORE_ALLOWED = False
+
+    def test_flag_mirrors_the_schema_and_is_off(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'sysbridge'))
+        import schema
+        self.assertIs(schema.RA_HARDCORE_ALLOWED, False); self.assertIs(ml.RA_HARDCORE_ALLOWED, schema.RA_HARDCORE_ALLOWED)
+
+    def test_junk_values_never_turn_hardcore_on_and_no_secret_reaches_env_or_toml(self):
+        text, env = ml.build_config("ds", MODES, {"ra.hardcore": "yes", "ra.token": "TOKEN123", "ra.password": "pw"}, storage="/storage")
+        self.assertEqual(env["ETERNALOS_RA_HARDCORE"], "0")
+        self.assertNotIn("TOKEN123", text + json.dumps(env)); self.assertNotIn("pw", json.dumps(env))
+
+    def test_no_debug_stub_in_the_generated_config(self):
+        text, _ = ml.build_config("ds", MODES, {"ra.hardcore": True}, storage="/storage")
+        self.assertNotIn("GDB", text)
+
+
 class DsConfig(unittest.TestCase):
     def test_console_type_and_bios_paths(self):
         c, _ = cfg("ds")
@@ -66,7 +98,7 @@ class DsiConfig(unittest.TestCase):
         self.assertEqual(c["Emu"]["ConsoleType"], 1)
         self.assertTrue(c["Emu"]["ExternalBIOSEnable"], "DS BIOS switch is checked in DSi mode too (doc 6.1)")
         self.assertTrue(c["DSi"]["ExternalBIOSEnable"])
-        self.assertEqual(c["DSi"]["NANDPath"], "/storage/eternalos/system/dsi/nand.bin")
+        self.assertEqual(c["DSi"]["NANDPath"], "/storage/eternalos/state/dsi/nand.bin")
         self.assertEqual(c["DSi"]["BIOS9Path"], "/storage/eternalos/system/dsi/bios9i.bin")
         self.assertEqual(c["DSi"]["FirmwarePath"], "/storage/eternalos/system/dsi/firmware.bin")
         self.assertFalse(c["Emu"]["DirectBoot"])
@@ -137,6 +169,64 @@ class MissingFiles(unittest.TestCase):
         self.assertEqual(ml.missing_files("3ds", MODES, "/s", exists=lambda p: False), [])
 
 
+class FastForward(unittest.TestCase):
+    """ff.key / ff.speed -> melonDS (Keyboard.HK_FastForward, FastForwardFPS) and Azahar (Turbo Mode (Hold) shortcut, turbo_limit).
+    melonDS keys per Config.cpp (HKKey_FastForward = Keyboard.HK_FastForward, hold; FastForwardFPS, base TargetFPS 60); Azahar per config.cpp
+    (Shortcuts\\Main Window\\Turbo Mode (Hold)), turbo_limit in percent, 0 = unlimited (perf_stats.cpp)."""
+    PROF = {"reserved_keys": ["f12", "f10"]}
+    F10, F12 = 0x1000030 + 9, 0x1000030 + 11
+
+    def mel(self, st, prof=PROF):
+        return cfg("ds", st, profile=prof)[0]
+
+    def test_melonds_default_is_the_last_reserved_key_at_2x(self):
+        c = self.mel({})
+        self.assertEqual(c["Instance0"]["Keyboard"]["HK_FastForward"], self.F10)
+        self.assertEqual(c["FastForwardFPS"], 120.0)
+
+    def test_melonds_speeds(self):
+        for sp, fps in (("2x", 120.0), ("3x", 180.0), ("unlimited", 1000.0)):
+            self.assertEqual(self.mel({"ff.speed": sp})["FastForwardFPS"], fps, sp)
+
+    def test_melonds_explicit_key(self):
+        self.assertEqual(self.mel({"ff.key": "f12", "overlay.hotkey": "f10"})["Instance0"]["Keyboard"]["HK_FastForward"], self.F12)
+
+    def test_ff_key_never_the_overlay_key(self):
+        self.assertIsNone(ml.ff_key({}, {"reserved_keys": ["f12"]}))                      # only one reserved key: nothing to bind
+        self.assertNotIn("HK_FastForward", self.mel({}, {"reserved_keys": ["f12"]}).get("Instance0", {}).get("Keyboard", {}))
+        self.assertEqual(ml.ff_key({"overlay.hotkey": "f10"}, self.PROF), "f12")            # default skips the overlay's key
+
+    def test_unmappable_key_binds_nothing(self):
+        self.assertNotIn("HK_FastForward", self.mel({"ff.key": "select+r"}, {"reserved_keys": ["f12", "select+r"]})["Instance0"]["Keyboard"])
+
+    def test_bad_values_fall_back(self):
+        c = self.mel({"ff.speed": "9x", "ff.key": "nope"})
+        self.assertEqual(c["FastForwardFPS"], 120.0); self.assertEqual(c["Instance0"]["Keyboard"]["HK_FastForward"], self.F10)
+
+    def test_azahar_ini(self):
+        t = ml.azahar_ff_ini({}, self.PROF)
+        self.assertIn("[Renderer]\nturbo_limit\\default=false\nturbo_limit=200", t)
+        self.assertIn("[UI]\nShortcuts\\Main%20Window\\Turbo%20Mode%20%28Hold%29\\KeySeq\\default=false\nShortcuts\\Main%20Window\\Turbo%20Mode%20%28Hold%29\\KeySeq=F10", t)
+        self.assertIn("turbo_limit=300", ml.azahar_ff_ini({"ff.speed": "3x"}, self.PROF))
+        self.assertIn("turbo_limit=0", ml.azahar_ff_ini({"ff.speed": "unlimited"}, self.PROF))
+        self.assertNotIn("KeySeq", ml.azahar_ff_ini({}, {"reserved_keys": ["f12"]}))
+
+    def test_merge_ini_replaces_in_section(self):
+        base = "[Renderer]\nturbo_limit=200\nfoo=1\n\n[Layout]\na=b\n"
+        out = ml.merge_ini(base, "[Renderer]\nturbo_limit=300\n\n[Shortcuts]\nk=v\n")
+        self.assertEqual(out.count("turbo_limit"), 1); self.assertIn("turbo_limit=300", out); self.assertIn("foo=1", out)
+        self.assertIn("[Shortcuts]\nk=v", out); self.assertIn("[Layout]\na=b", out)
+
+    def test_azahar_ff_cli_merges_in_place_and_keeps_the_rest(self):
+        import subprocess, tempfile
+        f = tempfile.mktemp(suffix=".ini"); open(f, "w").write("[Core]\nuse_cpu_jit=true\n\n[Renderer]\nturbo_limit=500\nresolution_factor=1\n")
+        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(ml.__file__), "..", "eternalos-mode"), "azahar-ff", f, "--game", f],
+                           capture_output=True, text=True, env=dict(os.environ, ETERNALOS_SOCK="/nonexistent"))
+        t = open(f).read()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("use_cpu_jit=true", t); self.assertIn("resolution_factor=1", t); self.assertIn("turbo_limit=200", t); self.assertNotIn("turbo_limit=500", t)
+
+
 class FakeCtl:
     """Records what the switcher asks the system to do."""
     def __init__(self, running=None, stop_ok=True):
@@ -167,7 +257,26 @@ class Switch(unittest.TestCase):
 
     def test_game_rejected_for_3ds_and_wrong_type(self):
         with self.assertRaises(ml.SwitchError): ml.switch("3ds", MODES, FakeCtl(), game="/g/a.nds")
+        with self.assertRaises(ml.SwitchError): ml.switch("3ds", MODES, FakeCtl(), game="/g/a.3ds")
         with self.assertRaises(ml.SwitchError): ml.switch("ds", MODES, FakeCtl(), game="/g/a.3dsx")
+
+    def test_3ds_mode_runs_a_3dsx_homebrew_file(self):
+        c = FakeCtl("azahar"); ml.switch("3ds", MODES, c, game="/g/Hello.3DSX")
+        self.assertEqual(c.log, [("agent", False), ("stop", "azahar"), ("start", "3ds", "/g/Hello.3DSX"), ("mode", "3ds")])
+        self.assertNotIn(("write_config", "3ds", "/g/Hello.3DSX"), c.log)
+
+    def test_azahar_start_appends_the_game_file_to_its_launcher(self):
+        import runtime
+        seen = []
+        real = runtime.Real.__new__(runtime.Real); real.modes = MODES
+        old = runtime.swaymsg
+        runtime.swaymsg = lambda *a: seen.append(a) or type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
+        try:
+            real.start("3ds", "/g/it's here.3dsx"); real.start("3ds", None)
+        finally:
+            runtime.swaymsg = old
+        self.assertEqual(seen[0][1], "/usr/local/bin/eternalos-azahar dual '/g/it'\"'\"'s here.3dsx'")
+        self.assertEqual(seen[1][1], "/usr/local/bin/eternalos-azahar dual")
 
     def test_unknown_mode(self):
         with self.assertRaises(ml.SwitchError): ml.switch("gba", MODES, FakeCtl())

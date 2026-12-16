@@ -28,4 +28,46 @@ inline void AdaptRowsForDs(RowSet& rs, bool dsi) {
         }
 }
 
+/// Where "Return to ..." goes (homes design D5): read from /run/eternalos/home.json, written by eternalos-mode from modes.json "origins".
+/// label = the row's text ("" = keep the system's own); native = the emulator's own shortcut does it (DS firmware relaunch, DSi power button),
+/// false = the origin is another home: the row asks sysbridge `mode.return` (eternalos-mode return, with the mode transition).
+struct ReturnPlan {
+    std::string label;
+    bool native = true;
+};
+
+/// Junk, empty or missing JSON is "no origin": today's behaviour.
+inline ReturnPlan ParseReturnPlan(const std::string& json) {
+    ReturnPlan p;
+    if (auto j = ParseJson(json)) {
+        p.label = j->Str("label");
+        p.native = j->Bool("native", true);
+    }
+    return p;
+}
+
+/// Idempotent: call it on a fresh copy of the adapted rows each time the overlay opens (the origin can change between sessions).
+inline void ApplyReturnRow(RowSet& rs, const ReturnPlan& plan) {
+    for (auto& x : rs.rows)
+        if (x.id == "home.return") {
+            if (!plan.label.empty()) {
+                x.label = plan.label;
+                x.confirm = plan.label + "?\nUnsaved progress will be lost.";
+            }
+            if (!plan.native) x.src = "cmd", x.cmd = "mode.return", x.arg.clear();
+        }
+}
+
+/// The RetroAchievements progress row ("Achievements 12/40 · Hardcore"): there only while `summary` is not empty (signed in, a known game with
+/// achievements). It shows state; pressing it does nothing. Idempotent: call it on a fresh copy of the adapted rows each time the overlay opens.
+inline void ApplyRaRow(RowSet& rs, const std::string& summary) {
+    auto& r = rs.rows;
+    r.erase(std::remove_if(r.begin(), r.end(), [](const Row& x) { return x.id == "ra.progress"; }), r.end());
+    if (summary.empty()) return;
+    Row row;
+    row.id = "ra.progress", row.kind = "action", row.label = summary, row.icon = "mark", row.src = "native";
+    row.help = "Your RetroAchievements progress in this game. Sign in and set Hardcore in Settings.";
+    r.insert(std::find_if(r.begin(), r.end(), [](const Row& x) { return x.id == "settings.open" || x.id == "home.return"; }), row);
+}
+
 } // namespace EternalOS

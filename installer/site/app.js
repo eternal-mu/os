@@ -112,12 +112,12 @@ async function install() {
     const t = await new WebUsbTransport(state.loaderUsb).open();
     const client = new InstallerClient(t, { onEvent: (e) => { if (e.type === 'retry') st.textContent = 'A part of the transfer was damaged and is being sent again…'; } });
     const os = new RemoteBlob(d.os.url, d.os.size);
-    const plan = [{ kind: KIND.RAW, path: 'ds-os.img', size: d.os.size, offset: d.os.offset || 0, crc: d.os.crc32, blob: os }, ...state.files.plan];
+    const plan = [{ kind: KIND.RAW, path: 'eternalos.img', size: d.os.size, offset: d.os.offset || 0, crc: d.os.crc32, blob: os }, ...state.files.plan];
     const r = await client.install(plan, {
       reboot: true,
       onProgress: ({ phase, sent, total }) => { bar.value = Math.floor((100 * sent) / total); st.textContent = phase === 'checksum' ? 'Checking your files…' : `Copying… ${human(sent)} of ${human(total)}`; },
     });
-    bar.value = 100; st.textContent = `Done. Your device is restarting into ds-os. (${r.chunksSent} pieces sent${r.retries ? `, ${r.retries} resent` : ''}.)`;
+    bar.value = 100; st.textContent = `Done. Your device is restarting into EternalOS. (${r.chunksSent} pieces sent${r.retries ? `, ${r.retries} resent` : ''}.)`;
   } catch (e) {
     st.textContent = `${friendly(e)} Your progress is kept: plug the device back in if needed and press Install again to continue.`;
     $('install').disabled = false;

@@ -7,6 +7,7 @@ power.status, power.off/reboot/sleep (hybrid: sleep.*, app.poll/ack, docs/sleep.
 import argparse
 import json
 import os
+import re
 import socketserver
 import subprocess
 import sys
@@ -24,19 +25,25 @@ from sleep import EmuLink, Marker, Sleeper  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
 import extras  # noqa: E402
+import crashes  # noqa: E402
+import crashwatch  # noqa: E402
 import report  # noqa: E402
 import overlay  # noqa: E402
 import firstboot as firstboot_mod  # noqa: E402
 from schema import MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
 import update_bridge  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from saves.api import from_profile as saves_from_profile, release_version  # noqa: E402
+from saves.errors import SavesError  # noqa: E402
 
 API = 1  # socket protocol version; bump only on breaking changes. Additive commands/fields do not bump it.
 
 
-def run_mode_switch(mode, game=None):
-    """Start `eternalos-mode <mode> [--game FILE]` detached (a switch takes seconds and stops the app that asked for it)."""
+def run_mode_switch(mode, game=None, origin=None):
+    """Start `eternalos-mode <mode> [--game FILE] [--origin HOME]` detached (a switch takes seconds and stops the app that asked for it).
+    origin = the home the game was launched from (3ds, dsimenu, dscart, dsicart); `eternalos-mode return` goes back to it (docs, D5). mode "return" = that."""
     import subprocess
-    argv = ["eternalos-mode", mode] + (["--game", game] if game else [])
+    argv = ["eternalos-mode", mode] + (["--game", game] if game else []) + (["--origin", origin] if origin else [])
     if os.geteuid() == 0:   # the session user owns the mode state (/run/eternalos, /storage/eternalos), the same as at session start
         argv = ["runuser", "-u", "kiosk", "--"] + argv
     subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -47,15 +54,19 @@ class Bridge:
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
-                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, screenshot=None, firstboot=None, sleeper=None,
-                 mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None):
+                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
+                 mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, games=None,
+                 licences_dir="/usr/share/eternalos/licences"):
+        self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
         self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
+        self.licences_dir = licences_dir
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
         self.release = release or {}
         self.reports = reports
+        self.crash = crash  # crashes.Crashes or None (docs/crash-reports.md)
         self.report = report or {"dir": "/var/lib/eternalos/reports", "files": [], "units": []}
         self.supervisor = supervisor or Supervisor()
         self.screenshot, self.overlay_toggles = screenshot or Screenshot(), 0  # overlay.toggle is counted until the overlay UI consumes it
@@ -68,7 +79,8 @@ class Bridge:
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self.adb = adb or Adb(self.store, self.profile)  # no state_dir: in-memory, no configfs or systemd (docs/dev.md, adb)
         self.sleeper = sleeper  # sleep.Sleeper or None: without it power.sleep is a plain suspend (docs/sleep.md)
-        self.update = update_bridge.build(ota, self.battery, self.power)  # update.* glue (docs/system-update.md)
+        self.saves = saves  # saves.SavesApi or None (docs/saves.md)
+        self.update = update_bridge.build(ota, self.battery, self.power, saves=saves)  # update.* glue (docs/system-update.md)
         self._apply_all()
         if scan_every:
             threading.Thread(target=self._scan_loop, args=(scan_every,), daemon=True).start()
@@ -113,13 +125,20 @@ class Bridge:
         if cmd == "firstboot.language_take":  # Azahar, once at start-up: the wizard's language as a system-language id
             return {"language": fb.take_language()}
         if cmd == "firstboot.install":
-            if not fb.files()["ready"]:
+            if not fb.files()["modes"]["3ds"]["ok"]:
                 raise WifiError("files_missing")
             return {"started": fb.start_install()}
         if cmd == "firstboot.reset":
             fb.reset()
             return {}
         raise ValueError("unknown_cmd")
+
+    def _games(self):
+        if self.games_view is None:
+            import gameslist
+            g = self.profile.get("games") or {}
+            self.games_view = gameslist.GamesView(g.get("storage") or "/storage/eternalos", g.get("azahar") or "/home/kiosk/.local/share/azahar-emu")
+        return self.games_view
 
     def _running_mode(self):
         try:
@@ -139,6 +158,17 @@ class Bridge:
             return "yours" if need and all(os.path.exists(base + p) for p in need.values()) else "built-in"
         except (OSError, ValueError):
             return "built-in"
+
+    def licences(self):
+        """The shipped third-party components (names, versions, licences) from the image's licences folder; empty when it is not there."""
+        try:
+            with open(os.path.join(self.licences_dir, "index.json"), encoding="utf-8") as f:
+                items = json.load(f)
+            with open(os.path.join(self.licences_dir, "index.txt"), encoding="utf-8") as f:
+                text = f.read().rstrip("\n")
+        except (OSError, ValueError):
+            return {"licences": [], "text": "The licence list is not installed on this system."}
+        return {"licences": [{k: e.get(k) for k in ("id", "name", "version", "licence")} for e in items], "text": text}
 
     def _check_hotkeys(self, key, v):
         """The overlay hotkey and the fast-forward key are two different reserved keys ("default" resolves per device, so it never clashes)."""
@@ -188,6 +218,37 @@ class Bridge:
         ex["version.json"] = json.dumps(self.release)
         return extras.collect_report(r["dir"], r["files"], extra=ex)
 
+    def crashes_cmd(self, cmd, req):
+        """Crash and error reports (crashes.py): crashes.status, crashes.show{code?}, crashes.send{code?}, crashes.send_all, crashes.delete{code?},
+        crashes.delete_all; crashes.send_one{code, include_logs} (USB verb 0x1E); the USB bridge's read-only ones: crashes.list -> {records}, logs.bundle -> {files, release} (scrubbed; user-triggered)."""
+        c = self.crash
+        if c is None:
+            raise WifiError("report_unavailable")
+        code = req.get("code")
+        if code is not None and not (isinstance(code, str) and report.CODE.match(code)):
+            raise ValueError("bad_value")
+        if cmd == "crashes.status":
+            return c.status()
+        if cmd == "crashes.show":
+            return c.show(code)
+        if cmd == "crashes.send":
+            return c.send(code)
+        if cmd == "crashes.send_one":   # USB verb 0x1E CRASH_SEND: {code, include_logs: bool}
+            if code is None or not isinstance(req.get("include_logs"), bool):
+                raise ValueError("bad_value")
+            return c.send_one(code, req["include_logs"])
+        if cmd == "crashes.send_all":
+            return c.send_all()
+        if cmd == "crashes.delete":
+            return c.delete(code)
+        if cmd == "crashes.delete_all":
+            return c.delete_all()
+        if cmd == "crashes.list":
+            return {"records": c.summaries()}
+        if cmd == "logs.bundle":
+            return c.log_bundle(req.get("max_bytes", 200_000))
+        raise ValueError("unknown_cmd")
+
     def report_cmd(self, cmd, req):
         """Bug reports (report.py): report.begin (screenshots, when the page opens), report.status, report.category{category},
         report.screenshots{enabled}, report.send{note?, mode?} -> {state: sent|queued|refused, code, message}, report.flush."""
@@ -226,6 +287,15 @@ class Bridge:
             self.cache = nets
         return nets
 
+    def _saves(self, cmd, req):
+        if self.saves is None:
+            raise WifiError("saves_unavailable")
+        try:
+            return self.saves.handle(cmd, req)
+        except SavesError as e:  # the socket server turns WifiError.code into the reply's error string
+            crashes.note_failure("saves", cmd.split(".", 1)[-1], e.code)  # only damaged / write failures; a missing backup or a busy engine is an answer
+            raise WifiError(e.code)
+
     def handle(self, req):
         cmd, w = req.get("cmd"), self.wifi
         try:
@@ -238,8 +308,14 @@ class Bridge:
                 return ota_hook.dispatch(self.ota, cmd, req)
             if cmd.startswith("firstboot."):
                 return self._firstboot(cmd, req)
+            if cmd == "homes.status":
+                if self.fb is None:
+                    raise WifiError("firstboot_unavailable")
+                return self.fb.homes()
             if cmd.startswith("update."):
                 return update_bridge.dispatch(self.update, cmd, req)
+            if cmd.startswith("saves."):
+                return self._saves(cmd, req)
             if cmd == "settings.all":
                 return {"values": dict(self.store.values)}
             if cmd == "settings.get":
@@ -250,6 +326,8 @@ class Bridge:
                 return self.schema()
             if cmd == "overlay.rows":  # the quick overlay's rows, built from the schema (sysbridge/overlay.py)
                 return {"rows": overlay.rows(self.schema()), "reserved_keys": self.reserved_keys()}
+            if cmd.startswith("crashes.") or cmd == "logs.bundle":
+                return self.crashes_cmd(cmd, req)
             if cmd.startswith("report.") and cmd not in ("report.collect", "report.last"):
                 return self.report_cmd(cmd, req)
             if cmd == "report.collect":
@@ -258,9 +336,8 @@ class Bridge:
                 return {"version": self.release.get("version", "dev"), "build": self.release.get("build", 0),
                         "device": self.profile.get("name"), "api": API, "files": self.files_probe(),
                         "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi"}[self._running_mode()]}
-            if cmd == "about.licences":
-                return {"licences": extras.LICENCES, "text": "\n".join(
-                    "%s - %s%s" % (e["name"], e["licence"], " (" + e["note"] + ")" if e.get("note") else "") for e in extras.LICENCES)}
+            if cmd == "about.licences":  # the generated folder (tools/gen-licences): index.json for the list, index.txt as the text page
+                return self.licences()
             if cmd == "mode.current":  # the running system (what eternalos-mode wrote to /run/eternalos/mode), else the stored last-used one
                 return {"mode": self._running_mode(), "modes": list(MODES)}
             if cmd == "applet.open":  # the running DS/DSi mode's settings applet, direct-booted as the cart (docs/ds-dsi-applets.md 1)
@@ -274,11 +351,30 @@ class Bridge:
                 d = self.report["dir"]
                 names = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else []) if n.startswith("eternalos-report-") and n.endswith(".tar.gz"))
                 return {"path": os.path.join(d, names[-1]) if names else ""}
-            if cmd == "mode.switch":  # {mode}: the session stops the running emulator, writes the next config and starts the new one
+            if cmd == "games.list":  # {systems: ["ds","dsi"] | "ds,dsi", offset?, limit?, icons?}: the card's games a home can run, sorted for a list (docs/games.md)
+                return self._games().list(req.get("systems"), req.get("offset", 0), req.get("limit", 8), bool(req.get("icons")))
+            if cmd == "games.icon":  # {game: id}: one game's icon scaled to the DS banner size ("" when it has none)
+                return {"icon": self._games().icon(req.get("game"))}
+            if cmd == "mode.switch":  # {mode, origin?, game?}: the session stops the running emulator, writes the next config and starts the new one
                 if req.get("mode") not in MODES:
                     raise ValueError("bad_value")
+                extra = {}
+                if req.get("origin") not in (None, ""):  # the home the game was launched from (3ds, dsimenu, dscart, dsicart): `mode.return` goes back to it
+                    if not isinstance(req["origin"], str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", req["origin"]):
+                        raise ValueError("bad_value")
+                    extra["origin"] = req["origin"]
+                if self.fb is not None and not any(h["enabled"] for h in self.fb.homes()["homes"] if h["id"] == req["mode"]):
+                    raise WifiError("home_off")  # a home without its files is never started (and never becomes the stored last system)
+                played = None
+                if req.get("game") not in (None, ""):  # a game id from the index: boot that file (checked against what this mode can run), no raw paths
+                    extra["game"] = self._games().launch_path(req["game"], req["mode"])
+                    played = req["game"]
+                if played is not None: self._games().mark_played(played)
                 self.store.set("session.mode", req["mode"])
-                self.mode_runner(req["mode"])
+                self.mode_runner(req["mode"], **extra)
+                return {}
+            if cmd == "mode.return":  # HOME / the applet's Close: back to the home the running game was launched from (eternalos-mode return)
+                self.mode_runner("return")
                 return {}
             if cmd == "settings.set":
                 self._check_user(req["key"], req["value"])
@@ -384,6 +480,7 @@ def make_server(path, bridge):
                     out = {"v": API, "id": rid, "ok": False, "error": str(e) if str(e) in ("bad_request", "unknown_cmd", "bad_value") else "bad_request"}
                 except Exception as e:  # never die on a backend fault
                     out = {"v": API, "id": rid, "ok": False, "error": "internal", "detail": str(e)}
+                    crashwatch.record_error("sysbridge", str(req.get("cmd", "?"))[:40] if isinstance(req, dict) else "?", "internal", type(e).__name__)
                 try:
                     self.wfile.write((json.dumps(out) + "\n").encode())
                 except (BrokenPipeError, ConnectionResetError):
@@ -418,6 +515,7 @@ def main():
     report_src = {"dir": os.path.join(os.path.dirname(a.state), "reports"), "units": ["sysbridge", "kiosk"],
               "files": extras.report_files(home)}
     sup = Supervisor(timeout=a.watchdog)
+    sup.on_restart = lambda: crashwatch.record_error("kiosk", "hang", "hang", "no heartbeat from the frontend")
     au = prof.get("audio") or {}
     mixer, store = Mixer(au.get("backend", "none"), card=(au.get("mixer") or {}).get("card", "0"), control=(au.get("mixer") or {}).get("control", "Master")), Store(a.state)
     audio = Audio(store, mixer, prof)
@@ -431,6 +529,13 @@ def main():
         names=lambda: report.games_names(games), ssids=report.wifi_names, mode=report.read_mode,
         channel=lambda: (extras.read_version(a.ota).get("channel") or ""), url=cfg["url"], key=cfg["key"])
     threading.Thread(target=reports.loop, daemon=True).start()
+    try:  # the kiosk user and root write events here (the tmpfiles entry makes it at boot; this covers a dev VM)
+        os.makedirs(crashwatch.SPOOL, exist_ok=True)
+        os.chmod(crashwatch.SPOOL, 0o1733)
+    except OSError:
+        pass
+    crash = crashes.Crashes(reports, store, journal=lambda u, n: extras.journal(u, lines=n))
+    threading.Thread(target=crash.loop, daemon=True).start()
     dev = Dev(store, prof, dev_dir=a.dev_dir or (prof.get("dev") or {}).get("dir") or os.path.join(os.path.dirname(a.state), "dev"))
     threading.Thread(target=dev.loop, daemon=True).start()
     adb = Adb(store, prof, state_dir=((prof.get("dev") or {}).get("adb") or {}).get("dir") or os.path.join(os.path.dirname(a.state), "adb"),
@@ -441,16 +546,19 @@ def main():
     battery, backlight, ota = SysfsBattery(bat.get("path")), SysfsBacklight(bl.get("path")), ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA)
     sleeper = Sleeper(store, battery, PowerCtl(), EmuLink(), Marker(a.resume_marker), backlight=backlight)
     if ota is not None:
+        ota.on_failure = lambda step, code: crashes.note_failure("ota", step, code)
         ota.e.guard = sleeper.ota_guard  # no switch/rollback while a saved game is waiting to resume
     sleeper.on_boot()
     threading.Thread(target=sleeper.monitor_loop, daemon=True).start()
     fbk, _ = firstboot_mod.default(store=store)
     fbk.prepare()  # the card's user folders (system/3ds ..., games/..., updates/) when the ETERNALOS volume is mounted
     bridge = Bridge(wifi, scan_every=6, firstboot=fbk, sleeper=sleeper, battery=battery, backlight=backlight,
-                    mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, reports=reports,
+                    mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, reports=reports, crash=crash,
                     profile=prof, report=report_src,
                     screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),
-                    release=release, supervisor=sup, ota=ota)
+                    release=release, supervisor=sup, ota=ota,
+                    saves=saves_from_profile(prof, lambda: release_version(a.ota)),
+                    games_storage=(prof.get("games") or {}).get("storage") or "/storage/eternalos")
     if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back
         health = firstboot_mod.BootHealth(["/run/eternalos/home-frame", "/run/eternalos/firstboot-frame"], lambda: ota_hook.dispatch(bridge.ota, "ota.mark_good", {}), timeout=a.health_timeout)
         threading.Thread(target=firstboot_mod.run_health, args=(health,), daemon=True).start()

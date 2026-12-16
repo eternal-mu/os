@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""gen-licences: build the licences folder shipped at /usr/share/eternalos/licences (and on the ETERNALOS volume as licences/) from ONE table.
+
+  tools/gen-licences --out DIR [--table licences/components.toml] [--packages FILE ...] [--pins FILE ...]
+
+The table (licences/components.toml) has one [[component]] per shipped third-party piece: id, name, version, licence, source (URL or repo
+path) and `texts` (files under licences/texts, copied in full) or `debian = true` (the text is the package's own
+/usr/share/doc/<pkg>/copyright, referenced, not copied). `packages` (names or fnmatch patterns) claims Debian packages and `pins` claims
+download ids of devices/rgds/card/pins.txt. Every package in the given lists and every pin id must be claimed by a component, and a package
+may not be claimed twice: otherwise this exits 1 and the image build stops. Output: DIR/<id>/INFO.txt (+ copied texts), DIR/index.json,
+DIR/index.txt (one short line per component, from `label` and `tag`, what the settings app shows) and DIR/README.txt."""
+import argparse, fnmatch, json, os, shutil, sys, tomllib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.realpath(os.path.join(HERE, ".."))
+REQUIRED = ("id", "name", "version", "licence", "source")
+
+
+def read_names(path):
+    out = []
+    for ln in open(path, encoding="utf-8"):
+        ln = ln.split("#", 1)[0] if ln.lstrip().startswith("#") else ln
+        out += [w for w in ln.split() if not w.startswith("#")]
+    return out
+
+
+def read_pins(path):
+    return [ln.split("|", 1)[0].strip() for ln in open(path, encoding="utf-8") if ln.strip() and not ln.startswith("#")]
+
+
+def load(table):
+    with open(table, "rb") as f:
+        comps = tomllib.load(f).get("component", [])
+    seen = set()
+    for c in comps:
+        miss = [k for k in REQUIRED if not c.get(k)]
+        if miss: raise SystemExit("gen-licences: component %r lacks %s" % (c.get("id", "?"), ", ".join(miss)))
+        if c["id"] in seen or "/" in c["id"]: raise SystemExit("gen-licences: bad or duplicate component id %r" % c["id"])
+        seen.add(c["id"])
+        if not c.get("texts") and not c.get("debian"): raise SystemExit("gen-licences: %s has neither texts nor debian = true" % c["id"])
+    return comps
+
+
+def claim(comps, packages, pins):
+    """-> (packages per component id, errors)"""
+    errs, per = [], {c["id"]: [] for c in comps}
+    for p in packages:
+        owners = [c["id"] for c in comps if any(fnmatch.fnmatchcase(p, g) for g in c.get("packages", []))]
+        if not owners: errs.append("package %s: no entry in the licence table" % p)
+        elif len(owners) > 1: errs.append("package %s: claimed by %s" % (p, ", ".join(owners)))
+        else: per[owners[0]].append(p)
+    have = {i for c in comps for i in c.get("pins", [])}
+    errs += ["download %s (card pins): no entry in the licence table" % i for i in pins if i not in have]
+    return per, errs
+
+
+def info(c, pk):
+    L = ["%s" % c["name"], "Version:  %s" % c["version"], "Licence:  %s" % c["licence"], "Source:   %s" % c["source"]]
+    if c.get("note"): L.append("Note:     %s" % c["note"])
+    if c.get("texts"): L.append("Full text: " + ", ".join(c["texts"]) + " (in this folder)")
+    if c.get("debian"):
+        L.append("Full text: each package's own /usr/share/doc/<package>/copyright on the system image (not copied here):")
+        L += ["  /usr/share/doc/%s/copyright" % p for p in sorted(pk)] or ["  /usr/share/doc/<package>/copyright"]
+    return "\n".join(L) + "\n"
+
+
+def generate(comps, per, out, texts_dir):
+    if os.path.isdir(out): shutil.rmtree(out)
+    os.makedirs(out)
+    index = []
+    for c in comps:
+        d = os.path.join(out, c["id"]); os.makedirs(d)
+        for t in c.get("texts", []):
+            src = os.path.join(texts_dir, t)
+            if not os.path.isfile(src): raise SystemExit("gen-licences: %s: text file %s is missing" % (c["id"], t))
+            shutil.copyfile(src, os.path.join(d, t))
+        open(os.path.join(d, "INFO.txt"), "w", encoding="utf-8").write(info(c, per[c["id"]]))
+        index.append({k: c[k] for k in REQUIRED} | {"dir": c["id"], "label": c.get("label") or "%s %s" % (c["name"], c["version"]), "tag": c.get("tag") or c["licence"]})
+    json.dump(index, open(os.path.join(out, "index.json"), "w"), indent=1)
+    open(os.path.join(out, "index.txt"), "w", encoding="utf-8").write(
+        "".join("%s - %s\n" % (c["label"], c["tag"]) for c in index))
+    open(os.path.join(out, "README.txt"), "w", encoding="utf-8").write(
+        "Open-source licences of the software on this card.\n"
+        "index.txt lists every component; <component>/INFO.txt says where it comes from and holds its licence text.\n"
+        "Debian packages keep their own text in /usr/share/doc/<package>/copyright on the system image.\n"
+        "Source code for the GPL parts is offered with each release.\n")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--table", default=os.path.join(REPO, "licences/components.toml"))
+    ap.add_argument("--texts", help="default: texts/ beside the table")
+    ap.add_argument("--packages", action="append", default=[]); ap.add_argument("--pins", action="append", default=[])
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    comps = load(a.table)
+    packages = sorted({n for f in a.packages for n in read_names(f)}); pins = [i for f in a.pins for i in read_pins(f)]
+    per, errs = claim(comps, packages, pins)
+    if errs:
+        print("gen-licences: shipped components without a licence entry (add them to %s):" % os.path.relpath(a.table, REPO), file=sys.stderr)
+        for e in errs: print("  " + e, file=sys.stderr)
+        return 1
+    generate(comps, per, a.out, a.texts or os.path.join(os.path.dirname(os.path.abspath(a.table)), "texts"))
+    print("gen-licences: %d components, %d packages, %d pins -> %s" % (len(comps), len(packages), len(pins), a.out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

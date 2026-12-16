@@ -7,6 +7,7 @@ Wants=sysbridge.service
 ExecStartPre=-/sbin/modprobe uinput
 ExecStart=/opt/eternalos/sysbridge/buttons.py --devices /opt/eternalos/devices
 Restart=always
+ExecStopPost=-/usr/bin/python3 /opt/eternalos/sysbridge/crashwatch.py unit buttons
 RestartSec=1
 
 [Install]

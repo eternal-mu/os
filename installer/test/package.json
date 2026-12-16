@@ -4,7 +4,7 @@
   "type": "module",
   "description": "No-device test for the ds-os web installer: the site's protocol code against the real loader in a VM",
   "scripts": {
-    "unit": "node --test unit.test.mjs",
+    "unit": "node --test unit.test.mjs saves.test.mjs saves-panel.test.mjs",
     "vm": "bash run-vm.sh"
   },
   "dependencies": {

@@ -13,13 +13,14 @@ from ota.transfer import HttpFetcher  # noqa: E402
 from sysbridge import Bridge, make_server  # noqa: E402
 from test_sysbridge import Client  # noqa: E402
 import update_bridge as ub  # noqa: E402
+from saves import store  # noqa: E402
 
 
 class Gate:
     """Fetcher wrapper: blocks the download until released, so a test can look at the mid-download state."""
 
-    def __init__(self, url):
-        self.f, self.open_gate, self.reached = HttpFetcher(url), threading.Event(), threading.Event()
+    def __init__(self):
+        self.f, self.open_gate, self.reached = HttpFetcher(allow_http=True), threading.Event(), threading.Event()
 
     def get(self, rel, limit):
         return self.f.get(rel, limit)
@@ -111,7 +112,7 @@ class GlueTest(Base):
     def test_progress_is_the_engines(self):
         self.env.publish("0.2.0", 20); self.env.serve()
         g = []
-        u = self.glue(wrap=lambda f: g.append(Gate(self.env.url)) or g[0])
+        u = self.glue(wrap=lambda f: g.append(Gate()) or g[0])
         u.start("nim")
         self.assertTrue(g[0].reached.wait(10))
         s = self.wait_phase(("downloading",))
@@ -124,7 +125,7 @@ class GlueTest(Base):
     def test_one_update_at_a_time_second_menu_sees_the_first(self):
         self.env.publish("0.2.0", 20); self.env.serve()
         g = []
-        u = self.glue(wrap=lambda f: g.append(Gate(self.env.url)) or g[0])
+        u = self.glue(wrap=lambda f: g.append(Gate()) or g[0])
         self.assertEqual(u.start("nim")["started"], True)
         self.assertTrue(g[0].reached.wait(10))
         again = u.start("app")                      # our settings app taps "update" while Nintendo's menu is downloading
@@ -139,7 +140,7 @@ class GlueTest(Base):
     def test_update_started_straight_on_the_engine_shows_in_the_glue(self):
         self.env.publish("0.2.0", 20); self.env.serve()
         g = []
-        u = self.glue(wrap=lambda f: g.append(Gate(self.env.url)) or g[0])
+        u = self.glue(wrap=lambda f: g.append(Gate()) or g[0])
         self.api.handle("ota.check", {}); self.api.handle("ota.apply", {})
         self.assertTrue(g[0].reached.wait(10))
         self.assertEqual(u.status()["phase"], "downloading")
@@ -240,6 +241,84 @@ class ErrorTest(Base):
         self.assertEqual(self.wait_phase(("reboot_required",))["error"], None)
 
 
+class SavesTest(Base):
+    """Item 13: saves are backed up (saves/) before the update is applied; no room for the backup refuses the update."""
+
+    def setUp(self):
+        super().setUp()
+        from saves.api import SavesApi
+        from saveshelp import DeviceCase
+        self.dev = DeviceCase(); self.dev.setUp(); self.addCleanup(self.dev.tmp.cleanup)
+        self.dev.populate()
+        self.calls = []
+        self.sapi = SavesApi(self.dev.roots, self.dev.backups, self.dev.transfer, version_fn=lambda: "x", free_fn=self.dev.free_fn, now=self.dev.now)
+        real = self.sapi.backup_for_update
+
+        def spy(version):
+            self.calls.append((version, self.env.bc.active(), self.api.handle("ota.status", {})["state"]))
+            return real(version)
+        self.sapi.backup_for_update = spy
+
+    def run_start(self):
+        self.u.start("nim")
+        return self.wait_phase(("error", "up_to_date", "reboot_required"))
+
+    def test_backup_is_made_before_the_slot_is_marked(self):
+        self.env.publish("0.2.0", 20); self.env.serve(); self.glue(saves=self.sapi)
+        self.assertEqual(self.run_start()["phase"], "reboot_required")
+        (ver, slot, state), = self.calls
+        self.assertEqual((ver, slot), ("0.1.0", "a"))                 # the version we are updating FROM, old slot still active
+        self.assertNotEqual(state, "reboot_required")
+        (b,) = store.list_backups(self.dev.backups)
+        self.assertEqual((b["version"], b["files"]), ("0.1.0", 6))
+        store.verify_backup(self.dev.backups, b["id"])
+        self.assertEqual(self.env.bc.active(), "b")                   # and the update went ahead
+
+    def test_up_to_date_makes_no_backup(self):
+        self.env.publish("0.1.0", 10); self.env.serve(); self.glue(saves=self.sapi)
+        self.assertEqual(self.run_start()["phase"], "up_to_date")
+        self.assertEqual((self.calls, store.list_backups(self.dev.backups)), ([], []))
+
+    def test_no_room_refuses_the_update_with_the_megabytes_to_free(self):
+        self.env.publish("0.2.0", 20); self.env.serve(); self.glue(saves=self.sapi)
+        self.dev.free[0] = 40
+        s = self.run_start()
+        self.assertEqual(s["phase"], "error")
+        self.assertEqual(s["error"]["ota"], "saves_no_space")
+        self.assertEqual(s["error"]["text"], "Free up 1 MB so saves can be backed up first.")
+        self.assertEqual(s["error"]["code"], "052-0942")
+        self.assertEqual(self.env.bc.active(), "a")                   # nothing downloaded to the other slot, nothing marked
+        self.assertNotEqual(self.api.handle("ota.status", {})["state"], "reboot_required")
+        self.assertEqual(store.list_backups(self.dev.backups), [])
+
+    def test_refused_update_goes_through_once_there_is_room(self):
+        self.env.publish("0.2.0", 20); self.env.serve(); self.glue(saves=self.sapi)
+        self.dev.free[0] = 40
+        self.assertEqual(self.run_start()["phase"], "error")
+        self.dev.free[0] = 10 << 30
+        self.u.start("nim")
+        self.assertEqual(self.wait_phase(("reboot_required",))["error"], None)
+
+    def test_a_backup_that_errors_out_refuses_the_update_too(self):
+        self.env.publish("0.2.0", 20); self.env.serve(); self.glue(saves=self.sapi)
+        self.sapi.backup_for_update = lambda v: (_ for _ in ()).throw(OSError(5, "io"))
+        s = self.run_start()
+        self.assertEqual((s["phase"], s["error"]["ota"]), ("error", "saves_backup_failed"))
+        self.assertEqual(self.env.bc.active(), "a")
+
+    def test_saves_error_texts_have_unique_3ds_codes(self):
+        self.assertIn("saves_no_space", ub.ERRORS); self.assertIn("saves_backup_failed", ub.ERRORS)
+        self.assertEqual(ub.error_info("saves_no_space", "7")["text"], "Free up 7 MB so saves can be backed up first.")
+
+    def test_the_hook_is_a_single_call_site(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge", "update_bridge.py")).read()
+        self.assertEqual(src.count("backup_for_update("), 1)
+
+    def test_without_a_saves_service_nothing_changes(self):
+        self.env.publish("0.2.0", 20); self.env.serve(); self.glue()
+        self.assertEqual(self.run_start()["phase"], "reboot_required")
+
+
 class TableTest(unittest.TestCase):
     def test_result_code_layout(self):
         r = ub.result_code(901, ub.SUMMARY_NOT_FOUND)
@@ -254,7 +333,7 @@ class TableTest(unittest.TestCase):
         import re
         src = ""
         for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "..", "ota")):
-            if f.endswith(".py") and f not in ("publish.py", "release.py"):  # publisher-side errors never reach a device
+            if f.endswith(".py") and f not in ("publish.py", "release.py", "github.py"):  # publisher-side errors never reach a device
                 src += open(os.path.join(os.path.dirname(__file__), "..", "..", "ota", f)).read()
         codes = set(re.findall(r'OtaError\("([a-z_]+)"', src))
         missing = [c for c in codes if c not in ub.ERRORS and c not in ub.ALIASES]

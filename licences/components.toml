@@ -1,0 +1,269 @@
+# The one table of every third-party component on the card. tools/gen-licences reads it, fails the image build when a shipped Debian package
+# (image/packages.txt, the Azahar and melonDS runtime-packages.txt) or a card download (devices/rgds/card/pins.txt) has no entry here, and
+# writes /usr/share/eternalos/licences/ (copied to the ETERNALOS volume as licences/). Fields: id, name, version, licence, source (URL or repo
+# path), texts = full licence files under licences/texts (copied), or debian = true (the package's own /usr/share/doc/<pkg>/copyright is
+# the text; referenced, not copied), label and tag = the short line the settings app lists (about 40 characters), packages = names or fnmatch patterns, pins = ids in pins.txt, note.
+# Seeded from docs/rgds-card-boot.md section 2 and image/packages.txt. Ours (sysbridge, settings apps, overlay) is not third-party.
+
+[[component]]
+id = "debian-base"
+label = "Debian base system"
+tag = "mixed, see packages"
+name = "Debian base system (systemd, glibc, util-linux, dbus, e2fsprogs, ...)"
+version = "Debian 13 (trixie)"
+licence = "GPL-2.0+, LGPL-2.1+, BSD, MIT and others, per package"
+source = "https://packages.debian.org/trixie/ (sources: https://sources.debian.org/)"
+debian = true
+packages = ["alsa-utils", "dbus", "dbus-user-session", "e2fsprogs", "exfatprogs", "fdisk", "iproute2", "kbd", "kmod", "libacl1", "libasound2t64", "libatomic1", "libblkid1", "libbrotli1", "libbsd0", "libbz2-1.0", "libc6", "libcap2", "libdb5.3t64", "libdbus-1-3", "libexpat1", "libffi8", "libgcc-s1", "libglib2.0-0t64", "libgmp10", "libgomp1", "libicu76", "libidn2-0", "liblzma5", "libmd0", "libmount1", "libncursesw6", "libpam-systemd", "libpcre2-16-0", "libpcre2-8-0", "libselinux1", "libstdc++6", "libsystemd0", "libtinfo6", "libudev1", "libunistring5", "libuuid1", "libxml2", "libzstd1", "login", "passwd", "procps", "systemd", "systemd-sysv", "udev", "util-linux", "zlib1g"]
+
+[[component]]
+id = "debian-graphics"
+label = "Debian graphics, Wayland, X11, fonts"
+tag = "mixed, see packages"
+name = "Debian graphics, windowing and fonts (Mesa, Wayland, X11, sway, cage, SDL2, cairo, pango, DejaVu)"
+version = "Debian 13 (trixie)"
+licence = "MIT, LGPL, GPL-3.0 (grim), Bitstream Vera and others, per package"
+source = "https://packages.debian.org/trixie/ (sources: https://sources.debian.org/)"
+debian = true
+packages = ["libgl1", "libegl1", "libgbm1", "libgles2", "libglx*", "libgl1-mesa-dri", "libegl-mesa0", "libglx-mesa0", "mesa-vulkan-drivers", "libvulkan1", "libglvnd0", "libopengl0", "libdrm2", "libxkbcommon*", "libwayland-*", "libx11*", "libxau6", "libxdmcp6", "libxcb*", "libxext6", "libxfixes3", "libxi6", "libxrandr2", "libxrender1", "libxcursor1", "libxss1", "libxv1", "libice6", "libsm6", "libdecor*", "xauth", "xvfb", "xwayland", "cage", "sway", "grim", "seatd", "libseat1", "fonts-dejavu-core", "libfontconfig1", "libfreetype6", "libharfbuzz0b", "libfribidi0", "libgraphite2-3", "libpixman-1-0", "libcairo*", "libpango*", "libthai0", "libdatrie1", "libgdk-pixbuf-2.0-0", "librsvg2-2", "libsdl2-2.0-0", "libusb-1.0-0"]
+
+[[component]]
+id = "debian-qt"
+label = "Qt 6"
+tag = "LGPL-3.0 / GPL-3.0"
+name = "Qt 6 (core, gui, widgets, svg, multimedia, wayland)"
+version = "Debian 13 (trixie)"
+licence = "LGPL-3.0-only / GPL-3.0-only, per module"
+source = "https://packages.debian.org/trixie/ (sources: https://sources.debian.org/)"
+debian = true
+note = "Qt libraries are linked dynamically (the LGPL condition)"
+packages = ["libqt6*", "qt6-wayland"]
+
+[[component]]
+id = "debian-media"
+label = "Debian audio, video, image libs"
+tag = "mixed, see packages"
+name = "Debian audio, video and image libraries (FFmpeg and its codecs, libsndfile, OpenAL, PulseAudio, ...)"
+version = "Debian 13 (trixie)"
+licence = "LGPL-2.1+, GPL-2.0+, BSD, MIT and others, per package"
+source = "https://packages.debian.org/trixie/ (sources: https://sources.debian.org/)"
+debian = true
+packages = ["libav*", "libsw*", "libpostproc58", "libx264-164", "libx265-215", "libvpx9", "libaom3", "libdav1d7", "librav1e0.7", "libsvtav1enc2", "libjxl0.11", "libhwy1t64", "libwebp7", "libwebpmux3", "libsharpyuv0", "libopenjp2-7", "libjpeg62-turbo", "libpng16-16t64", "libmp3lame0", "libmpg123-0t64", "libopus0", "libogg0", "libvorbis*", "libflac14", "libsndfile1", "libspeex1", "libtheora*", "libtwolame0", "libshine3", "libgsm1", "libcodec2-1.2", "libopenmpt0t64", "libgme0", "libbluray2", "libdvd*", "libudfread0", "libcdio*", "libchromaprint1", "libass9", "libunibreak6", "libzimg2", "libvidstab1.1", "libplacebo349", "librubberband2", "libsoxr0", "libsamplerate0", "libbs2b0", "libflite1", "libpocketsphinx3", "libsphinxbase3t64", "libmysofa1", "libfftw3-double3", "libblas3", "liblapack3", "liblcms2-2", "libzvbi0t64", "libxvidcore4", "libva*", "libvdpau1", "ocl-icd-libopencl1", "libcaca0", "libslang2", "librist4", "libsnappy1v5", "libavc1394-0", "libraw1394-11", "libiec61883-0", "libdc1394-25", "libopenal1", "libjack-jackd2-0", "libpulse0", "libasyncns0", "liblilv-0-0", "libserd-0-0", "libsord-0-0", "libsratom-0-0", "libzix-0-0", "libfaad2", "libenet7", "libgfortran5", "libnuma1", "libsrt1.5-gnutls"]
+
+[[component]]
+id = "debian-network"
+label = "Debian network and crypto"
+tag = "mixed, see packages"
+name = "Debian networking and crypto (NetworkManager, wpa_supplicant, hostapd, dnsmasq, OpenSSL, GnuTLS, curl, ...)"
+version = "Debian 13 (trixie)"
+licence = "GPL-2.0+, LGPL, BSD, MIT, OpenSSL/Apache-2.0 and others, per package"
+source = "https://packages.debian.org/trixie/ (sources: https://sources.debian.org/)"
+debian = true
+packages = ["network-manager", "wpasupplicant", "iw", "rfkill", "hostapd", "dnsmasq-base", "libcurl3t64-gnutls", "libnghttp2-14", "libnghttp3-9", "libngtcp2*", "librtmp1", "libpsl5t64", "libproxy1v5", "libssh-4", "libssh2-1t64", "libldap2", "libsasl2-2", "libgssapi-krb5-2", "libkrb5-3", "libkrb5support0", "libk5crypto3", "libcom-err2", "libkeyutils1", "libzmq5", "libpgm-5.3-0t64", "libnorm1t64", "librabbitmq4", "libmbedcrypto16", "libgnutls30t64", "libssl3t64", "libnettle8t64", "libhogweed6t64", "libp11-kit0", "libtasn1-6", "libsodium23", "ca-certificates", "python3-cryptography"]
+
+[[component]]
+id = "debian-python"
+label = "Python 3"
+tag = "PSF-2.0"
+name = "Python 3"
+version = "Debian 13 (trixie)"
+licence = "PSF-2.0"
+source = "https://packages.debian.org/trixie/ (sources: https://sources.debian.org/)"
+debian = true
+packages = ["python3"]
+
+[[component]]
+id = "debian-misc"
+label = "Debian small libs and tools"
+tag = "mixed, see packages"
+name = "Debian small libraries and tools (jq, libarchive, lz4, xxhash, cJSON, duktape, ...)"
+version = "Debian 13 (trixie)"
+licence = "MIT, BSD, LGPL, CC0 and others, per package"
+source = "https://packages.debian.org/trixie/ (sources: https://sources.debian.org/)"
+debian = true
+packages = ["jq", "libduktape207", "libcjson1", "libarchive13t64", "liblz4-1", "libxxhash0", "libb2-1", "libdouble-conversion3", "libmd4c0"]
+
+[[component]]
+id = "busybox"
+label = "BusyBox"
+tag = "GPL-2.0"
+name = "BusyBox (busybox-static)"
+version = "Debian 13 (trixie)"
+licence = "GPL-2.0-only"
+source = "https://busybox.net/ ; Debian source: https://sources.debian.org/src/busybox/"
+texts = ["gpl-2.0.txt"]
+debian = true
+packages = ["busybox-static"]
+note = "Source is offered with each release (docs/rgds-card-boot.md section 3)"
+
+[[component]]
+id = "dropbear"
+label = "Dropbear SSH"
+tag = "MIT-style"
+name = "Dropbear SSH (dropbear-bin)"
+version = "Debian 13 (trixie)"
+licence = "MIT-style (Matt Johnston and others)"
+source = "https://matt.ucc.asn.au/dropbear/ ; Debian source: https://sources.debian.org/src/dropbear/"
+debian = true
+packages = ["dropbear-bin"]
+
+[[component]]
+id = "kernel"
+label = "Linux kernel 7.3.5 and modules"
+tag = "GPL-2.0"
+name = "Linux kernel with the ROCKNIX patch set, mali_kbase, generic-dsi and rtw88 modules"
+version = "7.3.5"
+licence = "GPL-2.0-only WITH Linux-syscall-note"
+source = "https://www.kernel.org/pub/linux/kernel/v7.x/linux-7.3.5.tar.xz ; https://github.com/ROCKNIX/mali_kbase ; https://github.com/ROCKNIX/distribution"
+texts = ["gpl-2.0.txt"]
+pins = ["linux", "mali_kbase", "rocknix-commit"]
+note = "mali_kbase carries Arm's dual-licence header. Source is offered with each release"
+
+[[component]]
+id = "uboot"
+label = "U-Boot 2026.01"
+tag = "GPL-2.0+"
+name = "U-Boot (boot loader)"
+version = "2026.01"
+licence = "GPL-2.0-or-later"
+source = "https://github.com/u-boot/u-boot/archive/v2026.01.tar.gz"
+texts = ["gpl-2.0.txt"]
+pins = ["uboot"]
+note = "Source is offered with each release"
+
+[[component]]
+id = "tfa"
+label = "Trusted Firmware-A 2.15.0"
+tag = "BSD-3-Clause"
+name = "Trusted Firmware-A (bl31)"
+version = "2.15.0"
+licence = "BSD-3-Clause"
+source = "https://github.com/TrustedFirmware-A/trusted-firmware-a"
+texts = ["bsd-3-clause.txt"]
+pins = ["tfa"]
+
+[[component]]
+id = "rockchip-ddr"
+label = "Rockchip DDR blob"
+tag = "Rockchip, unmodified"
+name = "Rockchip DDR initialisation blob (rk3568_ddr_1560MHz_v1.26.bin, in idbloader)"
+version = "rkbin 3e288fe"
+licence = "Rockchip proprietary, redistributed unmodified (no licence file upstream)"
+source = "https://github.com/rockchip-linux/rkbin"
+texts = ["rockchip-ddr-notice.txt"]
+pins = ["rkbin"]
+
+[[component]]
+id = "libmali"
+label = "libmali (Mali userspace g29p1)"
+tag = "Arm EULA LES-PRE-20769"
+name = "libmali, Arm Mali userspace driver (libmali.so.1, libMaliVulkan.so.1)"
+version = "g29p1 (JeffyCN/mirrors 4233031)"
+licence = "Arm LES-PRE-20769 End User Licence Agreement (proprietary, for Mali-based products)"
+source = "https://github.com/JeffyCN/mirrors/tree/4233031d818e97a19e8a9cdbbd5c15795ededd93"
+texts = ["arm-mali-eula.txt"]
+pins = ["libmali"]
+note = "Redistributed with its licence under clause 1.1(ii) and 1.2; runs only on the Mali-G52 of this device"
+
+[[component]]
+id = "realtek-firmware"
+label = "Realtek Wi-Fi/BT firmware"
+tag = "Realtek licence"
+name = "Realtek Wi-Fi and Bluetooth firmware (rtw8821c, rtl8821cs)"
+version = "linux-firmware 439daf4"
+licence = "Realtek redistribution licence (unmodified, with this text)"
+source = "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git"
+texts = ["realtek-firmware.txt"]
+pins = ["fw-rtw8821c", "fw-bt8821cs", "fw-bt-config", "fw-licence", "fw-whence"]
+
+[[component]]
+id = "azahar"
+label = "Azahar 2127.1.1"
+tag = "GPL-2.0+"
+name = "Azahar (3DS emulator) with EternalOS patches"
+version = "2127.1.1"
+licence = "GPL-2.0-or-later"
+source = "https://github.com/azahar-emu/azahar ; patches: azahar/patches in the EternalOS source"
+texts = ["gpl-2.0.txt"]
+note = "Source, including our patches, is offered with each release"
+
+[[component]]
+id = "melonds"
+label = "melonDS"
+tag = "GPL-3.0"
+name = "melonDS (DS and DSi emulator) with EternalOS patches"
+version = "068ef39 (see melonds/PIN)"
+licence = "GPL-3.0-only"
+source = "https://github.com/melonDS-emu/melonDS ; patches: melonds/patches in the EternalOS source"
+texts = ["gpl-3.0.txt"]
+note = "Source, including our patches, is offered with each release"
+
+[[component]]
+id = "rcheevos"
+label = "rcheevos"
+tag = "MIT"
+name = "rcheevos (RetroAchievements client library, built into melonDS)"
+version = "see melonds/PIN"
+licence = "MIT"
+source = "https://github.com/RetroAchievements/rcheevos"
+texts = ["mit.txt"]
+
+[[component]]
+id = "ewdb"
+label = "ewdb"
+tag = "Apache-2.0"
+name = "ewdb (ewdbd, USB debug bridge)"
+version = "d093294"
+licence = "Apache-2.0"
+source = "third_party/ewdb in the EternalOS source (patch 0001-ffs-ms-os-winusb.patch)"
+texts = ["apache-2.0.txt", "ewdb-NOTICE.txt"]
+
+[[component]]
+id = "inter"
+label = "Inter font"
+tag = "OFL-1.1"
+name = "Inter typeface (settings apps, DS and DSi glyph atlases)"
+version = "4.x"
+licence = "SIL OFL-1.1"
+source = "https://github.com/rsms/inter"
+texts = ["ofl-inter.txt"]
+
+[[component]]
+id = "outfit"
+label = "Outfit font"
+tag = "OFL-1.1"
+name = "Outfit typeface (overlay and settings app headings)"
+version = "1.x"
+licence = "SIL OFL-1.1"
+source = "https://github.com/Outfitio/Outfit-Fonts"
+texts = ["ofl-outfit.txt"]
+
+[[component]]
+id = "lucide"
+label = "Lucide icons"
+tag = "ISC, MIT"
+name = "Lucide icons (settings apps, overlay)"
+version = "1.x"
+licence = "ISC and MIT"
+source = "https://github.com/lucide-icons/lucide"
+texts = ["lucide.txt"]
+
+[[component]]
+id = "blocksds"
+label = "BlocksDS, libnds"
+tag = "zlib and others"
+name = "BlocksDS and libnds (DS and DSi settings applets)"
+version = "build-time toolchain"
+licence = "zlib and others"
+source = "https://github.com/blocksds"
+texts = ["zlib.txt"]
+
+[[component]]
+id = "libctru"
+label = "libctru, citro2d, citro3d"
+tag = "zlib"
+name = "libctru, citro2d, citro3d (3DS settings app)"
+version = "build-time toolchain (devkitpro/devkitarm)"
+licence = "zlib"
+source = "https://github.com/devkitPro/libctru"
+texts = ["zlib.txt"]

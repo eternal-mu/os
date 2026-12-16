@@ -3,8 +3,9 @@
   1. liveness: `app.beat` to sysbridge every 3 s (the supervisor restarts the session when beats stop). The patched melonDS
      (melonds/patches, docs/melonds-patch.md) beats from its own emulation loop and says so in `melonds-status.json`; then this
      process stays quiet, so a hung emulator really stops the beats. Only a stock melonDS gets the process-alive stand-in.
-  2. HOME: the system-key daemon taps KEY_B for HOME in every mode. DSi: melonDS maps B to its DSi power button (generated
-     config), a tap resets the guest to the DSi Menu, nothing to do here. DS: relaunch the DS firmware menu (`eternalos-mode ds`).
+  2. HOME: the system-key daemon taps KEY_B for HOME in every mode. `eternalos-mode return` goes to the home the game was launched from
+     (modelib.return_plan; no origin: this system's own menu). DSi with no origin (or the DSi Menu as origin): melonDS maps B to its
+     DSi power button (generated config), a tap resets the guest to the DSi Menu, nothing to do here. DS, or any origin elsewhere: this.
   3. hybrid sleep (sysbridge/sleep.py, branch eternalos-sys-sleep): poll `app.poll`, answer `save`/`load` of the reserved slot
      with melonDS's own state shortcuts (Shift+F8 / F8) and ack. The patched melonDS answers `app.poll` itself, then this is off. Without sleep.py `app.poll` is `unknown_cmd` and we back off.
 Exits when melonDS is gone for 10 s (the session supervisor takes over)."""
@@ -140,10 +141,10 @@ class Agent:
             if not self.beat(): return
             if time.time() - self.last_arrange > 3: self.last_arrange = time.time(); self.real.arrange(0)
             info = launch_info()
-            if MODES["modes"][info["mode"]]["home"] == "relaunch":
+            if modelib.agent_handles_home(info["mode"], MODES, runtime.read_plan()):
                 if self.home_pressed(fds, 0.5) and time.time() - self.last_home > 3:
                     self.last_home = time.time()
-                    subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "eternalos-mode"), info["mode"]],
+                    subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "eternalos-mode"), "return"],
                                      start_new_session=True)
             else:
                 time.sleep(0.5)

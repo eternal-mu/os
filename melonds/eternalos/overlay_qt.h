@@ -6,6 +6,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 #include "core/eternalos/overlay_model.h"
 
@@ -21,7 +22,9 @@ struct OverlayHost {
     std::function<std::vector<Slot>()> list_states;  ///< slots 1..OverlayModel::kSlots
     std::function<void(int)> save_state, load_state; ///< slot 1-based
     std::function<void(bool)> fast_forward;
+    std::function<std::string()> ra_summary;         ///< "Achievements 12/40 · Hardcore" for the progress row; "" = no row (RetroAchievements off or no game)
     std::function<void()> screenshot;
+    std::function<std::string()> return_plan;        ///< /run/eternalos/home.json text ("" = none): the origin home HOME returns to (ds_rows.h ReturnPlan)
     std::function<void()> return_home;               ///< DSi: power-button tap (the guest goes to the DSi Menu); DS: boot the firmware menu
     std::function<uint32_t()> pad_mask;              ///< DS key mask now (controller buttons; also the user's keys while the overlay is closed)
     std::function<uint32_t(int)> key_bit;            ///< a Qt key -> the mask bit the user mapped it to (0 = none)

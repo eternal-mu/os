@@ -1,6 +1,8 @@
 """DS/DSi mode layer: config generator for melonDS and the mode-switch logic. Pure functions plus a small Switch driver with an
 injectable controller, so tests need neither a VM nor a running emulator. No Nintendo files, names or paths live here."""
-import json, os, re
+import json, os, re, sys
+
+RA_HARDCORE_ALLOWED = False   # mirrors sysbridge/schema.py RA_HARDCORE_ALLOWED (a test keeps them equal): softcore only in this release
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LANGS = {"ja": 0, "en": 1, "fr": 2, "de": 3, "it": 4, "es": 5}
@@ -52,9 +54,44 @@ def run_dir(storage, mode): return f"{storage}/eternalos/run/{mode}"
 def file_path(storage, mode_def, role): return f"{files_dir(storage)}/{mode_def['files'][role]}"
 
 
+def workcopy_path(storage, mode_def):
+    """EternalOS' own copy of the user's NAND that the mode runs on (modes.json "workcopy", under <storage>/eternalos), or None. The user's file is never run or written."""
+    return f"{storage}/eternalos/{mode_def['workcopy']}" if mode_def.get("workcopy") else None
+
+
 def missing_files(mode, modes, storage, exists=os.path.exists):
     m = modes["modes"].get(mode, {})
     return [r for r in m.get("files", {}) if not exists(file_path(storage, m, r))]
+
+
+def homes_status(modes, storage, scan=None):
+    """homes.status for this storage: [{id,label,enabled,missing}] (modes/common/homes.py). On the device the 3DS set is checked by
+    sysbridge's firstboot scan (so eternalos-mode, sysbridge and the bridge always agree); without it 3DS counts as enabled."""
+    import homes
+    roots = [files_dir(storage)]
+    if scan is None:
+        try:
+            for d in ("/opt/eternalos/sysbridge", os.path.join(HERE, "..", "..", "sysbridge")):
+                if os.path.isdir(d) and d not in sys.path: sys.path.append(d)
+            import firstboot
+            scan = lambda: firstboot.scan(roots, modes)["homes"]
+        except Exception:
+            scan = lambda: homes.status(modes, roots)
+    try: return scan()
+    except Exception: return homes.status(modes, roots)
+
+
+def home_missing(mode, modes, storage):
+    """Roles missing for `mode`; [] when its home is on. An unknown mode has none (validate refuses it)."""
+    for h in homes_status(modes, storage):
+        if h["id"] == mode: return h["missing"]
+    return []
+
+
+def first_enabled(modes, storage):
+    for h in homes_status(modes, storage):
+        if h["enabled"]: return h["id"]
+    return None
 
 
 def _user_overrides(settings):
@@ -73,8 +110,75 @@ def _user_overrides(settings):
     return o
 
 
-def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True):
-    """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values."""
+# ---- fast forward (ff.key, ff.speed): melonDS Keyboard.HK_FastForward + FastForwardFPS, Azahar "Turbo Mode (Hold)" + turbo_limit ----
+FF_MULT = {"2x": 2, "3x": 3}   # "unlimited" = no cap
+MELON_BASE_FPS, MELON_UNLIMITED_FPS = 60.0, 1000.0
+
+
+def load_profile(path="/etc/eternalos/device.json"):
+    try:
+        with open(path) as f: return json.load(f)
+    except (OSError, ValueError): return {}
+
+
+def reserved_keys(profile): return list((profile or {}).get("reserved_keys") or [])
+
+
+def overlay_key(settings, profile):
+    """The overlay's key: its setting, else the profile's first reserved key (sysbridge/schema.py)."""
+    k, r = settings.get("overlay.hotkey", "default"), reserved_keys(profile)
+    return k if k in r else (r[0] if r else None)
+
+
+def ff_key(settings, profile):
+    """The fast-forward key name: ff.key, "default" = the profile's last reserved key. Never the overlay's key, None when there is none."""
+    r, ov, k = reserved_keys(profile), overlay_key(settings, profile), settings.get("ff.key", "default")
+    if k == "default" or k not in r: k = next((x for x in reversed(r) if x != ov), None)
+    return k if k != ov else None
+
+
+def qt_key(name):
+    """Qt::Key code of a plain function key ("f10"); chords and pad buttons have no keyboard code (None)."""
+    m = re.fullmatch(r"f([1-9]|1[0-9]|2[0-4])", name or "")
+    return 0x1000030 + int(m[1]) - 1 if m else None
+
+
+def ff_speed(settings):
+    v = settings.get("ff.speed", "2x")
+    return v if v in FF_MULT or v == "unlimited" else "2x"
+
+
+def azahar_ff_ini(settings, profile):
+    """qt-config.ini fragment for Azahar: turbo_limit in percent (0 = unlimited) and the hold hotkey (Turbo Mode (Hold))."""
+    sp = ff_speed(settings)
+    out = ["[Renderer]", "turbo_limit\\default=false", f"turbo_limit={0 if sp == 'unlimited' else FF_MULT[sp] * 100}"]
+    k = ff_key(settings, profile)
+    if k and qt_key(k):
+        g = "Shortcuts\\Main%20Window\\Turbo%20Mode%20%28Hold%29\\KeySeq"   # Azahar keeps shortcuts in [UI] as Shortcuts\<group>\<action>\KeySeq
+        out += ["", "[UI]", f"{g}\\default=false", f"{g}={k.upper()}"]
+    return "\n".join(out) + "\n"
+
+
+def merge_ini(base, frag):
+    """Qt ini merge: every key of `frag` replaces the same key in the same section of `base` (added at the section's end, or a new section)."""
+    def parse(t):
+        secs, cur = {}, None
+        for ln in t.splitlines():
+            m = re.fullmatch(r"\[(.*)\]", ln.strip())
+            if m: cur = m[1]; secs.setdefault(cur, [])
+            elif cur is not None and ln.strip(): secs[cur].append(ln)
+            elif cur is None and ln.strip(): secs.setdefault("", []).append(ln)
+        return secs
+    b, f = parse(base), parse(frag)
+    for sec, lines in f.items():
+        keys = {l.split("=", 1)[0] for l in lines}
+        b[sec] = [l for l in b.get(sec, []) if l.split("=", 1)[0] not in keys] + lines
+    return "".join((f"[{k}]\n" if k else "") + "".join(l + "\n" for l in v) + ("\n" if k else "") for k, v in b.items())
+
+
+def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True):
+    """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values.
+    home_native=False: HOME leaves for another home (return_plan), so the DSi power-button hotkey stays unbound and the keeper handles the key."""
     storage = storage or modes.get("storage", "/storage")
     m, mel = modes["modes"][mode], modes["melonds"]
     if m["emulator"] != "melonds": raise SwitchError(f"{mode} is not a melonDS mode")
@@ -88,8 +192,15 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     if dsi:
         c["DSi.ExternalBIOSEnable"] = True
         c["DSi.BIOS9Path"], c["DSi.BIOS7Path"] = f("bios9i"), f("bios7i")
-        c["DSi.FirmwarePath"], c["DSi.NANDPath"] = f("firmware"), f("nand")
-        c["DSi.SD.Enable"] = False
+        c["DSi.FirmwarePath"], c["DSi.NANDPath"] = f("firmware"), workcopy_path(storage, m) or f("nand")
+        # DSi Sound reads the card: a FAT image, filled from a folder when melonDS starts (and written back when it stops). The music
+        # library is copied into that folder only while melonDS is stopped (music/sync.py, docs/music.md)
+        c["DSi.SD.Enable"] = True
+        c["DSi.SD.ImagePath"] = f"{storage}/eternalos/dsi-sd.bin"
+        c["DSi.SD.ImageSize"] = 0
+        c["DSi.SD.ReadOnly"] = False
+        c["DSi.SD.FolderSync"] = True
+        c["DSi.SD.FolderPath"] = f"{storage}/eternalos/dsi-sd"
     else:
         c["DS.FirmwarePath"] = f("firmware")
         c["DLDI.Enable"] = False
@@ -132,19 +243,79 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     c[I + "Window0.Enabled"], c[I + "Window1.Enabled"] = True, dual  # single output: one window with both screens
     # input from the device profile
     for k, v in modes["input"]["keyboard"].items(): c[f"{I}Keyboard.{k}"] = v
-    if mode in modes["input"]["hotkeys"]:
+    if mode in modes["input"]["hotkeys"] and home_native:
         for k, v in modes["input"]["hotkeys"][mode].items(): c[f"{I}Keyboard.{k}"] = v
     if ((profile or {}).get("inputs") or {}).get("gamepad"):
         for k, v in modes["input"]["gamepad"].items():
             if not k.startswith("_"): c[f"{I}Joystick.{k}"] = v
+    # fast forward: hold key (Keyboard.HK_FastForward, hold) and target speed
+    fk = qt_key(ff_key(settings, profile))
+    if fk: c[I + "Keyboard.HK_FastForward"] = fk
+    c["FastForwardFPS"] = MELON_UNLIMITED_FPS if ff_speed(settings) == "unlimited" else MELON_BASE_FPS * FF_MULT[ff_speed(settings)]
     # guest identity (DS only: in DSi mode melonDS applies it by writing the NAND, which is D6 work)
     ov = {} if dsi else _user_overrides(settings)
     c[I + "Firmware.OverrideSettings"] = bool(ov)
     for k, v in ov.items(): c[f"{I}Firmware.{k}"] = v
     tz = settings.get("time.zone", "UTC")
     env = {"TZ": tz if isinstance(tz, str) and ZONE_RE.match(tz) else "UTC",
-           "XDG_CONFIG_HOME": f"{run_dir(storage, mode)}/xdg"}
+           "XDG_CONFIG_HOME": f"{run_dir(storage, mode)}/xdg",
+           # RetroAchievements (docs/retroachievements.md): melonDS reads these at start; the token lives only in ETERNALOS_RA_DIR/token.json (0600)
+           "ETERNALOS_RA_ENABLED": "1" if settings.get("ra.enabled", True) is not False else "0",
+           # softcore only while ra.hardcore_allowed (schema.RA_HARDCORE_ALLOWED) is False: a stored ra.hardcore never reaches melonDS
+           "ETERNALOS_RA_HARDCORE_ALLOWED": "1" if RA_HARDCORE_ALLOWED else "0",
+           "ETERNALOS_RA_HARDCORE": "1" if RA_HARDCORE_ALLOWED and settings.get("ra.hardcore", False) is True else "0",
+           "ETERNALOS_RA_DIR": f"{storage}/eternalos/ra"}
     return to_toml(c), env
+
+
+# ---- origin: the home a game was launched from (homes design D5, docs/ds-dsi-integration.md "Origin") ----
+ORIGIN_RE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+
+
+def valid_origin(o): return isinstance(o, str) and ORIGIN_RE.fullmatch(o) is not None
+
+
+def is_applet(game):
+    """True for the read-only settings applet carts (eternalos-settings-<mode>.nds in the applets dir): launching one keeps the session's origin."""
+    return isinstance(game, str) and re.fullmatch(r"eternalos-settings-[a-z0-9]+\.nds", os.path.basename(game)) is not None
+
+
+def return_plan(origin, mode, modes, applets_dir=None, exists=os.path.exists):
+    """Where HOME / "Return to ..." / the applet's Close goes for a game running in `mode` that was launched from `origin`.
+    -> {origin, mode, game, label, native}. mode/game = the switch to make (game = the Games cart, only when it is installed); label = the
+    overlay row's text (None = keep the system's own default); native = the emulator's own shortcut already does it (the DS firmware relaunch,
+    the DSi power button), so no switch is needed. An unknown, absent or invalid origin plans today's behaviour: this system's own menu."""
+    o = (modes.get("origins") or {}).get(origin) if valid_origin(origin) else None
+    if not isinstance(o, dict):   # also the "_note" key
+        # no origin: this system's own home. DS mode's home is the Games cart when installed (cart_path), else the firmware menu
+        cart = cart_path(modes, mode, applets_dir)
+        if cart and exists(cart): return {"origin": None, "mode": mode, "game": cart, "label": "Return to Games", "native": False}
+        return {"origin": None, "mode": mode, "game": None, "label": None, "native": True}
+    game = None
+    if o.get("cart"):
+        p = f"{applets_dir or modes.get('applets', '/usr/share/eternalos/applets')}/{o['cart']}"
+        game = p if exists(p) else None
+        if game is None: return {"origin": origin, "mode": o["mode"], "game": None, "label": None, "native": o["mode"] == mode}
+    return {"origin": origin, "mode": o["mode"], "game": game, "label": o["label"], "native": o["mode"] == mode and game is None}
+
+
+def agent_handles_home(mode, modes, plan):
+    """DS: the keeper relaunches the menu (or leaves) on the HOME key. DSi: melonDS's power button does it, unless HOME leaves the DSi Menu."""
+    return modes["modes"][mode].get("home") == "relaunch" or not plan["native"]
+
+
+def next_switch(mode, game, origin, persisted, cur_mode, modes, boot=False, applets_dir=None, exists=os.path.exists):
+    """What a eternalos-mode call really switches to -> (mode, game, origin to record).
+    `return` (HOME, Close): the persisted origin's home. `--boot` into a melonDS mode with an origin on record: the session died with a game
+    running (crash, supervisor restart, reboot), so it boots the origin's home instead of a blank DS mode. A plain switch clears a stale origin;
+    the settings applet keeps it so its Close goes home."""
+    if origin is not None and not valid_origin(origin): raise SwitchError(f"bad origin {origin!r}")
+    leaving = mode == "return" or (boot and persisted and modes["modes"].get(mode, {}).get("emulator") == "melonds")
+    if leaving:
+        p = return_plan(persisted, cur_mode if mode == "return" else mode, modes, applets_dir, exists)
+        return p["mode"], p["game"], None
+    if origin: return mode, game, origin
+    return mode, game, (persisted if is_applet(game) else None)
 
 
 # ---- switching ----
@@ -155,6 +326,7 @@ class Controller:
     def write_config(self, mode, game): raise NotImplementedError
     def start(self, mode, game): raise NotImplementedError
     def set_mode(self, mode): raise NotImplementedError
+    def prepare(self, mode): pass                          # after the old system stopped, before the config: files the mode runs on (DSi's NAND working copy)
     def agent(self, on): raise NotImplementedError         # heartbeat + HOME + sleep keeper for melonDS modes
 
 
@@ -164,24 +336,39 @@ def applet_path(modes, mode, applets_dir=None):
     return f"{applets_dir or modes.get('applets', '/usr/share/eternalos/applets')}/eternalos-settings-{mode}.nds"
 
 
+def cart_path(modes, mode, applets_dir=None):
+    """The EternalOS Games cart of a mode that has one (modes.json "cart": DS mode, whose firmware shows a single cart tile), or None.
+    `eternalos-mode ds` with no game direct-boots it, so that one tile is the list of the card's games (gamescart/, docs/games.md)."""
+    name = modes["modes"].get(mode, {}).get("cart")
+    return f"{applets_dir or modes.get('applets', '/usr/share/eternalos/applets')}/{name}" if name else None
+
+
 def check_game(mode, modes, game):
     m = modes["modes"][mode]
     if game is None: return
-    if m["emulator"] != "melonds": raise SwitchError(f"{mode} mode takes no --game")
+    if m["emulator"] != "melonds" and not m.get("games"): raise SwitchError(f"{mode} mode takes no --game")
     if not any(game.lower().endswith(e) for e in m["games"]): raise SwitchError(f"{mode} mode runs {'/'.join(m['games'])} files")
 
 
-def switch(mode, modes, ctl, game=None, missing=None):
+def validate(mode, modes, game=None, missing=None):
+    """Everything that can refuse a switch before anything is stopped (the transition starts only after this passes)."""
     if mode not in modes["modes"]: raise SwitchError(f"unknown mode {mode!r} (have {', '.join(modes['modes'])})")
     m = modes["modes"][mode]
     check_game(mode, modes, game)
-    if m["emulator"] == "melonds":
-        miss = (missing or (lambda mo: []))(mode)
-        if miss: raise SwitchError(f"{mode} mode needs your own files first: {', '.join(miss)}")
+    miss = (missing or (lambda mo: []))(mode)
+    if miss: raise SwitchError(f"{m.get('label', mode)} is off: it needs your own files first ({', '.join(miss)}). Add them from EternalOS Connect.")
+
+
+def switch(mode, modes, ctl, game=None, missing=None):
+    validate(mode, modes, game, missing)
+    m = modes["modes"][mode]
     if m["emulator"] != "melonds": ctl.agent(False)
     run = ctl.current_running()
     if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")
-    if m["emulator"] == "melonds": ctl.write_config(mode, game)
+    if m["emulator"] == "melonds":
+        getattr(ctl, "prepare", lambda m: None)(mode)
+        if mode == "dsi": getattr(ctl, "music_sync", lambda: None)()  # melonDS is stopped: the only moment the DSi SD folder may change
+        ctl.write_config(mode, game)
     ctl.start(mode, game)
     ctl.set_mode(mode)
     if m["emulator"] == "melonds": ctl.agent(True)

@@ -1,0 +1,14 @@
+# path-glob<TAB>regex<TAB>why. Machine names that no user sees; they are renamed with the internal sweep (docs/naming.md).
+azahar/overlay/src/core/hle/service/eternalos/eternalos_sb.cpp	ETERNALOS::Tick	CoreTiming event name, shown in no UI
+installer/loader/eternalos-loader.c	^eternalos$	FunctionFS mount source, not shown
+melonds/eternalos/mailbox_guest.h	ETOSMBX1	wire magic the emulator scans for (docs/melonds-patch.md)
+firstboot/src/app.cpp	^eternalos-firstboot$	Wayland app_id matched by the sway rule in tools/screens_conf.py
+*	^eternalos-test-jack$	uinput jack device made by the QEMU audio test only
+sysbridge/adb.py	^eternalos$	configfs gadget name (not a USB descriptor; the descriptors say EternalOS)
+usbbridge/gadget.py	^(ffs\.)?eternalos$	configfs gadget and FunctionFS instance names (descriptors say EternalOS)
+sysbridge/backends.py	eternalos-slot	NetworkManager profile ids; the user sees the SSID. Kept so saved slots survive an update
+sysbridge/buttons.py	eternalos-(system|clone)	uinput/evdev device names, shown in no UI
+devices/rgds/card/kernel.sh	@DEVICENAME@	kernel build config substitution
+devices/rgds/card/preflight.sh	eternalos-boot	U-Boot script image name checked by the build preflight (internal)
+devices/rgds/boot/eternalos-selftest*.sh	ETERNALOS-(SELFTEST|WDT-TEST)	serial markers of the dev-only self-test (eternalos.selftest kernel arg); devices/rgds/preflight*.sh greps them
+sysbridge/crash*.py	eternalos-usbd	systemd unit file name used to read its journal and map its failure to the process name "usbd"; never shown

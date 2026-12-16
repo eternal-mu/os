@@ -48,7 +48,7 @@ simulation of the bootloader, including the retry countdown, so the whole lifecy
 `UBootEnv` run external tools through an injectable runner and are tested against a fake runner; they are **not yet run
 on hardware**.
 
-## Manifest (`<channel>/manifest.json`, signed)
+## Manifest (one signed `manifest.json` per channel)
 ```json
 {"format": 1, "channel": "stable", "version": "0.3.0", "build": 30, "released": "2026-12-20T10:00:00Z",
  "min_build": 20, "notes": "Faster HOME launch.",
@@ -64,8 +64,11 @@ on hardware**.
   tool is then asked to publish a bridge release; the engine does not chain updates).
 - `boot` has one entry per supported device name (`device.json` `name`). No entry for this device means **refuse** (never
   install a system whose boot piece is missing).
-- `url` is relative to the manifest's directory; blobs are named by sha256, so they cache forever and a re-uploaded
-  release cannot change a blob under a signed manifest.
+- `url` is either a path relative to the manifest's URL or an **absolute http(s) URL** (GitHub release assets are absolute:
+  `https://github.com/<owner>/<repo>/releases/download/<tag>/<sha256>.img`). The host must be the manifest's own host or one
+  listed in `ota.json` `hosts`, else `bad_host` before any request; the scheme must be HTTPS (`insecure_url`; plain http only with
+  the test-only `allow_http`). Blobs are named by sha256, so a re-uploaded release cannot change a blob under a signed manifest, and
+  every blob is hash-checked: the host is untrusted, the signature and the hashes are the security.
 - `kind`: `raw` (written byte for byte to the slot target) or `tar` (extracted into the slot's boot directory, for a
   device whose boot slots are directories rather than partitions; extraction rejects absolute and `..` paths).
 - Detached signature `manifest.json.sig`: base64 of the 64-byte ed25519 signature over the **exact bytes** of
@@ -75,7 +78,7 @@ on hardware**.
   no extra Python packages to carry, and verification of a few KB takes milliseconds.
 
 ## Flow
-1. **check**: fetch `manifest.json` and `.sig` for the channel; verify signature, then structure; compare `build`.
+1. **check**: fetch the channel's `manifest_url` and `<manifest_url>.sig`; verify signature, then structure; compare `build`.
    Result `available` with version, notes, sizes (system size only if the system differs; boot size only if changed).
 2. **download + write** (resumable): the inactive slot is marked unbootable/invalid first. Raw blobs stream **straight into
    the inactive slot** (no staging space needed on a small data partition). State records the byte offset; a resume
@@ -112,17 +115,35 @@ sysbridge store and the engine state (`/var/lib/eternalos`), Azahar user data, t
 those paths except its own `ota/` directory and the one-file store backup above.
 
 ## Hosting
-Layout and publishing: `docs/release.md` (`tools/release`). Static files, served with `Accept-Ranges`:
+**Test host (now): GitHub releases on `eternal-mu/docs`** (public, deliberately boring: nothing in its names says what the files are). The
+production host is decided later; the engine is host-agnostic (any HTTPS host that serves `Range`, any redirect chain of at most 5 hops).
 ```
-https://<the host>/channels/<channel>/manifest.json
-https://<the host>/channels/<channel>/manifest.json.sig
-https://<the host>/channels/<channel>/blobs/<sha256>.img | .boot
-https://<the host>/channels/<channel>/latest.json        (unsigned index for web pages; devices ignore it)
+release v0.0.<build>-test   assets <sha256>.img, <sha256>.boot            (one per build, immutable)
+release ch-stable           assets manifest.json, manifest.json.sig       (replaced on each publish, --clobber)
+release ch-beta             same, for the beta channel
 ```
-`base_url` is `https://<the host>/channels/`. `tools/ota-make-release serve` is a local range-capable server for tests. The device's
-base URL and key file are in `/etc/eternalos/ota.json`
-(`{"base_url", "pubkeys": "/etc/eternalos/ota-pubkeys", "channel_default": "stable"}`); HTTPS is used, but trust comes from the
-signature, not the transport. The image's trust store is `stage/overlay/etc/eternalos/ota-pubkeys` in the repo (public keys only).
+Device config, `/etc/eternalos/ota.json`:
+```json
+{"manifest_url": {"stable": "https://github.com/eternal-mu/docs/releases/download/ch-stable/manifest.json",
+                  "beta":   "https://github.com/eternal-mu/docs/releases/download/ch-beta/manifest.json"},
+ "pubkeys": "/etc/eternalos/ota-pubkeys", "channel_default": "stable", "hosts": [], "allow_http": false, "...": "release, state_dir, bootctl"}
+```
+The signature is fetched from `<manifest_url>.sig`; blob URLs in the manifest resolve against `manifest_url`. `hosts` (extra `host[:port]`
+a manifest may name) and `allow_http` (a local test server) are off on a device.
+
+**Redirects.** `releases/download/...` answers 302 and the bytes come from a CDN host (`objects.githubusercontent.com` and relatives).
+`HttpFetcher` follows at most **5** redirects (`transfer.MAX_REDIRECTS`), every hop must be HTTPS (`RedirectPolicy`, same check as the first
+URL), and the target host is not restricted: whatever it serves must match the signed sha256. **Resume** re-requests the *original*
+asset URL with `Range: bytes=<offset>-` each time (the CDN URL is short-lived and never remembered); urllib carries `Range` across the
+hops, the engine re-hashes what is already on the slot and checks the 206's `Content-Range` start. A host that answers 200 restarts from 0.
+
+Publishing: `tools/ota-make-release build ... --out DIR` then
+`tools/ota-make-release github --dir DIR --channel beta --repo eternal-mu/docs (--test-key | --key SEED) [--dry-run]` (`ota/github.py`):
+blobs go to release `v0.0.<build>-test`, the manifest is rewritten with those absolute asset URLs, re-signed, and uploaded to `ch-<channel>`
+(created if missing, `gh release upload --clobber`), manifest last. It refuses forbidden content and assets over 2 GiB before any `gh` call.
+`--dry-run` prints the gh commands. `tools/ota-make-release serve` is a local range-capable server for tests (`/rN/<path>` redirects N
+times, standing in for GitHub). The `tools/release` R2/rclone upload (`docs/release.md`) is the older static-host path and not a device default.
+The image's trust store is `stage/overlay/etc/eternalos/ota-pubkeys` in the repo (public keys only).
 
 ## Key rotation
 The device accepts a manifest signed by **any** key in `/etc/eternalos/ota-pubkeys`. To rotate without stranding devices:

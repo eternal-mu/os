@@ -28,7 +28,7 @@ type=L
 S
 LOOP=$(sudo losetup -fP --show $IMG)
 trap 'sudo umount -R $MNT 2>/dev/null || true; sudo losetup -d $LOOP' EXIT
-sudo mkfs.vfat -n ETERNALOSESP ${LOOP}p1 >/dev/null
+sudo mkfs.vfat -n ETERNALESP ${LOOP}p1 >/dev/null
 sudo mkfs.ext4 -q -L eternalos-root -O ^has_journal ${LOOP}p2
 sudo mount ${LOOP}p2 $MNT; sudo mkdir -p $MNT/boot/efi; sudo mount ${LOOP}p1 $MNT/boot/efi
 sudo tar -xpf $R/work/rootfs.tar -C $MNT
