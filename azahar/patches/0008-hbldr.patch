@@ -1,0 +1,104 @@
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index d2b9200..3a9411e 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -204,6 +204,9 @@ add_library(citra_core STATIC EXCLUDE_FROM_ALL
+     eternalos/sb_client.h
+     hle/service/eternalos/eternalos_sb.cpp
+     hle/service/eternalos/eternalos_sb.h
++    hle/service/hbldr/hbldr.cpp
++    hle/service/hbldr/hbldr.h
++    hle/service/hbldr/hbldr_logic.h
+     hle/service/ac/ac.cpp
+     hle/service/ac/ac.h
+     hle/service/ac/ac_i.cpp
+diff --git a/src/core/hle/kernel/process.cpp b/src/core/hle/kernel/process.cpp
+index 7615a4c..6192ad5 100644
+--- a/src/core/hle/kernel/process.cpp
++++ b/src/core/hle/kernel/process.cpp
+@@ -25,6 +25,7 @@
+ #include "core/hle/kernel/resource_limit.h"
+ #include "core/hle/kernel/thread.h"
+ #include "core/hle/kernel/vm_manager.h"
++#include "core/hle/service/hbldr/hbldr.h"
+ #include "core/hle/service/plgldr/plgldr.h"
+ #include "core/loader/loader.h"
+ #include "core/memory.h"
+@@ -131,6 +132,7 @@ void KernelSystem::TerminateProcess(std::shared_ptr<Process> process) {
+ 
+     process->Exit();
+     std::erase(process_list, process);
++    Service::HBLDR::OnProcessExit(process->process_id); // ds-os: hb:ldr chain / return to the launcher
+ }
+ 
+ void Process::ParseKernelCaps(const u32* kernel_caps, std::size_t len) {
+diff --git a/src/core/hle/service/apt/applet_manager.cpp b/src/core/hle/service/apt/applet_manager.cpp
+index 699682d..d45b382 100644
+--- a/src/core/hle/service/apt/applet_manager.cpp
++++ b/src/core/hle/service/apt/applet_manager.cpp
+@@ -15,6 +15,7 @@
+ #include "core/hle/service/am/am.h"
+ #include "core/hle/service/apt/applet_manager.h"
+ #include "core/hle/service/apt/errors.h"
++#include "core/hle/service/hbldr/hbldr.h"
+ #include "core/hle/service/apt/ns.h"
+ #include "core/hle/service/cfg/cfg.h"
+ #include "core/hle/service/gsp/gsp_gpu.h"
+@@ -1763,6 +1764,17 @@ void AppletManager::ButtonUpdateEvent(std::uintptr_t user_data, s64 cycles_late)
+             SendNotificationToAll(Notification::PowerButtonClick);
+         }
+         last_power_button_state = power_state;
++    } else if (Service::HBLDR::Chained()) {
++        // ds-os: no HOME Menu (3DS apps home): HOME inside an app the Homebrew Launcher started goes back to the launcher
++        Service::HID::Module::InputOverride input{};
++        if (const auto hid = Service::HID::GetModule(system)) {
++            input = hid->GetInputOverride();
++        }
++        const bool home_state = home_button->GetStatus() || input.home;
++        if (home_state && !last_home_button_state) {
++            Service::HBLDR::OnHomeButton();
++        }
++        last_home_button_state = home_state;
+     }
+ 
+     // Reschedule recurrent event
+diff --git a/src/core/hle/service/service.cpp b/src/core/hle/service/service.cpp
+index dad4980..a4cdf72 100644
+--- a/src/core/hle/service/service.cpp
++++ b/src/core/hle/service/service.cpp
+@@ -45,6 +45,7 @@
+ #include "core/hle/service/nfc/nfc.h"
+ #include "core/hle/service/nim/nim.h"
+ #include "core/hle/service/nwm/nwm.h"
++#include "core/hle/service/hbldr/hbldr.h"
+ #include "core/hle/service/plgldr/plgldr.h"
+ #include "core/hle/service/pm/pm.h"
+ #include "core/hle/service/ps/ps_ps.h"
+@@ -102,6 +103,7 @@ const std::array<ServiceModuleInfo, 42> service_module_map{
+      {"SSL", 0x00040130'00002F02, SSL::InstallInterfaces, false},
+      {"PS", 0x00040130'00003102, PS::InstallInterfaces, false},
+      {"PLGLDR", 0x00040130'00006902, PLGLDR::InstallInterfaces, false},
++     {"HBLDR", 0x00040130'0000D5B1, HBLDR::InstallInterfaces, false}, // ds-os: hb:ldr (Homebrew Launcher loader port)
+      {"MCU", 0x00040130'00001F02, MCU::InstallInterfaces, false},
+      // no HLE implementation
+      {"CDC", 0x00040130'00001802, nullptr, false},
+diff --git a/src/core/loader/3dsx.cpp b/src/core/loader/3dsx.cpp
+index c8c9688..f622b27 100644
+--- a/src/core/loader/3dsx.cpp
++++ b/src/core/loader/3dsx.cpp
+@@ -13,6 +13,7 @@
+ #include "core/hle/kernel/resource_limit.h"
+ #include "core/hle/service/fs/archive.h"
+ #include "core/hle/service/fs/fs_user.h"
++#include "core/hle/service/hbldr/hbldr.h"
+ #include "core/loader/3dsx.h"
+ #include "core/loader/smdh.h"
+ #include "core/memory.h"
+@@ -302,6 +303,7 @@ ResultStatus AppLoader_THREEDSX::Load(std::shared_ptr<Kernel::Process>& process)
+     auto fs_user = system.ServiceManager().GetService<Service::FS::FS_USER>("fs:USER");
+     fs_user->RegisterProgramInfo(process->GetObjectId(), process->codeset->program_id, filepath);
+ 
++    Service::HBLDR::OnLoaded(filepath); // ds-os: the first 3DSX is the launcher hb:ldr returns to
+     process->Run(48, Kernel::DEFAULT_STACK_SIZE);
+ 
+     system.ArchiveManager().RegisterSelfNCCH(*this);

@@ -174,7 +174,7 @@ def _item_found(item, roots, modes=None):
 
 
 def scan(roots, modes=None):
-    """{ready, items:[{id,mode,label,required,found}], modes:{3ds|ds|dsi:{ok}}, homes:[...]}. `ready`: at least one home is complete.
+    """{ready, items:[{id,mode,label,required,found}], modes:{3ds|ds|dsi|hb:{ok}}, homes:[...]}. `ready`: at least one home is complete.
     Never raises; odd roots count as empty."""
     roots = [r for r in (roots or []) if isinstance(r, str) and r]
     modes = modes or homes.load_modes()
@@ -182,7 +182,7 @@ def scan(roots, modes=None):
     ok = {i["id"]: i["found"] for i in items}
     three = [r for r, i in (("home", "3ds.home"), ("keys", "3ds.keys")) if not ok[i]]
     hs = homes.status(modes, roots, three)
-    return {"ready": any(h["enabled"] for h in hs), "items": items, "homes": hs,
+    return {"ready": homes.ready(hs, modes), "items": items, "homes": hs,
             "modes": {h["id"]: {"ok": h["enabled"], "missing": h["missing"]} for h in hs}}
 
 

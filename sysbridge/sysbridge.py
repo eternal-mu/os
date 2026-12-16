@@ -298,7 +298,7 @@ class Bridge:
             if cmd == "about.get":
                 return {"version": self.release.get("version", "dev"), "build": self.release.get("build", 0),
                         "device": self.profile.get("name"), "api": API, "files": self.files_probe(),
-                        "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi"}[self._running_mode()]}
+                        "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi", "hb": "3DS apps"}[self._running_mode()]}
             if cmd == "about.licences":  # the generated folder (tools/gen-licences): index.json for the list, index.txt as the text page
                 return self.licences()
             if cmd == "mode.current":  # the running system (what eternalos-mode wrote to /run/eternalos/mode), else the stored last-used one

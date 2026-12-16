@@ -18,6 +18,11 @@
       "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "bios9i": "dsi/bios9i.bin", "bios7i": "dsi/bios7i.bin",
                 "firmware": "dsi/firmware.bin", "nand": "dsi/nand.bin"},
       "home": "power_button", "games": [".dsi", ".nds", ".srl"]
+    },
+    "hb": {
+      "label": "3DS apps", "emulator": "azahar", "process": "azahar", "app_id": "org.azahar_emu.Azahar",
+      "launch": ["/usr/local/bin/eternalos-azahar", "dual", "hb"],
+      "standalone": true, "files": {"launcher": "hbmenu/boot.3dsx"}, "factory_root": "/usr/share/eternalos/system"
     }
   },
   "origins": {
@@ -25,7 +30,8 @@
     "3ds": {"mode": "3ds", "label": "Return to HOME Menu"},
     "dsimenu": {"mode": "dsi", "label": "Return to DSi Menu"},
     "dscart": {"mode": "ds", "label": "Return to Games", "cart": "eternalos-games-ds.nds"},
-    "dsicart": {"mode": "dsi", "label": "Return to Games", "cart": "eternalos-games-dsi.nds"}
+    "dsicart": {"mode": "dsi", "label": "Return to Games", "cart": "eternalos-games-dsi.nds"},
+    "hb": {"mode": "hb", "label": "Return to 3DS apps"}
   },
   "transition": {
     "_note": "eternalos-mode's switch overlay (modes/common/transition.py): fade out, the logo while the next system starts (at least min_hold_ms), fade into it once it drew a real frame; timeout_s then falls back to 3DS under the logo.",
