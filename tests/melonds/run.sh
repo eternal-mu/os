@@ -11,3 +11,4 @@ cc -std=c99 -Wall -Wextra -fsyntax-only -x c - -I"$H/melonds/eternalos" <<'C'
 _Static_assert(offsetof(eternalos_mailbox, req_seq) == 20 && offsetof(eternalos_mailbox, rep_seq) == 28 && offsetof(eternalos_mailbox, req) == 64, "layout");
 C
 echo "guest header: ok"
+python3 -m unittest discover -s "$H/tests/melonds" 2>&1 | tail -3

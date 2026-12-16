@@ -12,9 +12,10 @@ inline const Style& StyleDs(bool dsi) {
         const auto k = [](int v) { return (v * 4 + 2) / 5; }; // x0.8: the bottom screens are 320x240 -> 256x192
         s.name = dsi ? "dsi" : "ds";
         s.topW = 256, s.topH = 192, s.botW = 256, s.botH = 192;
-        s.cardL = s.cardR = 24; // the 3DS top screen is 400 wide, the DS one 256: the margins scale with the width (x0.64)
+        s.cardL = s.cardR = 16; // the 3DS top screen is 400 wide, the DS one 256: the margins scale with the width (x0.64)
         s.cardT = k(s.cardT), s.cardB = k(s.cardB), s.cardRadius = dsi ? k(s.cardRadius) : k(s.cardRadius) / 2;
-        s.titleSize = k(s.titleSize), s.bodySize = k(s.bodySize), s.hintSize = k(s.hintSize), s.hintH = k(s.hintH), s.hintBottom = k(s.hintBottom);
+        s.titleSize = k(s.titleSize), s.bodySize = s.bodySize * 2 / 3, s.hintSize = s.hintSize * 3 / 4, // the card is 0.64x as wide: its text shrinks more than the rest
+         s.hintH = k(s.hintH), s.hintBottom = k(s.hintBottom);
         s.sheetInset = k(s.sheetInset), s.sheetRadius = dsi ? k(s.sheetRadius) : k(s.sheetRadius) / 2, s.dotSize = k(s.dotSize), s.dotsY = k(s.dotsY);
         s.rowX = k(s.rowX), s.rowW = 256 - 2 * s.rowX, s.rowsY = k(s.rowsY);
         s.primaryH = k(s.primaryH), s.primaryRadius = dsi ? k(s.primaryRadius) : k(s.primaryRadius) / 2, s.primaryGap = k(s.primaryGap);

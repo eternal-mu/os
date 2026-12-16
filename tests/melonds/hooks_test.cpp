@@ -100,6 +100,7 @@ static void test_ctl() {
     CHECK(ParseCtl("state save 10").t == CtlCmd::T::Bad && ParseCtl("state wipe 1").t == CtlCmd::T::Bad && ParseCtl("state save").t == CtlCmd::T::Bad);
     CHECK(ParseCtl("overlay toggle").t == CtlCmd::T::Overlay && ParseCtl("ff on").arg == "on" && ParseCtl("status").t == CtlCmd::T::Status);
     CHECK(ParseCtl("hang 30").t == CtlCmd::T::Hang && ParseCtl("hang 30").n == 30 && ParseCtl("hang -1").t == CtlCmd::T::Bad && ParseCtl("hang 9999").t == CtlCmd::T::Bad);
+    CHECK(ParseCtl("guestbright 3").t == CtlCmd::T::GuestBright && ParseCtl("guestbright 3").n == 3 && ParseCtl("guestbright 5").t == CtlCmd::T::Bad);
     CHECK(ParseCtl("").t == CtlCmd::T::Bad && ParseCtl("format disk").t == CtlCmd::T::Bad && ParseCtl("pause now").t == CtlCmd::T::Bad);
 }
 

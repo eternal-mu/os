@@ -146,6 +146,7 @@ struct Hooks::Impl {
     Mailbox::Port port;
     double next_beat = 0, next_apply = 0;
     int brightness_applied_step = -1;
+    double guest_hold = 0; ///< after the guest moved brightness, ignore the (stale) store value until sysbridge has taken ours
 
     Jobs jobs; // beat + mailbox round trips: never behind a slow poll
     std::thread poller, ctl;
@@ -239,8 +240,9 @@ struct Hooks::Impl {
                 brightness_applied_step = guest;
                 const int pctv = StepToBrightness(guest);
                 store_brightness = pctv;
+                guest_hold = Secs() + 4.0;
                 jobs.Post([pctv] { Call(R"({"cmd":"settings.set","key":"display.brightness","value":)" + std::to_string(pctv) + "}"); });
-            } else if (store > 0 && BrightnessToStep(store) != guest) {
+            } else if (store > 0 && Secs() >= guest_hold && BrightnessToStep(store) != guest) {
                 b->SetBacklightLevel(static_cast<uint8_t>(BrightnessToStep(store)));
                 brightness_applied_step = b->GetBacklightLevel();
             }
@@ -448,6 +450,13 @@ struct Hooks::Impl {
         case CtlCmd::T::Hang:
             if (!test_hooks) return Reply(false, R"(,"error":"test_hooks_off")");
             RunOnEmu([n = c.n] { std::this_thread::sleep_for(std::chrono::seconds(n)); });
+            return Reply(true);
+        case CtlCmd::T::GuestBright:
+            if (!test_hooks) return Reply(false, R"(,"error":"test_hooks_off")");
+            RunOnEmu([n = c.n, this] { // what the guest does when the user sets the DSi's own brightness
+                melonDS::NDS* nds = ei->getNDS();
+                if (nds && nds->ConsoleType == 1) static_cast<melonDS::DSi*>(nds)->I2C.GetBPTWL()->SetBacklightLevel(static_cast<uint8_t>(n));
+            });
             return Reply(true);
         case CtlCmd::T::Bad: break;
         }

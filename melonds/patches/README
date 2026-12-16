@@ -1,2 +1,7 @@
-Patches to melonDS, applied in name order by melonds/build.sh (same scheme as azahar/patches/). Empty on purpose: the D1/D2 slices
-need no source change. 0001+ arrive with the D4 hooks that cannot be done from outside (see docs/ds-dsi-integration.md, "Built" column).
+Patches to melonDS, applied in name order by melonds/build.sh (same scheme as azahar/patches/).
+They are small and only wire things: the hooks themselves are new files in melonds/eternalos/ that the build copies into
+src/frontend/qt_sdl/eternalos/ first (plus Azahar's portable overlay headers from azahar/overlay/src/core/eternalos/, unedited), so a new melonDS
+pin rebases by fixing a few lines.
+  0001-eternalos-hooks-wiring  EmuInstance owns a EternalOS::Hooks, EmuThread::run ticks it each pass; two small public accessors (key mask, state path)
+  0002-eternalos-build         qt_sdl/CMakeLists.txt: the new sources, the include dir, Qt::Svg
+Design, wire formats and the test: docs/melonds-patch.md.

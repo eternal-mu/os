@@ -2,7 +2,8 @@
 // For the sleep hook, the key daemon and the VM tests; sysbridge stays the only thing the settings app talks to. Pure parser, host-tested.
 //   lid open|closed          power hold|release|tap|off      overlay toggle|open|close     pause | resume
 //   state save N | state load N (N = 0..9)                   ff on|off                     screenshot     status
-//   hang SECONDS (only with ETERNALOS_TEST_HOOKS=1: blocks the emulation loop, for the liveness test)
+//   hang SECONDS | guestbright STEP (only with ETERNALOS_TEST_HOOKS=1: block the emulation loop for the liveness test; write the DSi's own brightness
+//   register, as the guest would, for the one-value test)
 #pragma once
 #include <cstdlib>
 #include <sstream>
@@ -11,7 +12,7 @@
 namespace EternalOS {
 
 struct CtlCmd {
-    enum class T { Bad, Lid, Power, Overlay, Pause, Resume, StateSave, StateLoad, Ff, Screenshot, Status, Hang } t = T::Bad;
+    enum class T { Bad, Lid, Power, Overlay, Pause, Resume, StateSave, StateLoad, Ff, Screenshot, Status, Hang, GuestBright } t = T::Bad;
     std::string arg;
     int n = 0;
 };
@@ -37,6 +38,8 @@ inline CtlCmd ParseCtl(const std::string& line) {
     else if (verb == "status") set(CtlCmd::T::Status, none, a);
     else if (verb == "state" && (a == "save" || a == "load") && b.size() == 1 && b[0] >= '0' && b[0] <= '9') {
         c.t = a == "save" ? CtlCmd::T::StateSave : CtlCmd::T::StateLoad, c.n = b[0] - '0';
+    } else if (verb == "guestbright" && a.size() == 1 && a[0] >= '0' && a[0] <= '4') {
+        c.t = CtlCmd::T::GuestBright, c.n = a[0] - '0';
     } else if (verb == "hang" && !a.empty() && a.find_first_not_of("0123456789") == std::string::npos && a.size() <= 3) {
         c.t = CtlCmd::T::Hang, c.n = std::atoi(a.c_str());
     }
