@@ -34,35 +34,6 @@ index 8723f05..1358eb6 100644
  target_link_libraries(citra_qt PRIVATE ${PLATFORM_LIBRARIES} Threads::Threads)
  
  if (MINGW)
-diff --git a/src/citra_qt/bootmanager.cpp b/src/citra_qt/bootmanager.cpp
-index 5e591b8..feb4eda 100644
---- a/src/citra_qt/bootmanager.cpp
-+++ b/src/citra_qt/bootmanager.cpp
-@@ -11,6 +11,7 @@
- #include <QPainter>
- #include <QWindow>
- #include "citra_qt/bootmanager.h"
-+#include "citra_qt/eternalos_overlay.h"
- #include "citra_qt/citra_qt.h"
- #include "citra_qt/util/util.h"
- #include "common/color.h"
-@@ -576,10 +577,16 @@ void GRenderWindow::closeEvent(QCloseEvent* event) {
- }
- 
- void GRenderWindow::keyPressEvent(QKeyEvent* event) {
-+    if (EternalOS::QuickOverlayKey(event->key(), true, event->isAutoRepeat())) {
-+        return; // the quick-overlay hotkey (a reserved key): never reaches the game
-+    }
-     InputCommon::GetKeyboard()->PressKey(event->key());
- }
- 
- void GRenderWindow::keyReleaseEvent(QKeyEvent* event) {
-+    if (EternalOS::QuickOverlayKey(event->key(), false, false)) {
-+        return;
-+    }
-     InputCommon::GetKeyboard()->ReleaseKey(event->key());
- }
- 
 diff --git a/src/citra_qt/citra_qt.cpp b/src/citra_qt/citra_qt.cpp
 index f60a108..9dfd1c8 100644
 --- a/src/citra_qt/citra_qt.cpp

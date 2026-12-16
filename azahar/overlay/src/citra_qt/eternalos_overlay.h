@@ -1,5 +1,5 @@
 // ds-os quick overlay, Qt frontend of Azahar: the hotkey, the pause, the two overlay windows and their drawing.
-// The logic is the pure EternalOS::OverlayModel / ChordMatcher (core/eternalos/overlay_*.h); the look is EternalOS::Style3ds() (overlay_style.h).
+// The logic is the pure EternalOS::OverlayModel / ToggleWatcher (core/eternalos/overlay_*.h); the look is EternalOS::Style3ds() (overlay_style.h).
 // This file only connects them to Qt, sysbridge and the emulator (through OverlayHost, so GMainWindow stays the only code that
 // touches Azahar internals).
 #pragma once
@@ -23,10 +23,7 @@ struct OverlayHost {
     std::function<QWidget*()> bottom_window;            ///< the separate bottom-screen window when shown, else null
 };
 
-/// Starts the sysbridge watcher and arms the chord. Call once, after the main window exists.
+/// Starts the sysbridge watcher (the overlay key arrives as `overlay.toggle`). Call once, after the main window exists.
 void InstallQuickOverlay(OverlayHost host);
-
-/// Offer a key event of the game windows to the overlay. True = it was a hotkey key (swallow it; nothing reaches the game).
-bool QuickOverlayKey(int qt_key, bool pressed, bool auto_repeat);
 
 } // namespace EternalOS

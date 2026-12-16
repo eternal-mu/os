@@ -10,7 +10,6 @@
 #include <QFont>
 #include <QFontMetrics>
 #include <QKeyEvent>
-#include <QKeySequence>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -21,7 +20,7 @@
 #include "common/param_package.h"
 #include "common/settings.h"
 #include "core/eternalos/mini_json.h"
-#include "core/eternalos/overlay_chord.h"
+#include "core/eternalos/overlay_trigger.h"
 #include "core/eternalos/overlay_model.h"
 #include "core/eternalos/overlay_style.h"
 #include "core/eternalos/sb_client.h"
@@ -99,19 +98,6 @@ QString IconSvg(const std::string& id, const QColor& colour) {
     return {};
 }
 
-std::string ChordLabel(const std::vector<std::string>& chord) {
-    std::string out;
-    for (const auto& t : chord) {
-        std::string n = t.rfind("pad:", 0) == 0 ? t.substr(4) : t;
-        if (!n.empty())
-            n[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(n[0])));
-        if (n.size() > 1 && n[0] == 'F' && std::isdigit(static_cast<unsigned char>(n[1])))
-            n = "F" + n.substr(1);
-        out += (out.empty() ? "" : " + ") + n;
-    }
-    return out;
-}
-
 class Overlay;
 Overlay* g_overlay = nullptr;
 
@@ -162,44 +148,48 @@ public:
         poll.start();
         pad.setInterval(30);
         QObject::connect(&pad, &QTimer::timeout, qApp, [this] { PollPads(); });
+        toggle_poll.setInterval(150);
+        QObject::connect(&toggle_poll, &QTimer::timeout, qApp, [this] { PollToggle(); });
+        toggle_poll.start();
         PollConfig();
     }
     ~Overlay() { CloseWindows(); }
 
     OverlayHost host;
     OverlayModel model;
-    ChordMatcher chord;
-    ChordConfig cfg;
+    ToggleWatcher watcher;
     bool open = false, dark = true;
     Worker worker;
 
     void Post(std::function<void()> gui) { QMetaObject::invokeMethod(qApp, std::move(gui), Qt::QueuedConnection); }
 
-    // sysbridge -> chord config, rows, theme
+    // The overlay key arrives as sysbridge `overlay.toggle` (the system-key daemon); a rise of the `overlay.state` counter toggles us.
+    void PollToggle() {
+        worker.Post([this] {
+            auto st = Request(R"({"id":4,"cmd":"overlay.state"})");
+            if (!st || !st->Get("result"))
+                return; // sysbridge unavailable or too old: no trigger
+            const int64_t toggles = st->Get("result")->Int("toggles");
+            Post([this, toggles] {
+                if (watcher.Feed(toggles) > 0)
+                    Toggle();
+            });
+        });
+    }
+
+    // sysbridge -> overlay.enabled, theme, rows
     void PollConfig() {
         worker.Post([this] {
             auto all = Request(R"({"id":1,"cmd":"settings.all"})");
-            auto res = Request(R"({"id":2,"cmd":"profile.reserved_keys"})");
             auto rows = model.Rows().empty() ? SbRoundTrip(R"({"id":3,"cmd":"overlay.rows"})", 800) : std::string();
-            Post([this, all, res, rows] {
+            Post([this, all, rows] {
                 if (!all)
                     return; // sysbridge unavailable: keep what we had
-                const JVal* v = all->Get("result") ? all->Get("result")->Get("values") : nullptr;
-                ChordConfig n = cfg;
-                if (v) {
-                    n.enabled = v->Bool("overlay.enabled", true);
-                    n.hotkey = v->Str("overlay.hotkey", "default");
+                if (const JVal* v = all->Get("result") ? all->Get("result")->Get("values") : nullptr) {
+                    watcher.SetEnabled(v->Bool("overlay.enabled", true));
                     dark = v->Str("ui.appearance", "dark") != "light";
-                }
-                if (res && res->Get("result") && res->Get("result")->Get("keys")) {
-                    n.reserved.clear();
-                    for (const auto& k : res->Get("result")->Get("keys")->a)
-                        if (k.t == JVal::T::Str && k.s != "default")
-                            n.reserved.push_back(k.s);
-                }
-                if (n.enabled != cfg.enabled || n.hotkey != cfg.hotkey || n.reserved != cfg.reserved || chord.Chord().empty()) {
-                    cfg = n;
-                    chord.Configure(cfg); // re-read both keys
+                    if (!watcher.Enabled() && open)
+                        Close(); // turned off from Settings while open
                 }
                 if (!rows.empty())
                     if (auto rs = ParseRows(rows))
@@ -309,15 +299,6 @@ public:
         Repaint();
     }
 
-    // keys from a window of ours (or from a game window while the overlay is closed)
-    bool Key(int qt_key, bool pressed, bool auto_repeat) {
-        const std::string tok = QKeySequence(qt_key).toString(QKeySequence::PortableText).toLower().toStdString();
-        const auto r = chord.OnKey(tok, pressed);
-        if (r == ChordMatcher::Result::Fired && !auto_repeat)
-            Toggle();
-        return r != ChordMatcher::Result::Ignored;
-    }
-
     void Nav(Input in) {
         if (open)
             Run(model.Press(in));
@@ -342,7 +323,7 @@ public:
 
     std::vector<OverlayWindow*> windows;
     std::vector<std::pair<int, Input>> keymap;
-    QTimer poll, pad;
+    QTimer poll, pad, toggle_poll;
 
 private:
     struct Pad {
@@ -509,7 +490,7 @@ void OverlayWindow::DrawTop(QPainter& p, const Style& s, const Palette& pal) {
     Text(p, body, body_r, s.bodySize, C(pal.ink), Qt::AlignCenter | Qt::TextWordWrap, false, QFont::Normal);
     if (!extra.isEmpty())
         Text(p, extra, QRectF(panel.left(), panel.bottom() - 26, panel.width(), 20), 13, C(pal.accentInk), Qt::AlignCenter, false, QFont::DemiBold);
-    const QString hint = QStringLiteral("Paused \xC2\xB7 %1 or B to resume").arg(QString::fromStdString(ChordLabel(o_.chord.Chord())));
+    const QString hint = QStringLiteral("Paused \xC2\xB7 Hold HOME or B to resume");
     QFont hf;
     hf.setFamilies(QString::fromUtf8(s.fontBody).split(QStringLiteral(", ")));
     hf.setPixelSize(s.hintSize);
@@ -674,16 +655,12 @@ void OverlayWindow::mousePressEvent(QMouseEvent* e) {
 }
 
 void OverlayWindow::keyPressEvent(QKeyEvent* e) {
-    if (o_.Key(e->key(), true, e->isAutoRepeat()))
-        return;
     if (auto in = o_.MapKey(e->key()))
         o_.Nav(*in);
     o_.Repaint();
 }
 
 void OverlayWindow::keyReleaseEvent(QKeyEvent* e) {
-    if (o_.Key(e->key(), false, false))
-        return;
     // the game never saw the release of a key let go while the overlay had the focus: clear it so nothing stays pressed on resume
     InputCommon::GetKeyboard()->ReleaseKey(e->key());
 }
@@ -693,10 +670,6 @@ void OverlayWindow::keyReleaseEvent(QKeyEvent* e) {
 void InstallQuickOverlay(OverlayHost host) {
     if (!g_overlay)
         g_overlay = new Overlay(std::move(host)); // lives as long as the process
-}
-
-bool QuickOverlayKey(int qt_key, bool pressed, bool auto_repeat) {
-    return g_overlay && g_overlay->Key(qt_key, pressed, auto_repeat);
 }
 
 } // namespace EternalOS

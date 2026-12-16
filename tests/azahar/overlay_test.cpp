@@ -1,15 +1,14 @@
-// Host-built unit tests for the quick overlay's pure pieces: JSON reader, chord matcher, row model.   tests/azahar/run.sh
+// Host-built unit tests for the quick overlay's pure pieces: JSON reader, toggle watcher, row model.   tests/azahar/run.sh
 #include <cstdio>
 #include <fstream>
 #include <sstream>
-#include "overlay_chord.h"
+#include "overlay_trigger.h"
 #include "overlay_model.h"
 #include "overlay_style.h"
 
 static int fails = 0, runs = 0;
 #define CHECK(c) do { ++runs; if (!(c)) { ++fails; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
 using namespace EternalOS;
-using R = ChordMatcher::Result;
 
 static void test_json() {
     auto v = ParseJson(R"({"a":[1,2.5,{"b":"xé\n"}],"t":true,"n":null, "s":"q\"z"})");
@@ -20,52 +19,19 @@ static void test_json() {
     CHECK(!ParseJson(std::string(100, '[')));  // depth guard
 }
 
-static void test_chord() {
-    // reserved keys only
-    CHECK(ResolveChord({true, "default", {"f12", "pad:guide"}}) == std::vector<std::string>{"f12"});
-    CHECK(ResolveChord({true, "pad:guide", {"f12", "pad:guide"}}) == std::vector<std::string>{"pad:guide"});
-    CHECK(ResolveChord({true, "F12+pad:Guide", {"f12", "pad:guide"}}).size() == 2);
-    CHECK(ResolveChord({true, "a", {"f12"}}).empty());           // a key the game sees, not reserved
-    CHECK(ResolveChord({true, "f12+a", {"f12"}}).empty());       // one token not reserved voids the chord
-    CHECK(ResolveChord({true, "f9", {"f12"}}).empty());          // not on this device
-    CHECK(ResolveChord({true, "default", {}}).empty());          // device with no reserved keys
-    CHECK(ResolveChord({true, "default", {"start", "f12"}}) == std::vector<std::string>{"f12"}); // game keys are skipped even if listed
-    for (const char* g : {"a", "b", "x", "y", "up", "down", "left", "right", "l", "r", "zl", "zr", "start", "select", "home", "PAD:A"})
-        CHECK(IsGameKey(g));
-    CHECK(!IsGameKey("f12") && !IsGameKey("pad:guide"));
-
-    ChordMatcher m;
-    m.Configure({true, "default", {"f12"}});
-    CHECK(m.OnKey("a", true) == R::Ignored && m.OnKey("a", false) == R::Ignored);   // game keys pass through untouched
-    CHECK(m.OnKey("f12", true) == R::Fired);
-    CHECK(m.OnKey("f12", true) == R::Consumed);                                       // auto-repeat: no second fire
-    CHECK(m.OnKey("f12", false) == R::Consumed);
-    CHECK(m.OnKey("f12", true) == R::Fired);                                          // a fresh press fires again
-    m.OnKey("f12", false);
-
-    // disabled: nothing fires and nothing is swallowed
-    m.Configure({false, "default", {"f12"}});
-    CHECK(m.OnKey("f12", true) == R::Ignored && m.Chord().empty());
-    // re-read on change: enabled again, then a different hotkey
-    m.Configure({true, "default", {"f12", "pad:guide"}});
-    CHECK(m.OnKey("f12", true) == R::Fired);
-    m.OnKey("f12", false);
-    m.Configure({true, "pad:guide", {"f12", "pad:guide"}});
-    CHECK(m.OnKey("f12", true) == R::Ignored);
-    CHECK(m.OnKey("pad:guide", true) == R::Fired);
-    m.OnKey("pad:guide", false);
-    // an invalid hotkey leaves the overlay without a chord
-    m.Configure({true, "start", {"f12"}});
-    CHECK(m.OnKey("start", true) == R::Ignored && m.OnKey("f12", true) == R::Ignored);
-
-    // two-key chord: fires on the second key only, in either order, and not after one is released
-    m.Configure({true, "pad:guide+f12", {"f12", "pad:guide"}});
-    CHECK(m.OnKey("f12", true) == R::Consumed);
-    CHECK(m.OnKey("pad:guide", true) == R::Fired);
-    CHECK(m.OnKey("f12", false) == R::Consumed);
-    CHECK(m.OnKey("f12", true) == R::Fired);  // the other key was still held
-    m.OnKey("f12", false); m.OnKey("pad:guide", false);
-    CHECK(m.OnKey("pad:guide", true) == R::Consumed);
+static void test_trigger() {
+    ToggleWatcher w;
+    CHECK(w.Feed(5) == 0);                    // the first reading is a baseline: presses from before we looked are not replayed
+    CHECK(w.Feed(5) == 0 && w.Feed(6) == 1);  // a press toggles once
+    CHECK(w.Feed(6) == 0);                    // and only once
+    CHECK(w.Feed(8) == 0 && w.Feed(9) == 1);  // two presses between polls cancel out, one more toggles
+    CHECK(w.Feed(2) == 0 && w.Feed(3) == 1);  // sysbridge restarted (counter went back): rebaseline, then count again
+    // disabled: nothing fires, and the swallowed presses are not replayed on enabling
+    w.SetEnabled(false);
+    CHECK(w.Feed(4) == 0 && w.Feed(5) == 0);
+    w.SetEnabled(true);
+    CHECK(w.Feed(5) == 0 && w.Feed(6) == 1);
+    CHECK(w.Enabled());
 }
 
 static std::string ReadFile(const char* p) {
@@ -87,7 +53,7 @@ static void test_model(const char* fixture) {
     CHECK(rs.has_value());
     if (!rs)
         return;
-    CHECK(rs->reserved.size() == 2 && rs->rows.front().id == "resume" && rs->rows.back().id == "home.return");
+    CHECK(rs->rows.front().id == "resume" && rs->rows.back().id == "home.return");
     OverlayModel m;
     m.SetRows(*rs);
     m.SetValue("display.brightness", "100");
@@ -224,7 +190,7 @@ static void test_style() {
 
 int main(int argc, char** argv) {
     test_json();
-    test_chord();
+    test_trigger();
     test_model(argc > 1 ? argv[1] : "overlay_rows.json");
     test_style();
     std::printf("overlay_test: %d checks, %d failed\n", runs, fails);
