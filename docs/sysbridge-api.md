@@ -109,6 +109,10 @@ not start another: it answers `running:true` with the owner and the same status,
 Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outside `reboot_required`. Failures during an update are reported in
 `status.error`, not as command errors.
 
+## RetroAchievements (`ra.*`, `sysbridge/ra.py`, design in `docs/retroachievements.md`)
+`ra.status` -> `{state: signed_in|signed_out, user?, text}` · `ra.login {user, password}` (runs `ra_login.py`, password on its stdin only) -> `{state, user, text}` ·
+`ra.logout` -> `{state}`. Errors: `bad_credentials`, `ra_unreachable`, `ra_failed`, `bad_value`. The DS/DSi applets' `ra.*` is answered by melonDS instead.
+
 ## Saves (`saves.*`, `saves/`, design in `docs/saves.md`)
 | cmd | args | reply |
 |---|---|---|

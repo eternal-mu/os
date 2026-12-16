@@ -24,6 +24,7 @@ from hw import PowerCtl, Clock, FakeBattery, Mixer, Screenshot, SCREENSHOT_DIR, 
 from sleep import EmuLink, Marker, Sleeper  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
+from ra import Ra as RaAccount  # noqa: E402
 import extras  # noqa: E402
 import crashes  # noqa: E402
 import crashwatch  # noqa: E402
@@ -56,11 +57,12 @@ class Bridge:
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
                  mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, games=None,
-                 licences_dir="/usr/share/eternalos/licences"):
+                 licences_dir="/usr/share/eternalos/licences", ra=None):
         self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
         self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
         self.licences_dir = licences_dir
+        self.ra = ra or RaAccount()  # ra.py: the 3DS applet's RetroAchievements rows (the DS applets' go to melonDS)
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
@@ -304,6 +306,8 @@ class Bridge:
             if cmd == "hello":  # capability probe: clients check "api" before using anything else
                 return {"api": API, "name": "sysbridge", "schema": 1, "device": self.profile.get("name"),
                         "settings": sorted(KEYS), "ota": self.ota is not None, "firstboot": self.fb is not None}
+            if cmd.startswith("ra."):
+                return self.ra.dispatch(cmd, req)
             if cmd.startswith("ota."):
                 return ota_hook.dispatch(self.ota, cmd, req)
             if cmd.startswith("firstboot."):

@@ -115,6 +115,16 @@ CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "C
                  "automatic": "Automatically", "ask": "Ask each time", "never": "Never",
                  "device": "Device mic", "blow": "Blow", "off": "Off", "unlimited": "Unlimited", "stable": "Stable", "beta": "Beta"}
 
+# RetroAchievements rows (docs/retroachievements.md): one definition for the DS and DSi applets' Controls page and the 3DS applet's Overlay page.
+# ra.* is answered by melonDS's mailbox in the DS applets and by sysbridge (ra.py) in the 3DS applet; the password never reaches a log either way.
+RA_ROWS = [
+        {"kind": "info", "cmd": "ra.status", "field": "text", "label": "Account", "help": "Your RetroAchievements account and progress in the running game."},
+        {"kind": "action", "cmd": "ra.login", "label": "Sign in", "prompt": ["user", "password"],
+         "help": "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password."},
+        {"kind": "action", "cmd": "ra.logout", "label": "Sign out", "confirm": True, "help": "Forget this account on this card."},
+        {"kind": "setting", "key": "ra.enabled"},
+]
+
 # row kinds: setting (a KEYS key; its type and range come from KEYS/META) | info (a read-only field of a command's reply; `lazy` =
 # only filled by an action's reply, never fetched on its own) | choice / toggle (a command that sets `arg`, current value read from
 # `read` = [command, field]) | action (a command; `confirm` asks first, `prompt` asks for those fields, `show` = reply field to display)
@@ -133,6 +143,7 @@ PAGES = [
     {"id": "overlay", "title": "Overlay", "rows": [
         {"kind": "setting", "key": "overlay.enabled"},
         {"kind": "setting", "key": "overlay.hotkey"},
+        *RA_ROWS,
     ]},
     {"id": "screen", "title": "Screen", "rows": [
         {"kind": "setting", "key": "screen.top.mode"},
@@ -204,11 +215,7 @@ DS_PAGES = [
         {"kind": "setting", "key": "overlay.hotkey", "label": "Overlay Hotkey", "help": "Press these together to open the overlay."},
         {"kind": "setting", "key": "ff.key"},
         {"kind": "setting", "key": "ff.speed"},
-        {"kind": "info", "cmd": "ra.status", "field": "text", "label": "Account", "help": "Your RetroAchievements account and progress in the running game."},
-        {"kind": "action", "cmd": "ra.login", "label": "Sign in", "prompt": ["user", "password"],
-         "help": "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password."},
-        {"kind": "action", "cmd": "ra.logout", "label": "Sign out", "confirm": True, "help": "Forget this account on this card."},
-        {"kind": "setting", "key": "ra.enabled"},
+        *RA_ROWS,
     ]},
     {"id": "updates", "title": "Updates", "rows": [
         {"kind": "action", "cmd": "ota.check", "label": "Check for updates", "help": "Look for a newer EternalOS on the current channel."},

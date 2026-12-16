@@ -23,7 +23,11 @@ static const Item menus[][9] = {
         {"Roll Back","Go back to the version installed before the last update.\nGames and save data are kept.",7}},
     [OVERLAY] = {
         {"Overlay","Allow the overlay to open during games.",0},
-        {"Hotkey","Press these buttons together during a game to open the overlay.",1}},
+        {"Hotkey","Press these buttons together during a game to open the overlay.",1},
+        {"Account","Your RetroAchievements account and progress in the running game.",2},
+        {"Sign In","Sign in once with your RetroAchievements username and password.\nOnly a login token is kept, never the password.",3},
+        {"Sign Out","Forget this account on this card.",4},
+        {"Achievements","Track RetroAchievements in DS and DSi games.\nTakes effect when the game starts.",5}},
     [SCREEN] = {
         {"Upper Screen","How the upper screen's picture fits the panel.",0},
         {"Lower Screen","How the lower screen's picture fits the panel.",1},
@@ -85,7 +89,7 @@ static const sb_row *current(const Applet *a)
 int app_count(const Applet *a)
 {
     if (a->page == HOME) return CRASHES;   /* the home tiles: Crash Reports and Saves are reached from About, not from a tile */
-    if (!a->choice) return (int[]){5,2,3,1,4,8,9,8}[a->page];
+    if (!a->choice) return (int[]){5,6,3,1,4,8,9,8}[a->page];
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -121,7 +125,7 @@ Box app_box(const Applet *a, int i)
         return (Box){32,86+(i-1)*30,256,25};
     }
     if (a->page == ABOUT) return (Box){32,8+i*23,256,20};   /* 9 rows: Saves rows and the Crash Reports link */
-    if (a->page == DEVELOPER || a->page == CRASHES) return (Box){32,10+i*26,256,23};
+    if (a->page == DEVELOPER || a->page == CRASHES || a->page == OVERLAY) return (Box){32,10+i*26,256,23};
     return (Box){30,46+i*40,260,30};
 }
 
@@ -254,6 +258,7 @@ static void activate(Applet *a, int confirmed)
     if (!confirmed) {
         const char *prompt = NULL;
         if (a->page == DEVELOPER && r->confirm) prompt = "Make a new password?\nThe old one stops working.";
+        if (a->page == OVERLAY && r->confirm) prompt = "Sign out of RetroAchievements?\nYou can sign in again later.";
         if (a->page == ABOUT && r->confirm) prompt = !strcmp(r->cmd,"saves.restore") ? "Restore a backup?\nYour current saves are kept\nin a backup first." :
             "Import saves from the card?\nYour current saves are kept\nin a backup first.";
         if (a->page == UPDATES) prompt = r->confirm ? "Roll back to the previous version?" :

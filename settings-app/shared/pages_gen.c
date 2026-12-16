@@ -16,7 +16,11 @@ static const sb_row rows_0[] = {
 
 static const sb_row rows_1[] = {
     {SB_ROW_SETTING, "Quick overlay", "overlay.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Hotkey", "overlay.hotkey", SB_V_STR, 0, 0, 1, NULL, NULL, 0, 1, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_SETTING, "Hotkey", "overlay.hotkey", SB_V_STR, 0, 0, 1, NULL, NULL, 0, 1, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "Account", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.status", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "Sign in", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.login", NULL, NULL, NULL, NULL, 0, 0, {"user", "password"}, 2},
+    {SB_ROW_ACTION, "Sign out", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.logout", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0},
+    {SB_ROW_SETTING, "Achievements", "ra.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
 };
 
 static const char *const ch_2_0[] = {"original", "fill", "integer"};
@@ -84,7 +88,7 @@ static const sb_row rows_7[] = {
 
 const sb_page sb_pages[] = {
     {"updates", "Updates", rows_0, 8, NULL},
-    {"overlay", "Overlay", rows_1, 2, NULL},
+    {"overlay", "Overlay", rows_1, 6, NULL},
     {"screen", "Screen", rows_2, 3, NULL},
     {"resolution", "Internal resolution", rows_3, 1, NULL},
     {"report", "Report a problem", rows_4, 4, "report.begin"},

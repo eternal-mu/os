@@ -44,8 +44,15 @@ Hardcore is **off and hidden in this release** (softcore only, Kyle 2026-12-16):
   until rcheevos' `login2` answers, is wiped, and only the returned token is stored. Never in a log (`Redact`), never in a bug report: `sysbridge/report.py` scrubs the token
   file's values, `token`/`password` fields and `u=/t=/p=` request parameters (tests: `ScrubRetroAchievements`).
 - `ra.status` returns the status object (`state`, `user`, `text`, `game`, `achievements`, `unlocked`, `hardcore`, `softcore_reason`, `offline`, ...), also in `status` under `"ra"`.
-- UI: DS/DSi applet page "RetroAchievements" (`DS_PAGES`). **The applet has no text prompt yet**, so Sign in cannot be completed on the device until an on-screen keyboard is
-  added to `settings-app/nds/source/ui.c` (`ui.prompt`, last field secret when named `password`). Tokens can be tested by placing `token.json` by hand.
+- UI: the same four rows (Account, Sign in, Sign out, Achievements on/off; no hardcore row) end the DS/DSi applets' Controls page and the 3DS applet's Overlay page
+  (its counterpart of Controls; the home stays 7 tiles). One definition: `RA_ROWS` in `sysbridge/schema.py`. Sign in asks for the user name then the password with the
+  applet's text prompt (3DS: the software keyboard, `settings-app/3ds/source/main.c`); Sign out asks first. The DS applet has no text prompt yet, so Sign in cannot be
+  completed there until an on-screen keyboard is added to `settings-app/nds/source/ui.c`; tokens can be tested by placing `token.json` by hand.
+- 3DS applet account (no melonDS runs there, so sysbridge answers `ra.*`): `sysbridge/ra.py`. `ra.status` and `ra.logout` read and delete `$ETERNALOS_RA_DIR/token.json`, the file
+  melonDS reads; `ra.login {user, password}` runs `sysbridge/ra_login.py` with both on its stdin only (never argv, environment, disk or a log), the same `login2` request
+  melonDS makes (`EternalOS-sysbridge/<version> (Linux)`), writes the token file 0600 through a temp file and a rename, and prints only the user name. sysbridge drops the password
+  right after the pipe write; the token never goes back to a client. A refused sign-in keeps any existing token. Errors: `bad_credentials`, `ra_unreachable`, `ra_failed`.
+  Tests (`tests/unit/test_ra.py`, 11) use a local HTTP stub only; nothing has been sent to RetroAchievements.
 - Overlay: an inert `Achievements 3/12` row (`ra.progress`) while signed in with a known game; unlock/info toasts at the top of the top window (EternalOS style). Badge icons are not
   bundled; downloading and caching badge images on the data partition is wired for toasts through `Net::Fetch` but is unverified on a device.
 - Offline: unlocks queue inside rcheevos and are retried; no network never blocks or crashes (tested: `no-network never hangs`).
