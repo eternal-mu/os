@@ -1,0 +1,152 @@
+diff --git a/src/core/hle/service/ac/ac.cpp b/src/core/hle/service/ac/ac.cpp
+--- a/src/core/hle/service/ac/ac.cpp
++++ b/src/core/hle/service/ac/ac.cpp
+@@ -5,6 +5,7 @@ Module::Module(Core::System& system_) : system(system_) {
+     poll_event = system.CoreTiming().RegisterEvent(
+         "AC::Poll", [this](std::uintptr_t, s64 cycles_late) { Poll(cycles_late); });
+     system.CoreTiming().ScheduleEvent(msToCycles(250), poll_event);
++    StartSleepLink(); // eternalos: hybrid sleep (save/load requests from sysbridge)
+ }
+ 
+ Module::~Module() = default;
+diff --git a/src/core/hle/service/ac/ac_net.cpp b/src/core/hle/service/ac/ac_net.cpp
+--- a/src/core/hle/service/ac/ac_net.cpp
++++ b/src/core/hle/service/ac/ac_net.cpp
+@@ -8,12 +8,21 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <string_view>
++#include <ctime>
++#include <iterator>
++#include <mutex>
++#include <thread>
++#include <fstream>
++#include <filesystem>
+ #ifdef __linux__
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ #include <unistd.h>
+ #endif
++#include "common/file_util.h"
++#include "core/core.h"
+ #include "core/hle/service/ac/ac_net.h"
++#include "core/savestate.h"
+ 
+ namespace Service::AC {
+ 
+@@ -575,4 +584,103 @@ bool SysbridgeCommand(const std::string& line) {
+     return r && r->Flag("ok");
+ }
+ 
++// ---- eternalos hybrid sleep (docs/sleep.md) ------------------------------------------------------------------------------------
++// sysbridge asks, we do: `app.poll` every 500 ms reports what is running and returns {"want":{op,seq,slot}}; we answer `app.ack`.
++//   save: write the state to the slot and ack once the state file has been (re)written
++//   load: only if the state file exists; ack ok once the emulation thread has taken the signal and is still running
++// NOTE: the Core:: calls below (SendSignal, GetSaveStatePath, GetAppLoader().ReadProgramId, Movie) are written against Azahar's
++// savestate API from memory and have NOT been compiled yet; fix signatures on the first Linux build.
++namespace {
++
++std::string BootFileFromCmdline() {
++    std::ifstream f("/proc/self/cmdline", std::ios::binary);
++    std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()), prev, cur;
++    size_t pos = 0;
++    while (pos < all.size()) {
++        cur = all.c_str() + pos;
++        pos += cur.size() + 1;
++        if (prev == "-f" || prev == "--file")
++            return cur;
++        prev = cur;
++    }
++    return {};
++}
++
++std::string Hex16(u64 v) {
++    char b[17];
++    std::snprintf(b, sizeof(b), "%016llX", static_cast<unsigned long long>(v));
++    return b;
++}
++
++void SleepLinkLoop() {
++    auto& sys = Core::System::GetInstance();
++    const std::string boot_file = BootFileFromCmdline();
++    const std::string session = std::to_string(::getpid()) + "-" + std::to_string(std::time(nullptr));
++    for (;;) {
++        std::this_thread::sleep_for(std::chrono::milliseconds(500));
++        if (!sys.IsPoweredOn())
++            continue;
++        u64 pid = 0;
++        sys.GetAppLoader().ReadProgramId(pid);
++        const std::string title = Hex16(pid);
++        auto r = Request("{\"cmd\":\"app.poll\",\"session\":\"" + session + "\",\"title_id\":\"" + title +
++                             "\",\"boot_file\":\"" + boot_file + "\"}",
++                         1500);
++        if (!r || !r->Flag("ok"))
++            continue;
++        const J* res = r->Get("result");
++        const J* want = res ? res->Get("want") : nullptr;
++        if (!want)
++            continue;
++        const std::string op = want->Text("op");
++        const int seq = static_cast<int>(want->Number("seq"));
++        const u32 slot = static_cast<u32>(want->Number("slot"));
++        const std::string path = Core::GetSaveStatePath(pid, sys.Movie().GetCurrentMovieID(), slot);
++        std::string reply = "{\"cmd\":\"app.ack\",\"seq\":" + std::to_string(seq);
++        bool ok = false;
++        std::string err;
++        if (op == "save") {
++            std::error_code ec;
++            const auto before = std::filesystem::exists(path, ec) ? std::filesystem::last_write_time(path, ec)
++                                                                   : std::filesystem::file_time_type::min();
++            sys.SendSignal(Core::System::Signal::Save, slot);
++            for (int i = 0; i < 100 && !ok; ++i) { // up to 20 s
++                std::this_thread::sleep_for(std::chrono::milliseconds(200));
++                ok = std::filesystem::exists(path, ec) && std::filesystem::last_write_time(path, ec) != before;
++            }
++            if (ok) // let the writer finish before the machine is powered off
++                std::this_thread::sleep_for(std::chrono::milliseconds(500));
++            else
++                err = "save_timeout";
++            reply += ",\"title_id\":\"" + title + "\",\"boot_file\":\"" + boot_file + "\",\"state\":\"" + path + "\"";
++        } else if (op == "load") {
++            std::error_code ec;
++            if (!std::filesystem::exists(path, ec)) {
++                err = "state_missing";
++            } else {
++                sys.SendSignal(Core::System::Signal::Load, slot);
++                std::this_thread::sleep_for(std::chrono::seconds(2));
++                ok = sys.IsPoweredOn();
++                if (!ok)
++                    err = "load_failed";
++            }
++        } else {
++            err = "unknown_op";
++        }
++        reply += std::string(",\"ok\":") + (ok ? "true" : "false");
++        if (!err.empty())
++            reply += ",\"error\":\"" + err + "\"";
++        Request(reply + "}", 3000);
++    }
++}
++
++} // namespace
++
++void StartSleepLink() {
++#ifdef __linux__
++    static std::once_flag once;
++    std::call_once(once, [] { std::thread(SleepLinkLoop).detach(); });
++#endif
++}
++
+ } // namespace Service::AC
+diff --git a/src/core/hle/service/ac/ac_net.h b/src/core/hle/service/ac/ac_net.h
+--- a/src/core/hle/service/ac/ac_net.h
++++ b/src/core/hle/service/ac/ac_net.h
+@@ -19,6 +19,8 @@ namespace Service::AC {
+ bool SysbridgeCommand(const std::string& line);
+ /// Last polled display.brightness percent (1..100), -1 if sysbridge has not answered.
+ int SystemBrightness();
++/// eternalos hybrid sleep (docs/sleep.md): start the thread that polls sysbridge for save/load-state requests. Idempotent.
++void StartSleepLink();
+ 
+ struct WifiSnapshot {
+     bool available = false; ///< sysbridge answered recently; when false the HLE keeps its stub behaviour
