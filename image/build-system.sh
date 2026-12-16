@@ -28,7 +28,7 @@ FIRSTBOOT_BIN=${FIRSTBOOT_BIN:-$([ -f /work/firstboot/eternalos-firstboot ] && e
 EWDB_BIN=${EWDB_BIN:-/work/ewdb/ewdbd-$ARCH}
 X=$T/extra; [ -d "$X" ] && sudo find "${X:?}" -mindepth 1 -delete; mkdir -p "$X/opt/eternalos" "$X/opt/eternalos/tests" "$X/usr/local/bin" "$X/usr/lib/systemd/system-sleep"
 cp_tree() { mkdir -p "$2"; tar -C "$1" --exclude __pycache__ --exclude tests -cf - . | tar -C "$2" -xf -; }
-for d in sysbridge ota usbbridge games saves music; do cp_tree "$HERE/$d" "$X/opt/eternalos/$d"; done
+for d in sysbridge ota usbbridge games saves music themes; do cp_tree "$HERE/$d" "$X/opt/eternalos/$d"; done
 mkdir -p "$X/opt/eternalos/settings-app" && cp "$HERE/settings-app/titles.conf" "$X/opt/eternalos/settings-app/"   # ota/applets.py reads the title-id range from here
 SPL=$T/splash-out; [ -d "$SPL" ] && sudo find "${SPL:?}" -mindepth 1 -delete; mkdir -p "$SPL"
 "$HERE/stage/splash/build.sh" "$HERE/devices/${SPLASH_DEVICE:-qemu}.screens.toml" "$SPL" >/dev/null
