@@ -2,7 +2,7 @@
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
 import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import modelib, sbclient
+import modelib, sbclient, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -167,6 +167,15 @@ class Real(modelib.Controller):
         while p.startswith(top) and len(p) >= len(top): self._own(p); p = os.path.dirname(p)
 
     native_home = True     # eternalos-mode sets False when HOME leaves for another home (modelib.return_plan)
+
+    def prepare(self, mode):
+        """DSi: the NAND working copy and our tiles in it (modes/common/workcopy.py); a refusal stops the switch before anything starts."""
+        try: r = workcopy.prepare(mode, self.modes, self.storage, log=self.log)
+        except workcopy.WorkcopyError as e: raise modelib.SwitchError(str(e))
+        if r["path"]:                       # melonDS runs as the session user and writes the NAND (saves, settings): it owns the whole state/dsi tree
+            d = os.path.dirname(r["path"]); self._mkdir(d)
+            for root, dirs, files in os.walk(d):
+                for n in dirs + files: self._own(os.path.join(root, n))
 
     def write_config(self, mode, game):
         settings = sbclient.settings()

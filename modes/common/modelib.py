@@ -52,6 +52,11 @@ def run_dir(storage, mode): return f"{storage}/eternalos/run/{mode}"
 def file_path(storage, mode_def, role): return f"{files_dir(storage)}/{mode_def['files'][role]}"
 
 
+def workcopy_path(storage, mode_def):
+    """EternalOS' own copy of the user's NAND that the mode runs on (modes.json "workcopy", under <storage>/eternalos), or None. The user's file is never run or written."""
+    return f"{storage}/eternalos/{mode_def['workcopy']}" if mode_def.get("workcopy") else None
+
+
 def missing_files(mode, modes, storage, exists=os.path.exists):
     m = modes["modes"].get(mode, {})
     return [r for r in m.get("files", {}) if not exists(file_path(storage, m, r))]
@@ -185,7 +190,7 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     if dsi:
         c["DSi.ExternalBIOSEnable"] = True
         c["DSi.BIOS9Path"], c["DSi.BIOS7Path"] = f("bios9i"), f("bios7i")
-        c["DSi.FirmwarePath"], c["DSi.NANDPath"] = f("firmware"), f("nand")
+        c["DSi.FirmwarePath"], c["DSi.NANDPath"] = f("firmware"), workcopy_path(storage, m) or f("nand")
         c["DSi.SD.Enable"] = False
     else:
         c["DS.FirmwarePath"] = f("firmware")
@@ -310,6 +315,7 @@ class Controller:
     def write_config(self, mode, game): raise NotImplementedError
     def start(self, mode, game): raise NotImplementedError
     def set_mode(self, mode): raise NotImplementedError
+    def prepare(self, mode): pass                          # after the old system stopped, before the config: files the mode runs on (DSi's NAND working copy)
     def agent(self, on): raise NotImplementedError         # heartbeat + HOME + sleep keeper for melonDS modes
 
 
@@ -348,7 +354,7 @@ def switch(mode, modes, ctl, game=None, missing=None):
     if m["emulator"] != "melonds": ctl.agent(False)
     run = ctl.current_running()
     if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")
-    if m["emulator"] == "melonds": ctl.write_config(mode, game)
+    if m["emulator"] == "melonds": getattr(ctl, "prepare", lambda m: None)(mode); ctl.write_config(mode, game)
     ctl.start(mode, game)
     ctl.set_mode(mode)
     if m["emulator"] == "melonds": ctl.agent(True)

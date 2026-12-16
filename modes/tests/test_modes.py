@@ -86,7 +86,7 @@ class DsiConfig(unittest.TestCase):
         self.assertEqual(c["Emu"]["ConsoleType"], 1)
         self.assertTrue(c["Emu"]["ExternalBIOSEnable"], "DS BIOS switch is checked in DSi mode too (doc 6.1)")
         self.assertTrue(c["DSi"]["ExternalBIOSEnable"])
-        self.assertEqual(c["DSi"]["NANDPath"], "/storage/eternalos/system/dsi/nand.bin")
+        self.assertEqual(c["DSi"]["NANDPath"], "/storage/eternalos/state/dsi/nand.bin")
         self.assertEqual(c["DSi"]["BIOS9Path"], "/storage/eternalos/system/dsi/bios9i.bin")
         self.assertEqual(c["DSi"]["FirmwarePath"], "/storage/eternalos/system/dsi/firmware.bin")
         self.assertFalse(c["Emu"]["DirectBoot"])
