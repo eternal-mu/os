@@ -1,5 +1,6 @@
 """Bug reports (sysbridge/report.py): scrubbing, the bundle, the install id, the offline queue and its cleanup, the upload request shape
 against a fake server, and the report.* commands."""
+import base64
 import hashlib
 import io
 import json
@@ -138,8 +139,11 @@ class Rig:
 
 
 class FakeHttp:
+    """The hosted `diag-report` as the client sees it (REP9): begin -> signed part URLs, PUT per part, finish checks size and sha256 of every part.
+    `calls` is [(method, url, headers, body-or-bytes)]; `status[step]` forces an answer for begin/status/finish/delete/put; `error` names it."""
     def __init__(self, rig):
-        self.rig, self.calls, self.uploads, self.status = rig, [], {}, {"prepare": 200, "finish": 200, "put": 200}
+        self.rig, self.calls, self.parts, self.status = rig, [], {}, {k: 200 for k in ("begin", "status", "finish", "delete", "put")}
+        self.begun, self.open_code, self.finish_bad = {}, None, []
 
     def post_json(self, url, headers, body):
         self.calls.append(("POST", url, dict(headers), body))
@@ -148,17 +152,53 @@ class FakeHttp:
         a = body["action"]
         st = self.status[a]
         if st != 200:
-            return st, {"error": "rate_limited" if st == 429 else "bad_request"}
-        if a == "prepare":
-            return 200, {"code": body["code"], "path": "anon/%s/%s.zip" % (body["install_id"], body["code"]), "token": "tok", "expires_in": 600}
+            return st, {"error": {429: "burst", 413: "quota_exceeded", 503: "busy_try_later", 400: "bad_request"}.get(st, "boom")}
+        if a == "begin":
+            if self.open_code and self.open_code != body["code"]:
+                return 409, {"error": "pending_exists", "code": self.open_code}
+            self.begun[body["code"]] = body
+            self.open_code = body["code"]
+            return 200, {"code": body["code"], "status": "pending", "expires_in": 7200,
+                         "parts": [{"n": p["n"], "path": "pending/a/h/%s/part-%d" % (body["code"], p["n"]), "token": "tok%d" % p["n"]} for p in body["parts"]]}
+        code = body.get("code")
+        if a == "delete":
+            self.begun.pop(code, None)
+            self.open_code = None
+            return 200, {"deleted": 1}
+        b = self.begun[code]
+        if a == "status":
+            return 200, {"status": "pending", "parts": [{"n": p["n"], "bytes": p["bytes"], "present": ("pending/a/h/%s/part-%d" % (code, p["n"])) in self.parts} for p in b["parts"]],
+                         "upload": [{"n": p["n"], "path": "pending/a/h/%s/part-%d" % (code, p["n"]), "token": "fresh%d" % p["n"]} for p in b["parts"]
+                                    if ("pending/a/h/%s/part-%d" % (code, p["n"])) not in self.parts]}
+        bad = []
+        for p in b["parts"]:
+            d = self.parts.get("pending/a/h/%s/part-%d" % (code, p["n"]))
+            if d is None or len(d) != p["bytes"] or hashlib.sha256(d).hexdigest() != p["sha256"]:
+                bad.append(p["n"])
+        if self.finish_bad:
+            n = self.finish_bad.pop(0)
+            self.parts.pop("pending/a/h/%s/part-%d" % (code, n), None)
+            bad.append(n)
+        if bad:
+            return 422, {"error": "parts_incomplete", "parts": bad}
+        self.open_code = None
         return 200, {"status": "stored"}
 
     def put(self, url, headers, data):
         self.calls.append(("PUT", url, dict(headers), data))
         if self.rig.net_down:
             raise OSError("down")
-        self.uploads[url] = data
+        if self.status["put"] == 200:
+            self.parts[url.split("/diag-reports/")[1].split("?")[0]] = data
         return self.status["put"]
+
+    def posts(self, action):
+        return [c[3] for c in self.calls if c[0] == "POST" and c[3]["action"] == action]
+
+    def whole(self, code):
+        """The stored file as the reviewer gets it: every part joined."""
+        n = len(self.begun[code]["parts"])
+        return b"".join(self.parts["pending/a/h/%s/part-%d" % (code, i)] for i in range(1, n + 1))
 
 
 class Bundle(unittest.TestCase):
@@ -172,16 +212,68 @@ class Bundle(unittest.TestCase):
         g, z, meta = self.build()
         names = z.namelist()
         self.assertEqual(names[0], "manifest.json")
-        for n in ("logs/journal-sysbridge.txt", "logs/journal-kiosk.txt", "logs/azahar_log.txt", "device.json", "settings.json", "note.txt",
-                  "screenshots/top.jpg", "screenshots/bottom.jpg"):
+        for n in ("logs/journal-sysbridge.txt", "logs/journal-kiosk.txt", "logs/azahar_log.txt", "system/system.json", "settings/settings.json", "note.txt",
+                  "moment/top.jpg", "moment/bottom.jpg"):
             self.assertIn(n, names)
+        for n in ("device.json", "settings.json", "screenshots/top.jpg"):
+            self.assertNotIn(n, names)                       # the v1 names are gone
         self.assertNotIn("logs/melonds.log", names)  # missing file skipped
         m = json.loads(z.read("manifest.json"))
-        self.assertEqual((m["format"], m["category"], m["app"]["name"]), ("kdreport", "bug", "eternalos"))
-        self.assertEqual(set(m["consent"]["sections"]), {"logs", "device", "settings", "note", "screenshots"})
+        self.assertEqual((m["format"], m["version"], m["category"], m["app"]["name"]), ("kdreport", 2, "bug", "eternalos"))
+        self.assertEqual(m["frontend"], {"id": "eternalos", "version": "1.2.3"})
+        self.assertEqual([s["name"] for s in m["sections"]], ["logs", "system", "settings", "note", "moment"])   # our entry order
+        self.assertEqual(set(m["consent"]["sections"]), {"logs", "system", "settings", "note", "moment"})
+        self.assertEqual((m["consent"]["textVersion"], m["consent"]["upload"]), (R.CONSENT_TEXT_VERSION, True))
         self.assertRegex(meta["code"], CODE)
-        d = json.loads(z.read("device.json"))
-        self.assertEqual((d["version"], d["channel"], d["model"], d["mode"]), ("1.2.3", "beta", "RG DS", "3ds"))
+        d = json.loads(z.read("system/system.json"))
+        self.assertEqual(d["schema"], "system.v1")
+        self.assertEqual((d["eternalos"]["version"], d["eternalos"]["channel"], d["eternalos"]["model"], d["eternalos"]["mode"]), ("1.2.3", "beta", "RG DS", "3ds"))
+
+    def test_manifest_matches_the_report_v2_shape(self):
+        """our `report-v2/manifest.json` (CE shared/diag test resources): same top-level key order, same row shape, same reason words."""
+        g, z, _ = self.build()
+        raw = z.read("manifest.json").decode()
+        m = json.loads(raw)
+        order = ["format", "version", "code", "created", "category", "app", "frontend", "device", "core", "game", "sections", "omitted", "repro", "crash", "redaction", "consent"]
+        keys = list(m)
+        self.assertEqual(keys, [k for k in order if k in m])              # a subsequence of our order, nothing else
+        self.assertEqual(list(m["app"]), ["name", "version", "build", "flavour", "debug"])
+        self.assertEqual(list(m["frontend"]), ["id", "version"])
+        self.assertEqual(list(m["consent"]), ["sections", "textVersion", "upload"])
+        self.assertEqual(list(m["redaction"]), ["salted", "rules"])
+        self.assertEqual(list(m["repro"]), ["ready", "mode", "reasons", "firstFrame", "markFrame"])
+        self.assertFalse(m["repro"]["ready"])
+        self.assertIs(m["app"]["debug"], False)
+        self.assertEqual((m["app"]["version"], m["app"]["build"], m["app"]["flavour"]), ("1.2.3", "7", "beta"))
+        self.assertNotIn("game", m)                                       # no game section in EternalOS
+        for s in m["sections"]:
+            self.assertEqual(list(s), ["name", "entries", "bytes", "stored", "sha256", "codec", "on"])
+            self.assertEqual((s["codec"], s["on"], s["bytes"], s["stored"]), ("none", True, s["bytes"], s["bytes"]))
+            sha = hashlib.sha256()
+            for n in s["entries"]:                                        # the builder's hash: each entry's name, then its bytes
+                sha.update(n.encode())
+                sha.update(z.read(n))
+            self.assertEqual(s["sha256"], sha.hexdigest(), s["name"])
+            self.assertEqual(s["bytes"], sum(len(z.read(n)) for n in s["entries"]))
+        self.assertNotIn("\n", raw)                                       # one line of JSON
+
+    def test_every_entry_is_stored_with_its_crc_in_the_local_header(self):
+        g, z, _ = self.build()
+        for i in z.infolist():
+            self.assertEqual(i.compress_type, zipfile.ZIP_STORED, i.filename)
+            self.assertEqual(i.flag_bits & 0x08, 0, i.filename)           # sizes and CRC written before the data, so a part is a plain byte range
+            self.assertEqual(i.compress_size, i.file_size)
+
+    def test_omitted_says_why(self):
+        g, z, _ = self.build(shots=False)
+        m = json.loads(z.read("manifest.json"))
+        self.assertIn({"name": "moment", "reason": "user_off"}, m["omitted"])
+        self.assertNotIn("moment", [s["name"] for s in m["sections"]])
+        g = Rig(self, shots=False)
+        g.r.begin()
+        m = json.loads(zipfile.ZipFile(io.BytesIO(g.r.build("bug", "", True)[0])).read("manifest.json"))
+        self.assertIn({"name": "moment", "reason": "unsupported"}, m["omitted"])     # asked for, no screen could be grabbed
+        self.assertNotIn("note", [o["name"] for o in m["omitted"]])      # nothing written is not a section that was left out
 
     def test_nothing_private_leaks_into_any_file(self):
         g, z, _ = self.build()
@@ -198,67 +290,206 @@ class Bundle(unittest.TestCase):
     def test_screenshots_off_or_failed(self):
         g, z, meta = self.build(shots=False)
         self.assertFalse([n for n in z.namelist() if n.endswith(".jpg")])
-        self.assertNotIn("screenshots", json.loads(z.read("manifest.json"))["consent"]["sections"])
+        self.assertNotIn("moment", json.loads(z.read("manifest.json"))["consent"]["sections"])
         g = Rig(self, shots=False)
         g.r.begin()
         z = zipfile.ZipFile(io.BytesIO(g.r.build("crash", "", True)[0]))
         self.assertFalse([n for n in z.namelist() if n.endswith(".jpg")])
         self.assertNotIn("note.txt", z.namelist())  # empty note: no file
 
-    def test_size_cap_drops_screenshots_first(self):
+    def test_size_cap_drops_pictures_first_then_trims_logs(self):
         g = Rig(self)
-        g.r.max_bytes = 3000
+        g.r.begin()
         g.r.grab = lambda o, p: b"\xff\xd8" + os.urandom(5000)
         g.r.begin()
+        g.r.max_bytes = 6000
         z = zipfile.ZipFile(io.BytesIO(g.r.build("bug", "n", True)[0]))
         self.assertFalse([n for n in z.namelist() if n.endswith(".jpg")])
         self.assertIn("logs/journal-sysbridge.txt", z.namelist())
+        m = json.loads(z.read("manifest.json"))
+        self.assertIn({"name": "moment", "reason": "too_big"}, m["omitted"])
+        g.r.journal = lambda u, n: "x" * 3000 + "\n"
+        g.r.max_bytes = 4000                                                # now the logs themselves are over: they are cut to their newest end
+        data = g.r.build("bug", "n", True)[0]
+        self.assertLessEqual(len(data), 4000)
+        with self.assertRaises(ValueError):
+            g.r.max_bytes = 100
+            g.r.build("bug", "n", True)                                   # nothing left to drop: too_big, never a half report
+
+    def test_section_caps(self):
+        g = Rig(self)
+        self.assertEqual(g.r.caps, {"logs": 8 << 20, "crash": 2 << 20, "moment": 2 << 20, "system": 256 << 10, "settings": 256 << 10, "note": 64 << 10})
+        self.assertEqual(R.MAX_BYTES, 64 << 20)
+        g.r.caps = dict(g.r.caps, logs=500, moment=150)
+        g.r.begin()
+        z = zipfile.ZipFile(io.BytesIO(g.r.build("bug", "n", True)[0]))
+        self.assertLessEqual(sum(len(z.read(n)) for n in z.namelist() if n.startswith("logs/")), 500)
+        self.assertEqual(z.read("logs/azahar_log.txt").decode().splitlines()[-1], "l29")      # the cut keeps the newest end
+        self.assertFalse([n for n in z.namelist() if n.startswith("moment/")])                 # pictures over their cap go whole
+        self.assertIn({"name": "moment", "reason": "too_big"}, json.loads(z.read("manifest.json"))["omitted"])
+        g.r.caps = dict(g.r.caps, system=10)
+        with self.assertRaises(ValueError):
+            g.r.build("bug", "n", False)                                  # system, settings and the rest never drop
 
     def test_screenshots_taken_at_begin_not_at_send(self):
         g = Rig(self)
         g.r.begin()
         g.r.grab = lambda o, p: b"\xff\xd8NEW"
         z = zipfile.ZipFile(io.BytesIO(g.r.build("bug", "", True)[0]))
-        self.assertNotIn(b"NEW", z.read("screenshots/top.jpg"))
+        self.assertNotIn(b"NEW", z.read("moment/top.jpg"))
+
+
+class Guard(unittest.TestCase):
+    """`system` and `settings` pass the guard: a string of a denylist shape is written as <removed> (our ReportGuard)."""
+    SHAPES = ["/home/kiosk/x", "/storage/games/a.3ds", "C:\\Users\\k\\a", "me@x.org", "content://acc/doc", "https://x.example/p", "a4:5e:60:12:34:56",
+              "192.168.1.5", "0123456789abcdef0123456789abcdef01234567", "x" * 40, "123e4567-e89b-12d3-a456-426614174000"]
+
+    def test_denylist_shapes_become_removed(self):
+        for s in self.SHAPES:
+            self.assertEqual(R.guard_value(s), "<removed>", s)
+
+    def test_plain_values_stay(self):
+        for s in ("RG DS", "1.2.3", "beta", "3ds", "dsi", "12", "Wi-Fi", ""):
+            self.assertEqual(R.guard_value(s), s)
+
+    def test_walks_nested_json_and_keys_that_name_secrets(self):
+        out = R.guard({"a": ["ok", "/etc/passwd"], "b": {"serial": "ABC123", "model": "RG DS", "ssid": "Home", "n": 3, "f": True}})
+        self.assertEqual(out, {"a": ["ok", "<removed>"], "b": {"serial": "<removed>", "model": "RG DS", "ssid": "<removed>", "n": 3, "f": True}})
+        self.assertEqual(R.guard_findings(out), [])
+        self.assertEqual(R.guard_findings({"x": "/etc/passwd", "y": ["me@x.org"]}), ["x", "y[0]"])
+
+    def test_planted_values_never_reach_system_or_settings(self):
+        g = Rig(self)
+        g.r.profile = {"name": "Kyle's RG DS /storage/x", "device": "rgds"}
+        g.r.release = {"version": "1.2.3", "build": 7}
+        g.r.channel = lambda: "me@x.org"
+        g.store.values["user.nickname"] = "Kyle"
+        g.store.values["user.birthday"] = 19900101
+        z = zipfile.ZipFile(io.BytesIO(g.r.build("bug", "", False)[0]))
+        blob = (z.read("system/system.json") + z.read("settings/settings.json")).decode()
+        for s in ("/storage/x", "me@x.org", "user.nickname", "user.birthday", "19900101"):
+            self.assertNotIn(s, blob)
+        self.assertEqual(R.guard_findings(json.loads(z.read("system/system.json"))), [])
+        s = json.loads(z.read("settings/settings.json"))
+        self.assertEqual(s["schema"], "settings.v1")
+        self.assertIn("audio.volume", s["eternalos"])
+        self.assertNotIn("reports.auto", s["eternalos"])                   # a string setting: name only, no value
+        self.assertIn("reports.auto", s["keys"])
 
 
 class InstallId(unittest.TestCase):
+    B64 = re.compile(r"^[A-Za-z0-9+/]{22}==$")
+
     def test_random_stable_and_regenerated_when_bad(self):
         g = Rig(self)
         a = g.r.install_id()
-        self.assertRegex(a, UUID)
+        self.assertRegex(a, self.B64)                                       # 16 random bytes, standard padded base64: what the function accepts
+        self.assertEqual(len(base64.b64decode(a)), 16)
         self.assertEqual(g.r.install_id(), a)
-        open(os.path.join(g.dir, "install-id"), "w").write("not-a-uuid")
+        open(os.path.join(g.dir, "install-id"), "w").write("not-an-id")
         b = g.r.install_id()
-        self.assertRegex(b, UUID)
+        self.assertRegex(b, self.B64)
         self.assertNotEqual(a, b)
         self.assertEqual(oct(os.stat(os.path.join(g.dir, "install-id")).st_mode & 0o777), "0o600")
 
+    def test_an_existing_uuid_id_keeps_its_bytes(self):
+        g = Rig(self)
+        os.makedirs(g.dir)
+        u = "123e4567-e89b-42d3-a456-426614174000"
+        open(os.path.join(g.dir, "install-id"), "w").write(u)
+        a = g.r.install_id()
+        self.assertRegex(a, self.B64)
+        self.assertEqual(base64.b64decode(a), bytes.fromhex(u.replace("-", "")))   # the same install, in the function's format
+        self.assertEqual(open(os.path.join(g.dir, "install-id")).read().strip(), a)
+        self.assertEqual(g.r.install_id(), a)
+
 
 class Upload(unittest.TestCase):
-    def test_request_shape(self):
+    def test_request_sequence_and_shape(self):
         g = Rig(self)
         g.r.begin()
         out = g.r.send("crash", "note here", True)
         self.assertEqual(out["state"], "sent")
         self.assertRegex(out["code"], CODE)
-        pre, put, fin = g.http.calls
-        self.assertEqual(pre[1], "https://x.supabase.co/functions/v1/diag-report")
-        self.assertEqual(pre[2]["apikey"], "anon-key")
-        b = pre[3]
-        self.assertEqual(b["action"], "prepare")
-        self.assertRegex(b["install_id"], UUID)
-        self.assertEqual((b["category"], b["app_version"], b["device_model"], b["build_type"], b["note"]),
-                         ("crash", "eternalos 1.2.3", "RG DS", "beta", "note here"))
-        self.assertEqual(sorted(b["sections"]), ["device", "logs", "note", "screenshots", "settings"])
-        data = put[3]
-        self.assertEqual((b["size"], b["sha256"]), (len(data), hashlib.sha256(data).hexdigest()))
+        beg, put, fin = g.http.calls
+        self.assertEqual(beg[1], "https://x.supabase.co/functions/v1/diag-report")
+        for c in (beg, fin):
+            self.assertEqual(c[2]["apikey"], "anon-key")
+            self.assertEqual(c[2]["authorization"], "Bearer anon-key")
+            self.assertEqual(c[2]["x-install-id"], g.r.install_id())
+            self.assertEqual(c[2]["user-agent"], "eternalos-reporter/1.2.3")      # generic: product and version only
+        b = beg[3]
+        self.assertEqual(list(b)[0], "action")
+        self.assertEqual(b["action"], "begin")
+        self.assertEqual((b["code"], b["category"]), (out["code"], "crash"))
+        self.assertEqual(b["app"], {"version": "1.2.3", "build_type": "beta", "frontend": "eternalos", "core": "", "device_model": "RG DS", "state_core": "", "repro_ready": False})
+        self.assertEqual(b["consent"], {"textVersion": R.CONSENT_TEXT_VERSION})
+        self.assertEqual(sorted(b["sections"]), ["logs", "moment", "note", "settings", "system"])
+        self.assertNotIn("note", b)                                           # the user's note travels inside the file only
+        self.assertNotIn("install_id", b)                                     # the id is a header, never the body
+        data = g.http.whole(out["code"])
+        self.assertEqual((b["bytes"], b["sha256"]), (len(data), hashlib.sha256(data).hexdigest()))
         self.assertEqual(data[:4], b"PK\x03\x04")
+        self.assertEqual([p["n"] for p in b["parts"]], [1])
+        self.assertEqual((b["parts"][0]["bytes"], b["parts"][0]["sha256"], b["parts"][0]["trim"]), (len(data), hashlib.sha256(data).hexdigest(), False))
         self.assertEqual(put[0], "PUT")
-        self.assertEqual(put[1], "https://x.supabase.co/storage/v1/object/upload/sign/diag-reports/anon/%s/%s.zip?token=tok" % (b["install_id"], out["code"]))
-        self.assertEqual((put[2]["content-type"], put[2]["x-upsert"]), ("application/zip", "true"))
-        self.assertEqual(fin[3], {"action": "finish", "install_id": b["install_id"], "code": out["code"]})
+        self.assertEqual(put[1], "https://x.supabase.co/storage/v1/object/upload/sign/diag-reports/pending/a/h/%s/part-1?token=tok1" % out["code"])
+        self.assertEqual(put[2]["content-type"], "application/octet-stream")
+        self.assertEqual(put[2]["apikey"], "anon-key")
+        self.assertNotIn("x-install-id", put[2])                              # the signed URL is the credential
+        self.assertNotIn("authorization", put[2])
+        self.assertEqual(fin[3], {"action": "finish", "code": out["code"]})
         self.assertFalse(os.path.isdir(os.path.join(g.dir, "queue")) and os.listdir(os.path.join(g.dir, "queue")))  # sent: nothing kept
+
+    def test_big_report_goes_in_parts_of_at_most_8_mib(self):
+        g = Rig(self)
+        data = b"PK\x03\x04" + os.urandom(20 * 1024 * 1024 + 5)
+        meta = {"code": "KR-AAAA-BBBB", "category": "bug", "sections": ["logs"], "app_version": "eternalos 1.2.3", "device_model": "RG DS", "build_type": "beta"}
+        self.assertEqual(g.r.upload(data, meta), "KR-AAAA-BBBB")
+        b = g.http.posts("begin")[0]
+        self.assertEqual([p["bytes"] for p in b["parts"]], [8 << 20, 8 << 20, len(data) - (16 << 20)])
+        self.assertEqual([p["n"] for p in b["parts"]], [1, 2, 3])
+        self.assertEqual(g.http.whole("KR-AAAA-BBBB"), data)
+        self.assertEqual(len([c for c in g.http.calls if c[0] == "PUT"]), 3)
+
+    def test_part_plan_limits(self):
+        self.assertEqual(R.PART_BYTES, 8 << 20)
+        self.assertEqual((R.MAX_PARTS, R.MAX_BYTES), (64, 64 << 20))
+        self.assertEqual([p["bytes"] for p in R.plan_parts(b"x" * 10, part=4)], [4, 4, 2])
+        with self.assertRaises(ValueError):
+            R.plan_parts(b"x" * 10, part=4, max_parts=2)
+
+    def test_a_part_the_function_says_is_bad_is_sent_again(self):
+        g = Rig(self)
+        g.http.finish_bad = [1]                                               # the hash did not match: the function removed the part and says so
+        g.r.begin()
+        out = g.r.send("bug", "", False)
+        self.assertEqual(out["state"], "sent")
+        self.assertEqual(len([c for c in g.http.calls if c[0] == "PUT"]), 2)
+        self.assertEqual(len(g.http.posts("finish")), 2)
+        self.assertTrue(g.http.calls[-3][3]["action"] == "status")           # fresh URLs for what is missing
+        self.assertIn("token=fresh1", [c[1] for c in g.http.calls if c[0] == "PUT"][-1])
+
+    def test_an_open_upload_of_ours_is_deleted_then_begin_repeats(self):
+        g = Rig(self)
+        g.http.open_code = "KR-ZZZZ-ZZZZ"
+        g.r.begin()
+        out = g.r.send("bug", "", False)
+        self.assertEqual(out["state"], "sent")
+        self.assertEqual([b["action"] for b in (c[3] for c in g.http.calls if c[0] == "POST")][:3], ["begin", "delete", "begin"])
+        self.assertEqual(g.http.posts("delete")[0]["code"], "KR-ZZZZ-ZZZZ")
+
+    def test_only_https_or_a_loopback_http(self):
+        for bad in ("http://example.com", "ftp://x", "x.example", "", "http://127.0.0.1.evil.com"):
+            g = Rig(self)
+            g.r.url = bad
+            g.r.begin()
+            self.assertEqual(g.r.send("bug", "", False)["state"], "refused", bad)
+            self.assertEqual(g.http.calls, [], bad)                           # nothing leaves
+        g = Rig(self)
+        g.r.url = "http://127.0.0.1:54321"
+        g.r.begin()
+        self.assertEqual(g.r.send("bug", "", False)["state"], "sent")
 
     def test_offline_queues_then_flush_sends(self):
         g = Rig(self)
@@ -272,15 +503,29 @@ class Upload(unittest.TestCase):
         g.net_down = False
         self.assertEqual(g.r.flush(), 1)
         self.assertEqual(g.r.status()["queued"], 0)
-        self.assertEqual([c[3]["action"] for c in g.http.calls if c[0] == "POST" and not g.net_down][-2:], ["prepare", "finish"])
+        self.assertEqual([c[3]["action"] for c in g.http.calls if c[0] == "POST"][-2:], ["begin", "finish"])
 
-    def test_server_5xx_queues_rate_limit_queues_bad_request_drops(self):
-        for st, state, left in ((500, "queued", 1), (429, "queued", 1), (400, "refused", 0)):
+    def test_replies_map_to_the_applets_texts(self):
+        """Over today's limit, a burst, a busy service, any 5xx: kept, "Saved. It will be sent when Wi-Fi is on."; a refusal: "The report was not accepted (...)"."""
+        for st, state, left in ((500, "queued", 1), (429, "queued", 1), (413, "queued", 1), (503, "queued", 1), (400, "refused", 0), (404, "refused", 0)):
             g = Rig(self)
-            g.http.status["prepare"] = st
+            g.http.status["begin"] = st
             g.r.begin()
-            self.assertEqual(g.r.send("bug", "", False)["state"], state, st)
+            out = g.r.send("bug", "", False)
+            self.assertEqual(out["state"], state, st)
             self.assertEqual(g.r.status()["queued"], left, st)
+            if state == "queued":
+                self.assertIn("It will be sent when Wi-Fi is on", out["message"])
+            else:
+                self.assertEqual(out["message"], "The report was not accepted (bad_request).") if st == 400 else self.assertIn("not accepted", out["message"])
+
+    def test_a_consent_that_is_missing_is_refused_not_queued(self):
+        g = Rig(self)
+        orig = g.http.post_json
+        g.http.post_json = lambda u, h, b: (400, {"error": "consent_required"}) if b["action"] == "begin" else orig(u, h, b)
+        g.r.begin()
+        out = g.r.send("bug", "", False)
+        self.assertEqual((out["state"], out["message"]), ("refused", "The report was not accepted (consent_required)."))
 
     def test_failed_put_or_finish_keeps_it_queued(self):
         for step in ("put", "finish"):
@@ -289,11 +534,136 @@ class Upload(unittest.TestCase):
             g.r.begin()
             self.assertEqual(g.r.send("bug", "", False)["state"], "queued", step)
 
+    def test_a_queued_report_resumes_with_the_same_code(self):
+        g = Rig(self)
+        g.http.status["put"] = 503
+        g.r.begin()
+        out = g.r.send("bug", "", False)
+        self.assertEqual(out["state"], "queued")
+        g.http.status["put"] = 200
+        self.assertEqual(g.r.flush(), 1)
+        self.assertEqual([b["code"] for b in g.http.posts("begin")], [out["code"]] * 2)     # the function hands the missing parts' URLs back for a repeated code
+
     def test_session_state_resets_after_send(self):
         g = Rig(self)
         g.r.begin()
         g.r.send("bug", "", True)
         self.assertFalse(os.path.exists(os.path.join(g.dir, "shots", "top.jpg")))
+
+    def test_automatic_reports_tag_the_begin_and_map_categories(self):
+        g = Rig(self)
+        auto = {"kind": "error", "signature": "firstboot:install:step_failed", "count": 2, "summary": "s", "backtrace": "", "logs": {"journal-kiosk.txt": "x\n"},
+                "record": {"kind": "error", "process": "firstboot", "step": "install"}}
+        data, meta = g.r.build("error", "", False, "3ds", auto=auto)
+        self.assertEqual(meta["category"], "other")                         # the function's category list has no `error`
+        self.assertEqual(meta["kind"], "error")
+        self.assertEqual(g.r.deliver(data, meta)["state"], "sent")
+        b = g.http.posts("begin")[0]
+        self.assertEqual((b["category"], b["note"]), ("other", "auto:error"))
+        self.assertIn("crash", b["sections"])
+        self.assertEqual(b["consent"], {"textVersion": R.CONSENT_TEXT_VERSION_AUTO})
+        m = json.loads(zipfile.ZipFile(io.BytesIO(data)).read("manifest.json"))
+        self.assertEqual(m["crash"], {"kind": "error", "process": "firstboot", "signal": "", "signature": "firstboot:install:step_failed", "count": 2})
+        self.assertEqual(m["category"], "other")
+
+
+class StubServer(unittest.TestCase):
+    """The whole sequence over real HTTP against a local stub of `diag-report` (stdlib http.server): headers, bodies, signed PUTs, reply codes."""
+    @classmethod
+    def setUpClass(cls):
+        import http.server
+        import threading
+        cls.log, cls.parts, cls.mode = [], {}, {"begin": (200, None)}
+        outer = cls
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def reply(self, st, obj):
+                raw = json.dumps(obj).encode()
+                self.send_response(st)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+                outer.log.append(("POST", self.path, {k.lower(): v for k, v in self.headers.items()}, body))
+                st, err = outer.mode.get(body["action"], (200, None))
+                if st != 200:
+                    return self.reply(st, {"error": err})
+                if body["action"] == "begin":
+                    outer.begun = body
+                    return self.reply(200, {"code": body["code"], "status": "pending", "parts": [
+                        {"n": p["n"], "path": "pending/a/h/%s/part-%d" % (body["code"], p["n"]), "token": "t k+%d" % p["n"]} for p in body["parts"]]})
+                return self.reply(200, {"status": "stored"})
+
+            def do_PUT(self):
+                data = self.rfile.read(int(self.headers["content-length"]))
+                outer.log.append(("PUT", self.path, {k.lower(): v for k, v in self.headers.items()}, len(data)))
+                outer.parts[self.path] = data
+                self.reply(200, {})
+
+        cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.url = "http://127.0.0.1:%d" % cls.srv.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def setUp(self):
+        type(self).log.clear()
+        type(self).parts.clear()
+        type(self).mode = {}
+
+    def rig(self):
+        g = Rig(self)
+        g.r.http = R.UrlHttp(timeout=5)
+        g.r.url = self.url
+        return g
+
+    def test_the_real_transport_speaks_the_protocol(self):
+        g = self.rig()
+        g.r.begin()
+        out = g.r.send("bug", "hello", True)
+        self.assertEqual(out["state"], "sent", out)
+        beg, put, fin = self.log
+        self.assertEqual(beg[1], "/functions/v1/diag-report")
+        self.assertEqual(beg[2]["x-install-id"], g.r.install_id())
+        self.assertEqual(beg[2]["apikey"], "anon-key")
+        self.assertEqual(beg[2]["user-agent"], "eternalos-reporter/1.2.3")
+        self.assertEqual(beg[2]["content-type"], "application/json")
+        self.assertEqual(put[1], "/storage/v1/object/upload/sign/diag-reports/pending/a/h/%s/part-1?token=t%%20k%%2B1" % out["code"])   # the token is form-encoded
+        self.assertEqual(put[2]["user-agent"], "eternalos-reporter/1.2.3")
+        self.assertNotIn("x-install-id", put[2])
+        self.assertEqual(fin[3]["action"], "finish")
+        data = next(iter(self.parts.values()))
+        self.assertEqual(hashlib.sha256(data).hexdigest(), beg[3]["sha256"])
+        self.assertEqual(zipfile.ZipFile(io.BytesIO(data)).namelist()[0], "manifest.json")
+
+    def test_reply_codes_over_the_wire(self):
+        for st, err, state in ((429, "burst", "queued"), (413, "quota_exceeded", "queued"), (503, "busy_try_later", "queued"), (400, "bad_file", "refused")):
+            type(self).mode = {"begin": (st, err)}
+            g = self.rig()
+            g.r.begin()
+            self.assertEqual(g.r.send("bug", "", False)["state"], state, st)
+
+    def test_a_redirect_is_not_followed(self):
+        type(self).mode = {"begin": (302, "moved")}
+        g = self.rig()
+        g.r.begin()
+        self.assertEqual(g.r.send("bug", "", False)["state"], "refused")
+        self.assertEqual(len(self.log), 1)
+
+    def test_a_dead_port_is_offline(self):
+        g = self.rig()
+        g.r.url = "http://127.0.0.1:1"
+        g.r.begin()
+        self.assertEqual(g.r.send("bug", "", False)["state"], "queued")
 
 
 class QueueCleanup(unittest.TestCase):
@@ -381,7 +751,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(out["state"], "sent")
         self.assertIn("KR-", out["message"])
         self.assertEqual(self.g.http.calls[0][3]["category"], "crash")
-        self.assertNotIn("screenshots", self.g.http.calls[0][3]["sections"])
+        self.assertNotIn("moment", self.g.http.calls[0][3]["sections"])
 
     def test_queued_message(self):
         self.g.net_down = True
