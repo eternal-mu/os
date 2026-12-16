@@ -1,6 +1,7 @@
 #!/bin/bash
 # VM check for our own applets on the shared image (docs/image.md "Applets"): boot the 7-partition test disk (DISK=...), let first boot install the
-# settings app from the system image into the data partition, mark the setup wizard done, show HOME, open the app. Screenshots go to $SHOTS, which must be
+# settings app from the system image into the data partition, mark the setup wizard done, let HOME start, and check the tile: first page of HOME's grid
+# (eternalos-home-layout.service, docs/image.md "Applets: where HOME shows the tile"), our icon when unwrapped, and D-pad left + A + A opens the app. Screenshots go to $SHOTS, which must be
 # a private dir outside the repo (HOME shows the user's own titles). Needs the user's 3DS files in the disk's data partition (image/build-data.sh).
 #   ETERNALOS_WORK=<dir under the colima mounts> DISK=<disk-qemu-arm64.qcow2> SHOTS=<private dir> tests/applets-vm.sh
 cd "$(dirname "$0")/.." && HERE=$PWD; source host/mac/env.sh
@@ -17,18 +18,43 @@ check "splash handed over to sway on both panels (adopted, no modeset)" '[ "$(gx
 check "eternalos-applets.service installed the settings app on first boot" 'gx "systemctl is-failed eternalos-applets.service; ls $SD/Nintendo*/*/*/title/00040000/00d5b100/content/*.tmd" | tail -2 | grep -q tmd'
 check "install stamp records the build the image ships" '[ "$(gx "python3 -c \"import json; print(list(json.load(open(\\\"/home/kiosk/.local/share/azahar-emu/eternalos-applets.json\\\")).values())[0] == json.load(open(\\\"/usr/share/eternalos/applets/3ds/manifest.json\\\"))[\\\"titles\\\"][0][\\\"sha256\\\"])\"" | tail -1 | tr -d "\r")" = True ]'
 gx -t 60 'python3 -c "import sys,json; sys.path.insert(0,\"/opt/eternalos/sysbridge\"); import firstboot as f; json.dump({\"schema\": f.STATE_SCHEMA, \"done\": True, \"language_pending\": None}, open(f.DEFAULT_STATE, \"w\"))" && systemctl restart kiosk && echo marked' | tail -1
-for _ in $(seq 60); do [ "$(gx 'python3 /opt/eternalos/sysbridge/firstboot.py phase; pgrep -u kiosk -x azahar | head -1' | tr '\n' ' ' | grep -o '^home [0-9]*')" != "" ] && break; sleep 3; done; sleep 40
+# HOME starts and writes Launcher.dat; eternalos-home-layout.service then primes the layout and restarts HOME once (stamp "home_layout" in eternalos-applets.json)
+STAMPED=
+for _ in $(seq 100); do STAMPED=$(gx 'grep -o "\"home_layout\": *{[^}]*}" /home/kiosk/.local/share/azahar-emu/eternalos-applets.json' | tr -d '\r\n '); [ -n "$STAMPED" ] && break; sleep 5; done; echo "layout stamp: $STAMPED"
+check "eternalos-home-layout.service primed HOME's layout once after HOME's first start" 'echo "$STAMPED" | grep -q "primed"'
+for _ in $(seq 60); do [ "$(gx 'pgrep -u kiosk -x azahar | head -1' | tr -d '\r\n')" != "" ] && break; sleep 3; done; sleep 75
 shot() { python3 tools/guestshot.py $R/ser.sock $SHOTS/$1-top.png Virtual-1 && python3 tools/guestshot.py $R/ser.sock $SHOTS/$1-bot.png Virtual-2; }
-shot home
-# the app from its HOME title (kiosk drop-in: azahar -f <app .app>; HOME's icon pages are too timing-fragile under llvmpipe to drive by keys)
-gx "mkdir -p /etc/systemd/system/kiosk.service.d; printf '[Service]\nExecStart=\nExecStart=/usr/bin/cage -s -- /opt/azahar/usr/bin/azahar -f \"%s\"\n' \"\$(ls $SD/Nintendo*/*/*/title/00040000/00d5b100/content/*.app | tail -1)\" > /etc/systemd/system/kiosk.service.d/zz-app.conf; systemctl daemon-reload; systemctl restart kiosk" >/dev/null; sleep 60
-shot app
-check "the settings app runs (its title's .app is Azahar's argument)" 'gx "pgrep -u kiosk -a azahar" | grep -q 00d5b100'
-python3 - "$SHOTS" <<'PY'
+tap() { python3 tools/qmp.py $R/qmp.sock mtap gpu0 1 "$1" "$2" >/dev/null; sleep "${3:-5}"; }       # a tap on the bottom panel, fractions of it
+key() { python3 tools/qmp.py $R/qmp.sock key "$1" 250 >/dev/null; sleep "${2:-5}"; }
+# purple (our icon) as a fraction of a box of a 640x480 panel shot; the icon is ours, so matching it is fine
+purple() { python3 - "$@" <<'PY'
 import sys
 from PIL import Image
-d = sys.argv[1]; ims = [Image.open(f"{d}/{n}.png").convert("RGB") for n in ("home-top", "app-top", "app-bot")]
-dark = lambda im: sum(1 for x in range(0, im.width, 8) for y in range(0, im.height, 8) if sum(im.getpixel((x, y))) > 90) / ((im.width // 8) * (im.height // 8))
-print("lit fraction home-top %.2f app-top %.2f app-bot %.2f" % tuple(dark(i) for i in ims))
+im = Image.open(sys.argv[1]).convert("RGB"); x0, y0, x1, y1 = map(int, sys.argv[2:6]); c = n = 0
+for x in range(x0, x1):
+    for y in range(y0, y1):
+        r, g, b = im.getpixel((x, y)); n += 1; c += b > 170 and 80 < r < 190 and g < 110 and b - g > 90
+print(round(c / n, 3))
 PY
+}
+# HOME's first-run notices (theme shop intro, notification list) and "new software" (the user's own title): Next, X, Close, OK; then the first page
+tap 0.5 0.81; tap 0.04 0.93; tap 0.75 0.95; tap 0.5 0.95 8
+for _ in 1 2 3 4 5 6; do tap 0.02 0.6 3; done
+shot home1
+# the keyboard (the VM's stand-in for the pad) goes to the focused window: focus the top window, then D-pad left (F), A unwraps, A opens
+gx "export XDG_RUNTIME_DIR=/run/user/\$(id -u kiosk); export SWAYSOCK=\$(ls \$XDG_RUNTIME_DIR/sway-ipc*); swaymsg '[title=\"^Azahar [0-9a-f]\"] focus'" >/dev/null
+key f 4; shot home2
+key a 8; shot home3
+TILE=$(purple $SHOTS/home3-bot.png 70 280 200 400); OTHERS=$(for b in "200 280 330 400" "330 280 460 400" "460 280 640 400"; do purple $SHOTS/home3-bot.png $b; done | sort -n | tail -1); TOPP=$(purple $SHOTS/home3-top.png 0 48 640 432)
+echo "purple: first tile $TILE, other tiles (max) $OTHERS, top screen $TOPP"
+check "our icon is the first tile of HOME's first page (purple $TILE in the tile, $OTHERS in the others) and on the top screen ($TOPP)" 'python3 -c "import sys; t,o,p=map(float,sys.argv[1:]); sys.exit(0 if t>0.02 and o<0.005 and p>0.03 else 1)" $TILE $OTHERS $TOPP'
+key a 30; shot app
+check "A on the tile opens the settings app (Azahar loads title 0004000000D5B100)" 'gx "grep -c \"Program ID: 0004000000D5B100\" /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt" | tail -1 | tr -d "\r" | grep -qv "^0$"'
+check "the settings UI shows (top and bottom screens lit)" '[ "$(python3 -c "
+from PIL import Image
+import sys
+d=sys.argv[1]
+def lit(n):
+    im=Image.open(d+\"/\"+n+\".png\").convert(\"RGB\"); return sum(1 for x in range(0,im.width,8) for y in range(0,im.height,8) if sum(im.getpixel((x,y)))>90)/((im.width//8)*(im.height//8))
+print(1 if lit(\"app-top\")>0.1 and lit(\"app-bot\")>0.1 else 0)" $SHOTS)" = 1 ]'
 [ $FAILED = 0 ] && echo "applets-vm: ALL PASS" || echo "applets-vm: FAILURES"
