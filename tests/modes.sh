@@ -40,7 +40,7 @@ if [ "${SHARED:-0}" = 1 ]; then
   # the boot splash is in the shared image (stage/splash via image/build-system.sh): its unit ran, the hand-over happened, firstframe printed the marker the boot timer waits for
   check "eternalos-splash.service ran without failing and handed over (splash-done)" '! gx "systemctl is-failed eternalos-splash.service" | tail -1 | grep -qx failed && gx "test -e /run/eternalos/splash-done && echo done" | tail -1 | grep -q done'
   check "firstframe printed its boot marker (the boot timer works): ${BOOTLINE}" 'echo "$BOOTLINE" | grep -q "power-on to first HOME frame"'
-  check "the applets service installed the settings app into the data partition" 'gx "systemctl is-failed eternalos-applets.service; ls /home/kiosk/.local/share/azahar-emu/sdmc/Nintendo*/*/*/title/00040000/00d5b100/content/*.tmd" | tail -2 | grep -q tmd'
+  check "the applets service installed the EternalOS settings app into the data partition" 'gx "systemctl is-failed eternalos-applets.service; ls /home/kiosk/.local/share/azahar-emu/sdmc/Nintendo*/*/*/title/00040000/00d5b100/content/*.tmd" | tail -2 | grep -q tmd'
 else
   [ -f $V/out/eternalos.img ] || /bin/cp -c $ETERNALOS_WORK/out/eternalos.img $V/out/eternalos.img
   host/mac/run.sh --headless --keep --two-screens | tail -1
@@ -57,7 +57,7 @@ check "status lists the three modes and no missing files" 'gx "eternalos-mode st
 echo "== generated config"
 gx "$DM config ds --storage /storage" > $S/cfg-ds.txt; gx "$DM config dsi --storage /storage" > $S/cfg-dsi.txt
 check "DS config: console type 0, DS BIOS/firmware paths under /storage/eternalos/system/ds" 'grep -q "ConsoleType = 0" $S/cfg-ds.txt && grep -q "FirmwarePath = \"/storage/eternalos/system/ds/firmware.bin\"" $S/cfg-ds.txt && grep -q "BIOS9Path = \"/storage/eternalos/system/ds/bios9.bin\"" $S/cfg-ds.txt'
-check "DSi config: console type 1, NAND + DSi BIOS/firmware paths" 'grep -q "ConsoleType = 1" $S/cfg-dsi.txt && grep -q "NANDPath = \"/storage/eternalos/system/dsi/nand.bin\"" $S/cfg-dsi.txt && grep -q "BIOS7Path = \"/storage/eternalos/system/dsi/bios7i.bin\"" $S/cfg-dsi.txt'
+check "DSi config: console type 1, NAND + DSi BIOS/firmware paths" 'grep -q "ConsoleType = 1" $S/cfg-dsi.txt && grep -q "NANDPath = \"/storage/eternalos/state/dsi/nand.bin\"" $S/cfg-dsi.txt && grep -q "BIOS7Path = \"/storage/eternalos/system/dsi/bios7i.bin\"" $S/cfg-dsi.txt'
 check "config env carries the sysbridge zone (TZ Asia/Tokyo)" 'grep -q "\"TZ\": \"Asia/Tokyo\"" $S/cfg-ds.txt'
 check "render size follows gfx.resolution only on the OpenGL renderer (software stays 1x)" 'grep -q "ScaleFactor = 1" $S/cfg-ds.txt'
 

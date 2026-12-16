@@ -30,6 +30,12 @@ Clients call `hello` first and check `api`.
 | `games.list` | `systems` (`["ds","dsi"]` or `"ds,dsi"`; `3ds` is also valid), `offset` (0), `limit` (8, at most 40), `icons` (false) | the games index (`docs/games.md`) for a home that is not Azahar: `{total, offset, count, games: [{id, title, homebrew, played, system, icon?}]}`. Sorted for a list: games, then homebrew; inside each, played most recently first, then by title. `count` is what this reply holds: it stops short of the 8192-byte DS mailbox reply, so the next page starts at `offset + count`. Titles are cut at 48 characters. `icon` (only with `icons: true`) is the wire form of `games.icon`. `bad_value` for an empty or unknown `systems`, a negative offset or a limit under 1 |
 | `games.icon` | `game` (an id) | `{icon}`: the game's icon scaled to the DS banner size, as 1088 hex digits: 16 palette words (4 digits each, the DS's own BGR555, colour 0 transparent) then 32x32 pixels, one digit each (palette index), row by row; `""` when the game has no icon. `bad_value` for an id that is not in the index |
 | `report.last` | | `path`: the newest collected report bundle, `""` when none |
+| `crashes.status` | | `choice` (`automatic`/`ask`/`never`), `waiting`, `waiting_text`, `next`, `next_code` (Crash reports page, `docs/crash-reports.md`) |
+| `crashes.show` / `crashes.send` / `crashes.delete` | `code?` (newest waiting when absent) | `show` -> `text`; `send` -> `state` (`sent`/`queued`/`refused`/`none`), `message`; `delete` removes the record |
+| `crashes.send_all` / `crashes.delete_all` | | all waiting records |
+| `crashes.list` | | `records`: summaries for the USB bridge (`CRASHES` 0x1C) |
+| `logs.bundle` | `max_bytes?` | `files`, `release`: the scrubbed bundle (`LOGS` 0x1D) |
+| setting `reports.auto` | | `automatic` / `ask` (default) / `never` |
 | `dev.status` | | developer access (`docs/dev.md`): `running`, `usb` / `wifi` (`enabled`, `address`, `listening`), `addresses` (comma list, USB first), `port`, `user` (`root`), `fingerprint` (host key, `SHA256:...`). Never the password |
 | `dev.adb` | | USB debugging (`docs/dev.md`): `enabled`, `running`, `state`, `auth` (`none`: ewdbd has no adb AUTH), `warning`, `gadget` |
 | `dev.password` / `dev.password.new` | | `password`: reveal / rotate the per-device SSH password. The only commands that return it; it is not in the store, `settings.*`, logs or report bundles |
@@ -103,6 +109,10 @@ not start another: it answers `running:true` with the owner and the same status,
 Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outside `reboot_required`. Failures during an update are reported in
 `status.error`, not as command errors.
 
+## RetroAchievements (`ra.*`, `sysbridge/ra.py`, design in `docs/retroachievements.md`)
+`ra.status` -> `{state: signed_in|signed_out, user?, text}` · `ra.login {user, password}` (runs `ra_login.py`, password on its stdin only) -> `{state, user, text}` ·
+`ra.logout` -> `{state}`. Errors: `bad_credentials`, `ra_unreachable`, `ra_failed`, `bad_value`. The DS/DSi applets' `ra.*` is answered by melonDS instead.
+
 ## Saves (`saves.*`, `saves/`, design in `docs/saves.md`)
 | cmd | args | reply |
 |---|---|---|
@@ -112,6 +122,16 @@ Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outsi
 | `saves.export` | `id?` | `{root:"transfer", path, size, files, message}` |
 | `saves.import` | `path?` (default `saves-import.zip`) | `{imported, safety, message}` |
 Errors: `no_space`, `damaged`, `bad_archive`, `not_found`, `busy`, `bad_request`, `saves_unavailable` (no `saves` block in the profile). The update glue backs up the saves before `ota.apply`: errors `saves_no_space` (`052-0942`) and `saves_backup_failed` (`052-0943`).
+
+## Music (bridge request `music.status`, `music/`, design in `docs/music.md`)
+Not a sysbridge socket command: a USB bridge request, verb **`MUSIC` = 0x1B**, payload `{"cmd":"music.status"}`; INFO has `music: true` when the device has a library, else the verb is `UNSUPPORTED`. Files go through the bridge files root **`music`**.
+Reply (read-only):
+```json
+{"tracks": 12, "bytes": 52428800, "free_bytes": 3000000000,
+ "per_app": {"3ds": {"visible": 12, "skipped": []},
+             "dsi":  {"visible": 10, "pending": false, "skipped": [{"path": "Album/x.mp3", "reason": "mp3_not_supported"}]}}}
+```
+`tracks`/`bytes` = playable files in the library; `visible` = copies currently in that app's folder; `skipped[].reason` = `mp3_not_supported` (DSi), `folder_limit` (over 100 in a folder), `total_limit` (over 3,000); `dsi.pending` = true while the DSi copy differs from the library (melonDS is running, or the next DSi start will apply it). Put refusals: GAME_REFUSED with `unknown_format`, `mismatch`, `bad_name`, `too_deep`, `no_space`.
 
 ## app.beat (liveness)
 

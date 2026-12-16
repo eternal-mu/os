@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <time.h>
 
+#define FOLD_FRAMES 24
 #define VOID_RGB 0x0c0c12
 struct panel {
     char name[64];
@@ -34,6 +35,7 @@ static int load_panels(const char *path, struct panel *panels) {
             p->w >= (int)p->width && p->h >= (int)p->width &&
             p->w >= (int)p->height && p->h >= (int)p->height) {
             size_t len = p->width * p->height * 4;
+            len *= p->bottom ? 1 : FOLD_FRAMES;
             p->pixels = malloc(len);
             if (p->pixels && fread(p->pixels, 1, len, f) == len) n++;
             else free(p->pixels);
@@ -46,23 +48,22 @@ static int load_panels(const char *path, struct panel *panels) {
 
 static int clamp(int x) { return x < 0 ? 0 : x > 256 ? 256 : x; }
 
-// A moving soft leading edge traces the ribbon. Once settled, a narrower
-// highlight travels along the same path. One shared clock, no frame queue.
+// All three clients use the same monotonic epoch. Boot holds the open pose
+// after 1.2 s. The layer-shell transition reverses the hinge between holds.
 static void draw(const struct panel *p, uint32_t *dst, int ms) {
-    int gain[256], shine[256];
-    int head = ms < 1200 ? ms / 4 : 300;
-    int glint = ms < 1200 ? head - 32 : ((ms - 1200) % 3400) / 8 - 80;
+    int shine[256];
+    if (ms < 0) ms = 0;
+    int frame = ms < 1200 ? ms * FOLD_FRAMES / 1200 : FOLD_FRAMES - 1;
+    int glint = ms < 1200 ? ms / 4 - 32 : ((ms - 1200) % 3400) / 8 - 80;
     for (int i = 0; i < 256; i++) {
-        gain[i] = clamp((head - i) * 6);
         int d = abs(glint - i);
-        shine[i] = clamp(256 - d * 6) * (p->bottom ? 185 : 65) / 256;
+        shine[i] = clamp(256 - d * 6) * (p->bottom ? 185 : 42) / 256;
     }
     const uint8_t *s = p->pixels;
+    if (!p->bottom) s += (size_t)frame * p->width * p->height * 4;
     for (unsigned i = 0; i < p->width * p->height; i++, s += 4) {
-        int a = gain[s[3]], b = shine[s[3]];
-        int r = 12 + ((s[2] - 12) * a >> 8);
-        int g = 12 + ((s[1] - 12) * a >> 8);
-        int blue = 18 + ((s[0] - 18) * a >> 8);
+        int b = shine[s[3]];
+        int r = s[2], g = s[1], blue = s[0];
         if (blue > 18 && b) {
             if (blue < 110) b = b * (blue - 18) / 92;
             r += (244 - r) * b >> 8;

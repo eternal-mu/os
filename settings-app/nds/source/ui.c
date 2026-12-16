@@ -8,26 +8,24 @@
 #include "theme.h"
 #include "widgets.h"
 
-enum { PG_HOME = -1, PG_SWITCH = -2 };
+enum { PG_HOME = -1, PG_SWITCH = -2, PG_ABOUT = 6 };
 enum { M_INFO, M_ACTION, M_CLOSE, M_SWITCH };
 enum { FR_HOME, FR_MENU, FR_CHOICE };
-#define NHOME 10
+#define NHOME 8
 #define VIS 5
 
 typedef struct { const char *label, *icon, *desc; int page; } Home;
 static const Home home_items[NHOME] = {
     {"Display", "screen", "Screen fit, 3D resolution and the colour theme.", 0},
     {"Audio", "volume", "Sound quality and the microphone.", 1},
-    {"Controls", "games", "The overlay and its hotkey, fast forward.", 2},
-    {"Achievements", "games", "Sign in to RetroAchievements for DS and DSi games.", 3},
-    {"Updates", "updates", "Update EternalOS, pick a channel, or go back a version.", 4},
-    {"Saves", "updates", "Backups of your saves, made before every update. Restore, export or import them.", 5},
+    {"Controls", "games", "The overlay and its hotkey, fast forward, RetroAchievements.", 2},
+    {"Updates", "updates", "Update EternalOS, pick a channel, or go back a version.", 3},
     {"Switch System", "swap", "Restart as another system.\nYour games and saves stay where they are.", PG_SWITCH},
-    {"Report a Problem", "report", "Collect the logs into one file for a bug report.", 6},
-    {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 7},
-    {"About", "about", "Version, system files and licences.", 8},
+    {"Report a Problem", "report", "Collect the logs into one file for a bug report.", 4},
+    {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 5},
+    {"About", "about", "Version, system files, licences and your save backups.", 6},
 };
-static const char *const page_icon[] = {"screen", "volume", "games", "games", "updates", "updates", "report", "developer", "about"};  /* Achievements borrows Games, Saves the Updates icon */
+static const char *const page_icon[] = {"screen", "volume", "games", "updates", "report", "developer", "about", "report"};   /* the last is Crash reports (a sub-page of About) */
 
 #define TH(u) ((u)->light ? &theme_light : &theme_dark)
 
@@ -181,6 +179,7 @@ static void run_row(UI *u, int row)
 static void activate_row(UI *u, int row)
 {
     const sb_row *r = &sb_pages[cur(u)->page].rows[row];
+    if (r->cmd && strcmp(r->cmd, "@page") == 0) { open_page(u, sbm_page_index(r->arg)); return; }   /* About > Crash reports */
     if (r->kind == SB_ROW_INFO) return; /* read-only: its value shows with its description on the upper screen */
     if (row_dim(u, cur(u)->page, row)) return;
     if (sbm_choice_count(&u->model, row) > 0) { open_choice(u, row); return; }
@@ -302,7 +301,7 @@ static int layout(const UI *u, Cell *out)
     const UiFrame *f = curc(u);
     int kind = frame_kind(f), n = nrows(u, f), k, c = 0;
     if (kind == FR_HOME && !u->dsi) {
-        for (k = 0; k < n; k++) { Cell e = {k, 6 + (k % 2) * 124, 5 + (k / 2) * 31, 120, 28}; out[c++] = e; }   /* 10 items = 5 rows, above the tab strip (y 168) */
+        for (k = 0; k < n; k++) { Cell e = {k, 6 + (k % 2) * 124, 5 + (k / 2) * 40, 120, 36}; out[c++] = e; }
     } else if (kind == FR_HOME) {
         for (k = 0; k < n; k++) {
             int d = k - f->sel, ctr = d == 0, w = ctr ? 64 : 48;
@@ -418,7 +417,7 @@ void ui_draw_top(const UI *u, uint16_t *fb)
     widget_status(t, u->sys, u->clock);
     if (kind == FR_HOME && !u->modal.on && !f->moved) {
         int hh = 44 + 4 + gfx_font_h(F18B) + 4 + gfx_font_h(F9), y = 15 + (177 - hh) / 2;
-        gfx_mark(106, y);
+        gfx_mark(106, y, 0);
         y += 48;
         gfx_text(F18B, (GW - gfx_text_w(F18B, "Settings")) / 2, y, "Settings", t->ink, 255);
         snprintf(tmp, sizeof tmp, "EternalOS %s . %s", u->version, u->sys);
@@ -447,6 +446,11 @@ void ui_draw_top(const UI *u, uint16_t *fb)
             x += gfx_text(F11, x, y, "Current: ", t->ink, 255);
             gfx_text(F12B, x, y, ci >= 0 ? sbm_choice_label(m, f->row, ci) : "-", t->ink, 255);
         } else if (kind == FR_MENU && !u->modal.on && f->page >= 0) {
+            if (f->page == PG_ABOUT) {
+                gfx_mark(46, 132, 1);
+                gfx_text(F12B, 96, 137, "Made by upstream", t->ink, 255);
+                gfx_text(F9, 96, 155, "eternal.mu", t->soft, 255);
+            }
             const sb_row *r = &sb_pages[f->page].rows[f->sel];
             const char *v = sbm_row_value(&u->model, f->sel);
             if (r->kind == SB_ROW_INFO && v[0] && strcmp(v, "-") != 0) {
@@ -474,14 +478,15 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
     const UiFrame *f = curc(u);
     int dsi = u->dsi, dim = 0, primary = 0, chosen = 0, ty;
     const char *label = "", *icon = NULL, *value = "";
+    char tmp[40];
     if (kind == FR_HOME) {
         const Home *h = &home_items[c->i];
         label = h->label, icon = h->icon;
         if (!dsi) {
             gfx_rrect(c->x, c->y, c->w, c->h, 7, t->surface2, 255);
             gfx_rring(c->x, c->y, c->w, c->h, 7, focus ? 2 : 1, focus ? t->violet : t->line, 255);
-            gfx_icon(icon, 16, c->x + 8, c->y + (c->h - 16) / 2, t->icon, 255);   /* icon left of the label: 5 rows of tiles */
-            gfx_text(F10, c->x + 30, c->y + (c->h - gfx_font_h(F10)) / 2, label, t->ink, 255);
+            gfx_icon(icon, 16, c->x + (c->w - 16) / 2, c->y + 4, t->icon, 255);
+            gfx_text(F10, c->x + (c->w - gfx_text_w(F10, label)) / 2, c->y + 4 + 16 + 2, label, t->ink, 255);
         } else {
             int px = focus ? 30 : 22;
             gfx_rrect(c->x, c->y, c->w, c->h, 12, t->surface2, 255);
@@ -492,7 +497,6 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
     }
     if (f->page == PG_SWITCH) {
         const char *o[3];
-        char tmp[40];
         others(u, o);
         snprintf(tmp, sizeof tmp, "Switch to %s", mode_label(o[c->i]));
         label = tmp;

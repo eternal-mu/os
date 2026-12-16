@@ -64,6 +64,12 @@ a root is refused (`BAD_PATH`) and never followed out of it; symlinks and device
 | 0x17 DELETE | `{root, path}` | none |
 | 0x18 FREE | `{root}` | JSON `{total, free}` bytes |
 | 0x19 SAVES | `{cmd:"saves.export"|"saves.import"|"saves.list"|"saves.restore"|"saves.backup", ...}` | JSON reply of that command (`docs/saves.md`); only when INFO says `saves: true`, else `UNSUPPORTED` |
+| 0x1B MUSIC | `{cmd:"music.status"}` | JSON `{tracks, bytes, free_bytes, per_app:{"3ds":{visible, skipped}, "dsi":{visible, pending, skipped:[{path, reason}]}}}` (`docs/music.md`); only when INFO says `music: true`, else `UNSUPPORTED`; other `cmd` -> `BAD_REQUEST` |
+| 0x1C CRASHES | `{}` | JSON `{records:[{code, title, kind, signature, created, count, state, auto}]}`, read-only, no log text; `UNSUPPORTED` on older devices (0x1A HOMES, 0x1B MUSIC are taken) |
+| 0x1E CRASH_SEND | `{id, include_logs}` (`id` a record code `KR-XXXX-XXXX` from CRASHES, `include_logs` a bool, both required) | JSON `{state, code, message}`: the applet's Send for that record, whatever the user's `reports.auto` choice (an explicit send). `state` is `sent`, `queued` (offline, goes out when Wi-Fi is on), `refused`, or `none`; a record the device already sent answers with its own state and uploads nothing. `include_logs:false` drops the log files from the upload. `BAD_REQUEST` for a malformed id or field, `NOT_FOUND` for an unknown id, `UNSUPPORTED` on an older device |
+| 0x1D LOGS | `{max_bytes?}` (<= 220000) | JSON `{files:{name:text}, release:{version, build}}`, the scrubbed log bundle for an error report; Connect only sends the request after the user agreed |
+
+**Music.** Files go to the `music` root with the ordinary verbs; a put is checked like a game (`GAME_REFUSED`, reasons `unknown_format`, `mismatch`, `bad_name`, `too_deep`, `no_space`). Accepted: `.mp3 .m4a .mp4 .3gp`.
 
 **Saves.** Export and import move one zip through the `transfer` root with the verbs above: `saves.export` writes `saves-export.zip`
 (reply `{root, path, size, files}`), the client GETs and DELETEs it; the client PUTs `saves-import.zip` (`overwrite`) and sends `saves.import`

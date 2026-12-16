@@ -54,7 +54,17 @@ KEYS = {
     # never a setting: melonDS keeps it in its own 0600 file on the data partition
     "ra.enabled": (bool, None, None, True),
     "ra.hardcore": (bool, None, None, False),
+    # crash and error reports (docs/crash-reports.md): automatic = send now, ask = keep them for the Reports page, never = keep the last 5 to read
+    "reports.auto": (str, None, None, "ask"),
 }
+
+# RetroAchievements hardcore is off and hidden in this release (Kyle 2026-12-16: "Softcore only in beta"). `ra.hardcore_allowed` (this constant): while
+# False there is no hardcore row in any UI, modelib never sets ETERNALOS_RA_HARDCORE, and the melonDS client ignores a hardcore request even from a
+# stored `ra.hardcore` value. Save states, rewind and fast forward stay available. Flip it (and add the row back) only with RetroAchievements'
+# approval of EternalOS (docs/retroachievements.md).
+RA_HARDCORE_ALLOWED = False
+
+REPORT_AUTO = ["automatic", "ask", "never"]
 
 META = {
     "display.brightness": {"label": "Brightness", "page": None, "quick": True},
@@ -92,6 +102,8 @@ META = {
     "user.nickname": {"label": "Nickname", "page": None, "help": "Up to 10 characters."},
     "user.birthday": {"label": "Birthday", "page": None, "help": "Month-day, e.g. 3-14."},
     "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS and DSi games. Takes effect when the game starts."},
+    "reports.auto": {"label": "Send crash reports automatically", "page": "crashes", "choices": REPORT_AUTO,
+                     "help": "When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose."},
     "ra.hardcore": {"label": "Hardcore mode", "page": None,
                     "help": "No save-state loading, rewind, slow motion or cheats. Points count as hardcore only once RetroAchievements has approved EternalOS; until then they count as softcore. Turning it on restarts the game."},
 }
@@ -100,7 +112,18 @@ CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "C
                  "original": "Original", "fill": "Fill", "integer": "Integer", "auto": "Auto",
                  "1x": "1x", "2x": "2x", "3x": "3x", "4x": "4x",
                  "nearest": "Nearest", "smooth": "Smooth", "none": "None", "linear": "Linear", "cosine": "Cosine", "cubic": "Cubic",
+                 "automatic": "Automatically", "ask": "Ask each time", "never": "Never",
                  "device": "Device mic", "blow": "Blow", "off": "Off", "unlimited": "Unlimited", "stable": "Stable", "beta": "Beta"}
+
+# RetroAchievements rows (docs/retroachievements.md): one definition for the DS and DSi applets' Controls page and the 3DS applet's Overlay page.
+# ra.* is answered by melonDS's mailbox in the DS applets and by sysbridge (ra.py) in the 3DS applet; the password never reaches a log either way.
+RA_ROWS = [
+        {"kind": "info", "cmd": "ra.status", "field": "text", "label": "Account", "help": "Your RetroAchievements account and progress in the running game."},
+        {"kind": "action", "cmd": "ra.login", "label": "Sign in", "prompt": ["user", "password"],
+         "help": "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password."},
+        {"kind": "action", "cmd": "ra.logout", "label": "Sign out", "confirm": True, "help": "Forget this account on this card."},
+        {"kind": "setting", "key": "ra.enabled"},
+]
 
 # row kinds: setting (a KEYS key; its type and range come from KEYS/META) | info (a read-only field of a command's reply; `lazy` =
 # only filled by an action's reply, never fetched on its own) | choice / toggle (a command that sets `arg`, current value read from
@@ -120,6 +143,7 @@ PAGES = [
     {"id": "overlay", "title": "Overlay", "rows": [
         {"kind": "setting", "key": "overlay.enabled"},
         {"kind": "setting", "key": "overlay.hotkey"},
+        *RA_ROWS,
     ]},
     {"id": "screen", "title": "Screen", "rows": [
         {"kind": "setting", "key": "screen.top.mode"},
@@ -150,13 +174,22 @@ PAGES = [
         {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version"},
         {"kind": "info", "cmd": "about.get", "field": "device", "label": "Device"},
         {"kind": "action", "cmd": "about.licences", "label": "Open-source licences", "show": "text"},
-    ]},
-    {"id": "saves", "title": "Saves", "rows": [
         {"kind": "info", "cmd": "saves.list", "field": "summary", "label": "Backups"},
         {"kind": "action", "cmd": "saves.backup", "label": "Back up now", "show": "message"},
         {"kind": "action", "cmd": "saves.restore", "label": "Restore backup", "confirm": True, "prompt": ["number"], "show": "message"},
         {"kind": "action", "cmd": "saves.export", "label": "Export to card", "show": "message"},
         {"kind": "action", "cmd": "saves.import", "label": "Import from card", "confirm": True, "show": "message"},
+        {"kind": "action", "cmd": "@page", "arg": "crashes", "label": "Crash reports"},   # `@page`: open the page whose id is `arg` (a sub-page, not a home tile)
+    ]},
+    {"id": "crashes", "title": "Crash reports", "rows": [
+        {"kind": "setting", "key": "reports.auto"},
+        {"kind": "info", "cmd": "crashes.status", "field": "waiting_text", "label": "Waiting for you"},
+        {"kind": "info", "cmd": "crashes.status", "field": "next", "label": "Next report"},
+        {"kind": "action", "cmd": "crashes.show", "label": "View details", "show": "text", "help": "What the next report says. Names, paths and addresses are already removed."},
+        {"kind": "action", "cmd": "crashes.send", "label": "Send it", "show": "message"},
+        {"kind": "action", "cmd": "crashes.delete", "label": "Delete it", "confirm": True},
+        {"kind": "action", "cmd": "crashes.send_all", "label": "Send all", "confirm": True, "show": "message"},
+        {"kind": "action", "cmd": "crashes.delete_all", "label": "Delete all", "confirm": True},
     ]},
 ]
 
@@ -182,14 +215,7 @@ DS_PAGES = [
         {"kind": "setting", "key": "overlay.hotkey", "label": "Overlay Hotkey", "help": "Press these together to open the overlay."},
         {"kind": "setting", "key": "ff.key"},
         {"kind": "setting", "key": "ff.speed"},
-    ]},
-    {"id": "achievements", "title": "RetroAchievements", "rows": [
-        {"kind": "info", "cmd": "ra.status", "field": "text", "label": "Account", "help": "Your RetroAchievements account and progress in the running game."},
-        {"kind": "action", "cmd": "ra.login", "label": "Sign in", "prompt": ["user", "password"],
-         "help": "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password."},
-        {"kind": "action", "cmd": "ra.logout", "label": "Sign out", "confirm": True, "help": "Forget this account on this card."},
-        {"kind": "setting", "key": "ra.enabled"},
-        {"kind": "setting", "key": "ra.hardcore"},
+        *RA_ROWS,
     ]},
     {"id": "updates", "title": "Updates", "rows": [
         {"kind": "action", "cmd": "ota.check", "label": "Check for updates", "help": "Look for a newer EternalOS on the current channel."},
@@ -199,17 +225,6 @@ DS_PAGES = [
         {"kind": "toggle", "cmd": "ota.auto", "arg": "enabled", "read": ["ota.status", "auto"], "label": "Automatic updates", "help": "Download while charging. You are always asked before one is applied."},
         {"kind": "info", "cmd": "ota.check", "field": "notes", "label": "What's new", "lazy": True, "help": "What changed in the latest version. Choose Check for updates first."},
         {"kind": "action", "cmd": "ota.rollback", "label": "Roll back", "confirm": True, "help": "Go back to the version before the last update. Games and saves are kept."},
-    ]},
-    {"id": "saves", "title": "Saves", "rows": [
-        {"kind": "info", "cmd": "saves.list", "field": "summary", "label": "Backups",
-         "help": "Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept."},
-        {"kind": "action", "cmd": "saves.backup", "label": "Back up now", "show": "message", "help": "Copy all your saves into a new backup."},
-        {"kind": "action", "cmd": "saves.restore", "label": "Restore backup", "confirm": True, "prompt": ["number"], "show": "message",
-         "help": "Put a backup's saves back. Enter its number from the list. Your current saves are kept in a backup first."},
-        {"kind": "action", "cmd": "saves.export", "label": "Export to card", "show": "message",
-         "help": "Write all your saves to one file, transfer/saves-export.zip on the card, to copy to a computer."},
-        {"kind": "action", "cmd": "saves.import", "label": "Import from card", "confirm": True, "show": "message",
-         "help": "Load saves from transfer/saves-import.zip on the card. Your current saves are kept in a backup first."},
     ]},
     {"id": "report", "title": "Report a problem", "rows": [
         {"kind": "action", "cmd": "report.collect", "label": "Collect logs", "confirm": True, "show": "path",
@@ -230,6 +245,26 @@ DS_PAGES = [
         {"kind": "info", "cmd": "about.get", "field": "system", "label": "System", "help": "Name, language and the other settings of this system are in its own Settings."},
         {"kind": "info", "cmd": "about.get", "field": "files", "label": "System files", "help": "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only."},
         {"kind": "action", "cmd": "about.licences", "label": "Open-source licences", "show": "text", "help": "Open-source software and its licences."},
+        {"kind": "info", "cmd": "saves.list", "field": "summary", "label": "Backups",
+         "help": "Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept."},
+        {"kind": "action", "cmd": "saves.backup", "label": "Back up now", "show": "message", "help": "Copy all your saves into a new backup."},
+        {"kind": "action", "cmd": "saves.restore", "label": "Restore backup", "confirm": True, "prompt": ["number"], "show": "message",
+         "help": "Put a backup's saves back. Enter its number from the list. Your current saves are kept in a backup first."},
+        {"kind": "action", "cmd": "saves.export", "label": "Export to card", "show": "message",
+         "help": "Write all your saves to one file, transfer/saves-export.zip on the card, to copy to a computer."},
+        {"kind": "action", "cmd": "saves.import", "label": "Import from card", "confirm": True, "show": "message",
+         "help": "Load saves from transfer/saves-import.zip on the card. Your current saves are kept in a backup first."},
+        {"kind": "action", "cmd": "@page", "arg": "crashes", "label": "Crash reports", "help": "Choose whether crashes and install errors are sent to the developers, and look at the ones waiting."},
+    ]},
+    {"id": "crashes", "title": "Crash reports", "rows": [
+        {"kind": "setting", "key": "reports.auto"},
+        {"kind": "info", "cmd": "crashes.status", "field": "waiting_text", "label": "Waiting for you"},
+        {"kind": "info", "cmd": "crashes.status", "field": "next", "label": "Next report"},
+        {"kind": "action", "cmd": "crashes.show", "label": "View details", "show": "text", "help": "What the next report says. Names, paths and addresses are already removed."},
+        {"kind": "action", "cmd": "crashes.send", "label": "Send it", "show": "message"},
+        {"kind": "action", "cmd": "crashes.delete", "label": "Delete it", "confirm": True},
+        {"kind": "action", "cmd": "crashes.send_all", "label": "Send all", "confirm": True, "show": "message"},
+        {"kind": "action", "cmd": "crashes.delete_all", "label": "Delete all", "confirm": True},
     ]},
 ]
 

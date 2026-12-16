@@ -46,7 +46,7 @@ printf '{"file_format_version":"1.0.0","ICD":{"library_path":"/usr/lib/eternalos
 # "StartLimitIntervalSec=0   # comment" line does not parse (systemd has no trailing comments), so the default start limit (5 in 10 s) would end a crash loop in a black screen: set it here;
 # the base ExecStopPost pkill dies with "Failed to set up PAM session" under User=kiosk: run it as root (+); cores of azahar/sway go to /etc/eternalos/corehook.sh;
 # /data/kiosk.env (optional, over ssh) can override any of this without a rebuild (e.g. WLR_RENDERER_ALLOW_SOFTWARE=1)
-printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nEnvironment=LD_LIBRARY_PATH=/usr/lib/eternalos-gpu/egl:/usr/lib/eternalos-gpu\nEnvironment=VK_ICD_FILENAMES=/etc/vulkan/icd.d/mali.json\nEnvironmentFile=-/data/kiosk.env\nLimitCORE=infinity\nExecStopPost=\nExecStopPost=-+/usr/bin/pkill -KILL -u kiosk -x azahar\n' > "$L/etc/systemd/system/kiosk.service.d/gpu.conf"
+printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nEnvironment=LD_LIBRARY_PATH=/usr/lib/eternalos-gpu/egl:/usr/lib/eternalos-gpu\nEnvironment=VK_ICD_FILENAMES=/etc/vulkan/icd.d/mali.json\nEnvironmentFile=-/data/kiosk.env\nLimitCORE=infinity\nExecStopPost=\nExecStopPost=-+/usr/bin/python3 /opt/eternalos/sysbridge/crashwatch.py unit kiosk\nExecStopPost=-+/usr/bin/pkill -KILL -u kiosk -x azahar\n' > "$L/etc/systemd/system/kiosk.service.d/gpu.conf"
 echo 'L+ /dev/ttyS0 - - - - ttyS2' > "$L/etc/tmpfiles.d/eternalos-console.conf"; echo rgds > "$L/etc/eternalos/device"
 # libmali allocates from /dev/dma_heap/system, which is root-only (0600) by default: without this the kiosk user's vkCreateDevice fails (ErrorOutOfHostMemory)
 echo 'z /dev/dma_heap/system 0660 root video -' > "$L/etc/tmpfiles.d/eternalos-dmaheap.conf"

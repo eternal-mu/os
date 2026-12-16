@@ -2,7 +2,7 @@
 #include <string.h>
 #include "applet.h"
 typedef struct { Sprite rect; float advance; } Glyph;
-#include "upstream_gen.h"
+#include "atlas_gen.h"
 
 static Palette p;
 static const Glyph *glyph(int font, unsigned char c)
@@ -93,9 +93,9 @@ static void solid(Box b, uint32_t c)
     blit((Sprite){card.x+14,card.y+14,1,1},b,c);
 }
 
-static const char *title[] = {"Updates","Overlay","Screen","Internal Resolution","Report a Problem","Developer","About","Saves"};
-/* The atlas has one icon per page for the first seven; Saves borrows the Updates one (a new icon needs the Chromium atlas run). */
-static int page_icon(int page) { return page==SAVES ? UPDATES : page; }
+static const char *title[] = {"Updates","Overlay","Screen","Internal Resolution","Report a Problem","Developer","About","Crash Reports"};
+/* The atlas has one icon per page for the first seven; Crash Reports borrows the Report one (a new icon needs the Chromium atlas run). */
+static int page_icon(int page) { return page==CRASHES ? REPORT : page; }
 static const char *description(const Applet *a, Item it)
 {
     if (a->choice && a->page==RESOLUTION)
@@ -128,9 +128,9 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
         Box b = {17,30,366,164};
         box(card,b,0,p.surface);
         blit(wash,b,0);
-        blit(icons[IC_MARK],(Box){140,26,120,120},0);
+        blit(icons[IC_MARK],(Box){150,27,100,100},0);
         center(HERO,"Settings",17,140,366,p.ink);
-        center(SMALL,"EternalOS \x7f upstream",17,167,366,p.soft);
+        center(SMALL,"EternalOS",17,167,366,p.soft);
         snprintf(text,sizeof text,"Version %s",a->version);
         line(SMALL,text,18,223,364,p.soft,1,1);
         return;
@@ -154,6 +154,12 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
     }
     else if (a->page==HOME && a->message) d=a->offline ? a->message : "Close Settings?";
     if (detail) paragraph(a->message,145,330,6,1,1);
+    else if (a->page==ABOUT && !a->message) {
+        blit(icons[IC_UPSTREAM],(Box){168,70,64,64},0);
+        center(BODY,"Made by upstream",17,139,366,p.ink);
+        center(SMALL,"eternal.mu",17,157,366,p.soft);
+        paragraph(d,192,330,3,1,0);
+    }
     else paragraph(d,a->choice?129:145,330,a->choice?4:6,d==text,0);
     if (a->choice) {
         const char *v=value(a,it.model_row);

@@ -44,12 +44,12 @@ for (const [dir,states] of Object.entries(screens)) {
   const other=dir==="settings"?"overlay":"settings";
   writeFileSync(new URL("index.html",shots),`<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>· ${dir} previews</title>
+<title>EternalOS · ${dir} previews</title>
 <link rel="stylesheet" href="../../eternalos-shared/applet.css">
 <style>body{max-width:1460px;margin:auto}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px;width:100%}
 h1{font:600 28px Outfit}figure{margin:0;padding:10px;background:var(--surface);border-radius:14px}
 img{width:100%;aspect-ratio:900/1180;border-radius:9px}a{color:var(--lilac);text-decoration:none}figcaption{padding:8px}a:hover{text-decoration:underline}</style>
-<h1>· ${dir} previews</h1>
+<h1>EternalOS · ${dir} previews</h1>
 <nav><a href="../">Open interactive preview</a> · <a id="other" href="../../${other}/shots/">See ${other} previews</a></nav>
 <main>${cards.join("\n")}</main>
 <script>if(location.pathname.includes("/eternalos-"))document.getElementById("other").href="../../eternalos-${other}/shots/"</script>

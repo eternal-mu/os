@@ -2,7 +2,7 @@
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
 import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import modelib, sbclient
+import modelib, sbclient, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -100,6 +100,23 @@ def outputs():
     except ValueError: return 0
 
 
+CRASHWATCH = os.environ.get("ETERNALOS_CRASHWATCH", "/opt/eternalos/sysbridge/crashwatch.py")   # docs/crash-reports.md
+
+
+def watched(name, argv):
+    """argv run under the crash watcher (it passes the exit code on and writes a crash record on a signal or an unexpected code); plain argv when the image has none."""
+    return ["python3", CRASHWATCH, "run", "--name", name, "--"] + list(argv) if os.path.isfile(CRASHWATCH) else list(argv)
+
+
+def note_end(name, rc):
+    """A child this module started ended: write a crash record unless it ended normally or on a stop signal. Never raises."""
+    if rc in (None, 0) or not os.path.isfile(CRASHWATCH): return
+    try:
+        args = ["--signal", str(-rc)] if rc < 0 else ["--code", str(rc)]
+        subprocess.run(["python3", CRASHWATCH, "record", "--name", name] + args, timeout=5, capture_output=True)
+    except (OSError, subprocess.SubprocessError): pass
+
+
 def pids(name):
     r = subprocess.run(["pgrep", "-u", str(uid()), "-x", name], capture_output=True, text=True)
     return [int(x) for x in r.stdout.split()]
@@ -151,13 +168,29 @@ class Real(modelib.Controller):
 
     native_home = True     # eternalos-mode sets False when HOME leaves for another home (modelib.return_plan)
 
+    def prepare(self, mode):
+        """DSi: the NAND working copy and our tiles in it (modes/common/workcopy.py); a refusal stops the switch before anything starts."""
+        try: r = workcopy.prepare(mode, self.modes, self.storage, log=self.log)
+        except workcopy.WorkcopyError as e: raise modelib.SwitchError(str(e))
+        if r["path"]:                       # melonDS runs as the session user and writes the NAND (saves, settings): it owns the whole state/dsi tree
+            d = os.path.dirname(r["path"]); self._mkdir(d)
+            for root, dirs, files in os.walk(d):
+                for n in dirs + files: self._own(os.path.join(root, n))
+
+    def music_sync(self):
+        """Copy the music library into the DSi SD folder now that melonDS is stopped (music/, docs/music.md). Never fatal: no music, no problem."""
+        try:
+            subprocess.run(["python3", "-m", "music", "sync", "--force-dsi"], cwd="/opt/eternalos", timeout=120, capture_output=True,
+                           env={**os.environ, "PYTHONPATH": "/opt/eternalos"})
+        except (OSError, subprocess.SubprocessError): pass
+
     def write_config(self, mode, game):
         settings = sbclient.settings()
         dual = outputs() >= 2
         text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual,
                                         profile=modelib.load_profile(), home_native=self.native_home)
         d = f"{env['XDG_CONFIG_HOME']}/melonDS"
-        for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log"): self._mkdir(p)
+        for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log", *([f"{self.storage}/eternalos/dsi-sd"] if mode == "dsi" else [])): self._mkdir(p)
         with open(f"{d}/melonDS.toml", "w") as f: f.write(text)
         self._own(f"{d}/melonDS.toml")
         self.env = env
@@ -183,7 +216,8 @@ class Real(modelib.Controller):
             if lib: e += f" LD_LIBRARY_PATH={shlex.quote(lib)}"
             log = f"{self.storage}/eternalos/log/melonds.log"
             args = shlex.quote(game) if game else "-b always"   # no game: boot the firmware (DS menu / DSi Menu) straight away
-            cmd = f"env {e} {shlex.quote(self.mel['binary'])} {args} >> {shlex.quote(log)} 2>&1"
+            run = " ".join(shlex.quote(x) for x in watched("melonDS", ["env"] + [f"{k}={v}" for k, v in self.env.items()] + ([f"LD_LIBRARY_PATH={lib}"] if lib else []) + [self.mel["binary"]]))
+            cmd = f"{run} {args} >> {shlex.quote(log)} 2>&1" if run.startswith("python3") else f"env {e} {shlex.quote(self.mel['binary'])} {args} >> {shlex.quote(log)} 2>&1"
             with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": game, "title_id": os.path.basename(game or mode)}, f)
         r = swaymsg("exec", cmd)
         if r.returncode: raise modelib.SwitchError(f"could not start {mode}: {r.stderr.strip() or r.stdout.strip()}")
@@ -267,7 +301,9 @@ class Overlay:
         """Read client lines until one starts with prefix (returned); None on timeout, EOF or a dead client. probe lines are kept."""
         end = time.time() + timeout
         while time.time() < end:
-            if self.proc.poll() is not None: return None
+            if self.proc.poll() is not None:
+                if not getattr(self, "closing", False): note_end("transition", self.proc.returncode)   # the overlay died on its own
+                return None
             if not select.select([self.proc.stdout], [], [], 0.05)[0]: continue
             line = self.proc.stdout.readline().strip()
             if not line: return None
@@ -279,6 +315,7 @@ class Overlay:
 
     def open(self):
         if not os.path.exists(self.bin) or not sway_env().get("SWAYSOCK"): return False
+        self.closing = False
         try:
             self.proc = subprocess.Popen(user_argv([self.bin]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         except OSError: return False
@@ -296,6 +333,7 @@ class Overlay:
 
     def close(self):
         if not self.proc: return
+        self.closing = True
         self._send("quit")
         try: self.proc.wait(3)
         except subprocess.TimeoutExpired: self.proc.kill()
