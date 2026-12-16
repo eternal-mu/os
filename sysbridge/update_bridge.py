@@ -101,7 +101,7 @@ class UpdateBridge:
         with self.lock:
             s = self._engine_status()
             out = {"seq": self.seq, "owner": self.owner, "version": s["version"], "build": s["build"], "channel": s["channel"],
-                   "update": None, "progress": None, "error": None, "reboot_required": s["state"] == "reboot_required"}
+                   "update": None, "progress": None, "error": None, "reboot_required": s["state"] == "reboot_required" and not s.get("busy")}
             upd = s.get("update") or {}
             if upd.get("available"):
                 out["update"] = {k: upd.get(k) for k in ("version", "build", "notes", "released", "download_bytes")}
@@ -112,7 +112,13 @@ class UpdateBridge:
                 done = prog["done"] + (self.sys_total if prog["piece"] == "boot" else 0)
                 total = max(upd.get("download_bytes") or 0, done, prog["total"])
                 out["progress"] = {"done": done, "total": total, "pct": int(100 * done / total) if total else 0}
-            if s["state"] == "reboot_required":
+            if s["state"] == "reboot_required" and s.get("busy"):
+                # the engine saves 'pending' (state reboot_required) BEFORE bootctl.set_active; its thread is still busy until the mark is done.
+                # A client that sees reboot_required may reboot at once and boot the old slot, so say "downloading" (all bytes in) until then.
+                phase = "downloading"
+                if out["progress"] is None:
+                    out["progress"] = {"done": 1, "total": 1, "pct": 100}
+            elif s["state"] == "reboot_required":
                 phase = "reboot_required"
             elif self._running(s):
                 phase = "downloading" if s.get("busy") else "checking"  # the engine thread only runs apply/prepare; check runs on ours

@@ -99,10 +99,26 @@ the second menu simply shows the same progress. An update started directly throu
 
 ## Status
 
-- Verified: unit tests; in the Mac VM (real Azahar, HLE from this patch) "up to date" and the no-network error each show the applet's dialog and the update reaches sysbridge as owner `nim`; OK on the error dialog really reboots the guest.
-- Not verified: the download/progress screen, complete dialog + reboot into the new slot, low-battery error through the UI, and the rollback walkthrough (`tests/system-update.sh` scenarios 3-6): the VM walkthrough was not green. The last run went to a black screen after OK on "up to date" (see the report; open follow-up).
-- The patch was generated against base + 0001..0003. Main now also has 0004 overlay, 0005 firstboot-language, 0006 sleep-resume; it has not been re-checked for applying after those (`nim_u.cpp` and `apt.cpp` are the files to watch).
-- The built binary in the VM predates one constant (`kResultNoBridge`, now description 902); only the no-sysbridge case reads it.
+- Verified: unit tests (including `reboot_required` only after the slot is marked). In the Mac VM (real Azahar, all seven patches, binary rebuilt), reaching
+  System Update by booting System Settings directly (below) and tapping, one full run passed: 1 up to date, 2 no network (error dialog, real reboot),
+  3 download progress (0 < pct < 100 mid-download), 4 a second menu joining the running update, and the first half of 5 (the "update is complete" dialog,
+  sysbridge `reboot_required`, staged slot marked active=b). In every one of those the update was started by Nintendo's menu (owner `nim`), never by sysbridge.
+- NOT verified: the reboot into the new slot with `boot_ok`, up to date on 0.2.0, the rollback walkthrough (6), and low battery through the UI (7). **No run has
+  passed the whole script, so the three-green-runs bar is not met.** The reboot after the install dropped the guest into systemd emergency mode on an image
+  synced with `debugfs` (`EXT4-fs error ... freeing already freed block`, although `e2fsck -fn` called the image clean; a pristine image survived the same
+  writes and reboot). `tools/imgsync-mac.sh` now writes with a loop mount in the colima VM instead; the one run after that change hung the guest in scenario 2
+  (serial silent, QEMU idle) and was not repeated. Open: run it again on the loop-mount image and find out which of the two it was.
+- **UI route:** System Settings is booted directly, not through HOME: `eternalos-azahar` boots the file named in `/run/eternalos-test/boot-file` instead of HOME
+  (tmpfs, so never present on a device and gone after a reboot). The script writes the Settings `.app` there and restarts Azahar; Other Settings > page 5 >
+  System Update are then taps on that one screen. There is no fallback that starts the update through sysbridge: if the update does not start, the run stops.
+  (A hook that opens Settings from inside HOME was tried first: HOME keeps the screens and Settings never shows.)
+- **Log lines:** `eternalos: system update phase ...` and the other `eternalos:` lines were always written, at Warning and Info, which the default `*:Info` filter keeps.
+  Azahar's file log only flushes for Error and up, so they sat in the stdio buffer until Azahar exited. 0007 now flushes after each Info-or-higher `eternalos:` line
+  (`src/common/logging/backend.cpp`); scenario 3 checks that the phase lines are in the log while Azahar runs.
+- Image sync: do it once on a fresh clone of the pristine image (`cp -c`); `imgsync-mac.sh` also now creates directories only when missing (debugfs `mkdir` on an
+  existing one leaked an unlinked inode) and ends with a read-only `e2fsck`.
+- `fx` in the test script lost the quoting of `--notes "Faster HOME launch."`, so the publish of 0.2.0 failed and scenarios 3-5 had no update to find; fixed.
+- The patch applies on base + 0001..0006 (checked by building it).
 
 ## Test
 
