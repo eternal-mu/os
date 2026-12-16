@@ -83,7 +83,7 @@ def home_region(nand):
     return next((r for r, v in REGIONS.items() if v[0] == tid), None)
 
 
-TREE = ["system/3ds", "system/ds", "system/dsi", "games/3ds", "games/ds", "games/dsi", "saves", "updates", "screenshots", "reports"]
+TREE = ["system/3ds", "system/ds", "system/dsi", "games/3ds", "games/ds", "games/dsi", "saves", "updates", "screenshots", "reports", "art"]
 ZONE_URLS = ["https://ipapi.co/timezone", "https://worldtimeapi.org/api/ip"]
 _ZONE_RE = re.compile(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,2}$")
 _KEY_LINE = re.compile(r"^[A-Za-z0-9_\-]+\s*=\s*[0-9A-Fa-f]{16,}\s*$")

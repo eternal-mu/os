@@ -162,6 +162,9 @@
       },
       "system": {
         "path": "/storage/eternalos/system"
+      },
+      "art": {
+        "path": "/storage/eternalos/art"
       }
     },
     "gadget": {

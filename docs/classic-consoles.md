@@ -129,10 +129,8 @@ allowed. RetroArch enforces hardcore itself; there is no RetroArch overlay front
 
 ## Art slot (for the scraper)
 
-The forwarder build prefers `<storage>/art/<game id>/icon.png` and `banner.png` when they exist and are valid, else our per-console art. DS and 3DS games
-keep their own embedded art. Icon: a PNG up to 48x48 (the 24x24 small icon is made from it by box filtering); banner: a 256x128 PNG (accepted and validated,
-**not yet written into the forwarder's banner**; the 3DS banner format needs its own encoder). Only regular files up to 1 MiB are read, and symlinks are
-refused. Embedded art (a PSP game's ICON0) would fill the same slot; that needs gamemeta.
+The art root is `<storage>/art/<game id>/icon.png` and `banner.png` (`/storage/eternalos/art`, a bridge root; rules in `games/art.py`, the `ART` verb and the write checks in `docs/usb-bridge.md`). Older-console tiles prefer it over our per-console art; any other game (DS, 3DS homebrew) uses it only when it has no icon of its own, so a game's own art always wins. Icon: a PNG up to 48x48 (the 24x24 small icon is made from it by box filtering); banner: a 256x128 PNG (accepted and validated,
+**not yet written into the forwarder's banner**; the 3DS banner format needs its own encoder). PNGs may use any row filter (a browser's export decodes). Only regular files up to 1 MiB are read, and symlinks are refused. The index entry lists the filled slots (`art`), so an arrival is a change and the tile rebuilds. Embedded art (a PSP game's ICON0) would fill the same slot; that needs gamemeta.
 
 ## Limits and not done
 
