@@ -5,12 +5,13 @@ session scope, outside the service cgroup, so systemd drops its notifications.""
 import subprocess
 import threading
 import time
+from hw import host_run  # noqa: E402  (refuses host-changing commands off a EternalOS image)
 
 
 class Supervisor:
     def __init__(self, unit="kiosk.service", timeout=30, runner=None, clock=None):
         self.unit, self.timeout = unit, timeout
-        self.run, self.now = runner or subprocess.run, clock or time.monotonic
+        self.run, self.now = runner or host_run, clock or time.monotonic
         self.last = None
         self.restarts = 0
         self.on_restart = None  # callable(): a hang was found and the frontend restarted (crash reports)
