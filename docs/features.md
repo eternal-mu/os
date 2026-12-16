@@ -5,7 +5,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 ## What it is
 - A dedicated OS for **dual-screen handhelds only** that boots straight into the 3DS HOME Menu (Azahar running the
   user's own system files). Goal: it should feel like a real 3DS, not Android or Linux with an emulator on top.
-- **3DS mode first.** DSi and DS modes come later; code is written to be shared by them (each mode is a manifest
+- **3DS, DS and DSi all ship in the RG DS beta (Kyle 2026-12-15).** Code is written to be shared by them (each mode is a manifest
   plus an adapter; one settings store).
 - Never ships Nintendo code, firmware, keys or assets. The user supplies their own files at install time.
 
