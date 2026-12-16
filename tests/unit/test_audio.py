@@ -28,6 +28,19 @@ def make(profile=PROFILE, plugged=False):
 
 
 class AudioTest(unittest.TestCase):
+
+    def test_missing_route_tool_never_crashes(self):
+        """A route command whose tool is not installed (no alsa-utils in the image) must not take sysbridge down."""
+        def missing(argv, **kw):
+            raise FileNotFoundError(argv[0])
+        d = tempfile.mkdtemp()
+        st, jack = Store(d + "/s.json"), FakeJack(False)
+        a = Audio(st, Mixer("none"), PROFILE, jack=jack, runner=missing)
+        self.assertEqual(a.output, "speaker")
+        jack.plugged = True
+        self.assertTrue(a.poll())
+        self.assertEqual(a.output, "headphones")
+
     def test_route_flips_both_ways(self):
         a, st, mx, jack, rec = make()
         self.assertEqual(a.status()["output"], "speaker")

@@ -15,7 +15,7 @@ sudo mount ${LOOP}p2 $MNT
 if [ $PKGS = 1 ]; then
   for d in dev proc sys; do sudo mount --bind /$d $MNT/$d; sudo mount --make-rslave $MNT/$d; done
   sudo rm -f $MNT/etc/resolv.conf; sudo cp -L /etc/resolv.conf $MNT/etc/resolv.conf
-  sudo chroot $MNT bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y --no-install-recommends python3 network-manager wpasupplicant iw rfkill hostapd dnsmasq-base dropbear-bin >/dev/null && apt-get clean && find /var/lib/apt/lists -mindepth 1 -delete'
+  sudo chroot $MNT bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y --no-install-recommends python3 network-manager wpasupplicant iw rfkill hostapd dnsmasq-base dropbear-bin alsa-utils >/dev/null && apt-get clean && find /var/lib/apt/lists -mindepth 1 -delete'
   sudo chroot $MNT bash -c 'systemctl enable NetworkManager.service; systemctl mask ModemManager.service NetworkManager-wait-online.service hostapd.service'
   sudo bash -c ": > $MNT/etc/resolv.conf"
 fi

@@ -129,7 +129,10 @@ class Audio:
             self._emit("jack", self.plugged)
             self._emit("output", new)
         for argv in self.route_cmds.get(new) or []:
-            self.run(list(argv), capture_output=True)
+            try:  # a missing tool (no alsa-utils) or a failing command never takes sysbridge down
+                self.run(list(argv), capture_output=True)
+            except OSError:
+                pass
         self.apply_volume()
 
     def apply_volume(self):
