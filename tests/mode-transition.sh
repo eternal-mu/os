@@ -73,7 +73,7 @@ check "sysbridge's mode file says 3ds" '[ "$(gx "cat /run/eternalos/mode" | tail
 echo "== origin (homes D5): a homebrew .nds launched from 3DS HOME (origin 3ds) goes back to 3DS HOME on HOME, from DS and from DSi"
 GAME=/storage/games/loop.nds
 for m in ds dsi; do
-  gx "rm -f $LOG"; gx -t 120 "$DM $m --game $GAME --origin 3ds" | tail -1 | grep -q "^mode: $m" || { echo "FAIL  eternalos-mode $m --game --origin refused"; FAILED=1; }   # mode.switch takes a game ID from the index; a homebrew at a known path is a direct call
+  gx "rm -f $LOG"; OUT=$(gx -t 120 "$DM $m --game $GAME --origin 3ds" | tail -3); echo "$OUT" | tail -1 | grep -q "^mode: $m" || { echo "FAIL  eternalos-mode $m --game --origin refused: $OUT"; FAILED=1; }   # mode.switch takes a game ID from the index; a homebrew at a known path is a direct call
   for i in $(seq $MENU_WAIT); do gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q '^[0-9]' && break; sleep 1; done; sleep 8
   check "$m: the game runs with origin 3ds recorded (storage copy, /run copy, overlay plan)" 'gx "cat /storage/eternalos/origin /run/eternalos/origin; cat /run/eternalos/home.json" | tr -d "\r" | tr "\n" " " | grep -q "^3ds 3ds .*Return to HOME Menu"'
   [ $m = dsi ] && check "dsi: the power-button hotkey is not bound to B while HOME leaves for 3DS (melonDS itself writes the key back unbound after it starts)" '! gx "grep -cE \"HK_PowerButton *= *66\" /storage/eternalos/run/dsi/xdg/melonDS/melonDS.toml" | tail -1 | grep -qv "^0"'
