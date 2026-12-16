@@ -41,7 +41,7 @@ def discover(image_dir):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="c", required=True)
-    sub.add_parser("keygen")
+    k = sub.add_parser("keygen"); k.add_argument("--key", default=publish.SEED_FILE, help="seed path (rotation: a second file)")
     b = sub.add_parser("build")
     b.add_argument("--channel", required=True, choices=mf.CHANNELS); b.add_argument("--version", required=True)
     b.add_argument("--build", type=int, required=True); b.add_argument("--min-build", type=int, default=0)
@@ -59,8 +59,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         if a.c == "keygen":
-            pub, created = publish.ensure_key(repo=REPO)
-            print(("created " if created else "exists ") + publish.SEED_FILE + "\npublic key:", pub)
+            pub, created = publish.ensure_key(a.key, repo=REPO)
+            print(("created " if created else "exists ") + a.key + "\npublic key:", pub)
             return 0
         if a.c == "check":
             probs = [x for f in a.files for x in publish.check_artifact(f)]

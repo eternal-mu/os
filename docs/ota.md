@@ -119,8 +119,7 @@ signature, not the transport. The image's trust store is `stage/overlay/etc/eter
 
 ## Key rotation
 The device accepts a manifest signed by **any** key in `/etc/eternalos/ota-pubkeys`. To rotate without stranding devices:
-1. `tools/release keygen` can only create the one default seed, so for the new key run the tool with `HOME` pointing at a scratch dir, or
-   move the old seed aside (never delete it before step 4). Put the new public key **below** the old one in `ota-pubkeys`.
+1. `tools/release keygen --key ~/.config/eternalos-release/release2.seed` makes the new seed (build with `--key` to use it). Put the new public key **below** the old one in `ota-pubkeys`.
 2. Cut a release signed with the **old** key that ships the two-key `ota-pubkeys`. Devices that install it now trust both.
 3. Wait until the stable channel's installs have moved (a device that skipped it can only reach the new key through a `min_build` bridge
    release signed by the old key).
