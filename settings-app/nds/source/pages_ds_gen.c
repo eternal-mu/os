@@ -12,11 +12,11 @@ static const char *const cl_0_3[] = {"Nearest", "Smooth"};
 static const char *const ch_0_4[] = {"dark", "light"};
 static const char *const cl_0_4[] = {"Dark", "Light"};
 static const sb_row rows_0[] = {
-    {SB_ROW_SETTING, "Upper Screen", "screen.top.mode", SB_V_STR, 0, 0, 1, ch_0_0, cl_0_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Lower Screen", "screen.bottom.mode", SB_V_STR, 0, 0, 1, ch_0_1, cl_0_1, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "3D Resolution", "gfx.resolution", SB_V_STR, 0, 0, 1, ch_0_2, cl_0_2, 5, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Filter", "gfx.filter", SB_V_STR, 0, 0, 1, ch_0_3, cl_0_3, 2, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Appearance", "ui.appearance", SB_V_STR, 0, 0, 1, ch_0_4, cl_0_4, 2, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_SETTING, "Upper Screen", "screen.top.mode", SB_V_STR, 0, 0, 1, ch_0_0, cl_0_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Lower Screen", "screen.bottom.mode", SB_V_STR, 0, 0, 1, ch_0_1, cl_0_1, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "3D Resolution", "gfx.resolution", SB_V_STR, 0, 0, 1, ch_0_2, cl_0_2, 5, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Filter", "gfx.filter", SB_V_STR, 0, 0, 1, ch_0_3, cl_0_3, 2, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Appearance", "ui.appearance", SB_V_STR, 0, 0, 1, ch_0_4, cl_0_4, 2, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL}
 };
 
 static const char *const ch_1_0[] = {"none", "linear", "cosine", "cubic"};
@@ -24,71 +24,71 @@ static const char *const cl_1_0[] = {"None", "Linear", "Cosine", "Cubic"};
 static const char *const ch_1_1[] = {"device", "blow", "off"};
 static const char *const cl_1_1[] = {"Device mic", "Blow", "Off"};
 static const sb_row rows_1[] = {
-    {SB_ROW_SETTING, "Sound quality", "audio.interp", SB_V_STR, 0, 0, 1, ch_1_0, cl_1_0, 4, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Microphone", "audio.mic.input", SB_V_STR, 0, 0, 1, ch_1_1, cl_1_1, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_SETTING, "Sound quality", "audio.interp", SB_V_STR, 0, 0, 1, ch_1_0, cl_1_0, 4, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Microphone", "audio.mic.input", SB_V_STR, 0, 0, 1, ch_1_1, cl_1_1, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL}
 };
 
 static const char *const ch_2_3[] = {"2x", "3x", "unlimited"};
 static const char *const cl_2_3[] = {"2x", "3x", "Unlimited"};
 static const sb_row rows_2[] = {
-    {SB_ROW_SETTING, "Overlay", "overlay.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Overlay Hotkey", "overlay.hotkey", SB_V_STR, 0, 0, 1, NULL, NULL, 0, 1, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Fast forward key", "ff.key", SB_V_STR, 0, 0, 1, NULL, NULL, 0, 1, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Fast forward speed", "ff.speed", SB_V_STR, 0, 0, 1, ch_2_3, cl_2_3, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_INFO, "Account", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.status", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Sign in", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.login", NULL, NULL, NULL, NULL, 0, 0, {"user", "password"}, 2},
-    {SB_ROW_ACTION, "Sign out", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.logout", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0},
-    {SB_ROW_SETTING, "Achievements", "ra.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_SETTING, "Overlay", "overlay.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Overlay Hotkey", "overlay.hotkey", SB_V_STR, 0, 0, 1, NULL, NULL, 0, 1, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Fast forward key", "ff.key", SB_V_STR, 0, 0, 1, NULL, NULL, 0, 1, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Fast forward speed", "ff.speed", SB_V_STR, 0, 0, 1, ch_2_3, cl_2_3, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "Account", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.status", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Sign in", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.login", NULL, NULL, NULL, NULL, 0, 0, {"user", "password"}, 2, NULL},
+    {SB_ROW_ACTION, "Sign out", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.logout", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Achievements", "ra.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL}
 };
 
 static const char *const ch_3_1[] = {"stable", "beta"};
 static const char *const cl_3_1[] = {"Stable", "Beta"};
 static const sb_row rows_3[] = {
-    {SB_ROW_ACTION, "Check for updates", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.check", NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_CHOICE, "Channel", NULL, SB_V_BOOL, 0, 0, 1, ch_3_1, cl_3_1, 2, 0, "ota.channel", "channel", NULL, "ota.status", "channel", 0, 0, {NULL}, 0},
-    {SB_ROW_TOGGLE, "Automatic updates", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.auto", "enabled", NULL, "ota.status", "auto", 0, 0, {NULL}, 0},
-    {SB_ROW_INFO, "What's new", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.check", NULL, "notes", NULL, NULL, 1, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Roll back", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.rollback", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0}
+    {SB_ROW_ACTION, "Check for updates", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.check", NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_CHOICE, "Channel", NULL, SB_V_BOOL, 0, 0, 1, ch_3_1, cl_3_1, 2, 0, "ota.channel", "channel", NULL, "ota.status", "channel", 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_TOGGLE, "Automatic updates", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.auto", "enabled", NULL, "ota.status", "auto", 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "What's new", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.check", NULL, "notes", NULL, NULL, 1, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Roll back", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.rollback", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0, NULL}
 };
 
 static const sb_row rows_4[] = {
-    {SB_ROW_ACTION, "Collect logs", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.collect", NULL, "path", NULL, NULL, 0, 1, {NULL}, 0},
-    {SB_ROW_ACTION, "Where is my report?", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.last", NULL, "path", NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_ACTION, "Collect logs", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.collect", NULL, "path", NULL, NULL, 0, 1, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Where is my report?", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.last", NULL, "path", NULL, NULL, 0, 0, {NULL}, 0, NULL}
 };
 
 static const sb_row rows_5[] = {
-    {SB_ROW_SETTING, "SSH over USB", "dev.ssh.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "SSH over Wi-Fi", "dev.ssh.wifi", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "USB debugging (adb)", "dev.adb.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_INFO, "Addresses", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.status", NULL, "addresses", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Show password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password", NULL, "password", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0}
+    {SB_ROW_SETTING, "SSH over USB", "dev.ssh.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "SSH over Wi-Fi", "dev.ssh.wifi", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "USB debugging (adb)", "dev.adb.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "Addresses", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.status", NULL, "addresses", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Show password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password", NULL, "password", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0, NULL}
 };
 
 static const sb_row rows_6[] = {
-    {SB_ROW_INFO, "EternalOS version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_INFO, "System", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "system", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_INFO, "System files", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "files", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Open-source licences", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.licences", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_INFO, "Backups", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.list", NULL, "summary", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Back up now", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.backup", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Restore backup", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.restore", NULL, "message", NULL, NULL, 0, 1, {"number"}, 1},
-    {SB_ROW_ACTION, "Export to card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.export", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Import from card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.import", NULL, "message", NULL, NULL, 0, 1, {NULL}, 0},
-    {SB_ROW_ACTION, "Crash reports", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "@page", "crashes", NULL, NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_INFO, "EternalOS version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "System", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "system", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "System files", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "files", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Open-source licences", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.licences", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "Backups", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.list", NULL, "summary", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Back up now", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.backup", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Restore backup", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.restore", NULL, "message", NULL, NULL, 0, 1, {"number"}, 1, NULL},
+    {SB_ROW_ACTION, "Export to card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.export", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Import from card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.import", NULL, "message", NULL, NULL, 0, 1, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Crash reports", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "@page", "crashes", NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL}
 };
 
 static const char *const ch_7_0[] = {"automatic", "ask", "never"};
 static const char *const cl_7_0[] = {"Automatically", "Ask each time", "Never"};
 static const sb_row rows_7[] = {
-    {SB_ROW_SETTING, "Send crash reports automatically", "reports.auto", SB_V_STR, 0, 0, 1, ch_7_0, cl_7_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_INFO, "Waiting for you", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.status", NULL, "waiting_text", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_INFO, "Next report", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.status", NULL, "next", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "View details", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.show", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Send it", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.send", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Delete it", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.delete", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0},
-    {SB_ROW_ACTION, "Send all", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.send_all", NULL, "message", NULL, NULL, 0, 1, {NULL}, 0},
-    {SB_ROW_ACTION, "Delete all", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.delete_all", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0}
+    {SB_ROW_SETTING, "Send crash reports automatically", "reports.auto", SB_V_STR, 0, 0, 1, ch_7_0, cl_7_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "Waiting for you", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.status", NULL, "waiting_text", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "Next report", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.status", NULL, "next", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "View details", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.show", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Send it", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.send", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Delete it", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.delete", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Send all", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.send_all", NULL, "message", NULL, NULL, 0, 1, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Delete all", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.delete_all", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0, NULL}
 };
 
 const sb_page sb_pages[] = {

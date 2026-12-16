@@ -14,6 +14,7 @@ namespace EternalOS {
 
 struct Choice {
     std::string value, label;
+    bool disabled = false; ///< shown greyed, cannot be picked (a home whose files are missing)
 };
 
 struct Row {
@@ -67,7 +68,7 @@ inline std::optional<RowSet> ParseRows(const std::string& reply) {
         r.steps = std::max(2, j.Int("steps", 5));
         if (const JVal* ch = j.Get("choices"))
             for (const auto& c : ch->a)
-                r.choices.push_back({c.Str("value"), c.Str("label")});
+                r.choices.push_back({c.Str("value"), c.Str("label"), c.Bool("disabled")});
         if (!r.id.empty())
             out.rows.push_back(std::move(r));
     }

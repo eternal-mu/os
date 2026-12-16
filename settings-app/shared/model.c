@@ -167,6 +167,21 @@ int sbm_page_index(const char *id)
     return -1;
 }
 
+/* The Switch System page: which home runs and which are on. A reply that cannot be read leaves every home on (mode.switch still refuses a home that is off). */
+static void load_homes(sb_model *m)
+{
+    const sb_page *p = &sb_pages[m->page];
+    char r[SBM_REPLY];
+    int i;
+    m->home_cur[0] = 0;
+    for (i = 0; i < SBM_MAX_ROWS; i++) m->home_on[i] = 1;
+    if (simple(m, "mode.current", r, sizeof r)) sb_field(r, "mode", m->home_cur, sizeof m->home_cur);
+    if (simple(m, "homes.status", r, sizeof r))
+        for (i = 0; i < p->nrows && i < SBM_MAX_ROWS; i++) m->home_on[i] = p->rows[i].val ? sb_home_enabled(r, p->rows[i].val) != 0 : 1;
+    m->failed = 0;
+    m->status[0] = 0;
+}
+
 void sbm_open_page(sb_model *m, int p)
 {
     if (p < 0 || p >= sb_npages) return;
@@ -175,6 +190,7 @@ void sbm_open_page(sb_model *m, int p)
     m->detail[0] = 0;
     if (sb_pages[p].open_cmd) { char r[SBM_REPLY]; simple(m, sb_pages[p].open_cmd, r, sizeof r); m->failed = 0; m->status[0] = 0; }
     load_page(m, 0);
+    if (!strcmp(sb_pages[p].id, "switch")) load_homes(m);
     /* an INFO row filled by a previous check is meaningless on a fresh page */
 }
 
@@ -228,6 +244,7 @@ static void run_action(sb_model *m, const sb_row *r)
     }
     sb_req_begin(&rq, buf, sizeof buf, m->next_id++, r->cmd);
     for (i = 0; i < r->nprompts; i++) sb_req_str(&rq, r->prompts[i], answers[i]);
+    if (r->arg && r->val) sb_req_str(&rq, r->arg, r->val);
     ok = call(m, &rq, reply, sizeof reply);
     memset(buf, 0, sizeof buf);        /* the password never lingers */
     memset(answers, 0, sizeof answers);

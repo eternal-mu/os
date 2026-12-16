@@ -101,18 +101,11 @@ static const char *mode_label(const char *m) { return strcmp(m, "3ds") == 0 ? "3
 static void refresh_homes(UI *u)
 {
     static const char *const id[4] = {"3ds", "ds", "dsi", "hb"};
-    char r[1024], key[16];
+    char r[1024];
     int i;
     for (i = 0; i < 4; i++) u->home_on[i] = 1;
     if (!call(u, "homes.status", NULL, NULL, r, sizeof r)) return;
-    for (i = 0; i < 4; i++) {
-        const char *p, *e;
-        snprintf(key, sizeof key, "\"id\":\"%s\"", id[i]);
-        p = strstr(r, key);
-        if (!p) continue;
-        e = strstr(p, "\"enabled\":");
-        if (e) u->home_on[i] = strncmp(e + 10, "true", 4) == 0;
-    }
+    for (i = 0; i < 4; i++) u->home_on[i] = sb_home_enabled(r, id[i]) != 0;   /* not listed: on */
 }
 
 static int nrows(const UI *u, const UiFrame *f)

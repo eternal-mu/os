@@ -38,6 +38,8 @@ typedef struct {
     const char *dyn_choices[SBM_DYN]; /* the hotkey row's choices, from profile.reserved_keys */
     int ndyn;
     int page;
+    char home_cur[16];            /* the Switch System page: the running home (mode.current), "" when unknown */
+    char home_on[SBM_MAX_ROWS];   /* ... and per row: 1 when that home's files are there (homes.status; unknown counts as on) */
 } sb_model;
 
 void sbm_init(sb_model *m, sb_transport tr, sb_ui ui);
