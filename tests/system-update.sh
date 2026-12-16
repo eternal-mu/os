@@ -170,25 +170,27 @@ wait_guest
 check "6. automatic rollback: bootloader fell back to slot b, a marked bad" 'fx slots | grep -q "booted=b.*a_bad=True"'
 wait_for 60 'bridge "{\"id\":7,\"cmd\":\"ota.status\"}" | grep -q rolled_back'
 check "6. ota.status reports rolled_back (0.3.0 refused)" 'bridge "{\"id\":7,\"cmd\":\"ota.status\"}" | grep -q rolled_back'
+check "6. update.status (both menus) reports the rollback: last_result rolled_back, 0.3.0" 'upd | grep -q "\"kind\": \"rolled_back\"" && upd | grep -q "\"version\": \"0.3.0\""'
 check "6. back on 0.2.0" 'bridge "{\"id\":8,\"cmd\":\"ota.status\"}" | grep -q "\"version\": \"0.2.0\""'
 tp su-14-after-rollback
 
-# 7. low battery refuses the update, through the UI --------------------------------------------------------------------------------------------
-# Two layers. Nintendo's own applet checks the battery first: at level 1 (Azahar maps the percentage linearly, level = pct*4+1, so 12 % is 1) it shows
-# "Battery power is running low ... the update will begin automatically" and never calls the NIM service, so sysbridge sees nothing (7a). At level 2
-# (25 %) the applet goes on and calls StartNetworkUpdate; sysbridge's own pre-check (below 30 % and not charging) then refuses with 052-0930 and the
-# applet shows its generic error (7b).
+# 7. low battery refuses the update --------------------------------------------------------------------------------------------------------------
+# Two layers, and Nintendo's is the stricter. Its applet checks the battery before it calls the NIM service: on battery it needs level 3 (Azahar maps
+# the percentage linearly, level = pct*4+1, so 50 % and up; probed: 55 % goes on, 40 % and 30 % stop). Below that it shows "Battery power is running low
+# ... the update will begin automatically" and never starts anything, so sysbridge sees nothing (7a, through the UI). sysbridge's own pre-check (below 30 %
+# and not charging: error 052-0930) is the backstop for every other caller, e.g. the ds-os settings app, which has no such gate (7b, over the bridge).
 echo "== 7. low battery"
 fx publish 0.4.0 40 --sys-mib 24 --notes "Next." >/dev/null; gx 'systemctl restart ota-vm-server sysbridge' >/dev/null; battery 12 Discharging; sleep 3
 S0=$(fx slots)
 undone; open_system_update su-15-prompt; accept_prompts; sleep 8; tp su-16-applet-battery
-check "7a. 12 %: Nintendo's applet holds the update itself (sysbridge never asked: idle)" '[ "$(phase)" = idle ]'
-check "7a. 12 %: nothing written (slots unchanged)" '[ "$(fx slots)" = "$S0" ]'
-battery 25 Discharging; sleep 3
-open_system_update su-17-prompt; accept_prompts; must_start 'low battery'; wait_for 30 '[ "$(phase)" = error ]'; sleep 3; tp su-18-error-battery
-check "7b. 25 %: error 052-0930 (low_battery) recorded by sysbridge for the UI route" 'upd | grep -q "052-0930"'
-check "7b. 25 %: nothing written (slots unchanged, still 0.2.0)" '[ "$(fx slots)" = "$S0" ] && bridge "{\"id\":8,\"cmd\":\"ota.status\"}" | grep -q "\"version\": \"0.2.0\""'
-W=4 tp ok7 tap 640 740; wait_guest; battery 100 Discharging
+check "7a. 12 % on battery: Nintendo's applet holds the update itself (sysbridge never asked: idle)" '[ "$(phase)" = idle ]'
+check "7a. nothing written (slots unchanged)" '[ "$(fx slots)" = "$S0" ]'
+battery 25 Discharging; sleep 3; undone
+bridge '{"id":10,"cmd":"update.start","source":"app"}' >/dev/null
+wait_for 30 '[ "$(phase)" = error ]'
+check "7b. 25 % on battery, a client without the applet gate (ds-os app): sysbridge refuses with 052-0930 (low_battery)" 'upd | grep -q "052-0930"'
+check "7b. nothing written (slots unchanged, still 0.2.0)" '[ "$(fx slots)" = "$S0" ] && bridge "{\"id\":8,\"cmd\":\"ota.status\"}" | grep -q "\"version\": \"0.2.0\""'
+battery 100 Discharging; undone
 
 echo "shots: $S/su-*.png"
 [ $FAILED = 0 ] && echo "system-update: ALL PASS" || { echo "system-update: FAILURES"; exit 1; }
