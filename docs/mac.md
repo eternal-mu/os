@@ -79,6 +79,17 @@ A single panel gets the mark. Boot is silent.
   the QMP socket. Compare both heads across startup, including before
   Wayland is up. The splash service logs its first frame and achieved
   update rate. The compositor logs per-output readiness and fade timestamps.
+- `tests/splash-gap.sh` boots the two-screen VM and samples both heads over QMP; any frame after the first splash pixel with
+  more than 50% black pixels (every channel < 8; splash frames have under 5%) fails. It is red on main: one or two black
+  samples (0.01-0.1 s, 54-100% black, either head, about 2 boots in 3) around guest t = 5.4-6.0 s, when sway takes over.
+- Handoff timeline (guest clock, Mac VM): splash starts 1.0-1.6 s; kiosk.service (sway) starts about 5.2 s; the splash drops
+  master about 0.1-0.5 s later; sway's first commit lands about 0.15 s after its outputs exist; HOME ready about 15 s, fade 0.35 s.
+  With `drm.debug=0x14` the kernel shows, at sway's first commit, `[CRTC:43:crtc-1] mode changed` then `disable_outputs` and
+  `crtc_set_mode`: a full modeset of Virtual-2 (bottom) while Virtual-1 commits without one. virtio-gpu blanks the scanout
+  during that modeset. Not yet fixed. Ruled out: a modeset commit without a buffer (sway's commits all carry one, bits
+  BUFFER|DAMAGE), damage-only uploads (forcing full damage on the first six commits changed nothing), and the splash picking a
+  different 60 Hz timing for Virtual-2 (both timings still modeset). Next: dump `/sys/kernel/debug/dri/0/state` before sway
+  to compare crtc-1's mode with the one wlroots sets.
 
 ## Priming and what does not work yet
 - The kiosk's 20 s sd_notify watchdog kills Azahar under QEMU + llvmpipe (every ~20 s, black screen). The Mac image carries a drop-in
