@@ -44,7 +44,7 @@ keys, ranges, defaults, labels and page layout is `sysbridge/schema.py`; `tools/
 | Screen | Appearance | `ui.appearance` | dark or light, default **dark** | Settings and quick overlay |
 | Internal resolution | resolution | `gfx.resolution` | auto\|1x\|2x\|3x\|4x, **auto** | Azahar, live |
 | Report a problem | collect logs | `report.collect` | | sysbridge writes `<state dir>/reports/eternalos-report-*.tar.gz` |
-| Developer | SSH over USB, SSH over Wi-Fi, addresses, show password, new password, host key | `dev.ssh.usb`, `dev.ssh.wifi`, `dev.status`, `dev.password`, `dev.password.new` | USB **on**, Wi-Fi **off**; password random per device | sysbridge (`sysbridge/dev.py`, `docs/dev.md`) |
+| Developer | SSH over USB, SSH over Wi-Fi, USB debugging (adb), adb status, addresses, show password, new password, host key | `dev.ssh.usb`, `dev.ssh.wifi`, `dev.adb.usb`, `dev.adb`, `dev.status`, `dev.password`, `dev.password.new` | USB **on**, Wi-Fi **off**, adb **off**; password random per device | sysbridge (`sysbridge/dev.py`, `docs/dev.md`) |
 | About | version, device, licences | `about.get`, `about.licences` | | |
 
 Boot mode (DSi/DS) is hidden until those modes exist. `screen.swap` (panel swap) exists as a store key for the overlay and has no row here.
