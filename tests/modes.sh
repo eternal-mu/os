@@ -25,7 +25,9 @@ export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on
 if [ "${SHARED:-0}" = 1 ]; then
   # the shared system image on the 7-partition test disk (image/assemble-disk.sh; modes, melonDS and the libs are in the image, the
   # user's files go to the `games` volume at /storage/eternalos/files like the installer will put them). DISK needs the user's 3DS data for HOME.
-  DISK=${DISK:-$HOME/.cache/eternalos-build-vm/out/disk-qemu-arm64-private.qcow2} tools/run-arm64.sh --headless --keep --two-screens | tail -1
+  # the disk is a thin overlay on the test disk, 2 GiB bigger: the first boot grows `games` into it (the user's DSi NAND does not fit in 128 MiB)
+  qemu-img create -q -f qcow2 -F qcow2 -b "${DISK:-$HOME/.cache/eternalos-build-vm/out/disk-qemu-arm64-private.qcow2}" $V/shared.qcow2 && qemu-img resize -q $V/shared.qcow2 +2G
+  DISK=$V/shared.qcow2 tools/run-arm64.sh --headless --keep --two-screens | tail -1
   trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
   for _ in 1 2 3 4 5 6; do   # the first serial login can time out while HOME is still starting under llvmpipe: retry (the command is idempotent)
     N=$(gx -t 90 'mkdir -p /run/dsdata /storage/eternalos/files /storage/eternalos/games/ds && { mountpoint -q /run/dsdata || mount -o ro /dev/disk/by-label/dsdata /run/dsdata; } && cp -R /run/dsdata/files/. /storage/eternalos/files/ && cp /run/dsdata/games/* /storage/eternalos/games/ds/ && echo files=$(ls /storage/eternalos/files/*/ | wc -l)' | grep -o 'files=[0-9]*' | tail -1); [ -n "$N" ] && break; sleep 10; done
