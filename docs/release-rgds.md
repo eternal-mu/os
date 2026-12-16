@@ -32,6 +32,7 @@ Status: `todo` / `doing (<agent or branch>)` / `done (<sha>)`.
 | 12 | Known issues + FAQ page | done (docs/user/faq.md, known-issues.md; not yet on the Connect site) |
 | 13 | Save backup before every update; save export through Connect | done (save backup before updates + Saves page + Connect save export landed 12-16) |
 | 14 | Repo history audit before `eternal-mu/os` goes public: no private files, keys, Nintendo material or game names in any commit; rewrite or squash if needed (Kyle 12-16: before release, not now) | todo |
+| 15 | Older consoles (classic games), optional beta: RetroArch + cores run natively, forwarder tiles per console, Classic consoles settings, RetroAchievements and Hardcore | builds for aarch64 (light cores), host tests green; **not run in a VM or on a device**; heavy cores (PS1, N64, PSP, Saturn, Dreamcast) not built; licence questions open (`docs/classic-consoles.md`) |
 
 ## Later
 

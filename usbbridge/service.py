@@ -48,10 +48,11 @@ def _int(o, k, default=None, lo=0):
 
 
 class Bridge:
-    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None, transport="usb", manage_fn=None, themes=None, storage=None):
+    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None, transport="usb", manage_fn=None, themes=None, storage=None, classic_fn=None):
         self.files, self.info_fn, self.max_chunk, self.saves, self.homes_fn, self.music = files, info_fn, max_chunk, saves, homes_fn, music
         self.manage_fn = manage_fn
         self.transport = transport  # "usb" (the FunctionFS daemon) or "wifi" (usbbridge/wifi.py): HELLO caps and INFO say which; install verbs are refused on Wi-Fi
+        self.classic_fn = classic_fn  # callable() -> dict: sysbridge's classic.bios (usbd.py), None = not offered
         self.storage = storage  # storage.StorageReport or None (STORAGE, read-only sizes)
         self.themes = themes  # themes.api.ThemesApi or None (docs/themes.md)
         self.crash_fn = crash_fn  # callable(sysbridge cmd) -> dict: crashes.list / logs.bundle over sysbridge's socket (usbd.py), None = not offered
@@ -76,7 +77,7 @@ class Bridge:
             return self.hello()
         if cmd == CMD["INFO"]:
             info = dict(self.info_fn())
-            info.update(proto=VERSION, transport=self.transport, manage_urls=self.manage_urls(), max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None, storage=self.storage is not None, themes=self.themes is not None,
+            info.update(proto=VERSION, transport=self.transport, manage_urls=self.manage_urls(), max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None, storage=self.storage is not None, classic=self.classic_fn is not None, themes=self.themes is not None,
                         roots=[{"name": n, "readonly": r["readonly"]} for n, r in f.roots.items()])
             return _jr(info)
         if cmd == CMD["LIST"]:
@@ -121,6 +122,14 @@ class Bridge:
             if _json(p).get("cmd") != "music.status":
                 raise ProtocolError(ERR["BAD_REQUEST"], "not a music command")
             return _jr(self.music.status())
+        if cmd == CMD["CLASSIC"]:  # read-only: which older consoles need a BIOS file and whether it is on the card (file names and counts only)
+            if self.classic_fn is None:
+                raise ProtocolError(ERR["UNSUPPORTED"], "no older-console games on this device")
+            _json(p)   # an empty request or an object; anything else is BAD_REQUEST
+            try:
+                return _jr(self.classic_fn())
+            except (OSError, ValueError):
+                raise ProtocolError(ERR["IO"], "classic status unavailable")
         if cmd == CMD["STORAGE"]:  # read-only: sizes by category, never file contents (usbbridge/storage.py)
             if self.storage is None:
                 raise ProtocolError(ERR["UNSUPPORTED"], "no storage report on this device")

@@ -87,3 +87,6 @@ Hardcore is **off and hidden in this release** (softcore only, Kyle 2026-12-16):
 Text prompt (on-screen keyboard) in the DS applet; hardcore toggle row in the overlay; `rc_client_can_pause` pause-spam limit in the overlay; leaderboards and rich presence
 (rcheevos supports both; not wired); badge image cache check on a device; TLS check on the device image; `ETERNALOS_VERSION` wiring; mailbox `ra.login` end-to-end with a guest ROM (the
 headless run proves the same code via the stored token and the unit tests prove the login itself).
+
+
+The same sign-in and the Achievements and Hardcore rows also cover the older-console games (RetroArch's own client; `docs/classic-consoles.md`, RetroAchievements and hardcore). No live call has been made.
