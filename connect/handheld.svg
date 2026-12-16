@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 500" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+  <linearGradient id="edge">
+    <stop stop-color="#957beb"/><stop offset=".05" stop-color="#564497"/><stop offset=".16" stop-color="#211c3c"/>
+    <stop offset=".84" stop-color="#12121f"/><stop offset=".97" stop-color="#514384"/><stop offset="1" stop-color="#31284b"/>
+  </linearGradient>
+  <linearGradient id="metal" x2=".86" y2="1">
+    <stop stop-color="#9894bb"/><stop offset=".05" stop-color="#615e80"/><stop offset=".32" stop-color="#383551"/>
+    <stop offset=".74" stop-color="#252538"/><stop offset="1" stop-color="#56517c"/>
+  </linearGradient>
+  <linearGradient id="glass" x2="1" y2=".8">
+    <stop stop-color="#34324a"/><stop offset=".55" stop-color="#0b0a12"/><stop offset=".86" stop-color="#181628"/><stop offset="1" stop-color="#221c31"/>
+  </linearGradient>
+  <linearGradient id="hinge" x2="0" y2="1">
+    <stop stop-color="#1a1726"/><stop offset=".23" stop-color="#787594"/><stop offset=".32" stop-color="#adaac7"/>
+    <stop offset=".52" stop-color="#635e7a"/><stop offset=".87" stop-color="#151220"/><stop offset="1" stop-color="#312844"/>
+  </linearGradient>
+  <linearGradient id="sky" x2=".35" y2="1">
+    <stop stop-color="#150b43"/><stop offset=".45" stop-color="#4823bf"/><stop offset=".82" stop-color="#9154fd"/><stop offset="1" stop-color="#ffadff"/>
+  </linearGradient>
+  <linearGradient id="ridge" x2=".23" y2="1">
+    <stop stop-color="#fddeff"/><stop offset=".13" stop-color="#b280ff"/><stop offset=".5" stop-color="#581cee"/><stop offset="1" stop-color="#180841"/>
+  </linearGradient>
+  <linearGradient id="ridge2" x2=".8" y2=".75">
+    <stop stop-color="#120644"/><stop offset=".42" stop-color="#7033ff"/><stop offset=".72" stop-color="#dc8bff"/><stop offset="1" stop-color="#4713d2"/>
+  </linearGradient>
+  <pattern id="stars" width="83" height="63" patternUnits="userSpaceOnUse" fill="white">
+    <circle cx="6" cy="48" r="1"/><circle cx="44" cy="12" r=".8"/><circle cx="24" cy="38" r=".6"/><circle cx="68" cy="21" r="1.1"/>
+  </pattern>
+  <pattern id="holes" width="9" height="9" patternUnits="userSpaceOnUse">
+    <circle cx="4" cy="4" r="2.2" fill="#080711" stroke="#84819e" stroke-width=".5"/>
+  </pattern>
+  <g id="screen">
+    <rect x="-7" y="-7" width="274" height="209" rx="9" fill="#090912" stroke="#777296"/>
+    <rect width="260" height="195" rx="3" fill="url(#sky)"/>
+    <rect width="260" height="155" fill="url(#stars)" opacity=".7"/>
+    <path d="M0 48Q55 179 169 143T260 144V195H0" fill="url(#ridge2)"/>
+    <path d="M0 134C110 106 112 230 260 68V195H0" fill="url(#ridge)" stroke="#f5dfff" stroke-width=".8"/>
+    <path d="M0 153C128 120 124 224 260 128V195H0" fill="url(#ridge2)"/>
+    <path d="M0 192C75 140 132 205 260 151V195H0" fill="url(#ridge)"/>
+  </g>
+  <g id="button">
+    <circle r="15" fill="#131122" stroke="#807ca0"/><circle cy="-4" r="13" fill="url(#metal)" stroke="#a59dcd"/>
+  </g>
+  <path id="pad" d="M-11-35H11V-11H35V11H11V35H-11V11H-35V-11H-11Z"/>
+</defs>
+<g transform="translate(90 84) skewY(-10)">
+  <g transform="skewX(5)">
+    <rect x="8" y="5" width="440" height="238" rx="25" fill="url(#edge)" stroke="#7865b2"/>
+    <rect width="440" height="238" rx="24" fill="url(#metal)" stroke="#d2c8ff" stroke-width="2"/>
+    <rect x="6" y="6" width="428" height="226" rx="19" fill="url(#glass)" stroke="#100d1b" stroke-width="2"/>
+    <use xlink:href="#screen" x="90" y="21"/>
+    <text x="220" y="124" font-family="sans-serif" font-weight="bold" font-size="36" text-anchor="middle" fill="white" letter-spacing="-2">EternalOS</text>
+    <path fill="url(#holes)" d="M27 90h36v54H27zM378 90h36v54h-36z"/>
+    <circle cx="220" cy="10" r="4" fill="#03040c" stroke="#646381"/>
+  </g>
+  <g transform="translate(21 235) matrix(1 0 -.4 .63 0 0)">
+    <rect y="30" width="440" height="252" rx="28" fill="url(#edge)" stroke="#7364a1" stroke-width="2"/>
+    <rect y="17" width="440" height="252" rx="28" fill="url(#edge)" stroke="#171129" stroke-width="2"/>
+    <rect width="440" height="252" rx="28" fill="url(#metal)" stroke="#a69bdb" stroke-width="2"/>
+    <rect x="5" y="5" width="430" height="242" rx="23" fill="url(#metal)" stroke="#17142a"/>
+    <use xlink:href="#screen" transform="translate(350 230) rotate(180)"/>
+    <g transform="translate(43 105)">
+      <use xlink:href="#pad" stroke="#110e1d" stroke-width="9" stroke-linejoin="round"/>
+      <use xlink:href="#pad" y="-6" fill="url(#metal)" stroke="#9691bb" stroke-width="2" stroke-linejoin="round"/>
+      <circle r="7" cy="-6" fill="#29263e"/>
+    </g>
+    <g transform="translate(396 102)">
+      <use xlink:href="#button" x="22"/><use xlink:href="#button" x="-22"/><use xlink:href="#button" y="30"/><use xlink:href="#button" y="-30"/>
+      <g font-family="sans-serif" font-size="15" font-weight="bold" text-anchor="middle" fill="#ddd4ff">
+        <text x="22" y="2">A</text><text x="-22" y="2">Y</text><text y="-28">X</text><text y="32">B</text>
+      </g>
+    </g>
+    <g fill="#17152b" stroke="#908aba" stroke-width="2">
+      <rect x="31" y="194" width="24" height="10" rx="5"/><rect x="385" y="194" width="24" height="10" rx="5"/>
+    </g>
+    <rect x="192" y="259" width="56" height="14" rx="6" fill="#060610" stroke="#5d5882"/>
+    <rect x="201" y="265" width="38" height="3" rx="1" fill="#9591b6"/>
+    <rect x="370" y="262" width="16" height="6" rx="3" fill="#70ffcf"/>
+  </g>
+  <rect x="22" y="222" width="427" height="25" rx="11" fill="url(#hinge)" stroke="#181225"/>
+  <path stroke="#15121f" stroke-width="3" d="M98 222v25m275-25v25"/>
+</g>
+</svg>
