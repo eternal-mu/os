@@ -70,7 +70,9 @@ boot() { T0=$(date +%s.%N); BOOT_TIMEOUT=${BOOT_TIMEOUT:-20} "$HERE/run.sh" --he
 up_s() { python3 -c "print('%.1f' % ($(date +%s.%N) - $T0))"; }
 # the wizard's keys (bottom-screen order; Enter = A, X = next)
 walk_wizard() {
-  key ret 2; snap welcome; key ret 1.5; snap language; key x 1.5; snap wifi; key x 1.5; snap tz   # Get Started, language (English kept), next, Wi-Fi skip
+  key ret 2; snap welcome; key ret 1.5; snap language
+  for _ in $(seq "${LANG_DOWN:-0}"); do key down 0.5; done; [ "${LANG_DOWN:-0}" -gt 0 ] && { key ret 1; snap language-picked; }   # LANG_DOWN=n: pick the n-th language (1 = Français) instead of English
+  key x 1.5; snap wifi; key x 1.5; snap tz   # Get Started, language (English kept), next, Wi-Fi skip
   key down 1; key ret 1; key x 2; snap files                                                    # pick a zone, next -> files step
   key down 0.5; key down 0.5; key down 0.5; key ret 3; snap after-continue                      # Continue
 }
@@ -87,7 +89,11 @@ run_walk() { SC=walk
   check "language is waiting for Azahar (one-shot)" "gx 'grep -q language_pending /var/lib/eternalos/firstboot.json'"
   check "HOME started after the wizard (azahar runs)" "wait_for 'pgrep -x azahar >/dev/null' 40"
   check "HOME drew its first frame (marker)" "wait_for 'test -e /run/eternalos/home-frame' 90"
-  echo "boot to HOME's first frame: $(up_s)s"; sleep 8; snap home; vm_down
+  echo "boot to HOME's first frame: $(up_s)s"; sleep 8; snap home
+  if [ "${LANG_DOWN:-0}" -gt 0 ]; then   # evidence the language reached HOME: pending flag consumed, Azahar's own log of the take, the config block's language byte
+    gx 'grep -c language_pending /var/lib/eternalos/firstboot.json; grep -i "language" /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt | tail -5' | tail -8
+  fi
+  vm_down
 }
 run_install() { local sc=$1; SC=$1
   prep $sc || return; boot
