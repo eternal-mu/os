@@ -17,7 +17,7 @@ Clients call `hello` first and check `api`.
 | `power.off` / `power.reboot` / `power.sleep` | `deep_after_s?` (sleep only) | `{}`; runs `systemctl poweroff/reboot/suspend --no-block`. `power.sleep` is the hybrid sleep of docs/sleep.md (`bad_value` for a negative `deep_after_s`) |
 | `sleep.status` | | `state` (awake/sleeping/saving/off), `deep_after_h`, `deep_on_battery_pct`, `resume_pending`, `marker`, `last_failure`, `emulator` (polling), `last_deep` |
 | `sleep.deep_now` | | diagnostic: save a state and power off without suspending; `{powering_off}` |
-| `app.poll` / `app.ack` | `session,title_id,boot_file` / `seq,ok,title_id?,boot_file?,state?,error?` | emulator side of hybrid sleep: poll returns `{want:{op:save\|load,seq,slot,...}}` when sysbridge needs something; ack answers it |
+| `app.poll` / `app.ack` | `session,title_id,boot_file` / `seq,ok,title_id?,boot_file?,state?,error?,dirty?` | emulator side of hybrid sleep: poll returns `{want:{op:save\|load,seq,slot,...}}` when sysbridge needs something; ack answers it |
 | `settings.schema` | | `keys` (`key,type,min?,max?,default,label,page,quick,choices?,help?`), `pages` (the settings app's page model), `actions` (quick-overlay commands), `choice_labels`. Same source as the store (`sysbridge/schema.py`) |
 | `overlay.rows` | | `rows` (the quick overlay's rows in order, built from the schema's `quick` flags and actions: `sysbridge/overlay.py`), `reserved_keys` |
 | `profile.reserved_keys` | | `keys`: `["default", <the profile's reserved keys>]` (choices for `overlay.hotkey`) |

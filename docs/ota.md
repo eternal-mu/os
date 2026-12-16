@@ -99,6 +99,13 @@ Auto-update (setting): when on, `maintenance()` (called by sysbridge on a timer 
 download + write + verify and leaves the slot ready (`state: ready`); the **switch** still waits for the user's
 reboot or the NIM HLE's "update now" screen, so a game is never interrupted.
 
+## Guard: a saved game waiting to resume (docs/sleep.md)
+A hybrid-sleep state (Azahar savestate) is only valid for the build that wrote it, so `Engine.guard` (a callable sysbridge sets to
+`Sleeper.ota_guard`) makes `switch` and `rollback` raise `OtaError("resume_pending")` while the `resume-pending` marker exists (`apply`
+goes through `switch`). check, download, write and verify are not blocked: an update can be staged during a sleep and switched after
+the game resumes (the marker clears on the first ok load) or after the user discards the saved game. Settings UI: show
+`resume_pending` as "finish resuming your game first". The state file is never deleted by OTA.
+
 ## What survives an update
 sysbridge store and the engine state (`/var/lib/eternalos`), Azahar user data, the user's 3DS files under `private/` and
 `sdmc`, Wi-Fi profiles: all on **data**, never written by an update. The engine never opens anything under

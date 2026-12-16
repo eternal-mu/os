@@ -37,15 +37,22 @@ Files: `/var/lib/eternalos/resume-pending` (JSON `{v,title_id,slot,boot_file,sta
 
 ## Sleep API additions (docs/sysbridge-api.md)
 `power.sleep {deep_after_s?}` (override, tests and device measurements) · `sleep.status` · `sleep.deep_now` (diagnostic: save + power off without
-suspending) · emulator → sysbridge: `app.poll {session,title_id,boot_file}` → `{want?}`, `app.ack {seq,ok,title_id?,boot_file?,state?,error?}`.
+suspending) · emulator → sysbridge: `app.poll {session,title_id,boot_file}` → `{want?}`, `app.ack {seq,ok,title_id?,boot_file?,state?,error?,dirty?}`.
 
 ## Azahar side (azahar/patches/0005-sleep-resume.patch)
-A detached thread in `ac_net.cpp`, started from the AC module: every 500 ms `app.poll`; `save` → `SendSignal(Save, slot)` and ack when the state file
-is rewritten; `load` → ack `state_missing` if the file is absent, else `SendSignal(Load, slot)` and ack ok if still running 2 s later.
-**Not compiled yet**: it applies cleanly on top of 0001 (checked with `git apply --check` against 0001's new files) but the `Core::` calls
-(`SendSignal`, `GetSaveStatePath`, `GetAppLoader().ReadProgramId`, `Movie().GetCurrentMovieID`) were written from memory of the Azahar API.
-Known weakness: a corrupt state that Azahar loads "successfully" is acked ok; a real load result needs a hook in `System::LoadState`.
-There is no explicit pause: the kernel freezer stops Azahar during S3. Whether HOME's sleep-LED path matters on the Duo is a device question.
+A detached thread in `ac_net.cpp`, started from the AC module: every 500 ms `app.poll`; the emulation thread does the work through
+`System::SendSignal(Save|Load, slot)` and `System::eternalos_state_done/_fail` (counters bumped where core.cpp logs "Save/Load completed" or the
+error) say how each attempt ended.
+- `save` -> ack ok when the counter says done and the `.cst` file exists (20 s limit: `save_timeout`; thrown: `save_failed`).
+- `load` -> checked before touching anything: `wrong_title` (the booted title is not the saved one), `state_missing`, `state_invalid` (header),
+  `state_build_mismatch` (nothing is touched, no restart needed). Then signal, then the ack is ok **only if the load finished AND the machine is
+  alive**: same title id and the game frame counter advanced by 3 within 8 s. Otherwise `load_failed` (threw), `load_dead` (loaded but frozen
+  or another title), `load_timeout`, each with `dirty:true`: the load had started, the running machine is in an unknown state, so sysbridge
+  restarts the emulator (to HOME) even when it booted HOME. The state file is kept in every case.
+- `eternalos_quiet` stops the Qt "Save/load Error" modal box (no input on a kiosk would park the emulator behind it).
+- The state path is rebuilt in the patch (Core's `GetSaveStatePath` is file-static): `<StatesDir><TID>.<slot:02>.cst`.
+- Also fixed here: `ETERNALOS_SB` lacked `BOOST_CLASS_EXPORT_KEY`, so **no savestate could be written at all** ("unregistered class").
+There is no explicit pause: the kernel freezer stops Azahar during S3.
 
 ## Tests
 - `python3 -m unittest discover -s sysbridge/tests` (35: thresholds, alarm arming, quiet-wake loops, save failures, marker lifecycle, corrupt

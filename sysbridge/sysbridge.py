@@ -222,7 +222,7 @@ class Bridge:
                 if cmd == "app.poll":  # emulator -> sysbridge every ~0.5 s: what it runs; reply carries any request for it
                     return self.sleeper.emu.poll(req)
                 if cmd == "app.ack":
-                    return {"matched": self.sleeper.emu.ack(int(req["seq"]), bool(req["ok"]), **{k: req[k] for k in ("title_id", "boot_file", "state", "error") if k in req})}
+                    return {"matched": self.sleeper.emu.ack(int(req["seq"]), bool(req["ok"]), **{k: req[k] for k in ("title_id", "boot_file", "state", "error", "dirty") if k in req})}
                 if cmd == "sleep.deep_now":
                     return {"powering_off": self.sleeper.deep_now()}
                 return self.sleeper.status()

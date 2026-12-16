@@ -252,6 +252,14 @@ class BootTest(Base):
         s = self.sleeper(); s.on_boot(); self.link.ack(self.link.poll({"session": "a"})["want"]["seq"], False)
         self.assertEqual(self.runs, []); self.assertFalse(self.marker.pending())
 
+    def test_dirty_failure_restarts_the_emulator_even_on_home(self):
+        # the load had started (throw while deserialising, frozen after it): the running machine is in an unknown state
+        st = self.d + "/state.cst"; open(st, "w").write("x")
+        self.marker.write(title_id="T", slot=99, state=st, boot_file=S.HOME_APP, ts=1)
+        s = self.sleeper(); s.on_boot(); self.link.ack(self.link.poll({"session": "a"})["want"]["seq"], False, error="load_failed", dirty=True)
+        self.assertEqual(self.runs, [["systemctl", "restart", "--no-block", "kiosk.service"]])
+        self.assertTrue(os.path.exists(st)); self.assertEqual(self.marker.last_failure()["error"], "load_failed")
+
     def test_missing_state_file_fails_without_asking_the_emulator(self):
         self.marker.write(title_id="T", slot=99, state=self.d + "/gone.cst", ts=1)
         s = self.sleeper(); self.assertFalse(s.on_boot())
@@ -265,7 +273,10 @@ class BootTest(Base):
         self.assertEqual(self.link.poll({"session": "a"}).get("want", {}).get("op"), "load")  # same session keeps seeing it until acked
         for ses in ("b", "c"):
             self.assertIsNotNone(self.link.poll({"session": ses}).get("want")); self.assertTrue(self.marker.pending())
-        self.link.poll({"session": "d"}); time.sleep(0.1)                  # fourth start without an ack: stop trying
+        self.link.poll({"session": "d"})                                   # fourth start without an ack: stop trying (callback runs on a thread)
+        for _ in range(100):
+            if not self.marker.pending(): break
+            time.sleep(0.05)
         self.assertFalse(self.marker.pending()); self.assertEqual(self.marker.last_failure()["error"], "no_ack"); self.assertTrue(os.path.exists(st))
 
     def test_end_to_end_with_emulator(self):
@@ -328,6 +339,13 @@ class ApiTest(Base):
         self.assertTrue(self.c.call(id=2, cmd="app.ack", seq=w["seq"], ok=True)["result"]["matched"])
         self.assertFalse(self.marker.pending())
         self.assertEqual(self.c.call(id=3, cmd="app.poll", session="x")["result"], {})
+
+    def test_dirty_flag_survives_the_socket(self):
+        self.marker.write(title_id="T", slot=99, boot_file=S.HOME_APP, ts=1); self.s.on_boot()
+        w = self.c.call(id=1, cmd="app.poll", session="x", title_id="T")["result"]["want"]
+        self.c.call(id=2, cmd="app.ack", seq=w["seq"], ok=False, error="load_failed", dirty=True)
+        self.assertEqual(self.marker.last_failure()["error"], "load_failed")
+        self.assertIn(["systemctl", "restart", "--no-block", "kiosk.service"], self.runs)
 
     def test_hello_lists_sleep_settings(self):
         self.assertIn("sleep.deep_after_h", self.c.call(id=1, cmd="hello")["result"]["settings"])

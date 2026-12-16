@@ -8,6 +8,7 @@ Pieces (all injectable, so the unit tests need no hardware):
             does the work, answers with `app.ack`.  ops: save{slot}, load{slot,title_id}.
   Rtc       the RTC wake alarm (/sys/class/rtc/rtc0/wakealarm).
   Sleeper   the policy: sleep cycle, deep-sleep decision, critical battery, boot-time resume, OTA guard."""
+import sys
 import json
 import os
 import subprocess
@@ -24,6 +25,10 @@ MONITOR_S = 20
 TIMER_SLACK_S = 2       # an RTC wake is "ours" when the alarm file is empty and the clock reached the alarm within this slack
 MAX_LOAD_SESSIONS = 3   # emulator starts that never acked the load before we give up (a state that crashes the emulator must not boot-loop)
 HOME_APP = "/home/kiosk/.local/share/azahar-emu/nand/00000000000000000000000000000000/title/00040030/00008f02/content/0000008a.app"
+
+
+def log(msg):
+    print("sleep: " + msg, file=sys.stderr, flush=True)
 
 
 def _write_atomic(path, doc):
@@ -258,6 +263,7 @@ class Sleeper:
                 return
             self._panels(False)  # quiet wake: panels stay dark while we look at the battery
             reason = self.deep_reason(now - start, self.battery.status(), deep_after_s)
+            log("quiet wake after %ds: reason=%s emulator=%s" % (now - start, reason, self.emu.alive()))
             if reason and self.deep_off(reason):
                 return
             # nothing to do (or a timer save failed): back to sleep; the wake alarm is re-armed on the next loop
@@ -274,8 +280,11 @@ class Sleeper:
         with self.lock:
             self.state = "saving"
         marker = None
-        if self.emu.alive():
+        alive = self.emu.alive()
+        log("deep_off(%s): emulator alive=%s" % (reason, alive))
+        if alive:
             ack = self.emu.request("save", SAVE_TIMEOUT_S, slot=RESUME_SLOT)
+            log("save ack: %s" % (ack,))
             if ack and ack.get("ok"):
                 marker = {"title_id": ack.get("title_id") or self.emu.info.get("title_id"), "slot": RESUME_SLOT,
                           "boot_file": ack.get("boot_file") or self.emu.info.get("boot_file"), "state": ack.get("state"),
@@ -337,7 +346,9 @@ class Sleeper:
             self.marker.clear()
             return
         self.marker.fail(ack.get("error") or "load_failed", m)  # the state file is kept
-        if m.get("boot_file") and m["boot_file"] != HOME_APP:  # booted straight into a title: go back to HOME
+        # booted straight into a title: go back to HOME. A load that had already started (ack dirty) leaves the running machine in an
+        # unknown state, HOME or not: restart the emulator too.
+        if ack.get("dirty") or (m.get("boot_file") and m["boot_file"] != HOME_APP):
             self.run(["systemctl", "restart", "--no-block", self.kiosk], capture_output=True)
 
     def status(self):
