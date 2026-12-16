@@ -30,6 +30,26 @@ to HOME asks first. No rewind (Azahar has none), no RetroAchievements, no "open 
 Not in this repo's overlay code: `devices/<id>/buttons.toml` of the system-key daemon (branch `eternalos-sys-buttons`) maps each device's physical key(s) to `overlay`. The overlay only needs `overlay.toggle` to arrive.
 `overlay.hotkey` in the schema is no longer read by the overlay (the daemon's profile decides); `overlay.enabled` still is.
 
+## HOME cycle (Azahar APT, verified in the Mac VM, Azahar 2127.1.1 + patches 0001-0004, 2026-12-15)
+With the HOME Menu as the boot title (what EternalOS runs) Azahar already does the whole 3DS applet cycle; **no Azahar patch is needed**. A HOME press is the
+`HomeButtonSingle` notification from `AppletManager::ButtonUpdateEvent` (keyboard binding of the HOME button, qcode `b`, or the HID input override that the
+overlay's "Return to HOME" sets for 300 ms: same `home_button->GetStatus() || input.home` edge, so the overlay needs no change). It only fires once the HOME
+Menu applet has registered, which is the case whenever HOME is the boot title and never when a game is started directly with `azahar -f`.
+
+| Step | Verdict | Evidence (APT log at Debug; shots in the run's `shots/`) |
+|---|---|---|
+| a. HOME press during play: game suspended, HOME on both screens | works | `PrepareToJumpToHomeMenu`, `SendParameter` signal 0x10 to HOME (RequestForSysApplet), `JumpToHomeMenu`, signal 0xB to HOME, `GetCaptureInfo`; top screen is the dimmed capture ("Suspended Software" panel), bottom is the tile page with the game's tile marked suspended and Close / Manual / Resume; the capture does not change over 3 s |
+| b. Resume (button and second HOME press) | works | `PrepareToLeaveHomeMenu`, `LeaveHomeMenu`, signal 0xB to the game; the same scene continues (file-select background moves again, differing pixels 8000-8300 per 3 s) |
+| c. Close + confirm | works | confirm box "Would you like to close this software?", then `OrderToCloseApplication` (signal 0xC), `PrepareToCloseApplication return_to_sys=true`, `CloseApplication` (signal 0xA); HOME back on the plain tile page, tile shows Open, Azahar keeps running |
+| d. HOME while the game blocks HOME (saving) | not testable here, nothing to patch | Blocking is done by the game's own applet library: Azahar only delivers `HomeButtonSingle` and the game decides whether to act on it. The test game has no reachable blocked moment (a HOME press while a new file was being created was honoured); not faked |
+| relaunch after Close | works | second `PrepareToStartApplication` of the same title, game runs again |
+
+Notes: HOME shows a first-time "Software suspended" box (A to dismiss) and, after returning to the tile page, notification pop-ups (B or A); they eat input
+until dismissed. `unimplemented 'UpdatePlayingGame' / 'UpdateGameMode' (frd:a)` on Close is harmless (friends-list presence).
+`tests/home-cycle.sh` drives this cycle in the VM (HOME tile found with the right arrow: 4 pages from the card slot, then the neighbour tile). On this image
+it reaches every check, but on a fresh image HOME's pop-ups and the game's first-run dialogs make it flaky under llvmpipe (not yet 3x green). Overlay path: the row was not clicked
+through in the VM (the image built for the check had the overlay, row order and `host.return_home` are as above).
+
 ## Not done / limits
 - Needs the `overlay.toggle` / `overlay.state` commands of `eternalos-sys-buttons`; on a sysbridge without them the overlay never opens.
 - Per-screen brightness: the schema has one `display.brightness`; per-screen rows appear as soon as `display.brightness.top/bottom` exist.
