@@ -74,6 +74,8 @@ Result layout: description bits 0..9, module bits 10..17 (52), summary bits 21..
 | `empty_image` | 052-0922 | `0xD8A0D39A` | The downloaded update is empty. |
 | `low_battery` | 052-0930 | `0xD860D3A2` | Battery too low to update. Plug in the charger. |
 | `no_space` | 052-0940 | `0xD860D3AC` | Not enough free space for the update. |
+| `saves_no_space` | 052-0942 | `0xD860D3AE` | Free up N MB so saves can be backed up first. |
+| `saves_backup_failed` | 052-0943 | `0xD960D3AF` | Saves could not be backed up, so the update was not started. |
 | `too_big` | 052-0941 | `0xD860D3AD` | The update does not fit this system. |
 | `no_boot_for_device` | 052-0950 | `0xD880D3B6` | This update is not for this device. |
 | `too_old` | 052-0951 | `0xD8A0D3B7` | This system is too old to update directly. |
@@ -90,6 +92,10 @@ Result layout: description bits 0..9, module bits 10..17 (52), summary bits 21..
 The three engine-internal errors `nothing_to_apply`, `no_previous` and `bad_value` map to `internal`. An unknown error maps to `internal` (052-0999) too; a unit test checks that every
 device-side error the engine can raise has a row. The glue itself adds the two pre-checks the engine does not do: **low battery** (below 30 % and not charging) and **not enough free space**
 (under 32 MiB in the state directory) refuse before the download starts, so nothing is written.
+
+## Saves are backed up first
+`UpdateBridge._backup_saves()` (one call site in `_run`, after the pre-checks, before `ota.apply`) snapshots the saves (`docs/saves.md`). Not enough room
+(free < 2x the saves) refuses the update: `052-0942` "Free up N MB so saves can be backed up first."; any other backup failure is `052-0943`.
 
 ## One update at a time
 

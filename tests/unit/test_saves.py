@@ -90,7 +90,7 @@ class Snapshot(DeviceCase):
         import shutil
         shutil.rmtree(self.backups)
         self.assertEqual(self.snap()["status"], "created")
-        self.assertEqual(len(os.listdir(self.backups)), 1)
+        self.assertEqual(len(self.backup_dirs()), 1)
 
     def test_version_with_odd_characters_is_a_safe_name(self):
         self.populate()
@@ -300,10 +300,10 @@ class Restore(DeviceCase):
         self.put("eternalos-saves", DS_SAV, b"newer ds")
         self.put("eternalos-saves", "ds/new-game.sav", b"only in the newer state")
 
-    def rest(self, bid=None, **kw):
+    def rest(self, *bid, **kw):
         kw.setdefault("now", self.now)
         kw.setdefault("free_fn", self.free_fn)
-        return store.restore(self.roots, self.backups, bid or self.bid, "0.4.0", **kw)
+        return store.restore(self.roots, self.backups, bid[0] if bid else self.bid, "0.4.0", **kw)
 
     def test_restores_files_and_keeps_the_newer_ones_in_before_restore(self):
         newer = self.saves_state()
@@ -379,7 +379,7 @@ class Restore(DeviceCase):
     def test_unknown_or_hostile_ids_refused(self):
         before = self.saves_state()
         for bad in ("", "nope", "../x", "/", self.bid + "/..", "20270115T080000Z-0.3.1.partial", None, 5, "."):
-            self.assertIn(code(self.rest, bad if bad is not None else ""), ("not_found", "bad_request"), repr(bad))
+            self.assertIn(code(self.rest, bad), ("not_found", "bad_request"), repr(bad))
         self.assertEqual(self.saves_state(), before)
         self.assertEqual(self.backup_dirs(), [self.bid])
 
@@ -402,7 +402,7 @@ class Restore(DeviceCase):
 
         def dying(src, dst):
             n[0] += 1
-            if n[0] > 6 + 4:            # 6 for the safety backup, then 4 restored files, then the lights go out
+            if n[0] > 7 + 3:            # 7 for the safety backup, then 3 restored files, then the lights go out
                 raise KeyboardInterrupt
             return real(src, dst)
         newer = {r: dict(t) for r, t in self.saves_state().items()}
@@ -413,6 +413,20 @@ class Restore(DeviceCase):
         store.verify_backup(self.backups, safety["id"])              # the newer state is safe whatever the restore got to
         for rel, data in newer["azahar"].items():
             self.assertIn(rel, tree(self.azahar))
+
+
+class Durability(DeviceCase):
+    def test_backup_is_fsynced_before_it_is_renamed_into_place(self):
+        self.populate()
+        calls = []
+        real_rename = os.rename
+        with mock.patch.object(store, "SYNC", True), mock.patch("os.fsync", side_effect=lambda fd: calls.append("fsync")), \
+                mock.patch("os.rename", side_effect=lambda a, b: (calls.append("rename"), real_rename(a, b))[1]):
+            r = self.snap()
+        self.assertEqual(r["status"], "created")
+        i = calls.index("rename")
+        self.assertGreaterEqual(calls[:i].count("fsync"), 7)            # 6 files + the manifest, all before the rename
+        self.assertIn("fsync", calls[i:])                               # and the parent directory after
 
 
 class Safety(DeviceCase):
@@ -426,9 +440,10 @@ class Safety(DeviceCase):
         real = store.copy_file
 
         def corrupting(src, dst):
-            real(src, dst)
+            r = real(src, dst)
             with open(dst, "ab") as f:
                 f.write(b"junk")
+            return r
         with mock.patch.object(store, "copy_file", corrupting):
             self.assertEqual(code(self.snap, "0.9.0"), "damaged")
         self.assertEqual(self.backup_dirs(), sorted(ids))

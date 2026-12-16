@@ -10,7 +10,8 @@ static const Item home[] = {
     {"Internal\nResolution","Render 3D games at a higher resolution than the original hardware.",-1},
     {"Report a\nProblem","Send the developers a report with logs and screenshots. No game data or account details.",-1},
     {"Developer","SSH access over USB or Wi-Fi, with a password made for this device.",-1},
-    {"About","Version, device and software licences.",-1}
+    {"About","Version, device and software licences.",-1},
+    {"Saves","Backups of your save files, made before every update. Restore, export or import them.",-1}
 };
 
 /* Display order differs from schema order. Keep info rows in the model for descriptions. */
@@ -46,7 +47,14 @@ static const Item menus[][8] = {
     [ABOUT] = {
         {"System Version","Installed system version.",0},
         {"Device","Device running EternalOS.",1},
-        {"Software Licences","Open-source software in this system and its licences.",2}}
+        {"Software Licences","Open-source software in this system and its licences.",2}},
+
+    [SAVES] = {
+        {"Backups","The last 5 backups, newest first: number, date, version, size.",0},
+        {"Back Up Now","Copy all your saves into a new backup.",1},
+        {"Restore Backup","Put a backup's saves back. Type its number from the list.\nYour current saves are kept in a backup first.",2},
+        {"Export to Card","Write all your saves to transfer/saves-export.zip on the card.",3},
+        {"Import from Card","Load saves from transfer/saves-import.zip on the card.\nYour current saves are kept in a backup first.",4}}
 };
 
 Item app_item(const Applet *a, int i)
@@ -70,7 +78,7 @@ static const sb_row *current(const Applet *a)
 int app_count(const Applet *a)
 {
     if (a->page == HOME) return sb_npages;
-    if (!a->choice) return (int[]){5,2,3,1,4,8,3}[a->page];
+    if (!a->choice) return (int[]){5,2,3,1,4,8,3,5}[a->page];
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -94,7 +102,7 @@ Box app_box(const Applet *a, int i)
 {
     if (a->page == HOME) {
         if (!i) return (Box){4,0,312,30};
-        return (Box){16+(i-1)%2*148,38+(i-1)/2*58,140,51};
+        return (Box){16+(i-1)%2*148,38+(i-1)/2*44,140,40};   /* 7 tiles in 4 rows: the last row ends above the Close strip (y 214) */
     }
     if (a->choice) {
         int n = app_count(a);
@@ -105,7 +113,7 @@ Box app_box(const Applet *a, int i)
         if (!i) return (Box){21,16,278,58};
         return (Box){32,86+(i-1)*30,256,25};
     }
-    if (a->page == DEVELOPER) return (Box){32,10+i*26,256,23};
+    if (a->page == DEVELOPER || a->page == SAVES) return (Box){32,10+i*26,256,23};
     return (Box){30,46+i*40,260,30};
 }
 
@@ -232,6 +240,8 @@ static void activate(Applet *a, int confirmed)
     if (!confirmed) {
         const char *prompt = NULL;
         if (a->page == DEVELOPER && r->confirm) prompt = "Make a new password?\nThe old one stops working.";
+        if (a->page == SAVES && r->confirm) prompt = !strcmp(r->cmd,"saves.restore") ? "Restore a backup?\nYour current saves are kept\nin a backup first." :
+            "Import saves from the card?\nYour current saves are kept\nin a backup first.";
         if (a->page == UPDATES) prompt = r->confirm ? "Roll back to the previous version?" :
             a->install ? "Install the update now?" : "Connect to the Internet and\ncheck for an update?";
         if (prompt) { message(a,prompt,1,OPEN); return; }

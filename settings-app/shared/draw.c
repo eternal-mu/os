@@ -93,7 +93,9 @@ static void solid(Box b, uint32_t c)
     blit((Sprite){card.x+14,card.y+14,1,1},b,c);
 }
 
-static const char *title[] = {"Updates","Overlay","Screen","Internal Resolution","Report a Problem","Developer","About"};
+static const char *title[] = {"Updates","Overlay","Screen","Internal Resolution","Report a Problem","Developer","About","Saves"};
+/* The atlas has one icon per page for the first seven; Saves borrows the Updates one (a new icon needs the Chromium atlas run). */
+static int page_icon(int page) { return page==SAVES ? UPDATES : page; }
 static const char *description(const Applet *a, Item it)
 {
     if (a->choice && a->page==RESOLUTION)
@@ -139,7 +141,7 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
     if (a->choice && a->page==OVERLAY && a->row==1) name="Overlay Hotkey";
     if (a->page==HOME && a->message) name="Settings";
     int w = width(TITLE,name);
-    blit(icons[IC_HEAD+(a->page==HOME && a->message?IC_SETTINGS:page)],(Box){186-w/2,28,20,20},p.icon);
+    blit(icons[IC_HEAD+(a->page==HOME && a->message?IC_SETTINGS:page_icon(page))],(Box){186-w/2,28,20,20},p.icon);
     center(TITLE,name,30,38,368,p.ink);
     solid((Box){17,58,366,1},(p.ink&0xffffff)|0x19000000);
     box(card,(Box){17,64,366,161},0,p.surface);
@@ -199,10 +201,10 @@ static void button(const Applet *a, int i)
     Item it=app_item(a,i);
     if (home && !i) {
         solid((Box){4,0,312,14},p.surface);
-        blit(icons[IC_ROW+i],(Box){117,y-9,18,18},p.icon);
+        blit(icons[IC_ROW+page_icon(i)],(Box){117,y-9,18,18},p.icon);
         center(UI,it.label,26,y,294,p.ink);
     } else if (home) {
-        blit(icons[i],(Box){b.x+10,y-11,22,22},p.icon);
+        blit(icons[page_icon(i)],(Box){b.x+10,y-11,22,22},p.icon);
         char label[48];
         strcpy(label,it.label);
         char *next=strchr(label,'\n');
@@ -215,7 +217,7 @@ static void button(const Applet *a, int i)
         int disabled=app_disabled(a,i);
         const char *v=it.model_row>=0 ? value(a,it.model_row) : "";
         if (a->page==UPDATES && i==3) v="";
-        if (big) blit(icons[IC_ROW+a->page],(Box){b.x+12,y-9,18,18},disabled?p.dim:p.icon);
+        if (big) blit(icons[IC_ROW+page_icon(a->page)],(Box){b.x+12,y-9,18,18},disabled?p.dim:p.icon);
         int left=b.x+(big?39:(b.w-width(UI,it.label))/2);
         int right=b.x+b.w-12;
         int space=right-left-width(UI,it.label)-6;

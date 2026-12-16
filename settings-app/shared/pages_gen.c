@@ -63,6 +63,14 @@ static const sb_row rows_6[] = {
     {SB_ROW_ACTION, "Open-source licences", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.licences", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0}
 };
 
+static const sb_row rows_7[] = {
+    {SB_ROW_INFO, "Backups", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.list", NULL, "summary", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "Back up now", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.backup", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "Restore backup", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.restore", NULL, "message", NULL, NULL, 0, 1, {"number"}, 1},
+    {SB_ROW_ACTION, "Export to card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.export", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "Import from card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.import", NULL, "message", NULL, NULL, 0, 1, {NULL}, 0}
+};
+
 const sb_page sb_pages[] = {
     {"updates", "Updates", rows_0, 8, NULL},
     {"overlay", "Overlay", rows_1, 2, NULL},
@@ -71,5 +79,6 @@ const sb_page sb_pages[] = {
     {"report", "Report a problem", rows_4, 4, "report.begin"},
     {"developer", "Developer", rows_5, 8, NULL},
     {"about", "About", rows_6, 3, NULL},
+    {"saves", "Saves", rows_7, 5, NULL},
 };
-const int sb_npages = 7;
+const int sb_npages = 8;

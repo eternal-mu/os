@@ -9,7 +9,7 @@
 enum { PG_HOME = -1, PG_SWITCH = -2 };
 enum { M_INFO, M_ACTION, M_CLOSE, M_SWITCH };
 enum { FR_HOME, FR_MENU, FR_CHOICE };
-#define NHOME 8
+#define NHOME 10
 #define VIS 5
 
 typedef struct { const char *label, *icon, *desc; int page; } Home;
@@ -17,13 +17,15 @@ static const Home home_items[NHOME] = {
     {"Display", "screen", "Screen fit, 3D resolution and the colour theme.", 0},
     {"Audio", "volume", "Sound quality and the microphone.", 1},
     {"Controls", "games", "The overlay and its hotkey, fast forward.", 2},
-    {"Updates", "updates", "Update EternalOS, pick a channel, or go back a version.", 3},
+    {"Achievements", "games", "Sign in to RetroAchievements for DS and DSi games.", 3},
+    {"Updates", "updates", "Update EternalOS, pick a channel, or go back a version.", 4},
+    {"Saves", "updates", "Backups of your saves, made before every update. Restore, export or import them.", 5},
     {"Switch System", "swap", "Restart as another system.\nYour games and saves stay where they are.", PG_SWITCH},
-    {"Report a Problem", "report", "Collect the logs into one file for a bug report.", 4},
-    {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 5},
-    {"About", "about", "Version, system files and licences.", 6},
+    {"Report a Problem", "report", "Collect the logs into one file for a bug report.", 6},
+    {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 7},
+    {"About", "about", "Version, system files and licences.", 8},
 };
-static const char *const page_icon[] = {"screen", "volume", "games", "updates", "report", "developer", "about"};
+static const char *const page_icon[] = {"screen", "volume", "games", "games", "updates", "updates", "report", "developer", "about"};  /* Achievements borrows Games, Saves the Updates icon */
 
 typedef struct { uint32_t bg, surface, surface2, surface3, line, ink, soft, dim, icon, accent, violet, onviolet, tab, tabink; } Theme;
 static const Theme dark = {0x0C0C12, 0x1A1B23, 0x23242F, 0x2C2D3A, 0x1E1E25, 0xF4F4F8, 0xA3A3B5, 0x5D5E70, 0xB9A4F5, 0xB9A4F5, 0x8B5CF6, 0xFFFFFF, 0x1A1B23, 0xF4F4F8};
@@ -270,7 +272,7 @@ static int layout(const UI *u, Cell *out)
     const UiFrame *f = curc(u);
     int kind = frame_kind(f), n = nrows(u, f), k, c = 0;
     if (kind == FR_HOME && !u->dsi) {
-        for (k = 0; k < n; k++) { Cell e = {k, 6 + (k % 2) * 124, 5 + (k / 2) * 40, 120, 36}; out[c++] = e; }
+        for (k = 0; k < n; k++) { Cell e = {k, 6 + (k % 2) * 124, 5 + (k / 2) * 31, 120, 28}; out[c++] = e; }   /* 10 items = 5 rows, above the tab strip (y 168) */
     } else if (kind == FR_HOME) {
         for (k = 0; k < n; k++) {
             int d = k - f->sel, ctr = d == 0, w = ctr ? 64 : 48;
@@ -488,8 +490,8 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
         if (!dsi) {
             gfx_rrect(c->x, c->y, c->w, c->h, 7, t->surface2, 255);
             gfx_rring(c->x, c->y, c->w, c->h, 7, focus ? 2 : 1, focus ? t->violet : t->line, 255);
-            gfx_icon(icon, 16, c->x + (c->w - 16) / 2, c->y + 4, t->icon, 255);
-            gfx_text(F10, c->x + (c->w - gfx_text_w(F10, label)) / 2, c->y + 4 + 16 + 2, label, t->ink, 255);
+            gfx_icon(icon, 16, c->x + 8, c->y + (c->h - 16) / 2, t->icon, 255);   /* icon left of the label: 5 rows of tiles */
+            gfx_text(F10, c->x + 30, c->y + (c->h - gfx_font_h(F10)) / 2, label, t->ink, 255);
         } else {
             int px = focus ? 30 : 22;
             gfx_rrect(c->x, c->y, c->w, c->h, 12, t->surface2, 255);

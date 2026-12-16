@@ -2,7 +2,10 @@
 import hashlib
 import os
 import tempfile
+import sys
 import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 Z = "0" * 32
 TID = "0004000000055d00"            # title ids only: no game names anywhere in tests, logs or file names
@@ -39,6 +42,11 @@ def tree(base):
 
 class DeviceCase(unittest.TestCase):
     def setUp(self):
+        from unittest import mock
+        from saves import store
+        p = mock.patch.object(store, "SYNC", False)     # fsync is slow on a busy disk; test_saves.Durability proves it is called
+        p.start()
+        self.addCleanup(p.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         t = self.tmp.name
@@ -87,4 +95,4 @@ class DeviceCase(unittest.TestCase):
         return store.snapshot(self.roots, self.backups, version, **kw)
 
     def backup_dirs(self):
-        return sorted(os.listdir(self.backups))
+        return sorted(n for n in os.listdir(self.backups) if n != ".lock")

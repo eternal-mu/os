@@ -15,6 +15,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from saves.api import from_profile as saves_from_profile  # noqa: E402
 from usbbridge import gadget as G  # noqa: E402
 from usbbridge.files import FileService  # noqa: E402
 from usbbridge.gamecheck import GAME_CHECKS  # noqa: E402
@@ -46,7 +47,8 @@ def device_info(profile, ota_path="/etc/eternalos/ota.json"):
 
 def make_bridge(profile, ota_path="/etc/eternalos/ota.json"):
     roots = profile.get("usb_bridge", {}).get("roots", {})
-    return Bridge(FileService(roots, checks=GAME_CHECKS), lambda: device_info(profile, ota_path), MAX_CHUNK)
+    saves = saves_from_profile(profile, lambda: device_info(profile, ota_path)["os_version"])
+    return Bridge(FileService(roots, checks=GAME_CHECKS), lambda: device_info(profile, ota_path), MAX_CHUNK, saves=saves)
 
 
 def serve(read, write, bridge, lock, stop):

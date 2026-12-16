@@ -63,6 +63,12 @@ a root is refused (`BAD_PATH`) and never followed out of it; symlinks and device
 | 0x16 PUT_END | `handle u32` | `size u64` |
 | 0x17 DELETE | `{root, path}` | none |
 | 0x18 FREE | `{root}` | JSON `{total, free}` bytes |
+| 0x19 SAVES | `{cmd:"saves.export"|"saves.import"|"saves.list"|"saves.restore"|"saves.backup", ...}` | JSON reply of that command (`docs/saves.md`); only when INFO says `saves: true`, else `UNSUPPORTED` |
+
+**Saves.** Export and import move one zip through the `transfer` root with the verbs above: `saves.export` writes `saves-export.zip`
+(reply `{root, path, size, files}`), the client GETs and DELETEs it; the client PUTs `saves-import.zip` (`overwrite`) and sends `saves.import`
+(`{path}`), which validates the whole zip, backs up the current saves and places the files. Errors: `NO_SPACE`, `NOT_FOUND`, `BAD_REQUEST`
+(invalid archive or request; message `<code>: <detail>`), `VERIFY` (damaged backup), `BAD_STATE` (another save operation is running).
 
 **Put.** Data goes to `<path>.part` in the destination directory (missing directories are created inside the root).
 `PUT_BEGIN` refuses with `EXISTS` when the destination exists and `overwrite` is not true (checked again at `PUT_END`),

@@ -69,6 +69,18 @@ class Commands(ApiCase):
         import zipfile
         self.assertEqual(zipfile.ZipFile(os.path.join(self.transfer, "saves-export.zip")).read("azahar/" + SAVE), b"save-one" * 100)
 
+    def test_export_and_import_from_the_card_for_the_settings_app(self):
+        """No WebUSB: the settings app's 'Export to card' leaves transfer/saves-export.zip on the card; renamed to saves-import.zip
+        (or an export from another device put there) it is what 'Import from card' takes when no path is given."""
+        r = self.api.handle("saves.export", {})
+        self.assertIn("transfer", r["message"]); self.assertIn("saves-export.zip", r["message"])
+        os.rename(os.path.join(self.transfer, "saves-export.zip"), os.path.join(self.transfer, "saves-import.zip"))
+        self.put("azahar", SAVE, b"changed")
+        r = self.api.handle("saves.import", {})
+        self.assertEqual(self.get("azahar", SAVE), b"save-one" * 100)
+        self.assertEqual(r["imported"], 6)
+        self.assertEqual(code(self.api.handle, "saves.import", {}), "not_found")               # nothing there now
+
     def test_import_takes_a_zip_from_the_transfer_dir_and_removes_it(self):
         make_zip(os.path.join(self.transfer, "saves-import.zip"), {"azahar/" + SAVE: b"IMPORTED"})
         r = self.api.handle("saves.import", {"path": "saves-import.zip"})
@@ -96,6 +108,7 @@ class Commands(ApiCase):
 
     def test_busy_when_another_operation_holds_the_lock(self):
         import fcntl
+        self.api.handle("saves.backup", {})
         fd = os.open(os.path.join(self.backups, ".lock"), os.O_CREAT | os.O_RDWR)
         fcntl.flock(fd, fcntl.LOCK_EX)
         try:
@@ -182,6 +195,10 @@ class SchemaPage(unittest.TestCase):
             cmds = [(r["kind"], r.get("cmd")) for r in p["rows"]]
             self.assertIn(("info", "saves.list"), cmds)
             self.assertIn(("action", "saves.backup"), cmds)
+            (ex,) = [r for r in p["rows"] if r.get("cmd") == "saves.export"]
+            self.assertEqual((ex["kind"], ex["show"]), ("action", "message"))
+            (im,) = [r for r in p["rows"] if r.get("cmd") == "saves.import"]
+            self.assertEqual((im["kind"], im["confirm"], im["show"]), ("action", True, "message"))
             (rest,) = [r for r in p["rows"] if r.get("cmd") == "saves.restore"]
             self.assertTrue(rest["confirm"])
             self.assertEqual(rest["prompt"], ["number"])
@@ -258,3 +275,31 @@ class UsbVerb(ApiCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReleaseVersion(unittest.TestCase):
+    """The from-version in a backup name comes from the release file ota.json points at (found wrong in the VM: ota.json's
+    "release" is a path, not a dict)."""
+    def setUp(self):
+        import tempfile
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.d, ignore_errors=True))
+
+    def w(self, name, obj):
+        p = os.path.join(self.d, name)
+        open(p, "w").write(obj if isinstance(obj, str) else json.dumps(obj))
+        return p
+
+    def test_follows_the_release_path(self):
+        rel = self.w("rel.json", {"version": "0.4.2", "build": 7})
+        self.assertEqual(sapi.release_version(self.w("ota.json", {"release": rel})), "0.4.2")
+
+    def test_inline_release_dict(self):
+        self.assertEqual(sapi.release_version(self.w("ota.json", {"release": {"version": "1.0"}})), "1.0")
+
+    def test_missing_or_bad_files_say_unknown(self):
+        self.assertEqual(sapi.release_version(os.path.join(self.d, "none.json")), "unknown")
+        self.assertEqual(sapi.release_version(self.w("bad.json", "{not json")), "unknown")
+        self.assertEqual(sapi.release_version(self.w("o.json", {"release": os.path.join(self.d, "gone.json")})), "unknown")
+        self.assertEqual(sapi.release_version(self.w("p.json", {"release": 5})), "unknown")
+        self.assertEqual(sapi.release_version(self.w("q.json", {"release": {"version": ["x"]}})), "unknown")
