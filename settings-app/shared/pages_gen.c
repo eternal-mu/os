@@ -60,7 +60,8 @@ static const sb_row rows_5[] = {
     {SB_ROW_INFO, "Addresses", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.status", NULL, "addresses", NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_ACTION, "Show password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password", NULL, "password", NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0, NULL},
-    {SB_ROW_INFO, "Host key", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.status", NULL, "fingerprint", NULL, NULL, 0, 0, {NULL}, 0, NULL}
+    {SB_ROW_INFO, "Host key", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.status", NULL, "fingerprint", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Connect over Wi-Fi", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "@page", "connect", NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL}
 };
 
 static const sb_row rows_6[] = {
@@ -97,15 +98,24 @@ static const sb_row rows_8[] = {
     {SB_ROW_ACTION, "TWiLight Menu++", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "twilight"}
 };
 
+static const sb_row rows_9[] = {
+    {SB_ROW_SETTING, "Connect over Wi-Fi", "connect.wifi", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "Address", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "connect.status", NULL, "address_name", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_INFO, "Address by IP", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "connect.status", NULL, "address_ip", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "Show password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "connect.password", NULL, "password", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "connect.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0, NULL}
+};
+
 const sb_page sb_pages[] = {
     {"updates", "Updates", rows_0, 10, NULL},
     {"overlay", "Overlay", rows_1, 6, NULL},
     {"screen", "Screen", rows_2, 3, NULL},
     {"resolution", "Internal resolution", rows_3, 1, NULL},
     {"report", "Report a problem", rows_4, 4, "report.begin"},
-    {"developer", "Developer", rows_5, 8, NULL},
+    {"developer", "Developer", rows_5, 9, NULL},
     {"about", "About", rows_6, 10, NULL},
     {"crashes", "Crash reports", rows_7, 8, NULL},
     {"switch", "Switch System", rows_8, 5, NULL},
+    {"connect", "Connect over Wi-Fi", rows_9, 5, NULL},
 };
-const int sb_npages = 9;
+const int sb_npages = 10;

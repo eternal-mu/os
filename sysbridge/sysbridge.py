@@ -20,6 +20,7 @@ from supervisor import Supervisor  # noqa: E402
 from audio import Audio  # noqa: E402
 from dev import Dev  # noqa: E402
 from adb import Adb  # noqa: E402
+from connectwifi import Connect  # noqa: E402
 from hw import PowerCtl, Clock, FakeBattery, Mixer, Screenshot, SCREENSHOT_DIR, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
 from sleep import EmuLink, Marker, Sleeper  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
@@ -63,7 +64,7 @@ class Bridge:
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
-                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
+                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, connect=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
                  mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, games=None,
                  licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None):
         self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
@@ -88,6 +89,7 @@ class Bridge:
             self.fb.on_zone = lambda z: self._apply("time.zone", z)  # the wizard's zone reaches the system clock like a settings.set would
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
+        self.connect = connect or Connect(self.store, self.profile)  # no state_dir: in-memory, no systemd (docs/connect-wifi.md)
         self.adb = adb or Adb(self.store, self.profile)  # no state_dir: in-memory, no configfs or systemd (docs/dev.md, adb)
         self.sleeper = sleeper  # sleep.Sleeper or None: without it power.sleep is a plain suspend (docs/sleep.md)
         self.saves = saves  # saves.SavesApi or None (docs/saves.md)
@@ -102,6 +104,7 @@ class Bridge:
         self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
         self.dev.reconcile()
         self.adb.reconcile()
+        self.connect.reconcile()
 
     def _apply(self, key, v):
         if key == "display.brightness":
@@ -116,6 +119,8 @@ class Bridge:
             self.dev.reconcile()
         elif key == "dev.adb.usb":
             self.adb.reconcile()
+        elif key == "connect.wifi":
+            self.connect.reconcile()
 
     def _firstboot(self, cmd, req):
         """First-boot setup (docs/firstboot.md). The wizard, the missing-files screen and Azahar are plain clients of these."""
@@ -433,6 +438,12 @@ class Bridge:
                 return {"password": self.dev.password()}
             if cmd == "dev.password.new":
                 return {"password": self.dev.rotate()}
+            if cmd == "connect.status":  # Connect over Wi-Fi: enabled, running, addresses (never the password)
+                return self.connect.status()
+            if cmd == "connect.password":  # the password, once; afterwards a note that says how to get a new one
+                return self.connect.password()
+            if cmd == "connect.password.new":
+                return self.connect.rotate()
             if cmd == "power.status":
                 return self.battery.status()
             if cmd == "app.beat":  # frontend liveness; see supervisor.py
@@ -579,6 +590,8 @@ def main():
     threading.Thread(target=crash.loop, daemon=True).start()
     dev = Dev(store, prof, dev_dir=a.dev_dir or (prof.get("dev") or {}).get("dir") or os.path.join(os.path.dirname(a.state), "dev"))
     threading.Thread(target=dev.loop, daemon=True).start()
+    connect = Connect(store, prof, state_dir=(prof.get("connect") or {}).get("dir") or os.path.join(os.path.dirname(a.state), "connect"))
+    threading.Thread(target=connect.loop, daemon=True).start()
     adb = Adb(store, prof, state_dir=((prof.get("dev") or {}).get("adb") or {}).get("dir") or os.path.join(os.path.dirname(a.state), "adb"),
               devices_dir=((prof.get("dev") or {}).get("adb") or {}).get("devices_dir", "/opt/eternalos/devices"))
     threading.Thread(target=adb.loop, daemon=True).start()
@@ -596,7 +609,7 @@ def main():
     hbm = hbmenu_mod.Hbmenu(os.path.join(firstboot_mod.STORAGE, "system", "hbmenu"), "/usr/share/eternalos/system/hbmenu",
                             hbmenu_mod.EngineSource(ota.e) if ota is not None else _NoSource(), running=lambda: bridge._running_mode() == "hb")
     bridge = Bridge(wifi, scan_every=6, firstboot=fbk, hbmenu=hbm, sleeper=sleeper, battery=battery, backlight=backlight,
-                    mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, reports=reports, crash=crash,
+                    mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, connect=connect, reports=reports, crash=crash,
                     profile=prof, report=report_src,
                     screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),
                     release=release, supervisor=sup, ota=ota,
