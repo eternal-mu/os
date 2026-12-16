@@ -156,7 +156,7 @@ def collect_status(run=_run, read=_read):
 def collect_logs(n, units, run=_run, read=_read):
     out = []
     for u in units:
-        out.append("==== journal %s (last %d)\n%s" % (u, n, tail_text(run(["journalctl", "-b", "--no-pager", "-u", u + ".service", "-n", str(n)], 15), n)))
+        out.append("==== journal %s (last %d)\n%s" % (u, n, tail_text(run(["journalctl", "-b", "--no-pager", "-o", "short-monotonic", "-u", u + ".service", "-n", str(n)], 15), n)))
     out.append("==== dmesg (last %d)\n%s" % (n, tail_text(run(["dmesg"], 8), n)))
     for p in BOOT_LOGS:
         t = read(p)
