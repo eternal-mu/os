@@ -148,8 +148,9 @@ class PadFor(unittest.TestCase):
 
     def test_a_profile_without_a_pad_block_maps_nothing(self):
         with tempfile.TemporaryDirectory() as t:
-            self.assertIsNone(padmap.pad_for(QEMU, rgds_sys(t).input_dir))
-            self.assertIsNone(padmap.pad_for({}, rgds_sys(t).input_dir))
+            d = rgds_sys(t).input_dir
+            self.assertIsNone(padmap.pad_for(QEMU, d))
+            self.assertIsNone(padmap.pad_for({}, d))
             self.assertIsNone(padmap.pad_for(None, "/nonexistent"))
 
 

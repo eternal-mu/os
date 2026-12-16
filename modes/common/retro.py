@@ -9,7 +9,7 @@ import json, os, re, shutil, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 for _p in (os.path.join(HERE, "..", ".."), "/opt/eternalos"):
     if os.path.isdir(os.path.join(_p, "games")) and _p not in sys.path: sys.path.append(_p)
-import modelib
+import modelib, padmap
 from games import consoles, pixfont, fmt as _fmt
 
 SECRET_KEYS = ("cheevos_token", "cheevos_username")
@@ -45,13 +45,18 @@ def ra_account(ra_dir):
     return None
 
 
-def _keys(modes, settings, profile):
+def _keys(modes, settings, profile, sysfs="/sys/class/input"):
     c = {}
     for k, code in modes["input"]["keyboard"].items():
         if k in PADS:
             name = QT_NAMES.get(code) or (chr(code).lower() if 48 <= code <= 90 else None)
             if name: c["input_player1_%s" % PADS[k]] = name
-    if ((profile or {}).get("inputs") or {}).get("gamepad"):
+    pad = padmap.pad_for(profile, sysfs)   # the device's own pad (RG DS): the clone is player 1, buttons by SDL's order of its keys
+    if pad:
+        c["input_joypad_driver"] = "sdl2"; c["input_autodetect_enable"] = "false"; c["input_player1_joypad_index"] = str(pad["joy_index"])
+        for k, v in pad["buttons"].items():
+            if k in PADS: c["input_player1_%s_btn" % PADS[k]] = str(v)
+    elif ((profile or {}).get("inputs") or {}).get("gamepad"):
         c["input_joypad_driver"] = "sdl2"
         for k, v in modes["input"]["gamepad"].items():
             if k in PADS: c["input_player1_%s_btn" % PADS[k]] = HATS.get(v, str(v))
@@ -60,7 +65,7 @@ def _keys(modes, settings, profile):
     return c
 
 
-def build_cfg(settings, system, storage, gid, modes, profile=None, ra_dir=None, system_dir=None, run=None):
+def build_cfg(settings, system, storage, gid, modes, profile=None, ra_dir=None, system_dir=None, run=None, sysfs="/sys/class/input"):
     """The retroarch.cfg values for one launch. `storage` is the card root (/storage); `gid` the games-index id ("" = shared folder)."""
     ra = modes["retroarch"]
     eternalos = f"{storage}/eternalos"
@@ -88,7 +93,7 @@ def build_cfg(settings, system, storage, gid, modes, profile=None, ra_dir=None, 
         "fastforward_ratio": "%.6f" % (0.0 if modelib.ff_speed(settings) == "unlimited" else float(modelib.FF_MULT[modelib.ff_speed(settings)])),
     }
     if acct: c["cheevos_username"], c["cheevos_token"] = acct
-    c.update(_keys(modes, settings, profile))
+    c.update(_keys(modes, settings, profile, sysfs))
     return c
 
 
