@@ -143,16 +143,6 @@ PAGES = [
         {"kind": "toggle", "cmd": "report.screenshots", "arg": "enabled", "read": ["report.status", "screenshots"], "label": "Include screenshots"},
         {"kind": "info", "cmd": "report.status", "field": "queued_text", "label": "Waiting to send"},
     ]},
-    {"id": "crashes", "title": "Crash reports", "rows": [
-        {"kind": "setting", "key": "reports.auto"},
-        {"kind": "info", "cmd": "crashes.status", "field": "waiting_text", "label": "Waiting for you"},
-        {"kind": "info", "cmd": "crashes.status", "field": "next", "label": "Next report"},
-        {"kind": "action", "cmd": "crashes.show", "label": "View details", "show": "text", "help": "What the next report says. Names, paths and addresses are already removed."},
-        {"kind": "action", "cmd": "crashes.send", "label": "Send it", "show": "message"},
-        {"kind": "action", "cmd": "crashes.delete", "label": "Delete it", "confirm": True},
-        {"kind": "action", "cmd": "crashes.send_all", "label": "Send all", "confirm": True, "show": "message"},
-        {"kind": "action", "cmd": "crashes.delete_all", "label": "Delete all", "confirm": True},
-    ]},
     {"id": "developer", "title": "Developer", "rows": [
         {"kind": "setting", "key": "dev.ssh.usb"},
         {"kind": "setting", "key": "dev.ssh.wifi"},
@@ -174,6 +164,16 @@ PAGES = [
         {"kind": "action", "cmd": "saves.restore", "label": "Restore backup", "confirm": True, "prompt": ["number"], "show": "message"},
         {"kind": "action", "cmd": "saves.export", "label": "Export to card", "show": "message"},
         {"kind": "action", "cmd": "saves.import", "label": "Import from card", "confirm": True, "show": "message"},
+    ]},
+    {"id": "crashes", "title": "Crash reports", "rows": [
+        {"kind": "setting", "key": "reports.auto"},
+        {"kind": "info", "cmd": "crashes.status", "field": "waiting_text", "label": "Waiting for you"},
+        {"kind": "info", "cmd": "crashes.status", "field": "next", "label": "Next report"},
+        {"kind": "action", "cmd": "crashes.show", "label": "View details", "show": "text", "help": "What the next report says. Names, paths and addresses are already removed."},
+        {"kind": "action", "cmd": "crashes.send", "label": "Send it", "show": "message"},
+        {"kind": "action", "cmd": "crashes.delete", "label": "Delete it", "confirm": True},
+        {"kind": "action", "cmd": "crashes.send_all", "label": "Send all", "confirm": True, "show": "message"},
+        {"kind": "action", "cmd": "crashes.delete_all", "label": "Delete all", "confirm": True},
     ]},
 ]
 

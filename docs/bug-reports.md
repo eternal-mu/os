@@ -36,6 +36,49 @@ Offline, a 5xx, a busy or over-limit answer (422, 429) keeps the report in `<sta
 2 minutes while anything is queued. A refused report (other 4xx) is dropped. Cleanup (`prune_queue`) removes only regular files named like a report there:
 older than 30 days, beyond the newest 5 or 60 MB, dead `.part` files, orphan `.json`.
 
+## Crash and error reports, and reports from Connect
+
+Automatic reports (crashes, boot failures, install errors) use the same ZIP, queue and upload; capture, consent and limits are in `docs/crash-reports.md`.
+They differ in the manifest and the `prepare` call only. Backend: CL `diag-report` (branch `eternalos-report-fields`, `docs/dev/problem-reports.md` "EternalOS reports").
+
+Upload (`prepare`, JSON POST to `<url>/functions/v1/diag-report`): the old fields plus
+
+| Field | Values |
+|---|---|
+| `category` | `crash` or `error` for automatic reports (also `bug`, `idea`... as before for user ones) |
+| `kind` | `crash` / `error` / `boot` / `user` (default `user`) |
+| `source` | `device` (default) or `connect` |
+| `auto` | `true` when nobody pressed Send; automatic reports are capped at 2 MiB and have their own allowance per install (10 per day, 20 MiB per day) and per IP (100 per day) |
+| `signature` | stable key, up to 160 chars (`crash-reports.md`); empty for user reports |
+| `count` | how many times it happened since the last upload (default 1) |
+
+```json
+{"action": "prepare", "install_id": "<uuid>", "category": "crash", "size": 48213, "sha256": "<hex>", "app_version": "eternalos 1.2.3", "device_model": "RG DS",
+ "build_type": "beta", "note": "", "sections": ["logs", "device", "settings", "crash"], "code": "KR-CWDV-YPTA",
+ "kind": "crash", "source": "device", "auto": true, "signature": "azahar:SIGSEGV:GetPixel>Draw>main", "count": 1}
+```
+
+The ZIP's `manifest.json` has the same `kind`, `source`, `auto`, `signature`, `count`, and a `crash` section: `crash/summary.txt`, `crash/backtrace.txt`, `crash/record.json`.
+Then PUT and `finish` exactly as for any report.
+
+### Connect (web app) error reports
+
+Same function, same `prepare` -> PUT -> `finish`, with `source: "connect"`, `kind: "error"`, `category: "error"`, `auto: true` when the page sent it without
+a button press (a Report button the user pressed is `auto: false`), an install id the browser keeps (random UUID in localStorage, not the device's), and a `signature`
+such as `connect:<step>:<code>`. The ZIP is a kdreport v1 with a `connect` section (`connect/error.json`):
+
+```json
+{"browser": "Chrome 131 / macOS", "os": "macOS 15", "step": "install-home", "error_code": "IO", "message": "copy failed",
+ "bridge_protocol": 2, "eternalos_version": "1.2.3", "eternalos_build": 7}
+```
+
+`browser` and `os` are short names, no user agent string with identifiers; `eternalos_version` / `eternalos_build` come from the connected device (INFO and `LOGS` `release`)
+and are omitted when no device is connected. Never put file names, game names or paths in `message`.
+
+With the user's OK (a clear button, not automatic) Connect may add the device log: send bridge request `LOGS` (0x1D), and put each returned file as
+`logs/<name>` in the ZIP (already scrubbed on the device, <= 220 KB). `CRASHES` (0x1C) lists what the device itself recorded (titles, signatures, no logs) so the page can say "your device reported 2 crashes".
+See `docs/usb-bridge.md`.
+
 ## For the DS and DSi applets
 
 The page is described in `sysbridge/schema.py` (`report` page, `open: report.begin`); any frontend reads it from `settings.schema`. Commands (`docs/sysbridge-api.md`):

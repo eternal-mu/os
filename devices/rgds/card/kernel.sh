@@ -27,9 +27,9 @@ if ! diff "$W/a.txt" "$W/b.txt" > "$W/config.diff"; then head -40 "$W/config.dif
 log "olddefconfig: no drift against the pinned config"
 # 2. the card's own deltas, kept in one visible place; each must survive olddefconfig
 S=$K/scripts/config
-$S --file "$K/.config" --enable RD_ZSTD --disable DRM_LIMA --disable DRM_PANFROST   # our initrd is zstd (the pinned config has RD_LZO only: it would ignore it); libmali needs Panfrost off
+$S --file "$K/.config" --enable RD_ZSTD --disable DRM_LIMA --disable DRM_PANFROST --enable PSTORE --enable PSTORE_CONSOLE --enable PSTORE_RAM   # our initrd is zstd (the pinned config has RD_LZO only: it would ignore it); libmali needs Panfrost off; PSTORE(+console, ramoops) keeps the last kernel log across a panic or watchdog reset (docs/crash-reports.md)
 make -C "$K" olddefconfig >/dev/null
-grep -q '^CONFIG_RD_ZSTD=y' "$K/.config" && ! grep -q '^CONFIG_DRM_PANFROST=[ym]' "$K/.config" || die "a card config delta did not survive olddefconfig"
+grep -q '^CONFIG_RD_ZSTD=y' "$K/.config" && ! grep -q '^CONFIG_DRM_PANFROST=[ym]' "$K/.config" && grep -q '^CONFIG_PSTORE_RAM=[ym]' "$K/.config" && grep -q '^CONFIG_PSTORE_CONSOLE=y' "$K/.config" || die "a card config delta did not survive olddefconfig"
 cp "$W/config.pinned" "$R/kernel.config.pinned"; cp "$K/.config" "$W/config.card"
 cp "$W/config.card" "$R/kernel.config.card"
 if [ "${KERNEL_STOP:-}" = prepare ]; then log "stopped after prepare"; exit 0; fi
