@@ -10,6 +10,7 @@
 <div class="bar">
   <span>eternalos-os · Quick overlay mockup</span>
   <button id="zoom">1x</button>
+  <button id="theme">Light</button>
   <span>Tap the lower screen · Enter = A · Backspace = B · arrows = D-pad · O = the overlay hotkey</span>
 </div>
 <div class="device">
@@ -76,7 +77,7 @@ function render(press) {
   const head = modal ? "Quick Settings" : sub ? sub.item.l : "Quick Settings";
   const desc = modal ? "" : sub ? (it.d || sub.item.d) + `<span class="cv">Current setting: <b>${esc(S[sub.item.choice.key])}</b></span>` : br(it.d) + (it.slider ? `<span class="cv">Level <b>${S[it.slider]}</b> of 5</span>` : "");
   top.innerHTML = `<div class="game top" style="${bright("upper")}"></div>${fps}<div class="shade"></div>
-    <div class="paused"><div class="title"><img src="${ICON24}" style="border-radius:3px"><span>${esc(head)}</span></div><div class="dots"></div>
+    <div class="paused"><div class="title">${MARK}<span>${esc(head)}</span></div><div class="dots"></div>
     <div class="panel">${modal ? "Paused" : desc}</div></div>
     <div class="hint"><span>Paused · ${HOTKEY} or B to resume</span></div>`;
   let area;
@@ -93,7 +94,7 @@ function render(press) {
   }
   const tabs = modal ? (modal.cancel ? [["l", "Cancel", "B"], ["r", "OK", "A"]] : [["r", "OK", "A"]]) : sub ? [["l", "Cancel", "B"], ["r", "OK", "A"]] : [["r", "Resume", "B"]];
   bot.innerHTML = `<div class="game bot" style="${bright("lower")}"></div><div class="shade"></div><div class="sheet"><div class="area">${area}</div>
-    <div class="tabs">${tabs.map(([p, l, k]) => `<div class="tab ${p} ${press === k ? "press" : ""}" data-tab="${k}">${l}</div>`).join("")}</div></div>`;
+    <div class="tabs">${tabs.map(([p, l, k]) => `<div class="tab ${p} ${press === k ? "press" : ""}" data-tab="${k}"><span class="k">${k}</span>${l}</div>`).join("")}</div></div>`;
 }
 
 function flash(press, then) { render(press); setTimeout(() => { then && then(); render(); }, 80); }

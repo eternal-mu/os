@@ -9,6 +9,7 @@
 <div class="bar">
   <span>eternalos-os · Settings applet mockup (v1 pages)</span>
   <button id="zoom">1x</button>
+  <button id="theme">Light</button>
   <span>Tap the lower screen · Enter = A · Backspace = B · arrows = D-pad</span>
 </div>
 <div class="device">
@@ -33,7 +34,7 @@ const P = {
   home: { kind: "home", title: "Settings", items: [
     { id: "updates", l: "Updates", d: "Update the system, choose a release channel, or go back to the previous version.", go: "updates" },
     { id: "overlay", l: "Overlay", d: "Save states, screenshots and quick options during a game.", go: "overlay" },
-    { id: "ra", l: "Retro-\nAchievements", d: "Sign in to earn achievements in supported games.", go: "ra" },
+    { id: "ra", l: "Achievements", t: "RetroAchievements", d: "Sign in to RetroAchievements to earn achievements in supported games.", go: "ra" },
     { id: "screen", l: "Screen", d: "How each screen's picture fits the panel.", go: "screen" },
     { id: "res", l: "Internal\nResolution", d: "Render 3D games at a higher resolution than the original hardware.", go: "res" },
     { id: "report", l: "Report a\nProblem", d: "Collect the system logs into one file for a bug report.", go: "report" },
@@ -150,11 +151,10 @@ function render(press) {
   let body;
   const icon = p.icon ? IC[p.icon](COL[p.icon]) : `<img src="${ICON24}" style="border-radius:3px">`;
   if (p.kind === "home" && !modal && !f.moved) {
-    body = `<div class="dots" style="top:40px"></div><div class="hero"><img src="${ICON}" alt=""><span>Settings</span></div>
-      <div class="dots" style="top:206px"></div><div class="ver">Ver. ${S.version}</div>`;
+    body = `<div class="hero">${MARK}<span class="name">Settings</span><span class="tag">eternalos-os · upstream</span></div><div class="ver">Version ${S.version}</div>`;
   } else if (p.kind === "home" && !modal) {
     const it = p.items[f.sel];
-    body = `<div class="title">${IC[it.id](COL[it.id])}<span>${esc(it.l.replace(/-\n/g, "").replace(/\n/g, " "))}</span></div><div class="dots" style="top:54px"></div>
+    body = `<div class="title">${IC[it.id](COL[it.id])}<span>${esc(it.t || it.l.replace(/\n/g, " "))}</span></div><div class="dots" style="top:58px"></div>
       <div class="panel">${br(it.d)}</div>`;
   } else {
     let d;
@@ -163,12 +163,12 @@ function render(press) {
     else if (p.kind === "choice") { const o = p.opts[f.sel] || {}; d = `<div class="panel"><span>${br(o.d || p.desc || "")}</span>
         <span class="cv">Current setting: <b>${esc(S[p.key])}</b></span></div>`; }
     else { const it = p.items[f.sel]; d = `<div class="panel">${br(ev(it.d))}</div>`; }
-    body = `<div class="title">${icon}<span>${esc(p.title)}</span></div><div class="dots" style="top:54px"></div>${d}`;
+    body = `<div class="title">${icon}<span>${esc(p.title)}</span></div><div class="dots" style="top:58px"></div>${d}`;
   }
   top.innerHTML = status + body;
 
   let area = "";
-  if (modal && !modal.top) area = `<div class="msg" data-msg>${modal.path ? br(modal.text).replace(/(\/[^<]+)/, '<span style="font-size:11px;color:#8A8160">$1</span>') : br(modal.text)}</div>`;
+  if (modal && !modal.top) area = `<div class="msg" data-msg>${modal.path ? br(modal.text).replace(/(\/[^<]+)/, '<span class="path" style="font-size:11.5px;color:var(--ink-soft);word-break:break-all">$1</span>') : br(modal.text)}</div>`;
   else if (modal && modal.top) area = `<div class="msg">Press OK to go back.</div>`;
   else {
     if (p.kind === "choice") area += `<div class="label" style="top:${P[cur().id].opts.length > 2 ? 14 : 20}px">${esc(p.label)}</div>`;
@@ -178,7 +178,7 @@ function render(press) {
     }).join("");
   }
   bot.innerHTML = `<div class="area">${area}</div><div class="tabs">${tabs().map(([pos, l, k]) =>
-    `<div class="tab ${pos} ${press === k ? "press" : ""}" data-tab="${k}">${pos === "full" ? '<span class="x">×</span>' : ""}${l}</div>`).join("")}</div>`;
+    `<div class="tab ${pos} ${press === k ? "press" : ""}" data-tab="${k}"><span class="k">${k}</span>${l}</div>`).join("")}</div>`;
 }
 
 // ---- input ----

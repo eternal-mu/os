@@ -34,10 +34,50 @@ export function harness(page) {
     S: () => page.evaluate(() => window.__eternalos.S),
     stack: () => page.evaluate(() => window.__eternalos.stack()),
     pill: (label) => page.locator("#bot .btn").filter({ hasText: label }).first().locator(".v").innerText(),
-    tabs: () => page.locator("#bot .tab").allInnerTexts(),
+    tabs: async () => (await page.locator("#bot .tab").allInnerTexts()).map(s => s.split("\n").pop()),
     get counts() { return { pass, fail }; },
   };
   return h;
+}
+
+// Every text run must sit inside its box (button, tab, panel, label, message) on both screens.
+export async function overflowAt(page) {
+  return page.evaluate(() => {
+    const bad = [];
+    const boxes = document.querySelectorAll("#top .title, #top .panel, #top .hero, #top .ver, #top .status, #bot .btn, #bot .tab, #bot .label, #bot .msg, #bot .pagedots i, .fps, .hint span");
+    for (const box of boxes) {
+      const r = box.getBoundingClientRect(), scr = box.closest(".scr").getBoundingClientRect();
+      const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      for (let n; (n = w.nextNode());) {
+        if (!n.textContent.trim()) continue;
+        const rg = document.createRange(); rg.selectNodeContents(n);
+        for (const q of rg.getClientRects()) {
+          const tol = 0.75;
+          if (q.left < r.left - tol || q.right > r.right + tol || q.top < r.top - tol || q.bottom > r.bottom + tol ||
+              q.right > scr.right + tol || q.bottom > scr.bottom + tol)
+            bad.push(`${box.className}: "${n.textContent.trim().slice(0, 30)}"`);
+        }
+      }
+      if (box.scrollWidth > box.clientWidth + 1 && getComputedStyle(box).overflow !== "visible") bad.push(`${box.className}: scrolls`);
+    }
+    return [...new Set(bad)];
+  });
+}
+export const SETTINGS_STATES = ["home,0", "home,1", "home,2", "home,4", "home,5", "updates,0", "updates,0,a", "updates,3,a", "updates,4,a", "channel,1", "auto,0",
+  "overlay,0", "overlay,1", "ovl,0", "hotkey,2", "ra,0", "ra,1", "ra,1,a", "hardcore,0", "screen,0", "scrTop,1", "scrBot,2", "res,0", "res,4",
+  "report,0", "report,0,a", "report,1", "report,1,a", "about,0", "about,1", "about,2", "about,2,a"];
+export const OVERLAY_STATES = ["0,0", "0,1", "0,2", "0,3", "1,0", "1,1", "1,2", "1,3", "1,4", "1,0,a", "1,1,a", "1,2,a", "1,4,a", "closed"];
+export async function sweepOverflow(page, url, states, h, label) {
+  for (const theme of ["dark", "light"]) for (const s of [1, 2]) {
+    const bad = [];
+    for (const st of states) {
+      await page.goto(`${url}?go=${st}&theme=${theme}`);
+      await page.evaluate(z => document.documentElement.style.setProperty("--s", z), s);
+      await page.waitForTimeout(200);
+      for (const b of await overflowAt(page)) bad.push(`${st}: ${b}`);
+    }
+    await h.check(`${label}: no text overflows its box (${theme}, ${s}x, ${states.length} states)`, async () => { if (bad.length) throw new Error(bad.slice(0, 6).join(" | ")); });
+  }
 }
 
 export async function walkSettings(page, url) {
@@ -164,6 +204,7 @@ export async function walkSettings(page, url) {
   await h.check("keys: B on home asks to close", async () => h.has(await h.bot(), "HOME Menu"));
   await h.key("Backspace");
   await h.check("keys: B cancels the close", async () => h.eq((await h.stack()).join(), "home"));
+  await sweepOverflow(page, url, SETTINGS_STATES, h, "settings");
   return h.counts;
 }
 
@@ -226,6 +267,7 @@ export async function walkOverlay(page, url) {
   await h.check("keys: hotkey reopens on page 1", async () => { h.eq((await O()).open, true); h.eq((await O()).page, 0); });
   await h.key("o");
   await h.check("keys: hotkey closes again", async () => h.eq((await O()).open, false));
+  await sweepOverflow(page, url, OVERLAY_STATES, h, "overlay");
   return h.counts;
 }
 

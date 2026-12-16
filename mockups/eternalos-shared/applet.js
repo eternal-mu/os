@@ -14,12 +14,14 @@ const IC = {
   about: c => G(c, '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r=".8" fill="' + c + '"/>'),
   settings: c => G(c, '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'),
 };
-const COL = { updates: "#2E9FC8", overlay: "#7A5CD6", ra: "#E2A11C", screen: "#3DAE6B", res: "#D7604E", report: "#E2861C", about: "#7D8A96" };
+const COL = new Proxy({}, { get: () => "currentColor" });   // icons take the theme colour (--icon)
 
+// The infinity mark, verbatim from assets/icon/upstream-mark.svg (rendered by tools/render-app-icon.sh).
+const MARK = `<svg class="mark" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g transform="translate(16.00 16.00) scale(0.02945)"><defs><linearGradient id="ir" gradientUnits="userSpaceOnUse" x1="0" y1="-256.25" x2="0" y2="256.25"><stop offset="0" stop-color="#B985F9"/><stop offset="0.18" stop-color="#A86EF9"/><stop offset="0.5" stop-color="#7632FA"/><stop offset="0.78" stop-color="#6018FB"/><stop offset="1" stop-color="#560CFB"/></linearGradient><linearGradient id="ix" gradientUnits="userSpaceOnUse" x1="-526.25" y1="0" x2="526.25" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".2"/></linearGradient><radialGradient id="iq" gradientUnits="userSpaceOnUse" cx="270.0" cy="213.6" r="235.0"><stop offset="0" stop-color="#B080FA" stop-opacity=".28"/><stop offset="1" stop-color="#B080FA" stop-opacity="0"/></radialGradient><linearGradient id="ic" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#D3A9FA"/><stop offset="0.42" stop-color="#A86FF9"/><stop offset="1" stop-color="#7130FB"/></linearGradient></defs><g><path d="M-101.02 130.65L101.02 -130.65A213.60 213.60 0 1 1 101.02 130.65L-101.02 -130.65A213.60 213.60 0 1 0 -101.02 130.65Z" stroke="url(#ir)" stroke-width="124.0" fill="none"/><path d="M-101.02 130.65L101.02 -130.65A213.60 213.60 0 1 1 101.02 130.65L-101.02 -130.65A213.60 213.60 0 1 0 -101.02 130.65Z" stroke="url(#ix)" stroke-width="124.0" fill="none"/><path d="M-101.02 130.65L101.02 -130.65A213.60 213.60 0 1 1 101.02 130.65L-101.02 -130.65A213.60 213.60 0 1 0 -101.02 130.65Z" stroke="url(#iq)" stroke-width="124.0" fill="none"/><g fill="url(#ic)"><path d="M-314.00 -82.00A24 24 0 0 1 -290.00 -106.00L-250.00 -106.00A24 24 0 0 1 -226.00 -82.00L-226.00 -52.00A8 8 0 0 0 -218.00 -44.00L-188.00 -44.00A24 24 0 0 1 -164.00 -20.00L-164.00 20.00A24 24 0 0 1 -188.00 44.00L-218.00 44.00A8 8 0 0 0 -226.00 52.00L-226.00 82.00A24 24 0 0 1 -250.00 106.00L-290.00 106.00A24 24 0 0 1 -314.00 82.00L-314.00 52.00A8 8 0 0 0 -322.00 44.00L-352.00 44.00A24 24 0 0 1 -376.00 20.00L-376.00 -20.00A24 24 0 0 1 -352.00 -44.00L-322.00 -44.00A8 8 0 0 0 -314.00 -52.00Z"/><circle cx="270" cy="-70" r="42"/><circle cx="340" cy="0" r="42"/><circle cx="270" cy="70" r="42"/><circle cx="200" cy="0" r="42"/></g></g></g></svg>`;
 const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const br = t => esc(t).replace(/\n/g, "<br>");
 const ev = x => typeof x === "function" ? x() : x;
-const STATUS = `<div class="status"><span class="sig"><i style="height:4px"></i><i style="height:7px"></i><i style="height:10px"></i><i style="height:13px"></i></span>
+const STATUS = `<div class="status"><span class="sig"><i style="height:3px"></i><i style="height:5px"></i><i style="height:8px"></i><i style="height:11px"></i></span>
     <span class="time">12/15 (Tue)&nbsp;&nbsp;10:42</span><span class="bat"></span></div>`;
 // Same input everywhere: tap the lower screen, Enter = A, Backspace/Escape = B, arrows = D-pad.
 function bindInput(h) {
@@ -31,6 +33,10 @@ function bindInput(h) {
     const m = { Enter: () => h.A(), Backspace: () => h.B(), Escape: () => h.B(), ArrowUp: () => h.move(0, -1), ArrowDown: () => h.move(0, 1), ArrowLeft: () => h.move(-1, 0), ArrowRight: () => h.move(1, 0) }[e.key];
     if (m) { e.preventDefault(); m(); }
   });
+  // Dark is the default; ?theme=light or the header button switches to the light variant.
+  const th = document.getElementById("theme"), setTheme = v => { document.documentElement.dataset.theme = v; if (th) th.textContent = v === "dark" ? "Light" : "Dark"; };
+  setTheme(new URLSearchParams(location.search).get("theme") === "light" ? "light" : "dark");
+  if (th) th.onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
   const z = document.getElementById("zoom");
   if (z) z.onclick = () => { const s = getComputedStyle(document.documentElement).getPropertyValue("--s").trim() === "2" ? 1 : 2;
     document.documentElement.style.setProperty("--s", s); z.textContent = s === 2 ? "1x" : "2x"; };
