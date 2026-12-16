@@ -185,5 +185,39 @@ class Cmdline(unittest.TestCase):
         self.assertEqual(int(ev["initrd_size"], 16), len(boot_piece("a")["initrd.img"]))
 
 
+class BuiltScriptCheck(unittest.TestCase):
+    """devices/rgds/card/check-bootscr.py runs the BUILT boot.scr in card preflight."""
+    CHECK = os.path.join(REPO, "devices/rgds/card/check-bootscr.py")
+
+    @staticmethod
+    def uimage(text):
+        import struct
+        body = text.encode("latin-1")
+        hdr = struct.pack(">IIIIIIIBBBB32s", 0x27051956, 0, 0, len(body) + 8, 0, 0, 0, 17, 2, 6, 0, b"eternalos-boot")  # type 6 = script
+        return hdr + struct.pack(">II", len(body), 0) + body
+
+    def run_check(self, raw):
+        import subprocess, tempfile
+        with tempfile.NamedTemporaryFile(suffix=".scr") as f:
+            f.write(raw); f.flush()
+            return subprocess.run([sys.executable, self.CHECK, f.name], capture_output=True, text=True)
+
+    def test_the_real_script_passes_as_plain_text_and_as_a_mkimage_image(self):
+        for raw in (SCRIPT.encode(), self.uimage(SCRIPT)):
+            r = self.run_check(raw)
+            self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)
+
+    def test_a_script_that_never_falls_back_fails_the_check(self):
+        broken = SCRIPT.replace("setexpr boot_try ${boot_try} - 1", "setexpr boot_try ${boot_try} - 0")
+        self.assertNotEqual(broken, SCRIPT)
+        r = self.run_check(self.uimage(broken))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("update, never confirmed", r.stdout)
+
+    def test_a_non_script_image_is_refused(self):
+        raw = bytearray(self.uimage(SCRIPT)); raw[30] = 2  # ih_type kernel
+        self.assertNotEqual(self.run_check(bytes(raw)).returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

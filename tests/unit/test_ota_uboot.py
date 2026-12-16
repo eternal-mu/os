@@ -195,6 +195,24 @@ class Config(unittest.TestCase):
         self.assertTrue(all(v.startswith("/dev/disk/by-partlabel/") for v in c["targets"].values()))
         self.assertEqual(c["esp"], "/dev/disk/by-partlabel/esp")
 
+    def test_card_ota_json_is_the_shared_one_with_the_ab_block(self):
+        import json, subprocess, tempfile
+        root = os.path.join(os.path.dirname(__file__), "..", "..", "devices/rgds")
+        out = os.path.join(tempfile.mkdtemp(prefix="otacfg-"), "ota.json")
+        subprocess.run([sys.executable, os.path.join(root, "card/ota-config.py"), os.path.join(root, "ota.json"), os.path.join(root, "card/bootctl.json"), out], check=True)
+        got, base = json.load(open(out)), json.load(open(os.path.join(root, "ota.json")))
+        self.assertEqual(got["bootctl"]["type"], "uboot")
+        self.assertEqual({k: v for k, v in got.items() if k != "bootctl"}, {k: v for k, v in base.items() if k != "bootctl" and not k.startswith("_")})
+        self.assertIsInstance(build_bootctl(got["bootctl"]), UBootEnv)  # what sysbridge does with it
+
+    def test_ota_config_refuses_a_card_that_could_not_install(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("otacfg", os.path.join(os.path.dirname(__file__), "..", "..", "devices/rgds/card/ota-config.py"))
+        m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        for bad in ({}, {"type": "none"}, {"type": "uboot", "targets": {}, "esp": "x"}, {"type": "uboot", "targets": {k: "/d" for k in m.SLOT_KEYS}}):
+            with self.assertRaises(SystemExit):
+                m.merge({"a": 1}, bad)
+
 
 if __name__ == "__main__":
     unittest.main()

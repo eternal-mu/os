@@ -37,6 +37,8 @@ if [ "$NONFREE" = 1 ]; then
   printf '{"file_format_version":"1.0.0","ICD":{"library_path":"/usr/lib/eternalos-gpu/libMaliVulkan.so.1","api_version":"1.3.276"}}\n' > "$L/etc/vulkan/icd.d/mali.json"
   printf '[Service]\nEnvironment=LD_LIBRARY_PATH=/usr/lib/eternalos-gpu\nEnvironment=VK_ICD_FILENAMES=/etc/vulkan/icd.d/mali.json\n' > "$L/etc/systemd/system/kiosk.service.d/gpu.conf"
 fi
+# Updates: the shared RG DS ota.json (channels, keys, release file) with the card's A/B block (uboot: system_a/b, boot_a/b, eternalos/env.txt on the esp)
+mkdir -p "$L/etc/eternalos"; python3 "$REPO/devices/rgds/card/ota-config.py" "$REPO/devices/rgds/ota.json" "$REPO/devices/rgds/card/bootctl.json" "$L/etc/eternalos/ota.json"; cp "$REPO/devices/rgds/ota-release.json" "$L/etc/eternalos/ota-release.json"
 echo mali_kbase > "$L/etc/modules-load.d/eternalos-gpu.conf"; echo 'L+ /dev/ttyS0 - - - - ttyS2' > "$L/etc/tmpfiles.d/eternalos-console.conf"; echo rgds > "$L/etc/eternalos/device"
 python3 "$REPO/tools/screens_conf.py" "$REPO/devices/rgds.screens.toml" "$L"
 # ---- boot piece (boot_a): shared helpers from image/ (make_devpack, make_fat, mkinitramfs)

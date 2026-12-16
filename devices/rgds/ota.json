@@ -10,5 +10,5 @@
   "hosts": [],
   "allow_http": false,
   "bootctl": {"type": "none"},
-  "_note": "RG DS card (own image next to ROCKNIX): the Updates page can check the test host's beta channel; there are no A/B slots yet (bootctl none), so nothing is ever written. The release pipeline changes manifest_url and bootctl when the RG DS gets slots."
+  "_note": "Shared by both RG DS builds. This file as shipped (the one-shot try next to ROCKNIX, devices/rgds/boot/build.sh) has no A/B slots: bootctl none, the Updates page can check but nothing is ever written. The standalone card (devices/rgds/card/assemble.sh) replaces bootctl with card/bootctl.json (uboot: system_a/b, boot_a/b, eternalos/env.txt on the esp) through card/ota-config.py."
 }
