@@ -161,7 +161,7 @@ protected:
         p.drawText(QRectF(x, 5, right - x, 18), Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(f).elidedText(QString::fromStdString(cur_.t.title), Qt::ElideRight, int(right - x)));
         f.setPixelSize(11), f.setWeight(QFont::Normal);
         p.setFont(f), p.setPen(C(pal.inkSoft));
-        const QString sub = QString::fromStdString(cur_.t.text) + (cur_.t.hardcore && cur_.t.kind == Ra::Toast::Kind::Unlock ? QStringLiteral("  \xC2\xB7 Hardcore") : QString());
+        const QString sub = QString::fromStdString(cur_.t.text) + (cur_.t.hardcore && cur_.t.kind == Ra::Toast::Kind::Unlock ? QStringLiteral("  \u00B7 Hardcore") : QString());
         p.drawText(QRectF(x, 23, right - x, 16), Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(f).elidedText(sub, Qt::ElideRight, int(right - x)));
         if (cur_.t.points) {
             f.setPixelSize(14), f.setWeight(QFont::Bold);

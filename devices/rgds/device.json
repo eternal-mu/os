@@ -1,0 +1,159 @@
+{
+  "profile": 1,
+  "name": "rgds",
+  "buttons": "rgds",
+  "_note": "Anbernic RG DS (RK3568), read on the device 2026-12-16. devices/rgds/boot/build.sh installs it into the devpack as /etc/eternalos/device.json, over the shared image's generic profile.",
+  "screens": [
+    {
+      "id": "top",
+      "w": 640,
+      "h": 480
+    },
+    {
+      "id": "bottom",
+      "w": 640,
+      "h": 480
+    }
+  ],
+  "reserved_keys": [],
+  "inputs": {
+    "pad": "gpio-keys-control (buttons, d-pad) + adc-joystick",
+    "system": "adc-keys-home, gpio-keys-volume, rk805 pwrkey",
+    "pointer": "Goodix Capacitive TouchScreen x2"
+  },
+  "battery": {
+    "path": "/sys/class/power_supply/battery"
+  },
+  "backlight": {
+    "path": [
+      "/sys/class/backlight/backlight0",
+      "/sys/class/backlight/backlight1"
+    ],
+    "note": "one backlight per panel; brightness and panel power drive both"
+  },
+  "audio": {
+    "backend": "alsa",
+    "mixer": {
+      "card": "rk817ext",
+      "control": "Master"
+    },
+    "jack": {
+      "name": "rk817_ext Headphones"
+    },
+    "route": {
+      "speaker": [
+        [
+          "amixer",
+          "-q",
+          "-c",
+          "rk817ext",
+          "sset",
+          "Master",
+          "80%"
+        ]
+      ],
+      "headphones": [
+        [
+          "amixer",
+          "-q",
+          "-c",
+          "rk817ext",
+          "sset",
+          "Master",
+          "40%"
+        ]
+      ]
+    },
+    "mic": {
+      "source": null
+    },
+    "note": "rk817 codec card rk817_ext (id rk817ext); headset jack switch is the input device 'rk817_ext Headphones'. A body mic is unconfirmed (docs/input.md): source null = blow only until probed."
+  },
+  "motion": {
+    "iio": "icm42607p",
+    "rotate": 0,
+    "mount_matrix": [
+      [
+        -1,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        -1
+      ]
+    ]
+  },
+  "wifi": {
+    "interface": "wlan0"
+  },
+  "usb_bridge": {
+    "model": "Anbernic RG DS",
+    "roots": {
+      "games": {
+        "path": "/home/kiosk/games"
+      },
+      "music": {
+        "path": "/storage/eternalos/music"
+      },
+      "saves": {
+        "path": "/home/kiosk/.local/share/azahar-emu/sdmc"
+      },
+      "states": {
+        "path": "/home/kiosk/.local/share/azahar-emu/states"
+      },
+      "screenshots": {
+        "path": "/home/kiosk/screenshots"
+      },
+      "reports": {
+        "path": "/var/lib/eternalos/reports"
+      },
+      "transfer": {
+        "path": "/storage/eternalos/transfer"
+      },
+      "system": {
+        "path": "/storage/eternalos/system"
+      }
+    },
+    "gadget": {
+      "ncm": true,
+      "max_speed": "high-speed"
+    }
+  },
+  "saves": {
+    "backups_dir": "/storage/eternalos/backups",
+    "transfer_dir": "/storage/eternalos/transfer",
+    "roots": {
+      "azahar": {
+        "path": "/home/kiosk/.local/share/azahar-emu",
+        "include": [
+          "sdmc/Nintendo 3DS/*/*/title/00040000/*/data/**",
+          "sdmc/Nintendo 3DS/*/*/extdata/**",
+          "nand/data/*/sysdata/**",
+          "nand/data/*/extdata/**",
+          "nand/*/title/*/*/data/**"
+        ]
+      },
+      "eternalos-saves": {
+        "path": "/storage/eternalos/saves",
+        "include": [
+          "**"
+        ]
+      }
+    }
+  },
+  "dev": {
+    "usb": {
+      "iface": "usb0"
+    },
+    "wifi": {
+      "iface": "wlan0"
+    }
+  }
+}

@@ -99,6 +99,9 @@ cat > "$L/etc/eternalos/pre-azahar" <<'PRE'
 exit 0
 PRE
 chmod 755 "$L/etc/eternalos/pre-azahar"
+# Device profile: the shared image ships the generic one as /etc/eternalos/device.json (About said "Device: qemu-vm", fake battery, mixer card "Intel"); the devpack's /etc
+# overlays it with the RG DS profile. The system keys (daemon, key profiles, logind power key) ride in the shared image (image/build-system.sh).
+cp "$HERE/devices/rgds/device.json" "$L/etc/eternalos/device.json"
 # bench tries: /flash/eternalos/bench-mute (a flag file tryboot.sh creates, never built into the card) mutes every playback control before the session and for 2 minutes after
 cp "$D/eternalos-bench-mute.sh" "$L/etc/eternalos/bench-mute.sh"; chmod 755 "$L/etc/eternalos/bench-mute.sh"
 printf '[Unit]\nDescription=EternalOS: bench tries mute every playback control (flag /flash/eternalos/bench-mute)\nAfter=local-fs.target\nBefore=sysbridge.service kiosk.service\nConditionPathExists=/run/eternalos/boot/eternalos/bench-mute\n[Service]\nType=simple\nExecStart=/etc/eternalos/bench-mute.sh\nKillMode=process\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-bench-mute.service"
