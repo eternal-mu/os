@@ -14,7 +14,7 @@ ln -sf $g/functions/ncm.usb0 $g/configs/c.1/
 echo "$(ls /sys/class/udc | head -n1)" > $g/UDC
 IF=$(cat $g/functions/ncm.usb0/ifname)
 # qemu preflight only (eternalos.fakeusb=1): no UDC, so two virtio NICs stand in for the gadget interface (usb0) and for Wi-Fi (wlan0): the rescue listener must answer on the first and not on the second
-case " $(cat /proc/cmdline) " in *" eternalos.fakeusb=1 "*) for q in 01:usb0 02:wlan0; do n=$(grep -l "52:54:00:aa:00:${q%%:*}" /sys/class/net/*/address | head -1 | cut -d/ -f5); [ -n "$n" ] && ip link set "$n" down && ip link set "$n" name "${q#*:}"; done; ip link set wlan0 up; ip address add 192.168.77.2/24 dev wlan0; IF=usb0;; esac
+case " $(cat /proc/cmdline) " in *" eternalos.fakeusb=1 "*) for q in 01:usb0 02:wlan0; do n=$(grep -l "52:54:00:aa:00:${q%%:*}" /sys/class/net/*/address | head -1 | cut -d/ -f5); [ -n "$n" ] && ip link set "$n" down && ip link set "$n" name "${q#*:}"; done; ip link set wlan0 up; ip address add 192.168.77.2/24 dev wlan0; IF=usb0; ip address add 169.254.170.2/16 dev usb0; ip link set usb0 up; ip route add 10.0.2.0/24 dev usb0;; esac  # slirp connects from 10.0.2.2: a listener not bound to the device (dropbear on port 22) needs a route back
 ip address add 169.254.170.2/16 dev $IF; ip -6 address add fe80::2/64 dev $IF scope link; ip link set $IF up
 printf 'interface %s\nstart 169.254.170.1\nend 169.254.170.1\nopt subnet 255.255.0.0\nopt lease 86400\nmax_leases 1\nlease_file /dev/null\npidfile /run/udhcpd.pid\nremaining no\n' $IF > /run/udhcpd.conf
 busybox udhcpd -S /run/udhcpd.conf

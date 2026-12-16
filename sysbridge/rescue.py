@@ -129,9 +129,10 @@ def _run(argv, timeout=8):
 def _read(path, limit=262144):
     try:
         with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(max(0, size - limit))
+            try:
+                f.seek(max(0, f.seek(0, os.SEEK_END) - limit))
+            except OSError:  # /proc seq_files (/proc/uptime) refuse SEEK_END with EINVAL: read from the start
+                f.seek(0)
             return f.read().decode("utf-8", "replace")
     except OSError:
         return None

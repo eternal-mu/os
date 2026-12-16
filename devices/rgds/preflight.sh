@@ -59,7 +59,7 @@ ssh_case() { # name append-extra: boots with a virtio NIC (slirp, host 127.0.0.1
   grep -q SSHOK "$PF/$n.ssh" && ok "$n ssh as root over the usbnet dropbear path: $(cat "$PF/$n.ssh")" || bad "$n could NOT ssh in (see $PF/$n.serial: $(grep -a 'eternalos-usbnet' "$PF/$n.serial" | tail -2 | tr '\n' '|' | cut -c1-200))"
 }
 echo "-- S1/S2: ssh must work after boot (the 2026-12-16 wdt try had a running board with no ssh)"
-ssh_case S1 "systemd.mask=kiosk.service"   # mode wdt
+ssh_case S1 "systemd.mask=kiosk.service systemd.mask=sysbridge.service"   # mode wdt, and sysbridge never wrote /run/eternalos-ssh/env (eternalos-ssh.service not started: the 2026-12-16 failure)
 ssh_case S2 ""                              # mode real (kiosk, sway, Azahar on lavapipe running)
 echo "-- D/E: the hardware watchdog resets a hung userspace and a dead kernel"
 wdt_case() { # name mode panic-arg marker
