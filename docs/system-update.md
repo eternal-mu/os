@@ -117,11 +117,15 @@ the second menu simply shows the same progress. An update started directly throu
   writes at a VM reboot is not found (the guest runs `systemctl reboot` normally); whether the RG DS root, also journal-less, can lose writes the same way at a reboot
   right after boot is **not checked** and is worth a test on the device. The earlier "freeing already freed block" and the one scenario-2 hang were this or the
   QEMU/HVF idle state below, not `debugfs`.
-- **The scenario 2 hang** (serial silent, QEMU 0 % CPU, black screen) was seen in 2 of 3 first runs of an image from before the journal and not again after. QMP
-  said `running`, vCPU 0 alternated between idle and timer-interrupt code, a keypress and a tap did nothing, the guest kernel log in the memory dump had no oops or
-  lockup. It follows the OK tap on "up to date" (Settings quitting to HOME). Not root-caused; `host/mac/run.sh` now writes everything the guest says on the serial console
-  to `$R/serial.log`, and `TRACE=1 tests/system-update.sh` makes the guest add kernel messages at loglevel 7, the journal of the units that matter and a 3 s heartbeat
-  (load, memory, D-state tasks, Azahar's state) to it, so a recurrence leaves its last words.
+- **The scenario 2 hang** (serial silent, QEMU 0 % CPU, black screen) happened once in the first run of this branch and once before it, on journal-less images, right
+  after the OK tap on "up to date" (Settings quitting to HOME). QMP said `running`, vCPU 0 alternated between idle and timer-interrupt code, a keypress and a tap did
+  nothing, and the memory dump had no oops, lockup or hung-task line. Not root-caused and not seen since the journal was added (about ten runs), so the journal may be
+  the cause (a hung root fs would look like this: userspace blocked, kernel idle) or it may still be there. `host/mac/run.sh` now writes everything the guest says on the
+  serial console to `$R/serial.log`, and `TRACE=1 tests/system-update.sh` makes the guest add kernel messages at loglevel 7, the journal of the units that matter and a 3 s
+  heartbeat (load, memory, D-state tasks, Azahar's state) to it, so a recurrence leaves its last words.
+- **Harness timing:** right after Settings quits to HOME the guest is busy for a minute or more (HOME loads on llvmpipe) and the serial shell does not answer; the old
+  screenshot-after-tap retries hid that. Taps that quit or reboot now skip the screenshot (`NOSHOT=1`, it raced the reboot and sat at a login prompt) and the script
+  waits for the shell (`guest_ready`) instead.
 - **UI route:** System Settings is booted directly, not through HOME: `eternalos-azahar` boots the file named in `/run/eternalos-test/boot-file` instead of HOME
   (tmpfs, so never present on a device and gone after a reboot). The script writes the Settings `.app` there and restarts Azahar; Other Settings > page 5 >
   System Update are then taps on that one screen. There is no fallback that starts the update through sysbridge: if the update does not start, the run stops.
