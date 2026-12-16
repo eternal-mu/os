@@ -14,9 +14,9 @@ cp "$HERE"/source/*.c "$HERE"/source/*.h "$W/source/"
 for f in gfx.c gfx.h assets_gen.h theme.h widgets.c widgets.h transport_melonds.c transport_melonds.h; do cp "$S/nds/source/$f" "$W/source/"; done
 for f in sbproto.c sbproto.h sbtransport.h; do cp "$S/shared/$f" "$W/source/"; done
 cp "$REPO/melonds/eternalos/mailbox_guest.h" "$W/source/"
-cp "$HERE/icon.bmp" "$HERE/Makefile" "$W/"
+cp "$S/nds/icon.gif" "$HERE/Makefile" "$W/"
 for v in ds dsi; do
-  docker run --rm -v "$W:/work" -w /work "$IMG" sh -c "make clean >/dev/null 2>&1; make -j4 VARIANT=$v >/work/make-$v.log 2>&1 || { tail -30 /work/make-$v.log; exit 1; }"
+  docker run --rm --user "$(id -u):$(id -g)" -v "$W:/work" -w /work "$IMG" sh -c "make clean >/dev/null 2>&1; make -j4 VARIANT=$v >/work/make-$v.log 2>&1 || { tail -30 /work/make-$v.log; exit 1; }"
   cp "$W/eternalos-games-$v.nds" "$OUT/"
 done
 ls -la "$OUT"/*.nds

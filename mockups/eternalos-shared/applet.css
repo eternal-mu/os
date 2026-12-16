@@ -1,6 +1,6 @@
 /* Shared look for the eternalos-os settings applet and quick overlay mockups, in the brand.
    Structure follows the conventions of a handheld system-settings applet (two screens, title row over a
-   description panel, menu grid, option pages, Cancel/OK tabs); Lucide icons (see lucide-LICENSE) and the mark.
+   description panel, menu grid, option pages, Cancel/OK tabs); Lucide icons (see lucide-LICENSE) and the Fold mark.
    Palette "Cosmic Titanium": Void #0C0C12, Graphite #1A1B23, Violet #8B5CF6, Lilac #B9A4F5, Starlight #F4F4F8.
    Fonts (SIL Open Font License 1.1, Latin subsets embedded as WOFF2):
      Outfit for headings  github.com/google/fonts/tree/main/ofl/outfit
@@ -49,7 +49,7 @@ svg { color: var(--icon); }
 .hero { position: absolute; left: 17px; right: 17px; top: 30px; height: 164px; border-radius: 14px;
   background: radial-gradient(120% 90% at 50% 0%, rgba(139,92,246,.22), transparent 60%), var(--surface);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
-.hero .mark { width: 120px; height: 120px; margin: -22px 0 -26px; }
+.hero .mark { width: 100px; height: 100px; margin: -14px 0 -14px; }
 .hero .name { font-family: "Outfit", sans-serif; font-size: 26px; font-weight: 600; color: var(--ink); line-height: 32px; }
 .hero .tag { font-size: 12px; color: var(--ink-soft); line-height: 16px; }
 .ver { position: absolute; right: 18px; bottom: 9px; font-size: 12.5px; line-height: 16px; font-weight: 500; color: var(--ink-soft); }
@@ -133,3 +133,6 @@ svg { color: var(--icon); }
 .tab.next { width: 162px; gap: 6px; }
 .tab.next svg { width: 18px; height: 18px; color: var(--lilac); }
 .bar { flex-wrap: wrap; justify-content: center; }
+.credit .mark { width: 54px; height: 54px; flex-shrink: 0; }
+.x-panel .credit { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
+.x-panel .credit .mark { width: 44px; height: 44px; }

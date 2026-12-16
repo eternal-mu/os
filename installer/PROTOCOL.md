@@ -64,6 +64,8 @@ a root is refused (`BAD_PATH`) and never followed out of it; symlinks and device
 | 0x17 DELETE | `{root, path}` | none |
 | 0x18 FREE | `{root}` | JSON `{total, free}` bytes |
 | 0x19 SAVES | `{cmd:"saves.export"|"saves.import"|"saves.list"|"saves.restore"|"saves.backup", ...}` | JSON reply of that command (`docs/saves.md`); only when INFO says `saves: true`, else `UNSUPPORTED` |
+| 0x1C CRASHES | `{}` | JSON `{records:[{code, title, kind, signature, created, count, state, auto}]}`, read-only, no log text; `UNSUPPORTED` on older devices (0x1A HOMES, 0x1B MUSIC are taken) |
+| 0x1D LOGS | `{max_bytes?}` (<= 220000) | JSON `{files:{name:text}, release:{version, build}}`, the scrubbed log bundle for an error report; Connect only sends the request after the user agreed |
 
 **Saves.** Export and import move one zip through the `transfer` root with the verbs above: `saves.export` writes `saves-export.zip`
 (reply `{root, path, size, files}`), the client GETs and DELETEs it; the client PUTs `saves-import.zip` (`overwrite`) and sends `saves.import`

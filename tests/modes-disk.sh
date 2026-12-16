@@ -25,4 +25,7 @@ mkdir -p $T/tests-guest; cp $HERE/tests/guest/panelstat.py $HERE/tests/guest/swa
 mkdir -p $T/payload; cp -R $HERE/modes $T/payload/modes; find $T/payload -name __pycache__ -type d -prune -exec find {} -delete \;
 TB=${TRANSITION_BIN:-$ETERNALOS_WORK/trans-out/usr/local/bin/eternalos-transition}; [ -f "$TB" ] && cp "$TB" $T/payload/
 rm -f $V/data.img
+if [ "$(uname)" = Linux ]; then
+  exec mke2fs -q -t ext4 -d "$T" -L dsdata "$V/data.img" 700M
+fi
 docker run --rm -v $V:/d eternalos-tools bash -c 'mke2fs -q -t ext4 -d /d/data-tree -L dsdata /d/data.img 700M && echo disk ok'

@@ -68,7 +68,20 @@ static const sb_row rows_6[] = {
     {SB_ROW_ACTION, "Where is my report?", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.last", NULL, "path", NULL, NULL, 0, 0, {NULL}, 0}
 };
 
+static const char *const ch_7_0[] = {"automatic", "ask", "never"};
+static const char *const cl_7_0[] = {"Automatically", "Ask each time", "Never"};
 static const sb_row rows_7[] = {
+    {SB_ROW_SETTING, "Send crash reports automatically", "reports.auto", SB_V_STR, 0, 0, 1, ch_7_0, cl_7_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "Waiting for you", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.status", NULL, "waiting_text", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "Next report", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.status", NULL, "next", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "View details", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.show", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "Send it", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.send", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "Delete it", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.delete", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0},
+    {SB_ROW_ACTION, "Send all", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.send_all", NULL, "message", NULL, NULL, 0, 1, {NULL}, 0},
+    {SB_ROW_ACTION, "Delete all", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.delete_all", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0}
+};
+
+static const sb_row rows_8[] = {
     {SB_ROW_SETTING, "SSH over USB", "dev.ssh.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_SETTING, "SSH over Wi-Fi", "dev.ssh.wifi", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_SETTING, "USB debugging (adb)", "dev.adb.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
@@ -77,7 +90,7 @@ static const sb_row rows_7[] = {
     {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0}
 };
 
-static const sb_row rows_8[] = {
+static const sb_row rows_9[] = {
     {SB_ROW_INFO, "EternalOS version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "System", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "system", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "System files", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "files", NULL, NULL, 0, 0, {NULL}, 0},
@@ -92,10 +105,11 @@ const sb_page sb_pages[] = {
     {"updates", "Updates", rows_4, 5, NULL},
     {"saves", "Saves", rows_5, 5, NULL},
     {"report", "Report a problem", rows_6, 2, NULL},
-    {"developer", "Developer", rows_7, 6, NULL},
-    {"about", "About", rows_8, 4, NULL},
+    {"crashes", "Crash reports", rows_7, 8, NULL},
+    {"developer", "Developer", rows_8, 6, NULL},
+    {"about", "About", rows_9, 4, NULL},
 };
-const int sb_npages = 9;
+const int sb_npages = 10;
 
 static const char *const help_0[] = {"How the upper screen's picture fits its panel: Original keeps 4:3, Fill stretches, Integer uses whole-number scaling.", "How the lower screen's picture fits its panel. Same choices as the upper screen.", "Draw 3D at a higher resolution than the original hardware. Auto picks 1x-4x from live frame times.", "Nearest keeps hard pixels. Smooth softens scaled pictures.", "Colour theme for Settings and the overlay, in every system."};
 static const char *const help_1[] = {"Smoothing for the original sound chip. Cubic sounds best; None is the original.", "What games hear when they use the microphone: the device's, a steady blow noise, or silence."};
@@ -104,6 +118,7 @@ static const char *const help_3[] = {"Your RetroAchievements account and progres
 static const char *const help_4[] = {"Look for a newer EternalOS on the current channel.", "Stable gets tested releases. Beta gets new features sooner and may have bugs.", "Download while charging. You are always asked before one is applied.", "What changed in the latest version. Choose Check for updates first.", "Go back to the version before the last update. Games and saves are kept."};
 static const char *const help_5[] = {"Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept.", "Copy all your saves into a new backup.", "Put a backup's saves back. Enter its number from the list. Your current saves are kept in a backup first.", "Write all your saves to one file, transfer/saves-export.zip on the card, to copy to a computer.", "Load saves from transfer/saves-import.zip on the card. Your current saves are kept in a backup first."};
 static const char *const help_6[] = {"Gather the system and emulator logs into one file. No game data, saves or system files.", "Shows where the latest report file is."};
-static const char *const help_7[] = {"Listens only on the USB cable's network. On by default.", "Also listens on the Wi-Fi address. Off by default.", "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default.", "Where to connect: ssh root@<address>.", "Reveal this device's SSH password.", "Make a new random password. The old one stops working."};
-static const char *const help_8[] = {"The installed EternalOS release.", "Name, language and the other settings of this system are in its own Settings.", "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only.", "Open-source software and its licences."};
-const char *const *const sb_help[] = {help_0, help_1, help_2, help_3, help_4, help_5, help_6, help_7, help_8};
+static const char *const help_7[] = {"When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose.", "", "", "What the next report says. Names, paths and addresses are already removed.", "", "", "", ""};
+static const char *const help_8[] = {"Listens only on the USB cable's network. On by default.", "Also listens on the Wi-Fi address. Off by default.", "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default.", "Where to connect: ssh root@<address>.", "Reveal this device's SSH password.", "Make a new random password. The old one stops working."};
+static const char *const help_9[] = {"The installed EternalOS release.", "Name, language and the other settings of this system are in its own Settings.", "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only.", "Open-source software and its licences."};
+const char *const *const sb_help[] = {help_0, help_1, help_2, help_3, help_4, help_5, help_6, help_7, help_8, help_9};

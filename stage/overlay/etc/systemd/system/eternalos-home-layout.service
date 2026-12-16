@@ -1,5 +1,5 @@
 [Unit]
-Description=First boot: put the settings tile first in HOME's grid (waits for HOME's first start to write its layout, patches it, restarts HOME once)
+Description=First boot: put the EternalOS settings tile first in HOME's grid (waits for HOME's first start to write its layout, patches it, restarts HOME once)
 After=kiosk.service eternalos-applets.service
 Wants=eternalos-applets.service
 

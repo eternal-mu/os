@@ -12,7 +12,7 @@ ARCH=${ARCH:-arm64}; OUT=${OUT:-/work/out}; T=${T:-/work/tmp}; OVERLAY=${OVERLAY
 mkdir -p "$OUT" "$T"
 # Our own programs, staged as one tree and synced in below: sysbridge, OTA engine, USB bridge, test helpers, the adb daemon (EWDB_BIN, optional,
 # default /work/ewdb/ewdbd-$ARCH), the eternalos-mode and sleep-hook links (modes/ and melonDS themselves are installed by the hook further down).
-# The settings app CIA (APP_DIR: eternalos-settings.cia + eternalos-settings.manifest.json from settings-app/3ds/build.sh) rides in the image as
+# The EternalOS settings app CIA (APP_DIR: eternalos-settings.cia + eternalos-settings.manifest.json from settings-app/3ds/build.sh) rides in the image as
 # /usr/share/eternalos/applets/3ds/{eternalos-settings.cia,manifest.json}; eternalos-applets.service installs it into the data partition on first boot and again
 # whenever a later system image ships a different build (docs/image.md "Applets"). `tools/release check --manifest` accepts it by provenance only.
 # No manifest, no CIA: the image then has no settings app and the check below refuses any stray .cia.

@@ -23,23 +23,58 @@ the 3DS applet does from HOME. Closing it (B on the home page, "Close") exits to
   banner and name, and the user taps it. Same binary; we only pick the flag. Kept as an option, not the default, because it
   adds the firmware's boot screen to every open.
 
-### DSi mode: a title in the user's NAND (proven: listed, launch refused), so the same direct boot
-**Decision:** no DSi Menu icon. Ship with direct boot (Plan B); the DSi applet is a launcher/overlay entry only.
-- **Spike D3 result (run on melonDS `068ef39`, real DSi firmware and a copy of a user NAND, headless, 2026-12-16):** an unsigned
-  homebrew (BlocksDS, DSi-only unit code, title category 00030004) imported with melonDS' own `NANDMount::ImportTitle`
-  (`DSi_NAND.cpp:1122`; it writes the dummy-signature ticket, as read from source) **is listed** on the DSi Menu with its own
-  banner icon and name (a control run on the same NAND without the import shows no such tile), **but launching it is refused**:
-  the Menu goes to its black "An error has occurred" screen and stays there. Repeated with the correct content SHA-1 in the
-  TMD: same result, so it is not a missing TMD hash. Only the TMD signature and ticket remain, which we cannot supply
-  without Nintendo keys. Screenshots stay private; recipe in `settings-app/nds/spike/`.
-- Caveat: the Menu's exact check was not isolated (signature vs. another header field); either way it needs a Nintendo-signed
-  title, so the decision holds. The only other route this doc names (the cart tile) was ruled out as the same blocker.
-- Not done: patching the DSi Menu or replacing any Nintendo file (both modify Nintendo files, so out of bounds).
-- Plan B (chosen): same as DS mode, the launcher and the overlay boot the applet with `Emu.ConsoleType=1`,
-  `Emu.DirectBoot=true` as a DSi-mode `.nds` (16 MB, `sd:/`). Close returns to the DSi Menu by relaunching melonDS on the NAND.
-- Not done either way: patching the DSi Menu, or installing a launcher replacement in the NAND (both modify Nintendo files).
-- Ruled out: the DSi Menu's cart tile (a DS-mode homebrew cart in a DSi needs a whitelist/signature pass the DSi applies to
-  carts; same blocker as Plan A).
+### DSi mode: a DSi Menu tile, launched by our melonDS hook (built 2026-12-16, `eternalos-dsi-launch-hook`)
+**Decision:** the DSi applet is a tile on the user's own DSi Menu, in EternalOS' working copy of their NAND. Tapping START on it
+boots the applet. The launcher/overlay entry (`eternalos-mode applet`, direct boot) stays as the second way in. DS/DSi games can
+use the same route later.
+- **Spike D3 (2026-12-16):** an unsigned DSiWare title imported with melonDS' `NANDMount::ImportTitle` is listed on the Menu
+  (its own icon and name) but START on it gives "An error has occurred", with the right content SHA-1 in the TMD too. Recipe:
+  `settings-app/nds/spike/`.
+- **Where the Menu refuses it** (traced on melonDS `068ef39`, the user's DSi firmware and NAND copy, headless, ARM9 traces in a
+  private scratch build; addresses are ARM9 RAM addresses of that DSi Menu, no Nintendo code or bytes copied):
+  - It refuses **before any launch request**: no launch parameter block is written and no system reset happens. A stock
+    launch has no reset either (the Menu loads the title itself), but it calls the BIOS RSA routine (SWI 0x20/0x22) on the
+    title's header right after START. The unsigned title never gets that far.
+  - On START the Menu re-reads the title's `title.tmd` and the first 4 KiB of its `.app` (melonDS NAND block log). It never
+    reads the ticket. Its launch routine (`0x02683a20`, called via `0x026839fc` with the title ID) runs an asynchronous
+    launch-prep job, waits for it, reads back an error flag and code (`0x026a34a4` / `0x026a34c4` return 1 / `0x2100`), logs
+    the title ID and returns. The caller, the launch scene's update (`0x02683eac`), treats any return as failure and calls the
+    Menu's panic routine at `0x02683f48` (code 0x32). That is the fatal error screen.
+  - So the failing check is inside the launch-prep job, after it reads the TMD and the header and before the header RSA. The
+    likely cause is the TMD's (or header's) signature check in the Menu's own code. The exact instruction was not isolated:
+    the route below does not need it.
+- **Route: intercept the launch attempt, not answer the check.** There is no launch request to intercept, and faking a check
+  would mean hooking the Menu's code by address (tied to one Menu version, and skipped by melonDS' JIT). Instead melonDS
+  watches the NAND blocks the console reads (`DSi_SDHost::NANDReadHook`, patch 0004). These are the same on every Menu
+  version and the JIT cannot skip them. When the Menu reads a EternalOS title's TMD and its `.app` header within 3 s, and no
+  other title's TMD in that window (building the list reads every title's TMD in one burst), melonDS direct-boots the
+  `.nds` that title maps to (`melonds/eternalos/dsi_launch.cpp`, the same direct boot `eternalos-mode` uses). The reads come right
+  after START, about 1.5 s before the Menu's panic, so the error screen does not appear.
+- **Scoped, never global:** a title triggers only if its ID is in the EternalOS range (category `00030004`, game code `ZD??`),
+  the map file has an entry for it, and the content SHA-1 in its TMD on the NAND, the map entry and the `.nds` file all
+  match (checked when the console starts). Any other unsigned or altered title gets the stock refusal, and so does a EternalOS
+  title whose `.nds` was changed. Off switch: melonDS config `EternalOS.DsiLaunchHook` (default `true`).
+- **Importer:** `tools/dsi-import add <app.nds> --code ZDxx --name NAME | remove ZDxx | list`. It writes only EternalOS' working
+  copy `/storage/eternalos/state/dsi/nand.bin`, created from `system/dsi/nand.bin` on first use; the user's own NAND is never
+  written. It stores the tile copy (the `.nds` with its header's title ID set to `00030004-ZDxx`, header CRC fixed) under
+  `state/dsi/titles/` and the map `state/dsi/eternalos-titles.tsv` (title, SHA-1, path, name) next to the NAND, which is where
+  the hook looks. The NAND edits run as `melonDS --eternalos-dsi-nand <list|import|remove>` (melonDS' own NAND code, in our
+  build). Re-running is idempotent. Codes outside `ZD??`, a missing or empty NAND, and the user's own NAND are refused
+  before anything is written (`tests/unit/test_dsi_import.py`, 13 tests). The applet's code is `ZDSA`.
+- **Proof (headless, Mac, 2026-12-16; screenshots private):** (a) EternalOS Settings tile -> the applet runs: pass, on screen
+  0.8-1.7 s after START (screenshots every 0.5 s: black at 0.8 s, applet at 1.7 s);
+  (c) a non-EternalOS unsigned title on the same NAND, hook armed -> stock error: pass; (d) `EternalOS.DsiLaunchHook=false` ->
+  the Settings tile gets the stock error again: pass. (b) a homebrew test game as a tile: not run. `tests/guest/mkhomebrew.py`
+  writes a DS-mode `.nds` (512-byte header, no DSi header or banner), and a Menu tile needs a DSi-mode one.
+- **Limits:** the tile opens the applet, and the applet's Close goes back to the Menu by relaunching melonDS on the NAND, as
+  for direct boot. `eternalos-mode` still points melonDS at `system/dsi/nand.bin`; switching DSi mode to the working copy (and
+  running `dsi-import add` for the applet on first use) is the follow-up in `modes/`. If a Menu version read another
+  title's TMD during a launch, the tile would get the stock error. Not tested: whether System Settings' Data
+  Management, when it shows this one title, reads its TMD and `.app` header with no other title's TMD. If it does, that
+  view would boot the applet. Title count: the 16 DSiWare titles on this NAND plus our two are all listed. No limit was
+  reached, and none was probed beyond that.
+- Ruled out: the DSi Menu's cart tile (a DS-mode homebrew cart in a DSi needs a whitelist/signature pass), and patching the
+  Menu or any Nintendo file.
 
 ## 2. Pages (both modes; Settings never repeats what the system's own Settings has)
 
@@ -72,7 +107,7 @@ The 3DS applet hides Switch System until modes land; then the same page appears 
   scroll bar under it; tap a side icon to scroll it to the centre, tap the centre to open; D-pad/L/R scroll. Lists: flat rows
   with a right-hand scroll bar. Bottom bar Close | Open on home.
 - Both: Dark/Light from `ui.appearance` (one key across all three systems), Lucide-based icon set from
-  `eternalos-shared`, mark on the hero. Status line shows the system name.
+  `eternalos-shared`, Fold on the hero. Status line shows the system name.
 
 ## 4. Build targets
 
@@ -118,7 +153,7 @@ The 3DS applet hides Switch System until modes land; then the same page appears 
 variants (default unit code, so FreeBIOS on a DS console runs them). The shared page engine (`model.c`, `sbproto.c`) is staged unchanged; three additive
 `sbm_choice_*` helpers were added to `model.c/h` for option pages (the 3DS applet does not use them, its 185 checks stay green). The DS table is
 `DS_PAGES` in `sysbridge/schema.py` -> `source/pages_ds_gen.c` (`tools/gen-pages.py`; `pages_gen.c` for the 3DS is unchanged). Fonts and icons are
-rasterised once into `source/assets_gen.h` (`tools/gen-nds-assets.py`: Inter, Lucide, the mark).
+rasterised once into `source/assets_gen.h` (`tools/gen-nds-assets.py`: Inter, Lucide, Fold and About artwork).
 - `source/gfx.c` software renderer (RGB555), `source/ui.c` screens/navigation/stylus per `mockups/ds-shared/dsx.js` (numbers copied), `source/main.c` libnds,
   `source/transport_melonds.c` the mailbox (guest half `melonds/eternalos/mailbox_guest.h`), `source/selftest.c`.
 - New keys: `gfx.filter`, `audio.interp`, `audio.mic.input` (`audio.mic` stays the bool master), `ff.key`, `ff.speed`; commands `applet.open`, `report.last`;

@@ -97,7 +97,7 @@ static void message(const Cart *c, const char *head, const char *body)
 {
     const Theme *t = TH(c);
     int hh = 44 + 4 + gfx_font_h(F18B) + 4 + gfx_font_h(F11), y = 15 + (177 - hh) / 2;
-    gfx_mark(106, y);
+    gfx_mark(106, y, 0);
     y += 48;
     gfx_text(F18B, (GW - gfx_text_w(F18B, head)) / 2, y, head, t->ink, 255);
     gfx_text(F11, (GW - gfx_text_w(F11, body)) / 2, y + gfx_font_h(F18B) + 4, body, t->soft, 255);

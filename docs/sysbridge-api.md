@@ -30,6 +30,12 @@ Clients call `hello` first and check `api`.
 | `games.list` | `systems` (`["ds","dsi"]` or `"ds,dsi"`; `3ds` is also valid), `offset` (0), `limit` (8, at most 40), `icons` (false) | the games index (`docs/games.md`) for a home that is not Azahar: `{total, offset, count, games: [{id, title, homebrew, played, system, icon?}]}`. Sorted for a list: games, then homebrew; inside each, played most recently first, then by title. `count` is what this reply holds: it stops short of the 8192-byte DS mailbox reply, so the next page starts at `offset + count`. Titles are cut at 48 characters. `icon` (only with `icons: true`) is the wire form of `games.icon`. `bad_value` for an empty or unknown `systems`, a negative offset or a limit under 1 |
 | `games.icon` | `game` (an id) | `{icon}`: the game's icon scaled to the DS banner size, as 1088 hex digits: 16 palette words (4 digits each, the DS's own BGR555, colour 0 transparent) then 32x32 pixels, one digit each (palette index), row by row; `""` when the game has no icon. `bad_value` for an id that is not in the index |
 | `report.last` | | `path`: the newest collected report bundle, `""` when none |
+| `crashes.status` | | `choice` (`automatic`/`ask`/`never`), `waiting`, `waiting_text`, `next`, `next_code` (Crash reports page, `docs/crash-reports.md`) |
+| `crashes.show` / `crashes.send` / `crashes.delete` | `code?` (newest waiting when absent) | `show` -> `text`; `send` -> `state` (`sent`/`queued`/`refused`/`none`), `message`; `delete` removes the record |
+| `crashes.send_all` / `crashes.delete_all` | | all waiting records |
+| `crashes.list` | | `records`: summaries for the USB bridge (`CRASHES` 0x1C) |
+| `logs.bundle` | `max_bytes?` | `files`, `release`: the scrubbed bundle (`LOGS` 0x1D) |
+| setting `reports.auto` | | `automatic` / `ask` (default) / `never` |
 | `dev.status` | | developer access (`docs/dev.md`): `running`, `usb` / `wifi` (`enabled`, `address`, `listening`), `addresses` (comma list, USB first), `port`, `user` (`root`), `fingerprint` (host key, `SHA256:...`). Never the password |
 | `dev.adb` | | USB debugging (`docs/dev.md`): `enabled`, `running`, `state`, `auth` (`none`: ewdbd has no adb AUTH), `warning`, `gadget` |
 | `dev.password` / `dev.password.new` | | `password`: reveal / rotate the per-device SSH password. The only commands that return it; it is not in the store, `settings.*`, logs or report bundles |
