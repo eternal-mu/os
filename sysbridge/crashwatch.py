@@ -146,6 +146,9 @@ def record_error(process, step, code, detail=None, spool=None):
     return write_event(ev, spool)
 
 
+STOP_GRACE = 0.5
+
+
 def run(name, argv, ok=(0,), spool=None):
     """Runs argv, forwards stop signals, returns the exit code the way a shell would (128+n for a signal)."""
     state = {"stopping": False}
@@ -164,6 +167,9 @@ def run(name, argv, ok=(0,), spool=None):
     for s in STOP_SIGNALS:
         signal.signal(s, fwd)
     rc = p.wait()
+    if rc not in ok and not state["stopping"]:
+        # systemd signals the whole cgroup at once: the child can lose its display and exit before our own stop signal is handled; give it a moment
+        time.sleep(STOP_GRACE)
     record_end(name, rc, state["stopping"], ok, pid=p.pid, spool=spool)
     return 128 - rc if rc < 0 else rc
 

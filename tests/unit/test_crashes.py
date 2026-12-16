@@ -125,6 +125,20 @@ class Spool(unittest.TestCase):
         finally:
             os.listdir = real
 
+    def test_a_stop_signal_that_arrives_just_after_the_child_died_is_still_a_stop(self):
+        """systemctl stop kiosk signals the whole cgroup at once: the emulator can exit 255 (its display went) a moment before our own SIGTERM is handled."""
+        import signal, threading
+        old = signal.getsignal(signal.SIGTERM)
+        t = threading.Timer(0.25, lambda: os.kill(os.getpid(), signal.SIGTERM))
+        t.start()
+        try:
+            rc = W.run("azahar", [sys.executable, "-c", "import time; time.sleep(0.1); raise SystemExit(255)"], spool=self.sp)
+        finally:
+            t.cancel()
+            signal.signal(signal.SIGTERM, old)
+        self.assertEqual(rc, 255)
+        self.assertEqual(os.listdir(self.sp) if os.path.isdir(self.sp) else [], [])
+
     def test_error_fields_are_trimmed(self):
         W.record_error("x" * 100, "s" * 100, "c" * 100, "d" * 500, spool=self.sp)
         ev, = self.events()
