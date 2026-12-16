@@ -252,7 +252,8 @@ class Bridge:
                 return self.collect_report()
             if cmd == "about.get":
                 return {"version": self.release.get("version", "dev"), "build": self.release.get("build", 0),
-                        "device": self.profile.get("name"), "api": API, "files": self.files_probe()}
+                        "device": self.profile.get("name"), "api": API, "files": self.files_probe(),
+                        "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi"}[self._running_mode()]}
             if cmd == "about.licences":
                 return {"licences": extras.LICENCES, "text": "\n".join(
                     "%s - %s%s" % (e["name"], e["licence"], " (" + e["note"] + ")" if e.get("note") else "") for e in extras.LICENCES)}

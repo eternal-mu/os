@@ -63,6 +63,7 @@ static const sb_row rows_5[] = {
 
 static const sb_row rows_6[] = {
     {SB_ROW_INFO, "EternalOS version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "System", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "system", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "System files", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "files", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "Licences", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.licences", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0}
 };
@@ -74,15 +75,15 @@ const sb_page sb_pages[] = {
     {"updates", "Updates", rows_3, 5, NULL},
     {"report", "Report a problem", rows_4, 2, NULL},
     {"developer", "Developer", rows_5, 6, NULL},
-    {"about", "About", rows_6, 3, NULL},
+    {"about", "About", rows_6, 4, NULL},
 };
 const int sb_npages = 7;
 
-static const char *const help_0[] = {"Original keeps the 3DS aspect (letterboxed), Fill stretches, Integer uses whole-number scaling.", "", "Auto picks 1x-4x from live frame times.", "Nearest keeps hard pixels. Smooth softens scaled pictures.", ""};
+static const char *const help_0[] = {"How the upper screen's picture fits its panel: Original keeps 4:3, Fill stretches, Integer uses whole-number scaling.", "How the lower screen's picture fits its panel. Same choices as the upper screen.", "Draw 3D at a higher resolution than the original hardware. Auto picks 1x-4x from live frame times.", "Nearest keeps hard pixels. Smooth softens scaled pictures.", "Colour theme for Settings and the overlay, in every system."};
 static const char *const help_1[] = {"Smoothing for the original sound chip. Cubic sounds best; None is the original.", "What games hear when they use the microphone: the device's, a steady blow noise, or silence."};
-static const char *const help_2[] = {"On by default.", "One of this device's reserved keys.", "Hold to speed up. One of this device's reserved keys, not the overlay's.", "How fast the game runs while the key is held."};
-static const char *const help_3[] = {"", "", "", "", ""};
-static const char *const help_4[] = {"", ""};
-static const char *const help_5[] = {"Listens only on the USB cable's network. On by default.", "Also listens on the Wi-Fi address. Off by default.", "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default.", "", "", ""};
-static const char *const help_6[] = {"", "", ""};
+static const char *const help_2[] = {"Allow the overlay to open during games.", "Press these together to open the overlay.", "Hold to speed up. One of this device's reserved keys, not the overlay's.", "How fast the game runs while the key is held."};
+static const char *const help_3[] = {"Look for a newer EternalOS on the current channel.", "Stable gets tested releases. Beta gets new features sooner and may have bugs.", "Download while charging. You are always asked before one is applied.", "What changed in the latest version. Choose Check for updates first.", "Go back to the version before the last update. Games and saves are kept."};
+static const char *const help_4[] = {"Gather the system and emulator logs into one file. No game data, saves or system files.", "Shows where the latest report file is."};
+static const char *const help_5[] = {"Listens only on the USB cable's network. On by default.", "Also listens on the Wi-Fi address. Off by default.", "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default.", "Where to connect: ssh root@<address>.", "Reveal this device's SSH password.", "Make a new random password. The old one stops working."};
+static const char *const help_6[] = {"The installed EternalOS release.", "Name, language and the other settings of this system are in its own Settings.", "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only.", "Open-source software and its licences."};
 const char *const *const sb_help[] = {help_0, help_1, help_2, help_3, help_4, help_5, help_6};

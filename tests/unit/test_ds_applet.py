@@ -88,6 +88,8 @@ class DsKeys(unittest.TestCase):
         self.assertEqual(self.call("about.get")["result"]["files"], "yours")
         self.files = "built-in"
         self.assertEqual(self.call("about.get")["result"]["files"], "built-in")
+        open(self.mf, "w").write("dsi\n")
+        self.assertEqual(self.call("about.get")["result"]["system"], "DSi")
 
     def test_licences_name_melonds_and_blocksds(self):
         names = [e["name"] for e in extras.LICENCES]
