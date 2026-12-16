@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential gcc-aarch64-linux-gnu bc bison flex swig libssl-dev libgnutls28-dev libelf-dev libncurses-dev \
       python3 python3-dev python3-setuptools python3-pyelftools python3-cryptography device-tree-compiler \
       cpio rsync kmod git curl ca-certificates xz-utils zstd patch file \
-      u-boot-tools squashfs-tools dosfstools mtools e2fsprogs fdisk gdisk busybox-static binutils \
+      u-boot-tools squashfs-tools dosfstools exfatprogs mtools e2fsprogs fdisk gdisk busybox-static binutils \
       meson ninja-build pkg-config patchelf unzip libdrm-dev libwayland-dev \
  && find /var/lib/apt/lists -mindepth 1 -delete
 WORKDIR /work
