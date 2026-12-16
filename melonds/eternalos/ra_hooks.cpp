@@ -258,6 +258,7 @@ struct RaHooks::Impl {
             if (!cur) return 0;
             return Ra::ReadMem({cur->MainRAM, cur->MainRAMMask + 1, cur->ARM9.DTCM, 0x4000}, a, b, n);
         };
+        env.log = [](const std::string& l) { std::fprintf(stderr, "ra: %s\n", l.c_str()); }; // already redacted by the client
         env.now_ms = [] { return static_cast<uint64_t>(Secs() * 1000.0); };
         env.reset_game = [this] { et->emuReset(); };
         c = std::make_unique<Ra::Client>(std::move(env));

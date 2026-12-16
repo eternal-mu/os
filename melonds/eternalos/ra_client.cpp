@@ -1,6 +1,7 @@
 // ds-os RetroAchievements: see ra_client.h and docs/retroachievements.md.
 #include "ra_client.h"
 
+#include <cstdlib>
 #include <algorithm>
 #include <cstring>
 
@@ -110,7 +111,7 @@ Client::Client(Env env) : env_(std::move(env)), store_(env_.token_path), sh_(std
     rc_client_set_userdata(rc_, this);
     rc_client_set_event_handler(rc_, Cb::Event);
     rc_client_set_get_time_millisecs_function(rc_, Cb::Now);
-    rc_client_enable_logging(rc_, RC_CLIENT_LOG_LEVEL_WARN, Cb::LogMsg);
+    rc_client_enable_logging(rc_, std::getenv("ETERNALOS_RA_VERBOSE") ? RC_CLIENT_LOG_LEVEL_VERBOSE : RC_CLIENT_LOG_LEVEL_WARN, Cb::LogMsg); // ETERNALOS_RA_VERBOSE: for debugging
     if (!env_.host.empty()) rc_client_set_host(rc_, env_.host.c_str());
     Apply();
 }

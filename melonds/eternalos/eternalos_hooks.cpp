@@ -335,6 +335,8 @@ struct Hooks::Impl {
         const std::string path = StatePath(slot);
         std::error_code ec;
         if (!std::filesystem::exists(path, ec)) return err = "state_missing", false;
+        // the emu thread applies the load later (and EmuInstance::loadState gates it again), so answer honestly here; the keeper's wake-up load passes
+        if (!resume_load.load() && !ra->Allow(Ra::Feature::StateLoad)) return err = "hardcore_blocked", false;
         if (et->loadState(QString::fromStdString(path)) == 0) return err = "load_failed", false;
         ++loaded;
         return true;
