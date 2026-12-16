@@ -8,6 +8,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/brand/fold3d'))
 import geometry  # noqa: E402
+import measure  # noqa: E402
 
 BRAND = ROOT / 'assets/brand/fold'
 
@@ -56,6 +57,70 @@ class FoldModelTest(unittest.TestCase):
             normal = sum(np.cross(a, b) for a, b in zip(cap, np.roll(cap, -1, 0)))
             self.assertLess(normal @ self.fold.view, 0, name)
             self.assertEqual(mats[-2], 1)
+
+
+def distances(verts):
+    return np.linalg.norm(verts[:, None] - verts[None], axis=-1)
+
+
+class RigidMotionTest(unittest.TestCase):
+    """Every panel moves as a solid in every animation: no skew, scale or morph."""
+    TOL = 1e-6  # world units (the 200-unit mark is 32 wide) and relative size
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rest = measure.REST
+        cls.d0 = {name: distances(v) for name, v in cls.rest.items()}
+        cls.anims = {'boot': measure.boot(), 'transition': measure.transition(),
+                     'banner': measure.home()}
+
+    def test_meshes_are_rigid_transforms_of_the_drawn_panels(self):
+        for anim, frames in self.anims.items():
+            scale = geometry.HOME_SCALE if anim == 'banner' else 1
+            for i, frame in enumerate(frames):
+                for name, verts in frame.items():
+                    err = np.abs(distances(verts) / scale - self.d0[name]).max()
+                    self.assertLess(err, self.TOL, f'{anim} frame {i} {name}: {err:.4f}')
+
+    def test_banner_keys_the_designed_pose_exactly(self):
+        # HOME keys a rotation and translation per panel; the designed pose must be one.
+        for frame in geometry.HOME_FRAMES:
+            for name, verts in measure.fold.posed(*geometry.home_pose(frame)).items():
+                R, t = geometry.rigid(self.rest[name], verts)
+                err = np.abs(self.rest[name] @ R.T + t - verts).max()
+                self.assertLess(err, self.TOL, f'HOME frame {frame} {name}: {err:.4f}')
+
+    def test_drawn_size_is_constant_once_perspective_and_pose_are_removed(self):
+        for anim, panels in measure.all_series().items():
+            for name, rows in panels.items():
+                for i, (area, edge) in enumerate(rows):
+                    self.assertAlmostEqual(area, 1, delta=self.TOL, msg=f'{anim} frame {i} {name}')
+                    self.assertLess(edge, self.TOL, f'{anim} frame {i} {name}')
+
+    def test_boot_ends_on_the_drawing_and_the_banner_starts_there(self):
+        last = self.anims['boot'][-1]
+        first = self.anims['banner'][0]
+        for name, verts in self.rest.items():
+            self.assertLess(np.abs(last[name] - verts).max(), self.TOL)
+            home = geometry.HOME_SCALE * verts + [0, 0, geometry.HOME_LIFT]
+            self.assertLess(np.abs(first[name] - home).max(), self.TOL)
+
+    def test_closed_lid_lies_face_down_on_the_deck(self):
+        closed = self.anims['boot'][0]
+        n = geometry.SAMPLES
+        c, up = measure.plane(closed['deck'][:n])
+        up *= np.sign(up[2])
+        lid = closed['lid']
+        # The lid's face is on the deck's top plane, the lid above it, inside its outline.
+        self.assertLess(np.abs((lid[:n] - c) @ up).max(), self.TOL)
+        self.assertGreater(((lid[n:] - c) @ up).min(), 0)
+        e1 = closed['deck'][1] - closed['deck'][0]
+        e1 /= np.linalg.norm(e1)
+        e2 = np.cross(up, e1)
+        for axis in (e1, e2):
+            deck, face = closed['deck'][:n] @ axis, lid[:n] @ axis
+            self.assertGreaterEqual(face.min(), deck.min() - .05 * np.ptp(deck), axis)
+            self.assertLessEqual(face.max(), deck.max() + .05 * np.ptp(deck), axis)
 
 
 class WordmarkTest(unittest.TestCase):

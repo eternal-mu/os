@@ -19,6 +19,14 @@ SVG = Path(__file__).resolve().parents[3] / 'assets/brand/fold/fold.svg'
 NS = '{http://www.w3.org/2000/svg}'
 SAMPLES = 160  # points per outline; the deck loft pairs them by arc length
 ASPECT = 1.6  # deck width / depth in model space; only the turntable reveals it
+# Blender world units: an orthographic camera of scale 32 frames the 200-unit SVG exactly.
+UNIT = 32 / 200
+DEPTH = 80  # SVG units of depth per model unit along the view direction
+BOOT_FRAMES = 24
+HOME_FRAMES = range(1, 242, 3)  # keyed HOME frames of the 240-frame loop
+HOME_SCALE, HOME_LIFT = .56, .55  # HOME mesh scale and lift into its frustum
+HOME_EYE = np.array([0, -44.786, 1.0])  # HOME's perspective camera, looking along +y
+HOME_FOCAL = 44.786
 
 
 def _mul(m, n):
@@ -231,6 +239,48 @@ class Fold:
 
     def center(self):
         return np.array([ASPECT / 2, .5, 0])
+
+    def world(self, X):
+        """Model points to Blender world: x right, y into the screen, z up."""
+        X = np.asarray(X)
+        screen = self.project(X)
+        return np.column_stack([(screen[:, 0] - 100) * UNIT, (X @ self.view) * DEPTH * UNIT,
+                                (100 - screen[:, 1]) * UNIT])
+
+    def rest(self):
+        """{'deck'|'lid': world vertices} at the drawn pose."""
+        return {name: self.world(mesh[0]) for name, mesh in self.meshes().items()}
+
+    def posed(self, opening, yaw):
+        """{'deck'|'lid': world vertices}. opening 1 and yaw 0 is the drawing."""
+        T, t = turn(yaw, self.center())
+        R, s = self.lid_pose(opening)
+        m = self.meshes()
+        return {'deck': self.world(m['deck'][0] @ T.T + t),
+                'lid': self.world((m['lid'][0] @ R.T + s) @ T.T + t)}
+
+
+def opening_curve(t):
+    """Boot pose at t in [0, 1]: (opening, yaw)."""
+    return 1 - (1-t)**3, 22*(1-t)**2
+
+
+def boot_poses():
+    return [opening_curve(i / (BOOT_FRAMES - 1)) for i in range(BOOT_FRAMES)]
+
+
+def home_pose(frame):
+    phase = math.tau * (frame-1)/240
+    return .58 + .42*math.cos(phase), 16*math.sin(phase)
+
+
+def rigid(a, b):
+    """Least-squares rotation and translation taking points a to b (Kabsch)."""
+    ca, cb = a.mean(0), b.mean(0)
+    u, _, vt = np.linalg.svd((a - ca).T @ (b - cb))
+    d = np.sign(np.linalg.det(vt.T @ u.T))
+    R = vt.T @ np.diag([1, 1, d]) @ u.T
+    return R, cb - R @ ca
 
 
 def turn(yaw_deg, center):
