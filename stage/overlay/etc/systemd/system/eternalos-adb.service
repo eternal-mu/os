@@ -1,0 +1,11 @@
+[Unit]
+Description=Developer USB debugging (ewdbd, an adb daemon): started and stopped by sysbridge (sysbridge/adb.py)
+# No [Install]: sysbridge creates the FunctionFS adb function, mounts it at /dev/usb-ffs/adb and starts this unit while dev.adb.usb is on.
+ConditionPathExists=/run/eternalos-adb/ewdbd.conf
+
+[Service]
+# EWDB_MSOS=1: MS OS 1.0 WinUSB compat ID + adb interface GUID, so Windows binds the adb interface (third_party/ewdb/patches)
+Environment=EWDB_MSOS=1
+ExecStart=/usr/local/bin/ewdbd -c /run/eternalos-adb/ewdbd.conf
+Restart=on-failure
+RestartSec=1

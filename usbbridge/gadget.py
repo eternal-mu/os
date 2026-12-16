@@ -181,6 +181,11 @@ class Gadget:
             pass
         c.unlink(g, "os_desc", self.conf)
         c.unlink(g, "configs", self.conf, self.FUNC)
+        c.unlink(g, "configs", self.conf, ADB_FUNC)  # added later by sysbridge (dev.adb.usb)
+        try:
+            c.rmdir(g, "functions", ADB_FUNC)
+        except OSError:
+            pass
         for d in ((g, "functions", self.FUNC),):
             try:
                 c.rmdir(*d)
@@ -199,6 +204,55 @@ class Gadget:
                     pass
         elif self.udc_was:
             c.w((g, "UDC"), self.udc_was)
+
+
+ADB_FUNC = "ffs.adb"  # the optional adb interface (eternalos-adb.service, ewdbd): class FF/42/01, FunctionFS instance "adb"
+
+
+def config_dir(cfs, gadget):
+    try:
+        names = sorted(n for n in os.listdir(cfs.p(gadget, "configs")) if "." in n)
+    except OSError:
+        return None
+    return names[0] if names else None
+
+
+def function_linked(cfs, gadget, func=ADB_FUNC):
+    conf = config_dir(cfs, gadget)
+    return bool(conf) and os.path.islink(cfs.p(gadget, "configs", conf, func))
+
+
+def add_function(cfs, gadget, func=ADB_FUNC):
+    """Create the function and link it into the gadget's first configuration. The UDC must be unbound (the kernel refuses otherwise)."""
+    conf = config_dir(cfs, gadget)
+    if conf is None:
+        raise RuntimeError("gadget %s has no configuration" % gadget)
+    cfs.mk(gadget, "functions", func)
+    cfs.link((gadget, "functions", func), gadget, "configs", conf, func)
+
+
+def remove_function(cfs, gadget, func=ADB_FUNC):
+    conf = config_dir(cfs, gadget)
+    if conf:
+        cfs.unlink(gadget, "configs", conf, func)
+    try:
+        cfs.rmdir(gadget, "functions", func)
+    except OSError:
+        pass
+
+
+def rebound(cfs, gadget, change, udc=None):
+    """Run `change` with the UDC unbound, then bind it again (NCM and the bridge function stay linked; the host re-enumerates once).
+    Returns the UDC name that was bound, or None when the gadget had none (then nothing is rebound)."""
+    was = udc or cfs.r(gadget, "UDC")
+    if was:
+        cfs.w((gadget, "UDC"), "\n")
+    try:
+        change()
+    finally:
+        if was:
+            cfs.w((gadget, "UDC"), was)
+    return was or None
 
 
 def mount_ffs(ffs_dir, instance="eternalos"):

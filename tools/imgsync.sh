@@ -1,11 +1,11 @@
 #!/bin/bash
 # Layer the hookups onto the already-primed image IN PLACE (a fresh build.sh would lose the hand-primed HOME state).
-#   imgsync.sh [--pkgs] [--azahar BIN]    --pkgs: apt-install runtime packages once (needs host network); BIN: replace /opt/azahar/usr/bin/azahar
+#   imgsync.sh [--pkgs] [--azahar BIN] [--ewdbd BIN]    --pkgs: apt-install runtime packages once (needs host network); BIN: replace /opt/azahar/usr/bin/azahar
 # Always: copies stage/overlay, sysbridge/, usbbridge/, tests/guest/ into the image. Backup of the pre-hookups image: out/eternalos.base.img.
 set -euo pipefail
 R=${R:-/mnt/build/eternalos}; HERE=$(cd "$(dirname "$0")/.." && pwd); IMG=$R/out/eternalos.img; MNT=$R/mnt
-PKGS=0; AZ=
-while [ $# -gt 0 ]; do case $1 in --pkgs) PKGS=1;; --azahar) AZ=$2; shift;; esac; shift; done
+PKGS=0; AZ=; EW=
+while [ $# -gt 0 ]; do case $1 in --pkgs) PKGS=1;; --azahar) AZ=$2; shift;; --ewdbd) EW=$2; shift;; esac; shift; done
 mkdir -p $MNT
 LOOP=$(sudo losetup -fP --show $IMG)
 cleanup() { for d in dev proc sys; do mountpoint -q $MNT/$d && sudo umount $MNT/$d || true; done  # never -l, never recursive on host paths
@@ -32,4 +32,5 @@ sudo cp -a $HERE/sysbridge/. $MNT/opt/eternalos/sysbridge/ && sudo cp -a $HERE/t
 sudo chmod +x $MNT/opt/eternalos/sysbridge/sysbridge.py; sudo chmod +x $MNT/opt/eternalos/tests/*.sh 2>/dev/null || true
 sudo chroot $MNT systemctl enable sysbridge.service eternalos-usbd.service >/dev/null 2>&1 || true
 [ -z "$AZ" ] || { sudo install -m755 "$AZ" $MNT/opt/azahar/usr/bin/azahar; }
+[ -z "$EW" ] || sudo $HERE/third_party/ewdb/install.sh $MNT "$EW"   # third_party/ewdb/build.sh OUT arm64|amd64 builds it
 sync; echo imgsync done; df -h $MNT | tail -1

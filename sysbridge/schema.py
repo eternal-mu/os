@@ -19,6 +19,7 @@ KEYS = {
     "audio.mic": (bool, None, None, True),      # microphone available to 3DS games
     "dev.ssh.usb": (bool, None, None, True),    # dropbear on the USB gadget network (needs the cable): on out of the box
     "dev.ssh.wifi": (bool, None, None, False),  # also on the Wi-Fi address: off until the user turns it on
+    "dev.adb.usb": (bool, None, None, False),   # adb over the USB cable (ewdbd; no adb AUTH, so off until the user turns it on)
     "time.zone": (str, None, None, "UTC"),
     # overlay (read by the quick overlay, written by the settings app)
     "overlay.enabled": (bool, None, None, True),
@@ -39,6 +40,7 @@ META = {
     "time.zone": {"label": "Time zone", "page": None},
     "dev.ssh.usb": {"label": "SSH over USB", "page": "developer", "help": "Listens only on the USB cable's network. On by default."},
     "dev.ssh.wifi": {"label": "SSH over Wi-Fi", "page": "developer", "help": "Also listens on the Wi-Fi address. Off by default."},
+    "dev.adb.usb": {"label": "USB debugging (adb)", "page": "developer", "help": "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default."},
     "overlay.enabled": {"label": "Quick overlay", "page": "overlay", "help": "On by default."},
     "overlay.hotkey": {"label": "Hotkey", "page": "overlay", "choices_from": "profile.reserved_keys",
                        "help": "One of this device's reserved keys."},
@@ -86,6 +88,9 @@ PAGES = [
     {"id": "developer", "title": "Developer", "rows": [
         {"kind": "setting", "key": "dev.ssh.usb"},
         {"kind": "setting", "key": "dev.ssh.wifi"},
+        {"kind": "setting", "key": "dev.adb.usb"},
+        {"kind": "info", "cmd": "dev.adb", "field": "warning", "label": "adb warning"},
+        {"kind": "info", "cmd": "dev.adb", "field": "state", "label": "adb status"},
         {"kind": "info", "cmd": "dev.status", "field": "addresses", "label": "Addresses"},
         {"kind": "action", "cmd": "dev.password", "label": "Show password", "show": "password"},
         {"kind": "action", "cmd": "dev.password.new", "label": "New password", "confirm": True, "show": "password"},

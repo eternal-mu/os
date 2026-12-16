@@ -9,8 +9,11 @@ COPY overlay/ /
 COPY customize.sh /customize.sh
 COPY sysbridge/ /opt/eternalos/sysbridge/
 COPY ota/ /opt/eternalos/ota/
+COPY usbbridge/ /opt/eternalos/usbbridge/
+COPY ewdb/ewdbd-arm64 /usr/local/bin/ewdbd
 COPY tests-guest/ /opt/eternalos/tests/
-RUN /customize.sh && rm /customize.sh \
+RUN for t in getprop logcat input screencap bugreportz; do ln -sf ewdbd /usr/local/bin/ewdb-$t; done \
+ && /customize.sh && rm /customize.sh \
  && chmod +x /opt/eternalos/sysbridge/sysbridge.py /opt/eternalos/tests/*.sh \
  && systemctl enable sysbridge.service NetworkManager.service \
  && systemctl mask ModemManager.service NetworkManager-wait-online.service hostapd.service \

@@ -44,6 +44,9 @@ static const sb_row rows_4[] = {
 static const sb_row rows_5[] = {
     {SB_ROW_SETTING, "SSH over USB", "dev.ssh.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_SETTING, "SSH over Wi-Fi", "dev.ssh.wifi", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_SETTING, "USB debugging (adb)", "dev.adb.usb", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "adb warning", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.adb", NULL, "warning", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "adb status", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.adb", NULL, "state", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "Addresses", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.status", NULL, "addresses", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "Show password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password", NULL, "password", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0},
@@ -62,7 +65,7 @@ const sb_page sb_pages[] = {
     {"screen", "Screen", rows_2, 3},
     {"resolution", "Internal resolution", rows_3, 1},
     {"report", "Report a problem", rows_4, 1},
-    {"developer", "Developer", rows_5, 6},
+    {"developer", "Developer", rows_5, 9},
     {"about", "About", rows_6, 3},
 };
 const int sb_npages = 7;

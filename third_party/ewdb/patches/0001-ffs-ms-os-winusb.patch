@@ -1,0 +1,111 @@
+diff --git a/internal/usb/ffs_linux.go b/internal/usb/ffs_linux.go
+index e7c39c0..7744b6f 100644
+--- a/internal/usb/ffs_linux.go
++++ b/internal/usb/ffs_linux.go
+@@ -106,7 +106,11 @@ func newFFSEndpoint(dir string, ep0, devnull int) *ffsEndpoint {
+ func (e *ffsEndpoint) paused() bool { return e.suspended.Load() }
+ 
+ func writeDescriptors(ep0 int) error {
+-	if _, err := writeRetry(ep0, DescriptorsV2()); err != nil {
++	v2 := DescriptorsV2()
++	if MSOSEnabled() {
++		v2 = DescriptorsV2MSOS()
++	}
++	if _, err := writeRetry(ep0, v2); err != nil {
+ 		if err != unix.EINVAL {
+ 			return fmt.Errorf("write v2 descriptors: %w", err)
+ 		}
+diff --git a/internal/usb/msos.go b/internal/usb/msos.go
+new file mode 100644
+index 0000000..342ce68
+--- /dev/null
++++ b/internal/usb/msos.go
+@@ -0,0 +1,62 @@
++package usb
++
++import (
++	"encoding/binary"
++	"os"
++	"unicode/utf16"
++)
++
++const (
++	hasMSOSDesc      = 8
++	adbInterfaceGUID = "{F72FE0D4-CBCB-407D-8814-9ED673D0DD6B}"
++)
++
++func utf16le(s string, nul bool) []byte {
++	u := utf16.Encode([]rune(s))
++	if nul {
++		u = append(u, 0)
++	}
++	b := make([]byte, 0, 2*len(u))
++	for _, c := range u {
++		b = binary.LittleEndian.AppendUint16(b, c)
++	}
++	return b
++}
++
++func msosHeader(length uint32, index, count uint16) []byte {
++	b := []byte{0}
++	b = binary.LittleEndian.AppendUint32(b, length)
++	b = binary.LittleEndian.AppendUint16(b, 0x0100)
++	b = binary.LittleEndian.AppendUint16(b, index)
++	return binary.LittleEndian.AppendUint16(b, count)
++}
++
++func msosBlobs() []byte {
++	compat := msosHeader(11+24, 4, 1)
++	compat = append(compat, 0, 1)
++	compat = append(compat, "WINUSB\x00\x00"...)
++	compat = append(compat, make([]byte, 14)...)
++	name, val := utf16le("DeviceInterfaceGUID", true), utf16le(adbInterfaceGUID, true)
++	prop := binary.LittleEndian.AppendUint32(nil, uint32(14+len(name)+len(val)))
++	prop = binary.LittleEndian.AppendUint32(prop, 1)
++	prop = binary.LittleEndian.AppendUint16(prop, uint16(len(name)))
++	prop = append(prop, name...)
++	prop = binary.LittleEndian.AppendUint32(prop, uint32(len(val)))
++	prop = append(prop, val...)
++	ext := append(msosHeader(uint32(11+len(prop)), 5, 1), prop...)
++	return append(compat, ext...)
++}
++
++func MSOSEnabled() bool { return os.Getenv("EWDB_MSOS") == "1" }
++
++func DescriptorsV2MSOS() []byte {
++	b := DescriptorsV2()
++	flags := binary.LittleEndian.Uint32(b[8:]) | hasMSOSDesc
++	out := append([]byte(nil), b[:24]...)
++	binary.LittleEndian.PutUint32(out[8:], flags)
++	out = binary.LittleEndian.AppendUint32(out, 2)
++	out = append(out, b[24:]...)
++	out = append(out, msosBlobs()...)
++	binary.LittleEndian.PutUint32(out[4:], uint32(len(out)))
++	return out
++}
+diff --git a/internal/usb/msos_test.go b/internal/usb/msos_test.go
+new file mode 100644
+index 0000000..1c914a0
+--- /dev/null
++++ b/internal/usb/msos_test.go
+@@ -0,0 +1,20 @@
++package usb
++
++import (
++	"bytes"
++	"encoding/binary"
++	"testing"
++)
++
++func TestDescriptorsV2MSOS(t *testing.T) {
++	b := DescriptorsV2MSOS()
++	if int(binary.LittleEndian.Uint32(b[4:])) != len(b) || binary.LittleEndian.Uint32(b[8:])&hasMSOSDesc == 0 {
++		t.Fatalf("bad header %x", b[:12])
++	}
++	if binary.LittleEndian.Uint32(b[24:]) != 2 || !bytes.Equal(b[28:28+len(DescriptorsV2())-24], DescriptorsV2()[24:]) {
++		t.Fatal("os count or function descriptors moved")
++	}
++	if !bytes.HasSuffix(b, utf16le(adbInterfaceGUID, true)) || !bytes.Contains(b, []byte("WINUSB")) {
++		t.Fatal("missing compat id or interface guid")
++	}
++}
