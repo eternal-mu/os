@@ -94,6 +94,12 @@ chk "eternalos-state.sh clears the stale shader-cache marker (our state copy onl
 # --- every ExecStart of an enabled unit exists in system image + devpack
 unsquashfs -ll "$S/system-arm64.img" 2>/dev/null | awk '{print "/" $NF}' | sed 's|^/squashfs-root||' > "$W/sysfiles"
 unsquashfs -ll "$F/devpack.sqfs" 2>/dev/null | awk '{print "/" $NF}' | sed 's|^/squashfs-root||' > "$W/devfiles"
+# sway and wlroots import EGL/GLES/GBM from whatever libEGL.so.1/libGLESv2.so.2/libgbm.so.1 come first: here the egl links -> libmali.so.1, so libmali must define every one of those symbols (unresolved symbol = sway does not start)
+mkdir -p "$W/sw"; unsquashfs -q -f -d "$W/sw" "$S/system-arm64.img" usr/bin/sway $(grep -E '/libwlroots[^/]*\.so$' "$W/sysfiles" | sed 's|^/||') >/dev/null 2>&1
+nm -D --defined-only "$W/gpu/usr/lib/eternalos-gpu/libmali.so.1" 2>/dev/null | awk '{print $3}' | sort -u > "$W/mali.def"
+find "$W/sw" -type f \( -name sway -o -name 'libwlroots*' \) | while read -r f; do nm -D --undefined-only "$f" | awk '{print $2}' | sed 's/@.*//'; done | grep -E '^(egl|gl[A-Z]|gbm_)' | sort -u > "$W/sway.need"
+miss=$(comm -13 "$W/mali.def" "$W/sway.need" | tr '\n' ' ')
+if [ -s "$W/sway.need" ] && [ -s "$W/mali.def" ]; then [ -z "$miss" ] && ok "libmali defines all $(wc -l < "$W/sway.need") EGL/GLES/GBM symbols sway and wlroots import" || bad "libmali lacks symbols sway/wlroots import: $miss"; else bad "could not list sway's EGL/GLES/GBM symbols (sway/wlroots/libmali missing?)"; fi
 mkdir -p "$W/sysx" "$W/devx"; unsquashfs -q -f -d "$W/sysx" "$S/system-arm64.img" etc/systemd usr/lib/systemd/system etc/eternalos >/dev/null 2>&1; unsquashfs -q -f -d "$W/devx" "$F/devpack.sqfs" etc >/dev/null 2>&1
 python3 - "$W" > "$W/units.out" <<'PY'
 import os,sys,re
