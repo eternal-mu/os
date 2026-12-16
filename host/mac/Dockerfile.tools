@@ -1,6 +1,6 @@
 # Image-assembly tools (no loop devices or mounts needed: mke2fs -d / mcopy populate the partitions from a directory).
 FROM debian:trixie-slim
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-cryptography e2fsprogs dosfstools mtools fdisk \
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-cryptography python3-pil librsvg2-bin gcc libc6-dev libdrm-dev pkg-config e2fsprogs dosfstools mtools fdisk \
     grub-efi-arm64-bin grub2-common xz-utils ca-certificates \
   && apt-get clean && find /var/lib/apt/lists -mindepth 1 -delete

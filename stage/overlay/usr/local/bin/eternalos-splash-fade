@@ -1,0 +1,21 @@
+#!/bin/bash
+# Run by sway at start-up. Azahar's windows are created fully transparent (sway.conf), so the boot splash shows through. When the
+# HOME Menu has drawn its first frame on every panel, fade the windows in over FADE_MS (the way a 3DS fades HOME in), then tell
+# eternalos-splash (holding the early KMS picture) to let go. No sound.
+FADE_MS=${FADE_MS:-350}; STEPS=${STEPS:-12}
+LOG=/run/eternalos/splash.log; mkdir -p /run/eternalos 2>/dev/null
+now() { cut -d' ' -f1 /proc/uptime; }
+# "HOME has drawn": the pixels cannot be read while the windows are transparent, so use the HOME Menu's own start-up trace: its first
+# NDM call (ResumeDaemons) is the last thing it logs before it goes quiet and draws, SETTLE_S later its first frame is on screen.
+# MAX_S is the give-up time (fade anyway: a stuck splash is worse than an early HOME).
+AZLOG=/home/kiosk/.local/share/azahar-emu/log/azahar_log.txt; SETTLE_S=${SETTLE_S:-0.3}; MAX_S=${MAX_S:-40}
+home_drawn() { grep -q 'Service.NDM.*ResumeDaemons' "$AZLOG" 2>/dev/null; }
+for _ in $(seq 1 $((MAX_S * 10))); do home_drawn && break; sleep 0.1; done
+sleep $SETTLE_S
+echo "fade-start $(now)" >> $LOG
+for i in $(seq 1 $STEPS); do
+  swaymsg "[app_id=\"org.azahar_emu.Azahar\"] opacity $(awk -v i=$i -v n=$STEPS 'BEGIN{printf "%.3f", i/n}')" >/dev/null
+  sleep $(awk -v ms=$FADE_MS -v n=$STEPS 'BEGIN{printf "%.3f", ms/1000/n}')
+done
+echo "fade-end $(now)" >> $LOG
+touch /run/eternalos/splash-done 2>/dev/null

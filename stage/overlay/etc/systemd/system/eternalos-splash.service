@@ -1,0 +1,17 @@
+[Unit]
+Description=Boot splash on every panel (DRM/KMS, before the compositor)
+DefaultDependencies=no
+After=systemd-udevd.service
+Before=sysinit.target kiosk.service
+Conflicts=shutdown.target
+
+[Service]
+Type=simple
+RuntimeDirectory=eternalos
+RuntimeDirectoryMode=0777
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/local/bin/eternalos-splash /etc/eternalos/splash.conf /run/eternalos/splash-done
+Restart=no
+
+[Install]
+WantedBy=sysinit.target

@@ -23,6 +23,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 |---|---|---|
 | Boot to HOME (Debian + cage + Azahar) | Done in VM | `c7129c8` |
 | Mac as a dev host: arm64 image + QEMU/HVF VM, `host/mac/`, `ETERNALOS_PRIVATE` path setting | Done (VM boots to HOME in about 18 s; first-run HOME dialogs and 7 UI-driven Wi-Fi checks still open) | `docs/mac.md` |
+| boot splash on every panel, then a HOME fade-in (no sound) | Done in the Mac VM (two heads: splash at guest uptime 1.7 s, 350 ms fade to HOME); not yet on an RG DS | `docs/mac.md` ("Boot splash") |
 | sysbridge: one settings store, versioned emulator-neutral API, device profiles | In progress | `docs/sysbridge-api.md` |
 | Wi-Fi from 3DS System Settings (NetworkManager, ac:i HLE) | In progress | |
 | Battery, clock, brightness, volume, HOME/power/sleep, crash restart to HOME | In progress | |

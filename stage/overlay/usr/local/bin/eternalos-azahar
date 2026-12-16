@@ -5,7 +5,8 @@ APP=/home/kiosk/.local/share/azahar-emu/nand/00000000000000000000000000000000/ti
 if [ "$1" = dual ]; then
   export XDG_CONFIG_HOME=/run/user/$(id -u)/eternalos-xdg
   mkdir -p "$XDG_CONFIG_HOME/azahar-emu"
-  sed -e 's/^layout_option=.*/layout_option=@Variant(\\0\\0\\0\\x84\\0\\0\\0\\0\\0\\0\\0\\x4)/' -e 's/^layout_option\\default=.*/layout_option\\default=false/' \
-      /home/kiosk/.config/azahar-emu/qt-config.ini > "$XDG_CONFIG_HOME/azahar-emu/qt-config.ini"
+  # the image's config has no [Layout] keys (Azahar fills them in itself), so a sed on them matched nothing: drop any and append ours
+  { grep -v '^layout_option' /home/kiosk/.config/azahar-emu/qt-config.ini
+    printf '\n[Layout]\nlayout_option\\default=false\nlayout_option=@Variant(\\0\\0\\0\\x84\\0\\0\\0\\0\\0\\0\\0\\x4)\n'; } > "$XDG_CONFIG_HOME/azahar-emu/qt-config.ini"
 fi
 exec /opt/azahar/usr/bin/azahar -f "$APP"

@@ -42,6 +42,24 @@ a heavy game will be slower than on the Linux box's virgl GPU path.
 Power-on to first HOME frame (includes UEFI): **18.2 / 18.8 / 18.9 s** (guest uptime 12.7-13.3 s) with a warmed user dir (`host/mac/warm.sh`);
 23.6-26.8 s on a freshly built image with no warm-up. Linux x86 KVM: about 19 s (median 17.8). Azahar compile: ~12 min with 8 jobs.
 
+## Boot splash
+Both panels show the infinity mark (top) on a plain `#0B0814` background (bottom plain) from early boot until HOME has drawn, then HOME fades in over ~350 ms. No sound.
+- **Early stage: `eternalos-splash`** (`stage/splash/eternalos-splash.c`, started by `eternalos-splash.service` at sysinit, guest uptime ~1.7 s): a ~100-line DRM/KMS client that paints
+  a dumb buffer per connector and sets the mode itself. Chosen over plymouth (needs initramfs/theme plumbing, one display) and a Wayland client (the compositor
+  only starts ~7 s in): it is the lightest thing that reaches both panels, needs only libdrm, and the connector names/modes come from the device profile.
+  It drops DRM master so sway can take over, and exits when `/run/eternalos/splash-done` appears.
+- **Hand-over: sway.** Its background is the same picture (`output <top> bg splash-top.png`), the Azahar windows start at `opacity 0` and `eternalos-splash-fade`
+  steps them to 1 over `FADE_MS` once Azahar's log shows the HOME Menu's first NDM call (+0.3 s settle; give-up after 40 s). Sway's modeset blanks the panels for
+  ~2 s (llvmpipe VM, Azahar starting at the same time) before swaybg paints, so the mark flickers off/on once there.
+- **Build-time assets:** `tools/splash_render.py <favicon.svg> devices/<dev>.screens.toml <rootfs>` renders the mark (from `$ETERNALOS_BRAND`, default `~/eternalos/brand/favicon.svg`;
+  nothing is copied into the repo) to PNG + raw per panel, using the toml's output names, modes and transforms, and writes `/etc/eternalos/splash.conf`.
+  A new device needs only its `.screens.toml`. `host/mac/build.sh` bakes `DEVICE` (default `qemu`) and now also installs the sway two-screen session from `devices/`.
+- **Check:** `host/mac/run.sh --two-screens --keep` plus `tools/splashwatch.py $R/qmp.sock <dir> $(cat $R/t0) 30 1,12,21,24` (screendumps both heads over QMP).
+  M2 Pro VM: first splash pixel 8.7-9.0 s after QEMU starts (about 6.9 s of that is edk2; guest uptime 1.7 s), black gap when sway starts, fade 0.39-0.43 s.
+- Also fixed: `eternalos-azahar dual` never got the separate-windows layout (its `sed` matched nothing in a config without `[Layout]`); it appends the key now.
+- Limits: the HOME-drawn trigger is a log marker, not pixels (they cannot be read through a transparent window); `firstframe`'s HOME probe still reports after the fade.
+  The single-output `cage` path has no splash fade.
+
 ## Priming and what does not work yet
 - The first-run HOME dialogs (Theme Shop notice, notifications) reappear every boot. On Linux they were dismissed by hand once and the
   state baked in; on the Mac, dismissing them (taps over QMP, poweroff) did not stick (cause not found; Azahar segfaulted once on Ctrl+Q).

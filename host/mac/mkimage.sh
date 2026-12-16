@@ -18,7 +18,7 @@ cat > $ROOT/boot/grub/grub.cfg <<'G'
 set timeout=0
 search --no-floppy --label eternalos-root --set=root
 menuentry eternalos {
-  linux /vmlinuz root=LABEL=eternalos-root ro quiet loglevel=3 console=ttyAMA0 fsck.mode=skip
+  linux /vmlinuz root=LABEL=eternalos-root ro quiet loglevel=3 console=ttyAMA0 video=Virtual-2:640x480e vt.global_cursor_default=0 fsck.mode=skip
   initrd /initrd.img
 }
 G
