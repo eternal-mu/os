@@ -46,8 +46,9 @@ def _free(path):
 
 
 class Upload:
-    def __init__(self, fd, dirfd, root, comps, size, crc, overwrite, committed):
+    def __init__(self, fd, dirfd, root, comps, size, crc, overwrite, committed, check=None):
         self.fd, self.dirfd, self.root, self.comps = fd, dirfd, root, comps
+        self.check, self.checked = check, check is None  # checked: the header rules have passed
         self.size, self.crc, self.overwrite, self.committed = size, crc, overwrite, committed
 
     @property
@@ -56,8 +57,10 @@ class Upload:
 
 
 class FileService:
-    def __init__(self, roots, free_fn=None):
-        """roots: {name: {"path": dir, "readonly": bool}}. Root directories are resolved once, here."""
+    def __init__(self, roots, free_fn=None, checks=None):
+        """roots: {name: {"path": dir, "readonly": bool}}. Root directories are resolved once, here.
+        checks: {root: gamecheck.GameCheck}, content rules for puts into that root (usbbridge/gamecheck.py)."""
+        self.checks = checks or {}
         self.roots = {}
         for n, r in roots.items():
             self.roots[n] = {"path": os.path.realpath(r["path"]), "readonly": bool(r.get("readonly"))}
@@ -224,6 +227,9 @@ class FileService:
             raise _err("BAD_PATH", "name too long")
         if not (isinstance(size, int) and size >= 0):
             raise _err("BAD_REQUEST", "bad size")
+        chk = self.checks.get(root)
+        if chk:
+            chk.name(comps, size)
         for old, u in list(self.uploads.items()):  # a client that died without a disconnect: its handle is stale
             if u.root == root and u.comps == comps:
                 self._drop(old)
@@ -249,7 +255,7 @@ class FileService:
             except OSError:
                 free = None
             if free is not None and size - have > free:
-                raise _err("NO_SPACE", "not enough free space")
+                raise chk.no_space() if chk else _err("NO_SPACE", "not enough free space")
             try:
                 fd = os.open(pname, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644, dir_fd=dfd)
                 if have == 0:
@@ -263,8 +269,28 @@ class FileService:
             raise
         h = self.next_handle
         self.next_handle += 1
-        self.uploads[h] = Upload(fd, dfd, root, comps, size, crc & 0xFFFFFFFF, bool(overwrite), have)
+        u = self.uploads[h] = Upload(fd, dfd, root, comps, size, crc & 0xFFFFFFFF, bool(overwrite), have, chk)
+        if chk:
+            self._gate(h, u, final=False)
         return h, have
+
+    def _gate(self, h, u, final):
+        """Run the content rules on the leading bytes held so far; a refusal drops the upload and its .part."""
+        if u.checked and not final:
+            return
+        try:
+            if u.check.header(u.comps[-1].rsplit(".", 1)[-1] if "." in u.comps[-1] else "", lambda o, n: os.pread(u.fd, n, o), u.size) is None:
+                u.checked = True
+            elif final:  # the whole file is here and the rules still want more bytes
+                from .gamecheck import Refusal
+                raise Refusal("mismatch")
+        except ProtocolError:
+            try:
+                os.unlink(u.name + PART, dir_fd=u.dirfd)
+            except OSError:
+                pass
+            self._drop(h)
+            raise
 
     def _up(self, h):
         u = self.uploads.get(h)
@@ -288,12 +314,16 @@ class FileService:
         if n != len(data):
             raise _err("IO", "short write")
         u.committed += n
+        if not u.checked:
+            self._gate(h, u, final=False)
         return u.committed
 
     def put_end(self, h):
         u = self._up(h)
         if u.committed != u.size:
             raise _err("BAD_STATE", "upload incomplete")
+        if u.check:
+            self._gate(h, u, final=True)
         os.fsync(u.fd)
         crc, off = 0, 0
         while off < u.size:

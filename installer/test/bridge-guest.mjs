@@ -12,7 +12,7 @@ const W = process.env.TEST_WORK || '/tmp/eternalos-test'; fs.rmSync(W, { recursi
 const failures = []; const check = (name, cond, why) => { console.log(cond ? `PASS ${name}` : `FAIL ${name}: ${why}`); if (!cond) failures.push(name); };
 const R = (n) => path.join(W, 'roots', n);
 for (const n of ['games', 'saves', 'states', 'screenshots', 'reports', 'outside']) fs.mkdirSync(R(n), { recursive: true });
-const GAME = path.join(W, 'game.bin'); fs.writeFileSync(GAME, randomBytes((3 << 20) + 777, 11)); // not a chunk multiple; made-up bytes, no real game
+const GAME = path.join(W, 'game.bin'); fs.writeFileSync(GAME, Buffer.concat([Buffer.from('3DSX'), randomBytes((3 << 20) + 773, 11)])); // not a chunk multiple; made-up bytes, no real game
 const SAVE = randomBytes(150000, 12); fs.mkdirSync(path.join(R('saves'), 'slot'), { recursive: true }); fs.writeFileSync(path.join(R('saves'), 'slot/0.sav'), SAVE);
 fs.writeFileSync(path.join(R('outside'), 'victim.bin'), 'keep me');
 const profile = path.join(W, 'device.json');
@@ -50,10 +50,10 @@ const info = client(['--op', 'info']);
 check('info: v2, running OS, model/version/channel/roots', info.ok && info.hello.version === 2 && info.runningMode && info.model === 'Test device' && info.os_version === '1.2.3' && info.channel === 'stable' && info.roots.length === 5, JSON.stringify(info));
 
 // 3. copy a game file onto the device
-const put = client(['--op', 'put', '--root', 'games', '--path', 'lib/test game.bin', '--file', GAME]);
-check('put: game copied on, byte-exact, no .part left', put.ok && Buffer.compare(rd(R('games'), 'lib/test game.bin'), fs.readFileSync(GAME)) === 0 && fs.readdirSync(path.join(R('games'), 'lib')).length === 1, JSON.stringify(put));
-const ov = client(['--op', 'put', '--root', 'games', '--path', 'lib/test game.bin', '--file', GAME]);
-check('put: second put of the same name refused (EXISTS), original intact', ov.ok === false && ov.code === 11 && Buffer.compare(rd(R('games'), 'lib/test game.bin'), fs.readFileSync(GAME)) === 0, JSON.stringify(ov));
+const put = client(['--op', 'put', '--root', 'games', '--path', 'lib/test game.3dsx', '--file', GAME]);
+check('put: game copied on, byte-exact, no .part left', put.ok && Buffer.compare(rd(R('games'), 'lib/test game.3dsx'), fs.readFileSync(GAME)) === 0 && fs.readdirSync(path.join(R('games'), 'lib')).length === 1, JSON.stringify(put));
+const ov = client(['--op', 'put', '--root', 'games', '--path', 'lib/test game.3dsx', '--file', GAME]);
+check('put: second put of the same name refused (EXISTS), original intact', ov.ok === false && ov.code === 11 && Buffer.compare(rd(R('games'), 'lib/test game.3dsx'), fs.readFileSync(GAME)) === 0, JSON.stringify(ov));
 
 // 4. copy a save off the device
 const got = client(['--op', 'get', '--root', 'saves', '--path', 'slot/0.sav', '--out', path.join(W, 'save.out')]);
@@ -68,15 +68,15 @@ for (const p of ['../outside/victim.bin', 'lib/../../outside/victim.bin', '/etc/
   check(`delete refused: ${p}`, r.ok === false && r.code === 6, JSON.stringify(r));
 }
 check('delete refused: the file outside the root is still there', rd(R('outside'), 'victim.bin').toString() === 'keep me', 'victim changed');
-const dd = client(['--op', 'delete', '--root', 'games', '--path', 'lib/test game.bin']);
-check('delete: a file inside the root goes', dd.ok && !fs.existsSync(path.join(R('games'), 'lib/test game.bin')), JSON.stringify(dd));
+const dd = client(['--op', 'delete', '--root', 'games', '--path', 'lib/test game.3dsx']);
+check('delete: a file inside the root goes', dd.ok && !fs.existsSync(path.join(R('games'), 'lib/test game.3dsx')), JSON.stringify(dd));
 
 // 6. a pulled cable: the client dies mid-put; a new client resumes from the .part
-const cut = client(['--op', 'put', '--root', 'games', '--path', 'resume.bin', '--file', GAME, '--stop-after', '4']);
+const cut = client(['--op', 'put', '--root', 'games', '--path', 'resume.3dsx', '--file', GAME, '--stop-after', '4']);
 check('resume: first put stops part-way', cut.ok === false && /stopped/.test(cut.error), JSON.stringify(cut));
-check('resume: a .part holds the first 4 chunks, no final file', fs.statSync(path.join(R('games'), 'resume.bin.part')).size === 4 * 262144 && !fs.existsSync(path.join(R('games'), 'resume.bin')), 'part state wrong');
-const res = client(['--op', 'put', '--root', 'games', '--path', 'resume.bin', '--file', GAME]);
-check('resume: second put continues from 4 chunks and completes byte-exact', res.ok && res.resumedFrom === 4 * 262144 && Buffer.compare(rd(R('games'), 'resume.bin'), fs.readFileSync(GAME)) === 0, JSON.stringify(res));
+check('resume: a .part holds the first 4 chunks, no final file', fs.statSync(path.join(R('games'), 'resume.3dsx.part')).size === 4 * 262144 && !fs.existsSync(path.join(R('games'), 'resume.3dsx')), 'part state wrong');
+const res = client(['--op', 'put', '--root', 'games', '--path', 'resume.3dsx', '--file', GAME]);
+check('resume: second put continues from 4 chunks and completes byte-exact', res.ok && res.resumedFrom === 4 * 262144 && Buffer.compare(rd(R('games'), 'resume.3dsx'), fs.readFileSync(GAME)) === 0, JSON.stringify(res));
 
 d.kill('SIGTERM'); await new Promise((r) => d.once('exit', r));
 check('daemon stops and removes the gadget', !fs.existsSync('/sys/kernel/config/usb_gadget/eternalos'), 'gadget dir remains');

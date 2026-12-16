@@ -80,6 +80,26 @@ read-only roots (`READONLY`) and missing files (`NOT_FOUND`) are refused and lef
 Error codes added in v2: 10 `NOT_FOUND`, 11 `EXISTS`, 12 `IS_DIR`, 13 `BAD_ROOT`, 14 `READONLY`, 15 `NO_SPACE`,
 16 `BAD_REQUEST` (not JSON, wrong field type, negative number).
 
+## Game checks (`games` root, `usbbridge/gamecheck.py`)
+
+The device decides; the site only shows the answer. A put into `games` is checked when `PUT_BEGIN` arrives (extension,
+free space), again as soon as the leading bytes are in (the header of a `.3ds`/`.cci`/`.cxi`/`.cia`/`.3dsx`/`.elf`: a
+refusal comes before the rest of a large file is sent) and once more on the finished `.part` before it is renamed. A
+refusal deletes the `.part`, drops the handle and leaves an existing destination alone. Reply: error code 17
+`GAME_REFUSED`, message = JSON `{"reason": ..., "message": ...}` (the JS client maps it to `e.error === 'game_refused'`,
+`e.reason`, `e.message` = the plain-language text).
+
+| reason | when | message |
+|---|---|---|
+| `encrypted` | NCCH flags[7] has NoCrypto (0x04) clear (fixed-key too), in `.3ds`/`.cci` (partition 0), `.cxi`/`.app`, or the first content of a `.cia`; or any `.cia` content chunk has type bit 0x0001 | This game is encrypted. Decrypt it on your own console first. |
+| `unknown_format` | extension is not `.3ds .cci .cxi .app .cia .3dsx .elf .axf` | This file type can't be played. Use a .3ds, .cci, .cxi, .cia or .3dsx file. |
+| `mismatch` | magic/structure does not fit the extension, or the file is too short for its header | This file doesn't match its name, or it is damaged. Copy it again. |
+| `no_space` | `size` > free space (at `PUT_BEGIN`, before any data) | Not enough free space on the device for this game. |
+| `wrong_system` | `.nds .dsi .srl` | DS mode isn't available yet. |
+
+Format sources are cited in `gamecheck.py` (3dbrew NCSD, NCCH, CIA, Title metadata, 3DSX; Azahar's loader for the accepted
+set). Other roots are not checked. Error code added in v2: 17 `GAME_REFUSED`.
+
 ## Descriptors the running OS serves (`usbbridge/gadget.py`)
 
 Composite gadget: the network function (NCM, the SSH link) is linked first so it keeps interface 0/1, the vendor
