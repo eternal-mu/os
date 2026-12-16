@@ -1,5 +1,5 @@
 diff --git a/src/frontend/qt_sdl/CMakeLists.txt b/src/frontend/qt_sdl/CMakeLists.txt
-index bc94059..bdbee1d 100644
+index bc94059..448e8ba 100644
 --- a/src/frontend/qt_sdl/CMakeLists.txt
 +++ b/src/frontend/qt_sdl/CMakeLists.txt
 @@ -63,6 +63,8 @@ set(SOURCES_QT_SDL
@@ -11,7 +11,7 @@ index bc94059..bdbee1d 100644
  )
  
  option(USE_QT6 "Use Qt 6 instead of Qt 5" ON)
-@@ -75,6 +77,15 @@ else()
+@@ -75,6 +77,19 @@ else()
      set(QT_LINK_LIBS Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Multimedia Qt5::Svg)
  endif()
  
@@ -21,13 +21,17 @@ index bc94059..bdbee1d 100644
 +list(APPEND ETERNALOS_RC_SRC ${ETERNALOS_RC}/src/rc_client.c ${ETERNALOS_RC}/src/rc_client_external.c ${ETERNALOS_RC}/src/rc_compat.c ${ETERNALOS_RC}/src/rc_util.c ${ETERNALOS_RC}/src/rc_version.c)
 +add_library(eternalos_rcheevos STATIC ${ETERNALOS_RC_SRC})
 +target_compile_definitions(eternalos_rcheevos PUBLIC RC_CLIENT_SUPPORTS_HASH=1 _GNU_SOURCE)
++# rhash bundles tiny-AES, which melonDS core also links: keep ours private under another prefix
++foreach(f AES_init_ctx AES_init_ctx_iv AES_ctx_set_iv AES_CBC_decrypt_buffer AES_CTR_xcrypt_buffer)
++    target_compile_definitions(eternalos_rcheevos PRIVATE ${f}=rc_${f})
++endforeach()
 +target_include_directories(eternalos_rcheevos PUBLIC ${ETERNALOS_RC}/include ${ETERNALOS_RC}/src ${ETERNALOS_RC}/src/rhash)
 +set_target_properties(eternalos_rcheevos PROPERTIES POSITION_INDEPENDENT_CODE ON)
 +
  set(CMAKE_AUTOMOC ON)
  set(CMAKE_AUTOUIC ON)
  set(CMAKE_AUTORCC ON)
-@@ -100,7 +111,7 @@ add_executable(melonDS ${SOURCES_QT_SDL})
+@@ -100,7 +115,7 @@ add_executable(melonDS ${SOURCES_QT_SDL})
  add_subdirectory("../../net"
      ${CMAKE_BINARY_DIR}/net)
  

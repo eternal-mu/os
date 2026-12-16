@@ -12,6 +12,8 @@ cp -R "$HERE/../azahar/overlay/src/core/eternalos" $S/eternalos/core/eternalos; 
 docker build -q -t eternalos-melonds-builder-linux -f "$HERE/Dockerfile" "$HERE" >/dev/null
 if [ ! -d $W/src/.git ]; then git init -q $W/src; git -C $W/src remote add origin "$repo"; fi
 git -C $W/src cat-file -e "$commit" 2>/dev/null || git -C $W/src fetch -q --depth 1 origin "$commit"
-git -C $W/src checkout -q -f "$commit"; git -C $W/src clean -fdq
+# the container runs as root and leaves root-owned files in the tree: reset it there, then check out as ourselves
+docker run --rm -v $W/src:/src eternalos-melonds-builder-linux sh -c 'git config --global --add safe.directory /src; git -C /src reset -q --hard; git -C /src clean -fdxq'
+git -C $W/src checkout -q -f "$commit"
 docker volume create eternalos-melonds-linux-build >/dev/null
 docker run --rm -v $W/src:/src -v eternalos-melonds-linux-build:/build -v $W/out:/out -v $S:/ctx:ro -w /build eternalos-melonds-builder-linux /ctx/container-build.sh "$JOBS"
