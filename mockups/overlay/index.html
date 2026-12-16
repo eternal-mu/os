@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>eternalos-os — Quick overlay mockup</title>
+<!-- Same stylesheet, font and art as the settings applet mockup (../eternalos-shared). The game is a plain coloured placeholder. -->
+<link rel="stylesheet" href="../eternalos-shared/applet.css">
+</head>
+<body>
+<div class="bar">
+  <span>eternalos-os · Quick overlay mockup</span>
+  <button id="zoom">1x</button>
+  <span>Tap the lower screen · Enter = A · Backspace = B · arrows = D-pad · O = the overlay hotkey</span>
+</div>
+<div class="device">
+  <div class="wrap-top"><div class="scr" id="top"></div></div>
+  <div class="wrap-bot"><div class="scr" id="bot"></div></div>
+</div>
+<script src="../eternalos-shared/applet.js"></script>
+<script>
+// The overlay is off by default and enabled in Settings > Overlay; this mock starts as if it is on and the hotkey was pressed.
+const HOTKEY = "Select + R";
+const S = { open: true, upper: 4, lower: 3, volume: 3, fps: "OFF", mode: "Original", res: "Auto" };
+const MODES = [{ l: "Original", d: "The original shape, as large as fits." }, { l: "Fill", d: "Stretch to fill the whole panel." }, { l: "Integer", d: "Whole-number scaling, sharpest pixels." }];
+const RES = [{ l: "Auto", d: "Highest that keeps full speed." }, { l: "1x", d: "400x240, original." }, { l: "2x", d: "800x480." }, { l: "3x", d: "1200x720." }, { l: "4x", d: "1600x960." }];
+const PAGES = [
+  [ { id: "resume", l: "Resume", primary: true, d: "Close the overlay and continue the game.", act: () => resume() },
+    { id: "upper", l: "Upper Brightness", slider: "upper", d: "Brightness of the upper screen. Changes right away." },
+    { id: "lower", l: "Lower Brightness", slider: "lower", d: "Brightness of the lower screen. Changes right away." },
+    { id: "volume", l: "Volume", slider: "volume", d: "Game volume." } ],
+  [ { id: "mode", l: "Screen Mode", v: () => S.mode, d: "How both screens' pictures fit the panels.", choice: { key: "mode", opts: MODES } },
+    { id: "res", l: "Internal Resolution", v: () => S.res, d: "Render resolution for 3D. Takes effect at once.", choice: { key: "res", opts: RES } },
+    { id: "fps", l: "FPS Readout", v: () => S.fps, d: "Show frames per second in the corner of the upper screen.", choice: { key: "fps", opts: [{ l: "ON" }, { l: "OFF" }] } },
+    { id: "settings", l: "Open Settings", d: "Open the Settings applet. The game stays paused.", act: () => { location.href = settingsUrl(); } },
+    { id: "home", l: "Return to HOME", d: "Close the game and return to the HOME Menu.", act: () => msg("Return to the HOME Menu?\nUnsaved progress will be lost.", { cancel: true, ok() { S.home = true; } }) } ],
+];
+let pg = 0, sel = 0, sub = null, modal = null;  // sub = { item, sel, pending }
+const items = () => PAGES[pg];
+function msg(text, o = {}) { modal = { text, ...o }; }
+function resume() { S.open = false; }
+function settingsUrl() { return location.pathname.includes("/eternalos-overlay") ? "../eternalos-settings/" : "../settings/index.html"; }
+window.__eternalos = { S, page: () => pg, sub: () => sub && sub.item.id, modal: () => modal && modal.text };
+
+function layout() {
+  const out = [];
+  if (sub) {
+    const o = sub.item.choice.opts, n = o.length, h = n > 4 ? 25 : 30, gap = n > 4 ? 5 : 7, y0 = n > 2 ? 44 : 60;
+    out.push({ tray: true, y: y0 - 6, h: n * h + (n - 1) * gap + 14 });
+    o.forEach((x, i) => out.push({ i, cls: "opt" + (x.l === sub.pending ? " chosen" : ""), x: 28, y: y0 + i * (h + gap), w: 252, h, html: esc(x.l) }));
+    return out;
+  }
+  let y = 30;
+  items().forEach((it, i) => {
+    if (it.primary) { out.push({ i, cls: "primary", x: 18, y, w: 272, h: 42, html: esc(it.l) }); y += 52; return; }
+    if (it.slider) {
+      const v = S[it.slider];
+      out.push({ i, cls: "slider", x: 18, y, w: 272, h: 28, html: esc(it.l) + `<span class="pm minus" data-pm="-1">−</span><span class="bars">${[1, 2, 3, 4, 5].map(k => `<i class="${k <= v ? "on" : ""}"></i>`).join("")}</span><span class="pm plus" data-pm="1">+</span>` });
+      y += 36; return;
+    }
+    out.push({ i, cls: "pill", x: 18, y, w: 272, h: 25, html: esc(it.l) + (it.v ? `<span class="v">${esc(ev(it.v))}</span>` : "") }); y += 32;
+  });
+  return out;
+}
+
+function render(press) {
+  const top = document.getElementById("top"), bot = document.getElementById("bot");
+  const bright = k => `filter: brightness(${0.4 + S[k] * 0.15})`;
+  const fps = S.fps === "ON" ? `<div class="fps">60 FPS</div>` : "";
+  if (!S.open || S.home) {
+    top.innerHTML = `<div class="game top" style="${bright("upper")}"></div>${fps}` +
+      (S.home ? `<div class="shade" style="background:#000"></div><div class="hint"><span>Returning to the HOME Menu…</span></div>` : `<div class="hint" data-hint><span>${HOTKEY}: Quick Settings</span></div>`);
+    bot.innerHTML = `<div class="game bot" style="${bright("lower")}"></div>` + (S.home ? `<div class="shade" style="background:#000"></div>` : "");
+    return;
+  }
+  const it = sub ? (sub.item.choice.opts[sub.sel] || {}) : items()[sel];
+  const head = modal ? "Quick Settings" : sub ? sub.item.l : "Quick Settings";
+  const desc = modal ? "" : sub ? (it.d || sub.item.d) + `<span class="cv">Current setting: <b>${esc(S[sub.item.choice.key])}</b></span>` : br(it.d) + (it.slider ? `<span class="cv">Level <b>${S[it.slider]}</b> of 5</span>` : "");
+  top.innerHTML = `<div class="game top" style="${bright("upper")}"></div>${fps}<div class="shade"></div>
+    <div class="paused"><div class="title"><img src="${ICON24}" style="border-radius:3px"><span>${esc(head)}</span></div><div class="dots"></div>
+    <div class="panel">${modal ? "Paused" : desc}</div></div>
+    <div class="hint"><span>Paused · ${HOTKEY} or B to resume</span></div>`;
+  let area;
+  if (modal) area = `<div class="msg">${br(modal.text)}</div>`;
+  else {
+    area = sub ? `<div class="label" style="top:14px">${esc(sub.item.l)}</div>` :
+      `<div class="pagedots">${PAGES.map((_, k) => `<i class="${k === pg ? "on" : ""}" data-page="${k}">${k + 1}</i>`).join("")}</div>`;
+    area += layout().map(b => {
+      if (b.tray) return `<div class="tray" style="top:${b.y}px;height:${b.h}px"></div>`;
+      const cur = sub ? sub.sel : sel;
+      const cls = ["btn", b.cls, b.i === cur && "focus", b.i === press && "press"].filter(Boolean).join(" ");
+      return `<div class="${cls}" data-i="${b.i}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px">${b.html}</div>`;
+    }).join("");
+  }
+  const tabs = modal ? (modal.cancel ? [["l", "Cancel", "B"], ["r", "OK", "A"]] : [["r", "OK", "A"]]) : sub ? [["l", "Cancel", "B"], ["r", "OK", "A"]] : [["r", "Resume", "B"]];
+  bot.innerHTML = `<div class="game bot" style="${bright("lower")}"></div><div class="shade"></div><div class="sheet"><div class="area">${area}</div>
+    <div class="tabs">${tabs.map(([p, l, k]) => `<div class="tab ${p} ${press === k ? "press" : ""}" data-tab="${k}">${l}</div>`).join("")}</div></div>`;
+}
+
+function flash(press, then) { render(press); setTimeout(() => { then && then(); render(); }, 80); }
+function nudge(k, d) { S[k] = Math.max(1, Math.min(5, S[k] + d)); render(); }
+function A(i, pm) {
+  if (!S.open) return;
+  if (modal) { const m = modal; return flash("A", () => { modal = null; m.ok && m.ok(); }); }
+  if (sub) {
+    if (i !== undefined) { sub.sel = i; sub.pending = sub.item.choice.opts[i].l; return render(); }
+    return flash("A", () => { S[sub.item.choice.key] = sub.pending; sub = null; });
+  }
+  if (i !== undefined) sel = i;
+  const it = items()[sel];
+  if (it.slider) return pm ? nudge(it.slider, pm) : render();
+  flash(sel, () => {
+    if (it.choice) { const o = it.choice.opts; const cur = o.findIndex(x => x.l === S[it.choice.key]); sub = { item: it, sel: cur, pending: S[it.choice.key] }; }
+    else if (it.act) it.act();
+  });
+}
+function B() {
+  if (!S.open) return;
+  if (modal) return flash("B", () => { modal = null; });
+  if (sub) return flash("B", () => { sub = null; });
+  flash("B", resume);
+}
+function move(dx, dy) {
+  if (!S.open || modal) return;
+  if (sub) { const n = sub.item.choice.opts.length; sub.sel = Math.max(0, Math.min(n - 1, sub.sel + dy)); sub.pending = sub.item.choice.opts[sub.sel].l; return render(); }
+  const it = items()[sel];
+  if (dx && it.slider) return nudge(it.slider, dx);
+  if (dx) { const p = Math.max(0, Math.min(PAGES.length - 1, pg + dx)); if (p !== pg) { pg = p; sel = 0; } return render(); }
+  const n = items().length, s = sel + dy;
+  if (s >= n && pg < PAGES.length - 1) { pg++; sel = 0; }
+  else if (s < 0 && pg > 0) { pg--; sel = items().length - 1; }
+  else sel = Math.max(0, Math.min(n - 1, s));
+  render();
+}
+// Extra hit targets: page dots, slider +/- (checked before the shared handler sees the tap).
+document.getElementById("bot").addEventListener("pointerdown", e => {
+  const d = e.target.closest("[data-page]"); if (d) { pg = +d.dataset.page; sel = 0; e.stopImmediatePropagation(); return render(); }
+  const pm = e.target.closest("[data-pm]"); if (pm) { e.stopImmediatePropagation(); return A(+pm.closest("[data-i]").dataset.i, +pm.dataset.pm); }
+});
+bindInput({ A, B, move });
+// The overlay hotkey (O on the keyboard, or tapping the game) opens and closes the overlay.
+const toggle = () => { if (S.home) return; if (S.open) { modal = null; sub = null; S.open = false; } else { S.open = true; pg = 0; sel = 0; } render(); };
+addEventListener("keydown", e => { if (e.key === "o" || e.key === "O") { e.preventDefault(); toggle(); } });
+document.getElementById("top").addEventListener("pointerdown", () => { if (!S.open) toggle(); });
+document.getElementById("bot").addEventListener("pointerdown", () => { if (!S.open) toggle(); });
+const q = new URLSearchParams(location.search).get("go");
+if (q) { const [p, s, a] = q.split(","); if (p === "closed") S.open = false; else { pg = +p || 0; sel = +s || 0; if (a) A(); } }
+render();
+</script>
+</body>
+</html>
