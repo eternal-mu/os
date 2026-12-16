@@ -1,0 +1,25 @@
+// ds-os melonDS patch: the overlay's DS and DSi pages. The rows come from sysbridge `overlay.rows` (the 3DS list); this keeps the ones that
+// mean something in melonDS and renames the last one, so the schema stays the single source and a new quick key still appears by itself.
+// Pure (needs only overlay_model.h), host-tested.
+#pragma once
+#include <algorithm>
+#include <set>
+#include <string>
+#include "core/eternalos/overlay_model.h"
+
+namespace EternalOS {
+
+/// Rows kept, in sysbridge's order. Dropped: Screen mode and Internal resolution (Azahar's display service; melonDS sizes its own windows).
+inline void AdaptRowsForDs(RowSet& rs, bool dsi) {
+    static const std::set<std::string> keep = {"resume",     "state.save",   "state.load", "fast.forward", "screenshot", "display.brightness",
+                                               "audio.volume", "screen.swap", "wifi.enable", "power.sleep", "home.return"};
+    auto& r = rs.rows;
+    r.erase(std::remove_if(r.begin(), r.end(), [&](const Row& x) { return !keep.count(x.id); }), r.end());
+    for (auto& x : r)
+        if (x.id == "home.return") {
+            x.label = dsi ? "Return to DSi Menu" : "Return to menu";
+            x.confirm = std::string(dsi ? "Return to the DSi Menu?" : "Return to the DS menu?") + "\nUnsaved progress will be lost.";
+        }
+}
+
+} // namespace EternalOS

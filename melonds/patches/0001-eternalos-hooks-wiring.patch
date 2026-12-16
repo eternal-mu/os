@@ -1,0 +1,75 @@
+diff --git a/src/frontend/qt_sdl/EmuInstance.cpp b/src/frontend/qt_sdl/EmuInstance.cpp
+index a8b1021..501edca 100755
+--- a/src/frontend/qt_sdl/EmuInstance.cpp
++++ b/src/frontend/qt_sdl/EmuInstance.cpp
+@@ -35,6 +35,7 @@
+ #include "ArchiveUtil.h"
+ #endif
+ #include "EmuInstance.h"
++#include "eternalos/eternalos_hooks.h"
+ #include "Config.h"
+ #include "Platform.h"
+ #include "Net.h"
+@@ -225,6 +226,9 @@ void EmuInstance::createWindow(int id)
+     {
+         win->actNewWindow->setEnabled(enable);
+     });
++
++    // ds-os: the hooks live as long as the process (the emulation thread ticks them until it exits)
++    if (instanceID == 0 && !eternalos) eternalos = new EternalOS::Hooks(this);
+ }
+ 
+ void EmuInstance::deleteWindow(int id, bool close)
+diff --git a/src/frontend/qt_sdl/EmuInstance.h b/src/frontend/qt_sdl/EmuInstance.h
+index a1eab0e..231a53c 100755
+--- a/src/frontend/qt_sdl/EmuInstance.h
++++ b/src/frontend/qt_sdl/EmuInstance.h
+@@ -78,6 +78,8 @@ enum
+     renderer3D_Max,
+ };
+ 
++namespace EternalOS { class Hooks; } // ds-os
++
+ bool isRightModKey(QKeyEvent* event);
+ int getEventKeyVal(QKeyEvent* event);
+ 
+@@ -305,6 +307,18 @@ public:
+     bool fastForwardToggled;
+     bool slowmoToggled;
+     bool doAudioSync;
++
++    // ds-os (melonds/patches/0001): the system hooks, and the two reads the overlay needs from private input state
++    EternalOS::Hooks* eternalos = nullptr;
++    melonDS::u32 eternalosInputMask() const { return ~inputMask & 0xFFF; } ///< DS pad as pressed bits (A=1, B=2, ... Y=0x800)
++    std::string eternalosStatePath(int slot) { return getSavestateName(slot); }
++    bool eternalosStateExists(int slot) { return savestateExists(slot); }
++    melonDS::u32 eternalosKeyBit(int qtkey) const
++    {
++        for (int i = 0; i < 12; i++)
++            if (keyMapping[i] == qtkey) return 1u << i;
++        return 0;
++    }
+ private:
+ 
+     std::unique_ptr<melonDS::Savestate> backupState;
+diff --git a/src/frontend/qt_sdl/EmuThread.cpp b/src/frontend/qt_sdl/EmuThread.cpp
+index c3fbdfe..a440dc5 100755
+--- a/src/frontend/qt_sdl/EmuThread.cpp
++++ b/src/frontend/qt_sdl/EmuThread.cpp
+@@ -54,6 +54,7 @@
+ #include "Savestate.h"
+ 
+ #include "EmuInstance.h"
++#include "eternalos/eternalos_hooks.h"
+ 
+ using namespace melonDS;
+ 
+@@ -152,6 +153,8 @@ void EmuThread::run()
+ 
+     while (emuStatus != emuStatus_Exit)
+     {
++        if (emuInstance->eternalos) emuInstance->eternalos->Tick(); // ds-os: liveness beat, battery/lid/brightness, mailbox (every pass, paused or not)
++
+         if (emuInstance->instanceID == 0)
+             MPInterface::Get().Process();
+ 

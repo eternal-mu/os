@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Per-session keeper for the melonDS modes. One small process, three jobs, all through public interfaces (no melonDS patch):
-  1. liveness: `app.beat` to sysbridge every 3 s while melonDS runs (the supervisor restarts the session when beats stop;
-     Azahar sends them from its emulation loop, melonDS has no such call until the D4 patch, so process-alive stands in).
+  1. liveness: `app.beat` to sysbridge every 3 s (the supervisor restarts the session when beats stop). The patched melonDS
+     (melonds/patches, docs/melonds-patch.md) beats from its own emulation loop and says so in `melonds-status.json`; then this
+     process stays quiet, so a hung emulator really stops the beats. Only a stock melonDS gets the process-alive stand-in.
   2. HOME: the system-key daemon taps KEY_B for HOME in every mode. DSi: melonDS maps B to its DSi power button (generated
      config), a tap resets the guest to the DSi Menu, nothing to do here. DS: relaunch the DS firmware menu (`eternalos-mode ds`).
   3. hybrid sleep (sysbridge/sleep.py, branch eternalos-sys-sleep): poll `app.poll`, answer `save`/`load` of the reserved slot
-     with melonDS's own state shortcuts (Shift+F8 / F8) and ack. Without sleep.py `app.poll` is `unknown_cmd` and we back off.
+     with melonDS's own state shortcuts (Shift+F8 / F8) and ack. The patched melonDS answers `app.poll` itself, then this is off. Without sleep.py `app.poll` is `unknown_cmd` and we back off.
 Exits when melonDS is gone for 10 s (the session supervisor takes over)."""
 import json, os, select, struct, subprocess, sys, time, uuid
 
@@ -26,6 +27,14 @@ def launch_info():
 def state_file(info, storage):
     base = os.path.splitext(os.path.basename(info["game"]))[0] if info.get("game") else "firmware"
     return f"{modelib.state_dir(storage, info['mode'])}/{base}.ml{SLOT}"
+
+
+def patched():
+    """The status file of the patched melonDS (melonds/eternalos/eternalos_hooks.cpp), when it is fresh and belongs to a running melonDS."""
+    try: st = json.load(open(f"{runtime.RUN}/melonds-status.json"))
+    except (OSError, ValueError): return None
+    if time.time() * 1000 - st.get("ts", 0) > 5000 or st.get("pid") not in runtime.pids(MEL["process"]): return None
+    return st
 
 
 def focus_window():
@@ -76,12 +85,13 @@ class Agent:
         ps = runtime.pids(MEL["process"])
         if any(runtime.alive(p) for p in ps):
             self.gone_since = None
-            if time.time() - self.last_beat >= 3: self.last_beat = time.time(); sbclient.call("app.beat")
+            if time.time() - self.last_beat >= 3 and not patched(): self.last_beat = time.time(); sbclient.call("app.beat")
             return True
         self.gone_since = self.gone_since or time.time()
         return time.time() - self.gone_since < 10
 
     def sleep_poll(self):
+        if patched(): return
         if not self.poll_ok and time.time() < self.next_poll: return
         info = launch_info()
         r = sbclient.call("app.poll", session=self.session, title_id=info["title_id"], boot_file=info.get("game") or "")

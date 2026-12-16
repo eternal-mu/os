@@ -1,0 +1,36 @@
+diff --git a/src/frontend/qt_sdl/CMakeLists.txt b/src/frontend/qt_sdl/CMakeLists.txt
+index 31207f8..bc94059 100644
+--- a/src/frontend/qt_sdl/CMakeLists.txt
++++ b/src/frontend/qt_sdl/CMakeLists.txt
+@@ -60,16 +60,19 @@ set(SOURCES_QT_SDL
+ 
+     LANDialog.cpp
+     NetplayDialog.cpp
++    eternalos/eternalos_hooks.cpp
++    eternalos/overlay_qt.cpp
++    eternalos/core/eternalos/sb_client.cpp
+ )
+ 
+ option(USE_QT6 "Use Qt 6 instead of Qt 5" ON)
+ 
+ if (USE_QT6)
+     find_package(Qt6 COMPONENTS Core Gui Widgets Network Multimedia OpenGL OpenGLWidgets Svg REQUIRED)
+-    set(QT_LINK_LIBS Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Multimedia Qt6::OpenGL Qt6::OpenGLWidgets)
++    set(QT_LINK_LIBS Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Multimedia Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Svg)
+ else()
+     find_package(Qt5 COMPONENTS Core Gui Widgets Network Multimedia Svg REQUIRED)
+-    set(QT_LINK_LIBS Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Multimedia)
++    set(QT_LINK_LIBS Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Multimedia Qt5::Svg)
+ endif()
+ 
+ set(CMAKE_AUTOMOC ON)
+@@ -183,7 +186,8 @@ endif()
+ 
+ target_include_directories(melonDS PUBLIC
+     "${CMAKE_CURRENT_SOURCE_DIR}"
+-    "${CMAKE_CURRENT_SOURCE_DIR}/..")
++    "${CMAKE_CURRENT_SOURCE_DIR}/.."
++    "${CMAKE_CURRENT_SOURCE_DIR}/eternalos")
+ 
+ if (USE_QT6)
+     target_include_directories(melonDS PUBLIC ${Qt6Gui_PRIVATE_INCLUDE_DIRS})

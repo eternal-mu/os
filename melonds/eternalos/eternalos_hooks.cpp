@@ -1,0 +1,569 @@
+// ds-os melonDS patch: see eternalos_hooks.h and docs/melonds-patch.md.
+#include "eternalos_hooks.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <ctime>
+#include <sstream>
+#include <thread>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+
+#include <QApplication>
+#include <QDateTime>
+#include <QFileInfo>
+#include <QImage>
+#include <QPainter>
+#include <QPixmap>
+#include <QWidget>
+
+#include "DSi.h"
+#include "DSi_I2C.h"
+#include "EmuInstance.h"
+#include "EmuThread.h"
+#include "NDS.h"
+#include "SPI.h"
+#include "Window.h"
+
+#include "core/eternalos/overlay_json.h"
+#include "core/eternalos/sb_client.h"
+#include "ctl.h"
+#include "hw_map.h"
+#include "mailbox.h"
+#include "overlay_qt.h"
+
+namespace EternalOS {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+double Secs() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }
+long long EpochMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
+
+std::string EnvOr(const char* k, const char* def) {
+    const char* v = std::getenv(k);
+    return v && *v ? v : def;
+}
+std::string RunDir() { return EnvOr("ETERNALOS_RUN", "/run/eternalos"); }
+
+std::string Esc(const std::string& s) {
+    std::string o;
+    for (char c : s) {
+        if (c == '"' || c == '\\') o += '\\', o += c;
+        else if (static_cast<unsigned char>(c) < 0x20) o += ' ';
+        else o += c;
+    }
+    return o;
+}
+
+/// A thread that runs posted jobs in order (sysbridge lines, mailbox round trips).
+class Jobs {
+public:
+    Jobs() : th_([this] { Loop(); }) {}
+    ~Jobs() {
+        {
+            std::scoped_lock l{m_};
+            stop_ = true;
+        }
+        cv_.notify_all();
+        th_.join();
+    }
+    void Post(std::function<void()> f) {
+        {
+            std::scoped_lock l{m_};
+            if (q_.size() < 64) q_.push_back(std::move(f));
+        }
+        cv_.notify_one();
+    }
+
+private:
+    void Loop() {
+        for (;;) {
+            std::function<void()> f;
+            {
+                std::unique_lock l{m_};
+                cv_.wait(l, [&] { return stop_ || !q_.empty(); });
+                if (stop_) return;
+                f = std::move(q_.front());
+                q_.pop_front();
+            }
+            f();
+        }
+    }
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::deque<std::function<void()>> q_;
+    bool stop_ = false;
+    std::thread th_;
+};
+
+std::optional<JVal> Call(const std::string& line, int timeout_ms = 800) {
+    auto r = ParseJson(SbRoundTrip(line, timeout_ms));
+    if (!r || !r->Bool("ok")) return std::nullopt;
+    return r;
+}
+
+} // namespace
+
+struct Hooks::Impl {
+    EmuInstance* ei;
+    EmuThread* et;
+    const std::string session = std::to_string(::getpid()) + "-" + std::to_string(std::time(nullptr));
+    const int state_slot = std::atoi(EnvOr("ETERNALOS_STATE_SLOT", "8").c_str());
+    const bool test_hooks = EnvOr("ETERNALOS_TEST_HOOKS", "0") == "1";
+    std::atomic<bool> stop{false};
+
+    // ---- values the other threads learned, applied by the emulation thread
+    std::atomic<int> pw_percent{-1}, pw_level{-1}, pw_charging{-1}, pw_lid{-1}; ///< -1 = sysbridge has not said
+    std::atomic<int> store_brightness{-1};
+    std::atomic<int> lid_want{-1};
+    // ---- what the guest has now (written by the emulation thread, shown in the status)
+    std::atomic<int> g_console{-1}, g_batt_okay{-1}, g_batt_level{-1}, g_batt_charging{-1}, g_lid{-1}, g_pb{0}, g_step{-1};
+    std::atomic<long long> ticks{0}, beats{0}, beats_queued{0}, last_beat_ms{0}, mbx_requests{0}, mbx_served{0}, mbx_rejected{0}, opens{0},
+        saved{0}, loaded{0}, pb_presses{0}, shots{0};
+    std::atomic<bool> mbx_bound{false}, running{false}, active{false}, overlay_open{false};
+    std::atomic<size_t> mbx_off{0};
+    std::mutex last_m;
+    std::string last_state, last_shot;
+
+    // ---- emulation-thread plumbing
+    std::mutex emu_m;
+    std::deque<std::function<void()>> emu_q;
+    std::deque<std::pair<double, std::function<void()>>> emu_timed;
+    std::mutex reply_m;
+    std::deque<std::string> replies;
+    Mailbox::Port port;
+    double next_beat = 0, next_apply = 0;
+    int brightness_applied_step = -1;
+    double guest_hold = 0; ///< after the guest moved brightness, ignore the (stale) store value until sysbridge has taken ours
+
+    Jobs jobs; // beat + mailbox round trips: never behind a slow poll
+    std::thread poller, ctl;
+
+    explicit Impl(EmuInstance* e) : ei(e), et(e->getEmuThread()) {
+        poller = std::thread([this] { PollLoop(); });
+        ctl = std::thread([this] { CtlLoop(); });
+    }
+    ~Impl() {
+        stop = true;
+        poller.join();
+        ctl.join();
+    }
+
+    void RunOnEmu(std::function<void()> f) {
+        std::scoped_lock l{emu_m};
+        emu_q.push_back(std::move(f));
+    }
+    void RunAfter(double sec, std::function<void()> f) {
+        std::scoped_lock l{emu_m};
+        emu_timed.emplace_back(Secs() + sec, std::move(f));
+    }
+    void OnGui(std::function<void()> f) { QMetaObject::invokeMethod(qApp, std::move(f), Qt::QueuedConnection); }
+
+    // ================================================================================== emulation thread
+    void Tick() {
+        const double now = Secs();
+        ++ticks;
+        if (now >= next_beat) { // a hung loop stops queueing beats: that is the whole point
+            next_beat = now + 3.0;
+            ++beats_queued;
+            jobs.Post([this] {
+                if (Call(R"({"cmd":"app.beat"})")) {
+                    ++beats;
+                    last_beat_ms = EpochMs();
+                }
+            });
+        }
+        std::deque<std::function<void()>> todo;
+        {
+            std::scoped_lock l{emu_m};
+            todo.swap(emu_q);
+            while (!emu_timed.empty() && emu_timed.front().first <= now) {
+                todo.push_back(std::move(emu_timed.front().second));
+                emu_timed.pop_front();
+            }
+        }
+        for (auto& f : todo) f();
+
+        melonDS::NDS* nds = ei->getNDS();
+        running = et->emuIsRunning();
+        active = et->emuIsActive();
+        if (!nds) {
+            g_console = -1;
+            return;
+        }
+        g_console = nds->ConsoleType;
+        if (now >= next_apply) {
+            next_apply = now + 0.1;
+            ApplyHardware(nds);
+        }
+        PumpMailbox(nds);
+    }
+
+    void ApplyHardware(melonDS::NDS* nds) {
+        const bool dsi = nds->ConsoleType == 1;
+        const int pct = pw_percent, lvl = pw_level, chg = pw_charging;
+        if (pw_percent >= 0 || pw_level >= 0) { // battery: only once sysbridge has told us (static config values stay until then)
+            if (dsi) {
+                auto* b = static_cast<melonDS::DSi*>(nds)->I2C.GetBPTWL();
+                if (lvl >= 0 && b->GetBatteryLevel() != DsiBatteryLevel(lvl)) b->SetBatteryLevel(DsiBatteryLevel(lvl));
+                if (chg >= 0 && b->GetBatteryCharging() != (chg != 0)) b->SetBatteryCharging(chg != 0);
+                g_batt_level = b->GetBatteryLevel(), g_batt_charging = b->GetBatteryCharging();
+            } else if (pct >= 0) {
+                auto* p = nds->SPI.GetPowerMan();
+                if (p->GetBatteryLevelOkay() != DsBatteryOkay(pct)) p->SetBatteryLevelOkay(DsBatteryOkay(pct));
+                g_batt_okay = p->GetBatteryLevelOkay();
+            }
+        }
+        // lid: the sysbridge report or the control line; the same value for the guest either way
+        int want = lid_want;
+        if (want < 0 && pw_lid >= 0) want = pw_lid;
+        if (want >= 0 && nds->IsLidClosed() != (want != 0)) nds->SetLidClosed(want != 0);
+        g_lid = nds->IsLidClosed();
+        // brightness (DSi): one value. The guest's own setting moved -> the store follows; the store moved -> the guest follows.
+        if (dsi) {
+            auto* b = static_cast<melonDS::DSi*>(nds)->I2C.GetBPTWL();
+            const int guest = b->GetBacklightLevel(), store = store_brightness;
+            if (brightness_applied_step < 0) brightness_applied_step = guest;
+            if (guest != brightness_applied_step) { // the user changed it in the DSi's own settings
+                brightness_applied_step = guest;
+                const int pctv = StepToBrightness(guest);
+                store_brightness = pctv;
+                guest_hold = Secs() + 4.0;
+                jobs.Post([pctv] { Call(R"({"cmd":"settings.set","key":"display.brightness","value":)" + std::to_string(pctv) + "}"); });
+            } else if (store > 0 && Secs() >= guest_hold && BrightnessToStep(store) != guest) {
+                b->SetBacklightLevel(static_cast<uint8_t>(BrightnessToStep(store)));
+                brightness_applied_step = b->GetBacklightLevel();
+            }
+            g_step = b->GetBacklightLevel();
+        } else {
+            g_step = -1;
+        }
+    }
+
+    void PowerButton(bool held) {
+        melonDS::NDS* nds = ei->getNDS();
+        if (!nds || nds->ConsoleType != 1) return;
+        auto* b = static_cast<melonDS::DSi*>(nds)->I2C.GetBPTWL();
+        if (held) b->SetPowerButtonHeld(Secs()), ++pb_presses;
+        else b->SetPowerButtonReleased(Secs());
+        g_pb = held;
+    }
+
+    void PumpMailbox(melonDS::NDS* nds) {
+        {
+            std::string line;
+            for (;;) { // replies first, so a guest that polls once per frame gets its answer on the next
+                {
+                    std::scoped_lock l{reply_m};
+                    if (replies.empty()) break;
+                    line = std::move(replies.front());
+                    replies.pop_front();
+                }
+                port.Reply(nds->MainRAM, nds->MainRAMMask + 1, line);
+                ++mbx_served;
+            }
+        }
+        std::string req;
+        if (port.Poll(nds->MainRAM, nds->MainRAMMask + 1, req)) {
+            ++mbx_requests;
+            // only the request line crosses to the worker; the guest's RAM is never touched off this thread
+            jobs.Post([this, req = std::move(req)] {
+                std::string reply = SbRoundTrip(req, 5000);
+                std::scoped_lock l{reply_m};
+                replies.push_back(std::move(reply));
+            });
+        }
+        mbx_bound = port.Bound(), mbx_off = port.Offset(), mbx_rejected = port.Rejected();
+    }
+
+    // ================================================================================== sysbridge poller
+    std::string LaunchField(const char* key) {
+        std::ifstream f(RunDir() + "/launch.json");
+        std::stringstream ss;
+        ss << f.rdbuf();
+        auto j = ParseJson(ss.str());
+        return j ? j->Str(key) : std::string();
+    }
+
+    std::string StatePath(int slot) { return ei->eternalosStatePath(slot); }
+    int SlotFor(int want) const { return want >= 0 && want <= 9 ? want : state_slot; }
+
+    bool SaveState(int slot, std::string& path) {
+        path = StatePath(slot);
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+        const bool ok = et->saveState(QString::fromStdString(path)) != 0 && std::filesystem::exists(path, ec);
+        if (ok) {
+            ++saved;
+            std::scoped_lock l{last_m};
+            last_state = path;
+        }
+        return ok;
+    }
+    bool LoadState(int slot, std::string& err) {
+        const std::string path = StatePath(slot);
+        std::error_code ec;
+        if (!std::filesystem::exists(path, ec)) return err = "state_missing", false;
+        if (et->loadState(QString::fromStdString(path)) == 0) return err = "load_failed", false;
+        ++loaded;
+        return true;
+    }
+
+    void AnswerPoll(const JVal& want) {
+        const std::string op = want.Str("op");
+        const int seq = want.Int("seq"), slot = SlotFor(want.Int("slot", -1));
+        std::string ack = R"({"cmd":"app.ack","seq":)" + std::to_string(seq), err, path;
+        bool ok = false;
+        if (op == "save") ok = SaveState(slot, path), err = ok ? "" : "save_timeout";
+        else if (op == "load") ok = LoadState(slot, err);
+        else err = "unknown_op";
+        ack += R"(,"title_id":")" + Esc(LaunchField("title_id")) + R"(","boot_file":")" + Esc(LaunchField("game")) + R"(","state":")" + Esc(path) +
+               R"(","ok":)" + (ok ? "true" : "false");
+        if (!err.empty()) ack += R"(,"error":")" + err + "\"";
+        Call(ack + "}", 3000);
+    }
+
+    void PollLoop() {
+        double next_power = 0, next_poll = 0, next_status = 0;
+        bool poll_ok = true;
+        while (!stop) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            const double now = Secs();
+            if (now >= next_power) {
+                next_power = now + 2.0;
+                if (auto r = Call(R"({"cmd":"power.status"})"))
+                    if (const JVal* p = r->Get("result")) {
+                        pw_percent = p->Bool("present", true) ? p->Int("percent", -1) : -1;
+                        pw_level = p->Int("level", -1);
+                        pw_charging = p->Get("charging") ? int(p->Bool("charging")) : -1;
+                        if (p->Get("lid")) pw_lid = p->Bool("lid") ? 1 : 0;
+                        else if (const JVal* lc = p->Get("lid_closed")) pw_lid = lc->b ? 1 : 0;
+                    }
+                if (auto r = Call(R"({"cmd":"settings.get","key":"display.brightness"})"))
+                    if (const JVal* p = r->Get("result"))
+                        if (const JVal* v = p->Get("value"); v && v->t == JVal::T::Num) store_brightness = static_cast<int>(v->n);
+            }
+            if (now >= next_poll && active) {
+                next_poll = now + (poll_ok ? 0.5 : 10.0);
+                auto r = ParseJson(SbRoundTrip(R"({"cmd":"app.poll","session":")" + session + R"(","title_id":")" + Esc(LaunchField("title_id")) +
+                                                   R"(","boot_file":")" + Esc(LaunchField("game")) + "\"}",
+                                               1500));
+                poll_ok = r && r->Bool("ok");
+                if (poll_ok)
+                    if (const JVal* res = r->Get("result"))
+                        if (const JVal* want = res->Get("want")) AnswerPoll(*want);
+            }
+            if (now >= next_status) {
+                next_status = now + 1.0;
+                WriteStatus();
+            }
+        }
+    }
+
+    // ================================================================================== status + control line
+    std::string StatusJson() {
+        std::string last, shot;
+        {
+            std::scoped_lock l{last_m};
+            last = last_state, shot = last_shot;
+        }
+        std::ostringstream o;
+        const int con = g_console;
+        o << R"({"v":1,"pid":)" << ::getpid() << R"(,"ts":)" << EpochMs() << R"(,"ticks":)" << ticks << R"(,"beats":)" << beats << R"(,"beats_queued":)"
+          << beats_queued << R"(,"last_beat_ms":)" << last_beat_ms << R"(,"console":")" << (con < 0 ? "none" : con == 1 ? "dsi" : "ds")
+          << R"(","running":)" << (running ? "true" : "false") << R"(,"active":)" << (active ? "true" : "false") << R"(,"battery":{"percent":)"
+          << pw_percent << R"(,"level":)" << pw_level << R"(,"charging":)" << pw_charging << R"(,"guest_okay":)" << g_batt_okay << R"(,"guest_level":)"
+          << g_batt_level << R"(,"guest_charging":)" << g_batt_charging << R"(},"lid":{"want":)" << lid_want << R"(,"guest_closed":)" << g_lid
+          << R"(},"power_button":{"held":)" << g_pb << R"(,"presses":)" << pb_presses << R"(},"brightness":{"store":)" << store_brightness
+          << R"(,"guest_step":)" << g_step << R"(},"mailbox":{"bound":)" << (mbx_bound ? "true" : "false") << R"(,"offset":)" << mbx_off
+          << R"(,"requests":)" << mbx_requests << R"(,"served":)" << mbx_served << R"(,"rejected":)" << mbx_rejected << R"(},"overlay":{"open":)"
+          << (overlay_open ? "true" : "false") << R"(,"opens":)" << opens << R"(},"states":{"saved":)" << saved << R"(,"loaded":)" << loaded
+          << R"(,"last":")" << Esc(last) << R"("},"screenshots":{"count":)" << shots << R"(,"last":")" << Esc(shot) << R"("},"ff":)"
+          << (ei->fastForwardToggled ? "true" : "false") << "}";
+        return o.str();
+    }
+
+    void WriteStatus() {
+        const std::string dir = RunDir(), path = dir + "/melonds-status.json", tmp = path + ".tmp";
+        ::mkdir(dir.c_str(), 0755);
+        {
+            std::ofstream f(tmp, std::ios::trunc);
+            if (!f) return;
+            f << StatusJson() << "\n";
+        }
+        std::error_code ec;
+        std::filesystem::rename(tmp, path, ec);
+    }
+
+    std::string Reply(bool ok, const std::string& extra = {}) { return std::string(R"({"ok":)") + (ok ? "true" : "false") + extra + "}"; }
+
+    std::string Run(const std::string& line) {
+        const CtlCmd c = ParseCtl(line);
+        switch (c.t) {
+        case CtlCmd::T::Lid: {
+            const bool closed = c.arg == "closed";
+            lid_want = closed ? 1 : 0;
+            if (closed) jobs.Post([] { Call(R"({"cmd":"power.sleep"})", 5000); }); // closing the lid takes the sleep path (docs/sleep.md)
+            return Reply(true);
+        }
+        case CtlCmd::T::Power:
+            if (c.arg == "hold") RunOnEmu([this] { PowerButton(true); });
+            else if (c.arg == "release") RunOnEmu([this] { PowerButton(false); });
+            else if (c.arg == "tap") RunOnEmu([this] { PowerButton(true); RunAfter(0.15, [this] { PowerButton(false); }); });
+            else /* off: hold past the guest's 0.5 s so it shuts down cleanly; the DS has no button, so it just stops */
+                RunOnEmu([this] {
+                    melonDS::NDS* n = ei->getNDS();
+                    if (n && n->ConsoleType == 1) PowerButton(true), RunAfter(0.8, [this] { PowerButton(false); });
+                    else OnGui([this] { et->emuStop(false); });
+                });
+            return Reply(true);
+        case CtlCmd::T::Overlay:
+            OnGui([m = c.arg == "toggle" ? 0 : c.arg == "open" ? 1 : -1] { OverlayToggle(m); });
+            return Reply(true);
+        case CtlCmd::T::Pause: et->emuPause(false); return Reply(true);
+        case CtlCmd::T::Resume: et->emuUnpause(false); return Reply(true);
+        case CtlCmd::T::StateSave: {
+            std::string path;
+            const bool ok = SaveState(c.n, path);
+            return Reply(ok, R"(,"state":")" + Esc(path) + "\"");
+        }
+        case CtlCmd::T::StateLoad: {
+            std::string err;
+            const bool ok = LoadState(c.n, err);
+            return Reply(ok, ok ? "" : R"(,"error":")" + err + "\"");
+        }
+        case CtlCmd::T::Ff: ei->fastForwardToggled = c.arg == "on"; return Reply(true);
+        case CtlCmd::T::Screenshot: OnGui([this] { Screenshot(); }); return Reply(true);
+        case CtlCmd::T::Status: return StatusJson();
+        case CtlCmd::T::Hang:
+            if (!test_hooks) return Reply(false, R"(,"error":"test_hooks_off")");
+            RunOnEmu([n = c.n] { std::this_thread::sleep_for(std::chrono::seconds(n)); });
+            return Reply(true);
+        case CtlCmd::T::GuestBright:
+            if (!test_hooks) return Reply(false, R"(,"error":"test_hooks_off")");
+            RunOnEmu([n = c.n, this] { // what the guest does when the user sets the DSi's own brightness
+                melonDS::NDS* nds = ei->getNDS();
+                if (nds && nds->ConsoleType == 1) static_cast<melonDS::DSi*>(nds)->I2C.GetBPTWL()->SetBacklightLevel(static_cast<uint8_t>(n));
+            });
+            return Reply(true);
+        case CtlCmd::T::Bad: break;
+        }
+        return Reply(false, R"(,"error":"bad_command")");
+    }
+
+    void CtlLoop() {
+        const std::string path = EnvOr("ETERNALOS_CTL", (RunDir() + "/melonds.sock").c_str());
+        ::mkdir(RunDir().c_str(), 0755);
+        ::unlink(path.c_str());
+        sockaddr_un a{};
+        a.sun_family = AF_UNIX;
+        std::snprintf(a.sun_path, sizeof(a.sun_path), "%s", path.c_str());
+        const int srv = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (srv < 0 || ::bind(srv, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0 || ::listen(srv, 4) != 0) {
+            std::fprintf(stderr, "ds-os: control socket %s unavailable\n", path.c_str());
+            if (srv >= 0) ::close(srv);
+            return;
+        }
+        ::chmod(path.c_str(), 0660);
+        while (!stop) {
+            timeval tv{0, 200000};
+            fd_set fds;
+            FD_ZERO(&fds);
+            FD_SET(srv, &fds);
+            if (::select(srv + 1, &fds, nullptr, nullptr, &tv) <= 0) continue;
+            const int c = ::accept4(srv, nullptr, nullptr, SOCK_CLOEXEC);
+            if (c < 0) continue;
+            timeval rt{3, 0};
+            ::setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &rt, sizeof(rt));
+            std::string in;
+            char ch;
+            while (in.size() < 256 && ::recv(c, &ch, 1, 0) == 1 && ch != '\n') in += ch;
+            const std::string out = Run(in) + "\n";
+            (void)!::write(c, out.data(), out.size());
+            ::close(c);
+        }
+        ::close(srv);
+        ::unlink(path.c_str());
+    }
+
+    // ================================================================================== GUI thread: screenshot, overlay host
+    void Screenshot() {
+        std::vector<QPixmap> parts;
+        for (int i = 0; i < 4; ++i)
+            if (MainWindow* w = ei->getWindow(i); w && w->isVisible()) parts.push_back(w->grab());
+        if (parts.empty()) return;
+        int W = 0, H = 0;
+        for (auto& p : parts) W = std::max(W, p.width()), H += p.height();
+        QImage img(W, H, QImage::Format_RGB32);
+        img.fill(Qt::black);
+        QPainter pt(&img);
+        int y = 0;
+        for (auto& p : parts) pt.drawPixmap((W - p.width()) / 2, y, p), y += p.height();
+        pt.end();
+        std::string dir = EnvOr("ETERNALOS_SHOT_DIR", "/storage/eternalos/screenshots");
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        if (ec) dir = EnvOr("HOME", "/tmp");
+        const std::string file = dir + "/" + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz").toStdString() + ".png";
+        if (img.save(QString::fromStdString(file))) {
+            ++shots;
+            std::scoped_lock l{last_m};
+            last_shot = file;
+        }
+    }
+
+    void InstallOverlay() {
+        OverlayHost h;
+        h.dsi = ei->getGlobalConfig().GetInt("Emu.ConsoleType") == 1;
+        h.game_running = [this] { return et->emuIsActive(); };
+        h.pause = [this](bool on) {
+            if (on) ++opens, overlay_open = true, et->emuPause(false);
+            else overlay_open = false, et->emuUnpause(false);
+        };
+        h.list_states = [this] {
+            std::vector<Slot> out(static_cast<size_t>(OverlayModel::kSlots));
+            for (int s = 1; s <= OverlayModel::kSlots; ++s)
+                if (ei->eternalosStateExists(s)) {
+                    const QDateTime t = QFileInfo(QString::fromStdString(StatePath(s))).lastModified();
+                    out[s - 1].used = true;
+                    out[s - 1].when = (t.date() == QDate::currentDate() ? "Today " + t.toString("HH:mm") : t.toString("d MMM HH:mm")).toStdString();
+                }
+            return out;
+        };
+        h.save_state = [this](int s) { std::string p; SaveState(s, p); };
+        h.load_state = [this](int s) { std::string e; LoadState(s, e); };
+        h.fast_forward = [this](bool on) { ei->fastForwardToggled = on; };
+        h.screenshot = [this] { Screenshot(); };
+        h.return_home = [this] {
+            melonDS::NDS* n = ei->getNDS();
+            if (n && n->ConsoleType == 1) RunOnEmu([this] { PowerButton(true); RunAfter(0.15, [this] { PowerButton(false); }); }); // tap: the DSi Menu
+            else { QString err; et->bootFirmware(err); }
+        };
+        h.pad_mask = [this] { return static_cast<uint32_t>(ei->eternalosInputMask()); };
+        h.key_bit = [this](int key) { return static_cast<uint32_t>(ei->eternalosKeyBit(key)); };
+        h.top_window = [this]() -> QWidget* { return ei->getWindow(0); };
+        h.bottom_window = [this]() -> QWidget* {
+            MainWindow* w = ei->getWindow(1);
+            return w && w->isVisible() ? w : nullptr;
+        };
+        InstallQuickOverlay(std::move(h));
+    }
+};
+
+Hooks::Hooks(EmuInstance* ei) : d(std::make_unique<Impl>(ei)) { d->InstallOverlay(); }
+Hooks::~Hooks() = default;
+void Hooks::Tick() { d->Tick(); }
+
+} // namespace EternalOS

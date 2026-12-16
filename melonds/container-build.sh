@@ -2,6 +2,8 @@
 # runs INSIDE the melonds builder container: /src (bind), /build (volume), /out (bind), /ctx/patches.
 set -euo pipefail
 J=${1:-8}
+# ds-os new files first (the patches only reference them)
+mkdir -p /src/src/frontend/qt_sdl/eternalos && cp -R /ctx/eternalos/. /src/src/frontend/qt_sdl/eternalos/
 for p in /ctx/patches/*.patch; do [ -f "$p" ] || continue
   if git -C /src apply --reverse --check "$p" 2>/dev/null; then echo "patch already applied: $(basename $p)"
   else git -C /src apply "$p" && echo "applied: $(basename $p)"; fi
