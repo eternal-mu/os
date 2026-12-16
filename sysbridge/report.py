@@ -27,6 +27,8 @@ import uuid
 import zipfile
 
 CATEGORIES = ["bug", "display", "controller", "wont_start", "crash", "other"]
+AUTO_CATEGORIES = ["crash", "error"]    # the automatic reports (crashes.py); the page never offers them
+KINDS = ["user", "crash", "error", "boot"]
 MODES = ["3ds", "ds", "dsi"]
 NOTE_MAX = 500
 MAX_BYTES = 24 * 1024 * 1024        # the function refuses over 25 MiB
@@ -34,7 +36,7 @@ QUEUE_MAX_ITEMS, QUEUE_MAX_BYTES, QUEUE_MAX_AGE = 5, 60 * 1024 * 1024, 30 * 8640
 DEFAULT_URL = "https://jewbwfjewwftjospntfy.supabase.co"
 _ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 CODE = re.compile(r"^KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$")
-_QUEUE_FILE = re.compile(r"^(KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4})\.(zip|json|zip\.part)$")
+_QUEUE_FILE = re.compile(r"^(KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4})\.(zip|json|txt|zip\.part)$")
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
@@ -140,7 +142,7 @@ def prune_queue(qdir, now, max_items=QUEUE_MAX_ITEMS, max_bytes=QUEUE_MAX_BYTES,
     for code, parts in files.items():
         doomed += [p for k, p in parts.items() if k == "zip.part"]
         if "zip" not in parts:
-            doomed += [p for k, p in parts.items() if k == "json"]
+            doomed += [p for k, p in parts.items() if k in ("json", "txt")]
             continue
         st = os.stat(parts["zip"])
         if now - st.st_mtime > max_age:
@@ -338,30 +340,42 @@ class Reports:
         self.shots = {}
 
     # -- the bundle
-    def _read_tail(self, path):
+    def _read_tail(self, path, n=None):
         try:
             with open(path, "rb") as f:
                 f.seek(0, os.SEEK_END)
                 f.seek(max(0, f.tell() - 2_000_000))
-                return tail_lines(f.read().decode("utf-8", "replace"), self.tail)
+                return tail_lines(f.read().decode("utf-8", "replace"), n or self.tail)
         except OSError:
             return None
 
-    def build(self, category, note, shots=True, mode=None):
-        """(zip bytes, meta). Screenshots are left out when `shots` is false, none were taken, or the bundle would pass the size cap."""
-        if category not in CATEGORIES:
+    def scrubber(self):
+        """text -> scrubbed text with the current game names, Wi-Fi names and secrets (what crashes.py runs its log lines through)."""
+        games, ssids, deny = self.names(), self.ssids(), self.deny()
+        return lambda s: scrub(s, games, ssids, deny)
+
+    def build(self, category, note, shots=True, mode=None, auto=None):
+        """(zip bytes, meta). Screenshots are left out when `shots` is false, none were taken, or the bundle would pass the size cap.
+        `auto` (crashes.py) makes it an automatic report: {kind: crash|error|boot, signature, count, summary, backtrace?, logs: {name: scrubbed text},
+        record: {...}}; its text is already scrubbed, it has no screenshots and no note, and the manifest, `device.json` and the upload say so."""
+        if category not in CATEGORIES and not (auto and category in AUTO_CATEGORIES):
             raise ValueError("bad_category")
         games, ssids, deny = self.names(), self.ssids(), self.deny()
         sc = lambda s: scrub(s, games, ssids, deny)  # noqa: E731
         code = new_code()
         entries = {}  # section -> {name: bytes}
         logs = {}
-        for u in self.units:
-            logs["logs/journal-%s.txt" % u] = sc(tail_lines(self.journal(u, self.tail), self.tail)).encode()
-        for src, arc in self.files:
-            t = self._read_tail(src)
-            if t is not None:
-                logs["logs/" + arc] = sc(t).encode()
+        if auto:
+            shots = False
+            for n, t in sorted((auto.get("logs") or {}).items()):
+                logs["logs/" + n] = sc(t).encode()
+        else:
+            for u in self.units:
+                logs["logs/journal-%s.txt" % u] = sc(tail_lines(self.journal(u, self.tail), self.tail)).encode()
+            for src, arc in self.files:
+                t = self._read_tail(src)
+                if t is not None:
+                    logs["logs/" + arc] = sc(t).encode()
         entries["logs"] = logs
         dev = {"name": "eternalos", "version": str(self.release.get("version", "dev")), "build": self.release.get("build", 0),
                "channel": self.channel() or "", "model": str(self.profile.get("name") or ""), "mode": mode if mode in MODES else self.mode()}
@@ -370,17 +384,26 @@ class Reports:
         entries["settings"] = {"settings.json": json.dumps({"keys": sorted(self.store.values), "values": vals}, indent=1).encode()}
         clean = scrub_note(note, games, ssids, deny)
         entries["note"] = {"note.txt": clean.encode()} if clean else {}
+        extra = {"kind": "user", "source": "device", "auto": False, "signature": "", "count": 1}
+        if auto:
+            extra = {"kind": auto["kind"], "source": "device", "auto": True, "signature": str(auto["signature"])[:160], "count": int(auto.get("count", 1))}
+            crash = {"crash/summary.txt": sc(auto.get("summary", "")).encode()}
+            if auto.get("backtrace"):
+                crash["crash/backtrace.txt"] = sc(auto["backtrace"]).encode()
+            if auto.get("record"):
+                crash["crash/record.json"] = json.dumps(auto["record"], indent=1).encode()
+            entries["crash"] = crash
         pics = {"screenshots/%s.jpg" % k: v for k, v in sorted(self.shots.items())} if shots else {}
         entries["screenshots"] = pics
-        data = self._zip(code, category, dev, entries)
+        data = self._zip(code, category, dev, entries, extra)
         if len(data) > self.max_bytes and pics:
             entries["screenshots"] = {}
-            data = self._zip(code, category, dev, entries)
+            data = self._zip(code, category, dev, entries, extra)
         sections = [s for s, files in entries.items() if files]
         return data, {"code": code, "category": category, "sections": sections, "note": clean, "mode": dev["mode"],
-                      "app_version": "eternalos " + dev["version"], "device_model": dev["model"], "build_type": dev["channel"]}
+                      "app_version": "eternalos " + dev["version"], "device_model": dev["model"], "build_type": dev["channel"], **extra}
 
-    def _zip(self, code, category, dev, entries):
+    def _zip(self, code, category, dev, entries, extra=None):
         kept = {s: f for s, f in entries.items() if f}
         manifest = {"format": "kdreport", "version": 1, "code": code, "created": int(self.now() * 1000), "category": category,
                     "app": {"name": "eternalos", "version": dev["version"], "build": str(dev["build"]), "channel": dev["channel"]},
@@ -388,6 +411,8 @@ class Reports:
                     "sections": [{"id": s, "files": [{"name": n, "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()} for n, b in f.items()]}
                                  for s, f in kept.items()],
                     "redaction": {"rules": "v1"}, "consent": {"sections": list(kept)}}
+        if extra:
+            manifest.update({k: extra[k] for k in ("kind", "source", "auto", "signature", "count")})
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("manifest.json", json.dumps(manifest))
@@ -406,7 +431,9 @@ class Reports:
         st, r = self.http.post_json(self.url + "/functions/v1/diag-report", self._headers(), {
             "action": "prepare", "install_id": install, "category": meta["category"], "size": len(data),
             "sha256": hashlib.sha256(data).hexdigest(), "app_version": meta["app_version"], "device_model": meta["device_model"],
-            "build_type": meta["build_type"], "note": meta["note"], "sections": meta["sections"], "code": meta["code"]})
+            "build_type": meta["build_type"], "note": meta["note"], "sections": meta["sections"], "code": meta["code"],
+            "kind": meta.get("kind", "user"), "source": meta.get("source", "device"), "auto": bool(meta.get("auto", False)),
+            "signature": meta.get("signature", ""), "count": int(meta.get("count", 1))})
         self._check(st, r)
         code, path, token = r.get("code"), r.get("path"), r.get("token")
         if not (code and path and token):
@@ -432,14 +459,18 @@ class Reports:
         with self.lock:
             data, meta = self.build(category, note, shots, mode)
             self.clear_shots()
-            try:
-                code = self.upload(data, meta)
-                return {"state": "sent", "code": code, "message": "Sent. Your report code is %s" % code}
-            except Refused as e:
-                return {"state": "refused", "code": meta["code"], "message": "The report was not accepted (%s)." % e}
-            except OSError:
-                self._enqueue(meta, data)
-                return {"state": "queued", "code": meta["code"], "message": "Saved. It will be sent when Wi-Fi is on.\nCode %s" % meta["code"]}
+            return self.deliver(data, meta)
+
+    def deliver(self, data, meta):
+        """Uploads a built report, or queues it when the network is down. Caller holds the lock for a user report; crashes.py calls it bare."""
+        try:
+            code = self.upload(data, meta)
+            return {"state": "sent", "code": code, "message": "Sent. Your report code is %s" % code}
+        except Refused as e:
+            return {"state": "refused", "code": meta["code"], "message": "The report was not accepted (%s)." % e}
+        except OSError:
+            self._enqueue(meta, data)
+            return {"state": "queued", "code": meta["code"], "message": "Saved. It will be sent when Wi-Fi is on.\nCode %s" % meta["code"]}
 
     def _enqueue(self, meta, data):
         q = self.queue_dir()

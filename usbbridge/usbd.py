@@ -86,7 +86,26 @@ def make_bridge(profile, ota_path="/etc/eternalos/ota.json"):
                                  g.get("azahar") or "/home/kiosk/.local/share/azahar-emu"), lambda m: print("eternalos-usbd: " + m, flush=True))
     saves = saves_from_profile(profile, lambda: device_info(profile, ota_path)["os_version"])
     return Bridge(FileService(roots, checks=GAME_CHECKS, on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK, saves=saves,
-                  homes_fn=homes_from_profile(roots))
+                  homes_fn=homes_from_profile(roots), crash_fn=sysbridge_call)
+
+
+def sysbridge_call(cmd, path="/run/sysbridge.sock", timeout=15):
+    """One read-only request to sysbridge (crashes.list, logs.bundle): the bridge never builds or scrubs a report itself. Raises OSError / ValueError."""
+    import socket
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+        c.settimeout(timeout)
+        c.connect(path)
+        c.sendall((json.dumps({"id": 1, "cmd": cmd}) + "\n").encode())
+        buf = b""
+        while not buf.endswith(b"\n"):
+            d = c.recv(65536)
+            if not d:
+                break
+            buf += d
+    r = json.loads(buf)
+    if not r.get("ok"):
+        raise ValueError(r.get("error", "failed"))
+    return r["result"]
 
 
 def homes_from_profile(roots):

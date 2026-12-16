@@ -20,5 +20,6 @@ def dispatch(api, cmd, req):
         raise WifiError("ota_unavailable")
     try:
         return api.handle(cmd, req)
-    except OtaError as e:  # the socket server turns WifiError.code into the reply's error string
+    except OtaError as e:
+        api._failed(cmd.split(".", 1)[-1], e.code)  # only the codes in crashes.FAIL_CODES become a report (busy, offline, cancelled do not)  # the socket server turns WifiError.code into the reply's error string
         raise WifiError(e.code)

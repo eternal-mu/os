@@ -54,7 +54,11 @@ KEYS = {
     # never a setting: melonDS keeps it in its own 0600 file on the data partition
     "ra.enabled": (bool, None, None, True),
     "ra.hardcore": (bool, None, None, False),
+    # crash and error reports (docs/crash-reports.md): automatic = send now, ask = keep them for the Reports page, never = keep the last 5 to read
+    "reports.auto": (str, None, None, "ask"),
 }
+
+REPORT_AUTO = ["automatic", "ask", "never"]
 
 META = {
     "display.brightness": {"label": "Brightness", "page": None, "quick": True},
@@ -92,6 +96,8 @@ META = {
     "user.nickname": {"label": "Nickname", "page": None, "help": "Up to 10 characters."},
     "user.birthday": {"label": "Birthday", "page": None, "help": "Month-day, e.g. 3-14."},
     "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS and DSi games. Takes effect when the game starts."},
+    "reports.auto": {"label": "Send crash reports automatically", "page": "crashes", "choices": REPORT_AUTO,
+                     "help": "When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose."},
     "ra.hardcore": {"label": "Hardcore mode", "page": None,
                     "help": "No save-state loading, rewind, slow motion or cheats. Points count as hardcore only once RetroAchievements has approved EternalOS; until then they count as softcore. Turning it on restarts the game."},
 }
@@ -100,6 +106,7 @@ CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "C
                  "original": "Original", "fill": "Fill", "integer": "Integer", "auto": "Auto",
                  "1x": "1x", "2x": "2x", "3x": "3x", "4x": "4x",
                  "nearest": "Nearest", "smooth": "Smooth", "none": "None", "linear": "Linear", "cosine": "Cosine", "cubic": "Cubic",
+                 "automatic": "Automatically", "ask": "Ask each time", "never": "Never",
                  "device": "Device mic", "blow": "Blow", "off": "Off", "unlimited": "Unlimited", "stable": "Stable", "beta": "Beta"}
 
 # row kinds: setting (a KEYS key; its type and range come from KEYS/META) | info (a read-only field of a command's reply; `lazy` =
@@ -135,6 +142,16 @@ PAGES = [
          "choices": ["bug", "display", "controller", "wont_start", "crash", "other"], "label": "Category"},
         {"kind": "toggle", "cmd": "report.screenshots", "arg": "enabled", "read": ["report.status", "screenshots"], "label": "Include screenshots"},
         {"kind": "info", "cmd": "report.status", "field": "queued_text", "label": "Waiting to send"},
+    ]},
+    {"id": "crashes", "title": "Crash reports", "rows": [
+        {"kind": "setting", "key": "reports.auto"},
+        {"kind": "info", "cmd": "crashes.status", "field": "waiting_text", "label": "Waiting for you"},
+        {"kind": "info", "cmd": "crashes.status", "field": "next", "label": "Next report"},
+        {"kind": "action", "cmd": "crashes.show", "label": "View details", "show": "text", "help": "What the next report says. Names, paths and addresses are already removed."},
+        {"kind": "action", "cmd": "crashes.send", "label": "Send it", "show": "message"},
+        {"kind": "action", "cmd": "crashes.delete", "label": "Delete it", "confirm": True},
+        {"kind": "action", "cmd": "crashes.send_all", "label": "Send all", "confirm": True, "show": "message"},
+        {"kind": "action", "cmd": "crashes.delete_all", "label": "Delete all", "confirm": True},
     ]},
     {"id": "developer", "title": "Developer", "rows": [
         {"kind": "setting", "key": "dev.ssh.usb"},
@@ -215,6 +232,16 @@ DS_PAGES = [
         {"kind": "action", "cmd": "report.collect", "label": "Collect logs", "confirm": True, "show": "path",
          "help": "Gather the system and emulator logs into one file. No game data, saves or system files."},
         {"kind": "action", "cmd": "report.last", "label": "Where is my report?", "show": "path", "help": "Shows where the latest report file is."},
+    ]},
+    {"id": "crashes", "title": "Crash reports", "rows": [
+        {"kind": "setting", "key": "reports.auto"},
+        {"kind": "info", "cmd": "crashes.status", "field": "waiting_text", "label": "Waiting for you"},
+        {"kind": "info", "cmd": "crashes.status", "field": "next", "label": "Next report"},
+        {"kind": "action", "cmd": "crashes.show", "label": "View details", "show": "text", "help": "What the next report says. Names, paths and addresses are already removed."},
+        {"kind": "action", "cmd": "crashes.send", "label": "Send it", "show": "message"},
+        {"kind": "action", "cmd": "crashes.delete", "label": "Delete it", "confirm": True},
+        {"kind": "action", "cmd": "crashes.send_all", "label": "Send all", "confirm": True, "show": "message"},
+        {"kind": "action", "cmd": "crashes.delete_all", "label": "Delete all", "confirm": True},
     ]},
     {"id": "developer", "title": "Developer", "rows": [
         {"kind": "setting", "key": "dev.ssh.usb"},

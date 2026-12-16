@@ -64,7 +64,7 @@ class SettingsKeys(unittest.TestCase):
         self.assertEqual(k["display.brightness"]["max"], 100)
         self.assertTrue(k["display.brightness"]["quick"] and k["audio.volume"]["quick"] and k["screen.swap"]["quick"])
         self.assertFalse(k["overlay.enabled"]["quick"])
-        self.assertEqual([p["id"] for p in r["pages"]], ["updates", "overlay", "screen", "resolution", "report", "developer", "about", "saves"])
+        self.assertEqual([p["id"] for p in r["pages"]], ["updates", "overlay", "screen", "resolution", "report", "crashes", "developer", "about", "saves"])
         for p in r["pages"]:  # every setting row names a real key
             for row in p["rows"]:
                 if row["kind"] == "setting":

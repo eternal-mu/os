@@ -6,6 +6,8 @@ Before=kiosk.service
 [Service]
 ExecStart=/opt/eternalos/sysbridge/sysbridge.py --socket /run/sysbridge.sock
 Restart=always
+# a fault becomes a crash record (docs/crash-reports.md); it reads $SERVICE_RESULT, so a stop we asked for writes nothing
+ExecStopPost=-/usr/bin/python3 /opt/eternalos/sysbridge/crashwatch.py unit sysbridge
 RestartSec=1
 
 [Install]

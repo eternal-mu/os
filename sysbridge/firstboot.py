@@ -23,6 +23,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 for _d in (os.path.join(_HERE, "..", "modes", "common"), "/opt/eternalos/modes/common"):
     if os.path.isdir(_d) and _d not in sys.path:
         sys.path.append(_d)
+import crashwatch  # noqa: E402  (failures become crash reports: docs/crash-reports.md)
 import homes  # noqa: E402  (modes/common/homes.py: the one list of which home needs which files)
 
 STATE_SCHEMA = 1
@@ -428,8 +429,15 @@ class FirstBoot:
             self.progress, self.result = {"pct": 0, "label": ""}, None
 
         def work():
-            r = install(self.roots, os.path.dirname(self.nand.rstrip("/")) or DEFAULT_DEST, run=run,
-                        progress=lambda pct, label: setattr(self, "progress", {"pct": pct, "label": label}))
+            try:
+                r = install(self.roots, os.path.dirname(self.nand.rstrip("/")) or DEFAULT_DEST, run=run,
+                            progress=lambda pct, label: setattr(self, "progress", {"pct": pct, "label": label}))
+            except Exception as e:  # noqa: BLE001  (a thread that dies silently leaves the wizard on "Setting Up" for ever)
+                r = {"state": "failed", "error": "step_failed"}
+                crashwatch.record_error("firstboot", "install", "internal", type(e).__name__)
+            else:
+                if r.get("state") == "failed" and r.get("error") == "step_failed":  # files_missing is the user's to fix, not ours
+                    crashwatch.record_error("firstboot", "install", "step_failed")
             self.result, self.progress = r, None
         threading.Thread(target=work, daemon=True).start()
         return True
