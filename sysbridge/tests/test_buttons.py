@@ -168,6 +168,12 @@ class MapperTest(unittest.TestCase):
         self.assertEqual(m.feed(C["BTN_MODE"], 0, 1.5), ([], False))
         self.assertEqual(m.tick(9), [])
 
+    def test_home_hold_seen_late_by_a_starved_daemon_is_still_a_hold(self):
+        m = mapper(self.HM)
+        m.feed(C["BTN_MODE"], 1, 0)
+        self.assertEqual(m.feed(C["BTN_MODE"], 0, 4.0), ([("action", "overlay")], False))
+        self.assertEqual(m.tick(9), [])
+
     def test_home_plus_r_screenshot_swallows_r(self):
         m = mapper(self.HM)
         m.feed(C["BTN_MODE"], 1, 0)
@@ -240,6 +246,31 @@ class ActionsTest(unittest.TestCase):
             a.run(n)
         self.assertEqual(self.taps, [(B.KEY_B, 0.1), (B.KEY_V, 0.3)])
         self.assertEqual([c["cmd"] for c in self.calls], ["power.sleep", "screenshot.take", "overlay.toggle"])
+
+    def press(self, up_at, tick_at=()):
+        """Hold the power key down at t=0, release at `up_at`, ticking at `tick_at` on the way; run what the mapper decided."""
+        m, a = mapper(), self.acts()
+        done = list(m.feed(C["KEY_F10"], 1, 0)[0])
+        for t in tick_at:
+            done += m.tick(t)
+        done += m.feed(C["KEY_F10"], 0, up_at)[0]
+        done += m.tick(up_at + 10)
+        for kind, name in done:
+            a.run(name)
+        return [n for _, n in done]
+
+    def test_short_press_sleeps_and_never_opens_the_power_menu(self):
+        self.assertEqual(self.press(0.2, [0.1]), ["power_short"])
+        self.assertEqual((self.taps, [c["cmd"] for c in self.calls]), ([], ["power.sleep"]))
+
+    def test_long_press_opens_the_power_menu_and_never_sleeps(self):
+        self.assertEqual(self.press(1.6, [1.0]), ["power_long"])
+        self.assertEqual((self.taps, [c["cmd"] for c in self.calls]), ([(B.KEY_V, 0.3)], []))
+
+    def test_long_press_seen_late_by_a_starved_daemon_is_still_long(self):
+        # a loaded guest wakes the daemon only at release: the key was held past the limit, so it is a long press, not a short one
+        self.assertEqual(self.press(5.0, []), ["power_long"])
+        self.assertEqual((self.taps, [c["cmd"] for c in self.calls]), ([(B.KEY_V, 0.3)], []))
 
     def test_volume_steps_clamp_and_unmute(self):
         a = self.acts()

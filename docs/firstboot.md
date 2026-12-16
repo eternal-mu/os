@@ -51,8 +51,8 @@ DS and DSi files are only checked and shown (optional). The mode switch reads `s
 ## What is written, and where
 
 - Language: stored as `language_pending` in `/var/lib/eternalos/firstboot.json`. Azahar asks once (`firstboot.language_take`, patch 0005)
-  when Azahar starts and writes it into the 3DS config savegame, so System Settings stays the only source afterwards. Region stays on auto
-  (it must match the user's HOME titles).
+  when Azahar starts and writes it into the 3DS config savegame, so System Settings stays the only source afterwards. The region is pinned to USA in the
+  image and is not touched (see Open: a language the USA region does not offer is stored but does not show).
 - Time zone: `time.zone` in the settings store, applied through the usual hook. The wizard's auto-detect is **one HTTP request** to
   `ipapi.co` (fallback `worldtimeapi.org`) that shows the user's IP to that service; it only runs after the user has joined Wi-Fi.
 - Wi-Fi: the same `wifi.*` commands as Settings, slot 1.
@@ -84,7 +84,7 @@ write, quit); not built. It must not press A blindly: on the HOME screen A opens
 ## Boot health (OTA `mark_good`)
 
 sysbridge starts a boot-health thread when OTA is configured. It calls `ota.mark_good` once, after the first frame that proves the
-boot worked: HOME's first frame (`firstframe` writes `/run/eternalos/home-frame` when the top panel shows HOME and the phase is `home`) or
+boot worked: HOME's first frame (`firstframe` writes `/run/eternalos/home-frame` when the top panel shows HOME and the phase is `home`; a frame in the HOME band while the phase is still `wizard` is the setup screen's and does not end the probe, because HOME comes later in the same boot) or
 the setup client's first paint (`/run/eternalos/firstboot-frame`). A boot that reaches neither within `--health-timeout` (240 s) leaves the
 slot unmarked; the bootloader's retry counter then falls back to the previous slot (proved against the file-backed bootloader in
 `tests/unit/test_firstboot.py`, class `Rollback`).
@@ -96,7 +96,8 @@ slot unmarked; the bootloader's retry counter then falls back to the previous sl
 | files check, phase, state, install, zone, storage, boot health, rollback, socket commands | `python3 -m unittest discover -s tests/unit -p test_firstboot.py` |
 | wizard model and the gamepad map | `firstboot/build.sh --test` |
 | sway placement of the two windows | `python3 tools/test_screens_conf.py` |
-| VM: wizard by injected keys to HOME, install on the device, missing and no-storage screens | `R=<private VM dir> tests/firstboot.sh [walk\|install\|bare\|missing\|nostorage\|all]` |
+| VM: wizard by injected keys to HOME, install on the device, missing and no-storage screens | `R=<private VM dir> tests/firstboot.sh [walk\|install\|bare\|missing\|nostorage\|all]` (the image needs `tools/imgsync.sh --firstboot BIN`, else the wizard never shows and no marker appears; `LOADX=4` stretches every wait on a loaded host) |
+| `firstframe` (the HOME-frame marker) with a stub `grim` | `python3 tests/unit/test_firstframe.py` |
 
 `tests/firstboot.sh` edits the image between boots, so give it a private copy (`cp --sparse=always`) prepared with
 `tools/imgsync.sh --pkgs --firstboot BIN`. The VM has no splash overlay or card volume: a stub unit stands in for `splash-done`,
@@ -104,7 +105,8 @@ and `need_mount` is off in the VM's `/etc/eternalos/firstboot.json` except in th
 
 ## Open
 
-- Patch 0005 (language hand-off) is run in the VM (`LANG_DOWN=1 tests/firstboot.sh walk`: Français picked, `language_pending` consumed, config block language byte 2, HOME in French). It hooks the `cfg` module constructor, not `UpdatePreferredRegionCode`: the image pins the region, so that function never runs. Only languages the pinned region offers take effect (USA: English, French, Spanish, Portuguese); others need a region change, not done yet.
+- Language vs region (VM-tested 2026-12-16): the image pins `region_value=1` (USA), which only offers English, French, Spanish and Portuguese, so the wizard's other languages are stored in the config block but do not show. **The region cannot simply follow the language.** With the pinned region set to EUR (German picked) and the USA HOME Menu installed, Azahar dies with SIGILL a few seconds after start, on every start (`kiosk.service` restart counter past 100, no HOME ever drawn); with USA it boots. Azahar looks up the HOME Menu of the *region*, and ours is the user's own console's. So a language needs the region of the installed HOME (`HOME_IDS` in `sysbridge/firstboot.py`), not a region of our choosing. Not built: pin the region from the installed HOME and offer only the languages that region carries (needs a non-USA HOME to test; the VM only has a USA one). Until then the wizard's language list is wider than what takes effect.
+- Patch 0005 (language hand-off) is run in the VM (`LANG_DOWN=1 tests/firstboot.sh walk`: Français picked, `language_pending` consumed, config block language byte 2, HOME in French). It hooks the `cfg` module constructor, not `UpdatePreferredRegionCode`: the image pins the region, so that function never runs.
 - The VM check of a failed boot rolling back is not scripted: the rollback rule is proved against the file-backed bootloader in the unit tests only.
 
 - The gamepad mapping (BTN_EAST = A, BTN_SOUTH = B, BTN_NORTH/WEST = X) is a default, not checked on the RG DS.

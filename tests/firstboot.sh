@@ -13,10 +13,12 @@ set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); export R=${R:?set R to a private VM dir with out/eternalos.img}; source "$HERE/tests/lib.sh"
 PRIV=${PRIV:-/mnt/build/eternalos/private}; M=$R/mnt; IMGF=$R/out/eternalos.img; FAILED=0; mkdir -p $S $M
 AZ=/home/kiosk/.local/share/azahar-emu
-key() { python3 $T/qmp.py $R/qmp.sock key "$1" 150 >/dev/null; sleep "${2:-1.2}"; }
+# LOADX=n stretches every wait n times (keys, polls) for a loaded host: the VM's frames lag the injected keys by seconds at load 50
+LOADX=${LOADX:-1}
+key() { python3 $T/qmp.py $R/qmp.sock key "$1" 150 >/dev/null; sleep "$(awk -v a="${2:-1.2}" -v x="$LOADX" 'BEGIN{print a*x}')"; }
 SC=x; snap() { TAPWAIT=1 tapseq "fb-$SC-$1" >/dev/null; }
 phase() { gx 'python3 /opt/eternalos/sysbridge/firstboot.py phase' | tail -1; }
-wait_for() { local i; for i in $(seq "${2:-60}"); do gx "$1" >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }   # wait_for '<guest test>' [tries]
+wait_for() { local i; for i in $(seq $(( ${2:-60} * LOADX ))); do gx "$1" >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }   # wait_for '<guest test>' [tries]
 
 img_edit() {   # img_edit '<shell run as root with $G = guest root>'
   local L; L=$(sudo losetup -fP --show $IMGF) || return 1; sudo mount ${L}p2 $M || { sudo losetup -d $L; return 1; }

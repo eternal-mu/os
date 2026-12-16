@@ -11,9 +11,8 @@ if [ "${1:-}" = --test ]; then
 fi
 python3 "$HERE/../tools/gen-firstboot-icons.py" --check || { echo "firstboot/src/icons.h is stale: run tools/gen-firstboot-icons.py"; exit 1; }
 mkdir -p "$B"
-# The environment has Qt 6.8 (the image's version) but no Qt6Svg headers: install them in the throwaway container, build as root, hand the files back.
-docker run --rm -e HOME=/tmp -v "$HERE/..:/src:ro" -v "$B:/build" -w /build opensauce04/azahar-build-environment:latest \
-  bash -c 'apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends libqt6svg6-dev >/dev/null &&
-    cmake -S /src/firstboot -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && ninja -j"$1" && ./firstboot-model-test && ./firstboot-pad-test &&
+# The build image is Azahar's environment (Qt 6.8, the image's version) plus the Qt6Svg headers (azahar/Dockerfile). Build as root, hand the files back.
+docker run --rm -e HOME=/tmp -v "$HERE/..:/src:ro" -v "$B:/build" -w /build "$("$HERE/../azahar/image.sh")" \
+  bash -c 'cmake -S /src/firstboot -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && ninja -j"$1" && ./firstboot-model-test && ./firstboot-pad-test &&
     strip -s -o eternalos-firstboot.stripped eternalos-firstboot; rc=$?; chown -R "$2" /build; exit $rc' _ "${1:-4}" "$(id -u):$(id -g)"
 ls -la "$B/eternalos-firstboot.stripped"

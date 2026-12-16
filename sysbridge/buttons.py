@@ -145,13 +145,17 @@ class Mapper:
             if value == 1:
                 self.power_t = t
             elif value == 0 and self.power_t is not None:
+                # a daemon that was not scheduled for a while sees the release before the deadline tick: held past the limit is long
+                held_long = t >= self.power_t + self.t["power_long_ms"] / 1000
                 self.power_t = None
-                return [("action", "power_short")], False
+                return [("action", "power_long" if held_long else "power_short")], False
         elif act == "home" and self.h:
             if value == 1:
                 self.home_t, self.home_used = t, False
             elif value == 0 and self.home_t is not None:
-                used, self.home_t = self.home_used, None
+                used, since, self.home_t = self.home_used, self.home_t, None
+                if not used and self.h["hold"] and t >= since + self.h["hold_ms"] / 1000:  # release seen before the hold's tick: it was a hold
+                    return [("action", self.h["hold"])], False
                 if not used:
                     return [("action", "home")], False
         elif value == 1 or (value == 2 and act in ("volume_up", "volume_down")):
