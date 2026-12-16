@@ -118,7 +118,7 @@ class ModeKeys(unittest.TestCase):
         v = self.call("settings.all")["result"]["values"]
         self.assertEqual((v["session.mode"], v["user.language"]), ("3ds", "en"))
         k = {e["key"]: e for e in self.call("settings.schema")["result"]["keys"]}
-        self.assertEqual(k["session.mode"]["choices"], ["3ds", "ds", "dsi", "hb"])
+        self.assertEqual(k["session.mode"]["choices"], ["3ds", "ds", "dsi", "hb", "twilight"])
         self.assertEqual(k["user.language"]["choices"], ["ja", "en", "fr", "de", "it", "es"])
 
     def test_user_keys_validate(self):
@@ -129,7 +129,7 @@ class ModeKeys(unittest.TestCase):
         self.assertEqual(self.call("settings.get", key="user.nickname")["result"]["value"], "Ada")
 
     def test_mode_current_prefers_the_running_mode_file(self):
-        r = self.call("mode.current")["result"]; self.assertEqual((r["mode"], r["modes"]), ("3ds", ["3ds", "ds", "dsi", "hb"]))
+        r = self.call("mode.current")["result"]; self.assertEqual((r["mode"], r["modes"]), ("3ds", ["3ds", "ds", "dsi", "hb", "twilight"]))
         self.store.set("session.mode", "ds"); self.assertEqual(self.call("mode.current")["result"]["mode"], "ds")
         open(self.mf, "w").write("dsi\n"); self.assertEqual(self.call("mode.current")["result"]["mode"], "dsi")
         open(self.mf, "w").write("junk\n"); self.assertEqual(self.call("mode.current")["result"]["mode"], "ds")

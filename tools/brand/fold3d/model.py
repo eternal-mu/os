@@ -21,16 +21,8 @@ scene = bpy.context.scene
 scene.render.fps = 60
 scene.frame_start, scene.frame_end = 1, 241
 
-# World units: an orthographic camera of scale 32 frames the 200-unit SVG exactly.
-UNIT = 32 / 200
-DEPTH = 80  # SVG units of depth per model unit along the view direction
-
-
-def world(X):
-    """Model points to world: x right, y into the screen, z up."""
-    screen = fold.project(X)
-    return np.column_stack([(screen[:, 0] - 100) * UNIT, (X @ fold.view) * DEPTH * UNIT,
-                            (100 - screen[:, 1]) * UNIT])
+UNIT = geometry.UNIT
+world = fold.world
 
 
 def finish(name):
@@ -91,10 +83,8 @@ REST = {obj: world(MODEL[obj.name][0]) for obj in PANELS}
 
 def posed(opening, yaw):
     """World vertices per panel. opening 1 and yaw 0 is the drawing."""
-    T, t = geometry.turn(yaw, fold.center())
-    R, s = fold.lid_pose(opening)
-    deck_v, lid_v = MODEL['deck'][0], MODEL['lid'][0]
-    return {deck: world(deck_v @ T.T + t), lid: world((lid_v @ R.T + s) @ T.T + t)}
+    verts = fold.posed(opening, yaw)
+    return {obj: verts[obj.name] for obj in PANELS}
 
 
 def set_pose(opening, yaw):
@@ -103,22 +93,12 @@ def set_pose(opening, yaw):
         obj.data.update()
 
 
-def rigid(a, b):
-    """Least-squares rotation and translation taking points a to b (Kabsch)."""
-    ca, cb = a.mean(0), b.mean(0)
-    u, _, vt = np.linalg.svd((a - ca).T @ (b - cb))
-    d = np.sign(np.linalg.det(vt.T @ u.T))
-    R = vt.T @ np.diag([1, 1, d]) @ u.T
-    return R, cb - R @ ca
-
-
-def opening_curve(t):
-    return 1 - (1-t)**3, 22*(1-t)**2
+rigid = geometry.rigid
 
 
 # HOME: CGFX carries only rigid channels, so each panel's oblique pose is fitted with
 # a rotation and translation about the drawn (rest) mesh. Scale is baked into vertices.
-HOME_SCALE, HOME_LIFT = .56, .55
+HOME_SCALE, HOME_LIFT = geometry.HOME_SCALE, geometry.HOME_LIFT
 for obj in PANELS:
     original = obj.data
     obj.data = original.copy()
@@ -126,9 +106,8 @@ for obj in PANELS:
     obj["studio_mesh"] = original.name
     obj.rotation_mode = 'QUATERNION'
 worst = 0
-for frame in range(1, 242, 3):
-    phase = math.tau * (frame-1)/240
-    for obj, verts in posed(.58 + .42*math.cos(phase), 16*math.sin(phase)).items():
+for frame in geometry.HOME_FRAMES:
+    for obj, verts in posed(*geometry.home_pose(frame)).items():
         R, t = rigid(REST[obj], verts)
         worst = max(worst, np.abs(REST[obj] @ R.T + t - verts).max() / UNIT)
         obj.rotation_quaternion = Matrix(R.tolist()).to_quaternion()
@@ -195,9 +174,9 @@ scene.camera.data.lens = scene.camera.data.sensor_width * 44.786 / 40
 scene.render.resolution_x, scene.render.resolution_y = 400, 240
 scene.frame_set(1)
 bpy.ops.wm.save_as_mainfile(filepath=str(out/'fold.blend'))
-if 'home' in args:
-    # HOME preview stills at the loop's open, mid and most-closed frames.
-    for frame in (1, 61, 121):
+if 'home' in args or 'home-video' in args:
+    # HOME preview stills at the loop's open, mid and most-closed frames, or every key.
+    for frame in (geometry.HOME_FRAMES if 'home-video' in args else (1, 61, 121)):
         scene.frame_set(frame)
         scene.render.filepath = str(out/f'home{frame:03}.png')
         bpy.ops.render.render(write_still=True)
@@ -223,7 +202,7 @@ if 'mask' in args:
     bpy.ops.render.render(write_still=True)
 elif 'render' in args:
     scene.render.resolution_x = scene.render.resolution_y = 320
-    for i in range(24):
-        set_pose(*opening_curve(i/23))
+    for i, pose in enumerate(geometry.boot_poses()):
+        set_pose(*pose)
         scene.render.filepath = str(out/f'pose{i:02}.png')
         bpy.ops.render.render(write_still=True)

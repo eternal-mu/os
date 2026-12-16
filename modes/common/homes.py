@@ -1,13 +1,14 @@
-"""Which homes (3DS, DS, DSi) are on. The one place that knows it (docs/sysbridge-api.md, `homes.status`).
+"""Which homes (3DS, DS, DSi, TWiLight Menu++) are on. The one place that knows it (docs/sysbridge-api.md, `homes.status`).
 
 The file list per home is `files` in modes/modes.json: no second copy anywhere. A home is enabled when every one of its files is on the
 card as a plain file of a plausible size. No home is required on its own: setup needs at least one enabled home (`ready`), and a home
-without its files is simply off until they arrive. DSi shares the DS BIOS paths, so a missing DS BIOS turns both off. Never raises: an empty, absent or unreadable dir is a disabled home."""
+without its files is simply off until they arrive. DSi shares the DS BIOS paths, so a missing DS BIOS turns both off. TWiLight Menu++ needs the DSi files too, plus its own pack, which ships
+in the image (`image_files`: absolute paths, plain files). Never raises: an empty, absent or unreadable dir is a disabled home."""
 import json, os
 
 MIB = 1024 * 1024
 # Size rules per file role (a plausibility check, not a hash). (home, role) first, then role.
-SIZES = {("ds", "firmware"): [131072, 262144, 524288], ("dsi", "firmware"): [131072, 262144],
+SIZES = {("ds", "firmware"): [131072, 262144, 524288], ("dsi", "firmware"): [131072, 262144], ("twilight", "firmware"): [131072, 262144],
          "bios9": [4096], "bios7": [16384], "bios9i": [65536], "bios7i": [65536]}
 RANGES = {"nand": (128 * MIB, 512 * MIB), "launcher": (64 * 1024, 8 * MIB)}
 MODES_JSON = ("/opt/eternalos/modes/modes.json", os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modes.json"))
@@ -46,12 +47,25 @@ def role_ok(home, role, rel, roots):
     return False
 
 
+def image_ok(path):
+    """A file the image ships (absolute path, under $ETERNALOS_IMAGE_ROOT when set): a plain, non-empty file, no symlink below the root."""
+    if not isinstance(path, str) or not path.startswith("/"): return False
+    p = os.environ.get("ETERNALOS_IMAGE_ROOT") or "/"     # tests point this at a scratch tree
+    for part in path.strip("/").split("/"):
+        p = os.path.join(p, part)
+        if os.path.islink(p): return False
+    try: return os.path.isfile(p) and os.path.getsize(p) > 0
+    except OSError: return False
+
+
 def missing(home, modes, roots):
     """Roles of `home` (in modes.json order) whose file is absent or the wrong size. [] for a home with no `files`."""
     m = modes.get("modes", {}).get(home) or {}
     files = m.get("files") or {}
     if m.get("factory_root"): roots = list(roots) + [m["factory_root"]]   # a file the image ships (the Homebrew Launcher): the card's copy, when there is one, comes first
-    return [role for role, rel in files.items() if not role_ok(home, role, rel, roots)]
+    out = [role for role, rel in files.items() if not role_ok(home, role, rel, roots)]
+    out += [role for role, p in (m.get("image_files") or {}).items() if not image_ok(p)]
+    return out
 
 
 def status(modes, roots, three_ds_missing=None):

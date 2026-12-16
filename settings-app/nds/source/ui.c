@@ -79,38 +79,48 @@ static const UiFrame *curc(const UI *u) { return &u->st[u->sp]; }
 static int frame_kind(const UiFrame *f) { return f->page == PG_HOME ? FR_HOME : f->row >= 0 ? FR_CHOICE : FR_MENU; }
 
 /* the systems this one can switch to, in the mockup's order */
+static const char *const HOME_IDS[NHOMES] = {"3ds", "ds", "dsi", "hb", "twilight"};
 static int others(const UI *u, const char **out)
 {
-    static const char *const all[] = {"3ds", "ds", "dsi", "hb"};
+    /* every home but the running one (TWiLight Menu++ runs this DSi applet too, so the running one is what mode.current said) */
+    const char *run = u->cur[0] ? u->cur : u->dsi ? "dsi" : "ds";
     int i, n = 0;
-    for (i = 0; i < 4; i++) if (strcmp(all[i], u->dsi ? "dsi" : "ds") != 0) out[n++] = all[i];
+    for (i = 0; i < NHOMES; i++) if (strcmp(HOME_IDS[i], run) != 0) out[n++] = HOME_IDS[i];
     return n;
 }
-static const char *others_at(const UI *u, int i) { const char *o[4]; others(u, o); return o[i]; }
-static int home_idx(const char *m) { return strcmp(m, "3ds") == 0 ? 0 : strcmp(m, "ds") == 0 ? 1 : strcmp(m, "dsi") == 0 ? 2 : 3; }
+static const char *others_at(const UI *u, int i) { const char *o[NHOMES]; others(u, o); return o[i]; }
+static int home_idx(const char *m)
+{
+    int i;
+    for (i = 0; i < NHOMES; i++) if (strcmp(m, HOME_IDS[i]) == 0) return i;
+    return 2;
+}
 static int home_is_on(const UI *u, const char *m) { return u->home_on[home_idx(m)]; }
 /* "Needs DS files. Add them from EternalOS Connect." */
 static void home_needs(const char *m, char *out, size_t cap)
 {
     if (strcmp(m, "hb") == 0) { snprintf(out, cap, "3DS apps is not installed on this system."); return; }
+    if (strcmp(m, "twilight") == 0) { snprintf(out, cap, "Needs DSi files and the TWiLight Menu++ pack."); return; }   /* the DSi files plus the pack in the system image */
     snprintf(out, cap, "Needs %s files. Add them from EternalOS Connect.", strcmp(m, "3ds") == 0 ? "3DS" : strcmp(m, "ds") == 0 ? "DS" : "DSi");
 }
-static const char *mode_label(const char *m) { return strcmp(m, "3ds") == 0 ? "3DS" : strcmp(m, "ds") == 0 ? "DS" : strcmp(m, "dsi") == 0 ? "DSi" : "3DS apps"; }
+static const char *mode_label(const char *m)
+{
+    return strcmp(m, "3ds") == 0 ? "3DS" : strcmp(m, "ds") == 0 ? "DS" : strcmp(m, "twilight") == 0 ? "TWiLight Menu++" : strcmp(m, "hb") == 0 ? "3DS apps" : "DSi";
+}
 
 /* homes.status: {"ready":..,"homes":[{"id":"3ds",..,"enabled":true,..},..]}. A reply that can't be read leaves every home on (the switch still refuses). */
 static void refresh_homes(UI *u)
 {
-    static const char *const id[4] = {"3ds", "ds", "dsi", "hb"};
-    char r[1024];
+    char r[1800];
     int i;
-    for (i = 0; i < 4; i++) u->home_on[i] = 1;
+    for (i = 0; i < NHOMES; i++) u->home_on[i] = 1;
     if (!call(u, "homes.status", NULL, NULL, r, sizeof r)) return;
-    for (i = 0; i < 4; i++) u->home_on[i] = sb_home_enabled(r, id[i]) != 0;   /* not listed: on */
+    for (i = 0; i < NHOMES; i++) u->home_on[i] = sb_home_enabled(r, HOME_IDS[i]) != 0;   /* not listed: on */
 }
 
 static int nrows(const UI *u, const UiFrame *f)
 {
-    const char *o[4];
+    const char *o[NHOMES];
     if (f->page == PG_HOME) return NHOME;
     if (f->page == PG_SWITCH) return others(u, o);
     if (f->row >= 0) return sbm_choice_count(&u->model, f->row);
@@ -205,7 +215,7 @@ static void modal_ok(UI *u)
     if (what == M_ACTION) run_row(u, arg);
     else if (what == M_CLOSE) do_close(u);
     else if (what == M_SWITCH) {
-        const char *o[4];
+        const char *o[NHOMES];
         char r[256], t[64];
         others(u, o);
         call(u, "mode.switch", "mode", o[arg], r, sizeof r);
@@ -244,7 +254,7 @@ static void press_a(UI *u, int i)
     f->moved = 1;
     if (kind == FR_HOME) { open_page(u, home_items[f->sel].page); return; }
     if (f->page == PG_SWITCH) {
-        const char *o[4];
+        const char *o[NHOMES];
         char t[80];
         others(u, o);
         if (!home_is_on(u, o[f->sel])) { char n[64]; home_needs(o[f->sel], n, sizeof n); ui_modal(u, n, 0, 0, M_INFO, 0); return; }
@@ -490,7 +500,7 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
         return;
     }
     if (f->page == PG_SWITCH) {
-        const char *o[4];
+        const char *o[NHOMES];
         others(u, o);
         snprintf(tmp, sizeof tmp, "Switch to %s", mode_label(o[c->i]));
         label = tmp;

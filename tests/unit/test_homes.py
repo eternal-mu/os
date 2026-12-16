@@ -15,6 +15,12 @@ MODE_BIN = os.path.join(ROOT, "modes", "eternalos-mode")
 class Base(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp(prefix="homes-"); self.sys = self.t + "/eternalos/system"; os.makedirs(self.sys)
+        self.img = self.t + "/image"; self.put_pack()          # the image ships TWiLight Menu++; its home also needs the DSi files
+        old = os.environ.get("ETERNALOS_IMAGE_ROOT"); os.environ["ETERNALOS_IMAGE_ROOT"] = self.img
+        self.addCleanup(lambda: os.environ.__setitem__("ETERNALOS_IMAGE_ROOT", old) if old is not None else os.environ.pop("ETERNALOS_IMAGE_ROOT", None))
+
+    def put_pack(self):
+        for rel in MODES["modes"]["twilight"]["image_files"].values(): blob(self.img + rel, 1024)
 
     def st(self, roots=None):
         r = fb.scan([self.sys] if roots is None else roots, MODES)
@@ -25,7 +31,7 @@ class Status(Base):
     def test_shape_has_no_required_flag(self):
         h, r = self.st()
         self.assertEqual(sorted(r), ["homes", "items", "modes", "ready"])
-        self.assertEqual([x["id"] for x in r["homes"]], ["3ds", "ds", "dsi", "hb"])
+        self.assertEqual([x["id"] for x in r["homes"]], ["3ds", "ds", "dsi", "hb", "twilight"])
         self.assertEqual(sorted(r["homes"][0]), ["enabled", "id", "label", "missing"])
 
     def test_none_present(self):
@@ -41,11 +47,11 @@ class Status(Base):
 
     def test_only_3ds(self):
         put_3ds(self.sys); h, r = self.st()
-        self.assertTrue(r["ready"]); self.assertEqual({k: v["enabled"] for k, v in h.items()}, {"3ds": True, "ds": False, "dsi": False, "hb": False})
+        self.assertTrue(r["ready"]); self.assertEqual({k: v["enabled"] for k, v in h.items()}, {"3ds": True, "ds": False, "dsi": False, "hb": False, "twilight": False})
 
     def test_only_ds(self):
         put_ds(self.sys); h, r = self.st()
-        self.assertTrue(r["ready"]); self.assertEqual({k: v["enabled"] for k, v in h.items()}, {"3ds": False, "ds": True, "dsi": False, "hb": False})
+        self.assertTrue(r["ready"]); self.assertEqual({k: v["enabled"] for k, v in h.items()}, {"3ds": False, "ds": True, "dsi": False, "hb": False, "twilight": False})
         self.assertEqual(h["dsi"]["missing"], ["bios9i", "bios7i", "firmware", "nand"])   # the DS BIOS is shared
 
     def test_only_dsi_files_is_not_enough_without_the_ds_bios(self):
@@ -107,7 +113,7 @@ class Phase(Base):
         f = fb.FirstBoot(self.t + "/fb.json", roots=[self.sys], storage=self.t + "/eternalos", need_mount=False)
         h = f.homes()
         self.assertEqual(sorted(h), ["homes", "ready"]); self.assertTrue(h["ready"])
-        self.assertEqual({x["id"]: x["enabled"] for x in h["homes"]}, {"3ds": False, "ds": True, "dsi": False, "hb": False})
+        self.assertEqual({x["id"]: x["enabled"] for x in h["homes"]}, {"3ds": False, "ds": True, "dsi": False, "hb": False, "twilight": False})
         put_3ds(self.sys); self.assertTrue(f.homes()["homes"][0]["enabled"])           # recomputed each call: no reboot
         from usbbridge import usbd
         fn = usbd.homes_from_profile({"system": {"path": self.sys}})
@@ -128,7 +134,7 @@ class ModeCli(Base):
     def test_status_lists_homes(self):
         put_ds(self.sys)
         hs = modelib.homes_status(MODES, self.t)    # what `eternalos-mode status` prints under "homes"
-        self.assertEqual([h["enabled"] for h in hs], [False, True, False, False])     # 3DS apps is off here: no launcher in the test image
+        self.assertEqual([h["enabled"] for h in hs], [False, True, False, False, False])     # 3DS apps is off here: no launcher in the test image
 
     def test_validate_refuses_with_the_roles(self):
         with self.assertRaises(modelib.SwitchError) as e: modelib.validate("dsi", MODES, None, lambda m: ["nand"])
@@ -156,9 +162,30 @@ class BridgeVerb(Base):
         svc = FileService({"system": {"path": self.sys}})
         b = Bridge(svc, lambda: {}, homes_fn=usbd.homes_from_profile({"system": {"path": self.sys}}))
         r = json.loads(b.handle(CMD["HOMES"], b"{}"))
-        self.assertEqual((r["ready"], [h["enabled"] for h in r["homes"]]), (False, [False, False, False, False]))
+        self.assertEqual((r["ready"], [h["enabled"] for h in r["homes"]]), (False, [False, False, False, False, False]))
         put_ds(self.sys)                                    # what a bridge copy into the `system` root leaves behind
         r = json.loads(b.handle(CMD["HOMES"], b"{}"))
-        self.assertEqual((r["ready"], [h["enabled"] for h in r["homes"]]), (True, [False, True, False, False]))
+        self.assertEqual((r["ready"], [h["enabled"] for h in r["homes"]]), (True, [False, True, False, False, False]))
         from usbbridge.wire import ProtocolError
         with self.assertRaises(ProtocolError): Bridge(svc, lambda: {}).handle(CMD["HOMES"], b"{}")
+
+
+class TwilightHome(Base):
+    def test_enabled_with_the_dsi_files_and_the_pack(self):
+        put_dsi(self.sys); blob(self.sys + "/ds/bios7.bin", 16384); blob(self.sys + "/ds/bios9.bin", 4096)
+        h, r = self.st(); self.assertTrue(h["twilight"]["enabled"]); self.assertEqual(h["twilight"]["missing"], [])
+
+    def test_needs_the_dsi_files(self):
+        put_ds(self.sys); h, r = self.st()
+        self.assertFalse(h["twilight"]["enabled"]); self.assertEqual(h["twilight"]["missing"], ["bios9i", "bios7i", "firmware", "nand"])
+
+    def test_off_without_its_pack_in_the_image(self):
+        put_dsi(self.sys); blob(self.sys + "/ds/bios7.bin", 16384); blob(self.sys + "/ds/bios9.bin", 4096)
+        os.remove(self.img + MODES["modes"]["twilight"]["image_files"]["twilight"])
+        h, r = self.st(); self.assertFalse(h["twilight"]["enabled"]); self.assertEqual(h["twilight"]["missing"], ["twilight"])
+        self.assertTrue(h["dsi"]["enabled"])                                  # the DSi home does not need the pack
+
+    def test_a_symlinked_pack_file_does_not_count(self):
+        put_dsi(self.sys); blob(self.sys + "/ds/bios7.bin", 16384); blob(self.sys + "/ds/bios9.bin", 4096)
+        p = self.img + MODES["modes"]["twilight"]["image_files"]["twilight_menu"]; blob(self.t + "/real", 10); os.remove(p); os.symlink(self.t + "/real", p)
+        h, r = self.st(); self.assertEqual(h["twilight"]["missing"], ["twilight_menu"])

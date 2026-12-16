@@ -19,6 +19,14 @@ SVG = Path(__file__).resolve().parents[3] / 'assets/brand/fold/fold.svg'
 NS = '{http://www.w3.org/2000/svg}'
 SAMPLES = 160  # points per outline; the deck loft pairs them by arc length
 ASPECT = 1.6  # deck width / depth in model space; only the turntable reveals it
+# Blender world units: an orthographic camera of scale 32 frames the 200-unit SVG exactly.
+UNIT = 32 / 200
+DEPTH = 80  # SVG units of depth per model unit along the view direction
+BOOT_FRAMES = 24
+HOME_FRAMES = range(1, 242, 3)  # keyed HOME frames of the 240-frame loop
+HOME_SCALE, HOME_LIFT = .56, .55  # HOME mesh scale and lift into its frustum
+HOME_EYE = np.array([0, -44.786, 1.0])  # HOME's perspective camera, looking along +y
+HOME_FOCAL = 44.786
 
 
 def _mul(m, n):
@@ -221,19 +229,110 @@ class Fold:
         uvs = [paths['face' if m else 'side'].uv(screen[list(f)]) for f, m in zip(faces, mats)]
         return verts, faces, mats, uvs
 
-    def lid_pose(self, opening):
-        """Rotation about x and translation for the lid, relative to the open pose.
-        opening 1 is the drawing; 0 rests the lid face down on the deck."""
-        a = (1 - opening) * self.open
-        R = np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]])
-        t = self.hinge - R @ self.hinge - (1 - opening) * np.array([0, 0, self.hinge[2]])
-        return R, t
-
     def center(self):
         return np.array([ASPECT / 2, .5, 0])
 
+    def world(self, X):
+        """Model points to Blender world: x right, y into the screen, z up."""
+        X = np.asarray(X)
+        screen = self.project(X)
+        return np.column_stack([(screen[:, 0] - 100) * UNIT, (X @ self.view) * DEPTH * UNIT,
+                                (100 - screen[:, 1]) * UNIT])
 
-def turn(yaw_deg, center):
-    a = math.radians(yaw_deg)
-    R = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
-    return R, center - R @ center
+    def rest(self):
+        """{'deck'|'lid': world vertices} at the drawn pose."""
+        if not hasattr(self, '_rest'):
+            self._rest = {name: self.world(mesh[0]) for name, mesh in self.meshes().items()}
+        return self._rest
+
+    def linear(self):
+        """world(X) = W @ X + w0. W is oblique: it keeps lines and planes, not lengths."""
+        w0 = self.world(np.zeros((1, 3)))[0]
+        return self.world(np.eye(3)).T - w0[:, None], w0
+
+    def axes(self):
+        """World hinge axis (deck width), deck top normal (up) and lid face normal (out)."""
+        W, _ = self.linear()
+        axis = W[:, 0] / np.linalg.norm(W[:, 0])
+        up = np.cross(W[:, 0], W[:, 1])
+        up *= np.sign(up @ W[:, 2]) / np.linalg.norm(up)
+        out = np.cross(W[:, 0], W @ self.up)
+        out *= -np.sign(out @ (W @ self.extrude)) / np.linalg.norm(out)
+        return axis, up, out
+
+    def lid_pose(self, opening):
+        """World rotation and translation of the lid, relative to the drawing.
+        opening 1 is the drawing; 0 lays the lid face down on the deck. The lid turns
+        about the hinge line (its bottom edge, parallel to the deck's width) and drops
+        onto the deck; the pose is solid in world space, so the lid keeps its shape."""
+        axis, up, out = self.axes()
+        W, w0 = self.linear()
+        hinge = W @ self.hinge + w0
+        closed = math.atan2(np.cross(out, -up) @ axis, out @ -up)
+        drop = ((hinge - w0) @ up) * up
+
+        def place(a, k):
+            R = rotation(axis, a * closed)
+            return R, hinge - R @ hinge - k * drop
+
+        R, t = place(1 - opening, 1 - opening)
+        if opening < 1:
+            # The world panels are different oblique solids, so the closed lid cannot
+            # trace the deck's outline. Slide it in the deck's plane to centre it.
+            Rc, tc = place(1, 1)
+            face = self.rest()['lid'][:SAMPLES] @ Rc.T + tc
+            t = t + (1 - opening) * self._centre_offset(face, self.rest()['deck'][:SAMPLES], axis, up)
+        return R, t
+
+    @staticmethod
+    def _centre_offset(face, deck, axis, up):
+        out = np.zeros(3)
+        for k in (axis, np.cross(up, axis)):
+            out += k * (np.ptp(deck @ k) / 2 + (deck @ k).min() - np.ptp(face @ k) / 2 - (face @ k).min())
+        return out
+
+    def turn(self, yaw):
+        """World turntable about the deck's normal through its centre."""
+        _, up, _ = self.axes()
+        c = self.world(self.center()[None])[0]
+        R = rotation(up, math.radians(yaw))
+        return R, c - R @ c
+
+    def posed(self, opening, yaw):
+        """{'deck'|'lid': world vertices}, rigid moves of the drawn panels.
+        opening 1 and yaw 0 is the drawing."""
+        rest = self.rest()
+        T, t = self.turn(yaw)
+        R, s = self.lid_pose(opening)
+        return {'deck': rest['deck'] @ T.T + t, 'lid': (rest['lid'] @ R.T + s) @ T.T + t}
+
+
+def rotation(axis, angle):
+    """Right-handed rotation by angle (radians) about a unit axis."""
+    x, y, z = axis
+    K = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    return np.eye(3) + math.sin(angle) * K + (1 - math.cos(angle)) * K @ K
+
+
+def opening_curve(t):
+    """Boot pose at t in [0, 1]: (opening, yaw)."""
+    return 1 - (1-t)**3, 22*(1-t)**2
+
+
+def boot_poses():
+    return [opening_curve(i / (BOOT_FRAMES - 1)) for i in range(BOOT_FRAMES)]
+
+
+def home_pose(frame):
+    phase = math.tau * (frame-1)/240
+    return .58 + .42*math.cos(phase), 16*math.sin(phase)
+
+
+def rigid(a, b):
+    """Least-squares rotation and translation taking points a to b (Kabsch)."""
+    ca, cb = a.mean(0), b.mean(0)
+    u, _, vt = np.linalg.svd((a - ca).T @ (b - cb))
+    d = np.sign(np.linalg.det(vt.T @ u.T))
+    R = vt.T @ np.diag([1, 1, d]) @ u.T
+    return R, cb - R @ ca
+

@@ -372,15 +372,15 @@ class Bridge:
             if cmd == "about.get":
                 return {"version": self.release.get("version", "dev"), "build": self.release.get("build", 0),
                         "device": self.profile.get("name"), "api": API, "files": self.files_probe(),
-                        "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi", "hb": "3DS apps"}[self._running_mode()]}
+                        "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi", "hb": "3DS apps", "twilight": "TWiLight Menu++"}[self._running_mode()]}
             if cmd == "about.licences":  # the generated folder (tools/gen-licences): index.json for the list, index.txt as the text page
                 return self.licences()
             if cmd == "mode.current":  # the running system (what eternalos-mode wrote to /run/eternalos/mode), else the stored last-used one
                 return {"mode": self._running_mode(), "modes": list(MODES)}
             if cmd == "applet.open":  # the running DS/DSi mode's settings applet, direct-booted as the cart (docs/ds-dsi-applets.md 1)
                 mode = self._running_mode()
-                game = os.path.join(self.applet_dir, "eternalos-settings-%s.nds" % mode)
-                if mode not in ("ds", "dsi") or not os.path.isfile(game):
+                game = os.path.join(self.applet_dir, "eternalos-settings-%s.nds" % ("dsi" if mode == "twilight" else mode))   # TWiLight Menu++ is DSi mode: the DSi applet
+                if mode not in ("ds", "dsi", "twilight") or not os.path.isfile(game):
                     raise ValueError("bad_value")
                 self.mode_runner(mode, game=game)
                 return {}

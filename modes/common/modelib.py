@@ -54,6 +54,11 @@ def run_dir(storage, mode): return f"{storage}/eternalos/run/{mode}"
 def file_path(storage, mode_def, role): return f"{files_dir(storage)}/{mode_def['files'][role]}"
 
 
+def tw_work(mode_def):
+    """TWiLight Menu++'s working folder (modes.json twilight.work; $ETERNALOS_TWILIGHT_WORK overrides it for tests)."""
+    return os.environ.get("ETERNALOS_TWILIGHT_WORK") or mode_def["twilight"]["work"]
+
+
 def workcopy_path(storage, mode_def):
     """EternalOS' own copy of the user's NAND that the mode runs on (modes.json "workcopy", under <storage>/eternalos), or None. The user's file is never run or written."""
     return f"{storage}/eternalos/{mode_def['workcopy']}" if mode_def.get("workcopy") else None
@@ -195,12 +200,14 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
         c["DSi.FirmwarePath"], c["DSi.NANDPath"] = f("firmware"), workcopy_path(storage, m) or f("nand")
         # DSi Sound reads the card: a FAT image, filled from a folder when melonDS starts (and written back when it stops). The music
         # library is copied into that folder only while melonDS is stopped (music/sync.py, docs/music.md)
+        # TWiLight Menu++ runs from its own image and folder (modes/common/twilight.py), not the music one
+        tw = m.get("twilight")
         c["DSi.SD.Enable"] = True
-        c["DSi.SD.ImagePath"] = f"{storage}/eternalos/dsi-sd.bin"
+        c["DSi.SD.ImagePath"] = f"{tw_work(m)}/sd.bin" if tw else f"{storage}/eternalos/dsi-sd.bin"
         c["DSi.SD.ImageSize"] = 0
         c["DSi.SD.ReadOnly"] = False
         c["DSi.SD.FolderSync"] = True
-        c["DSi.SD.FolderPath"] = f"{storage}/eternalos/dsi-sd"
+        c["DSi.SD.FolderPath"] = f"{tw_work(m)}/sd" if tw else f"{storage}/eternalos/dsi-sd"
     else:
         c["DS.FirmwarePath"] = f("firmware")
         c["DLDI.Enable"] = False
@@ -290,6 +297,8 @@ def return_plan(origin, mode, modes, applets_dir=None, exists=os.path.exists):
         # no origin: this system's own home. DS mode's home is the Games cart when installed (cart_path), else the firmware menu
         cart = cart_path(modes, mode, applets_dir)
         if cart and exists(cart): return {"origin": None, "mode": mode, "game": cart, "label": "Return to Games", "native": False}
+        if modes["modes"].get(mode, {}).get("twilight"):   # TWiLight Menu++ has no firmware menu to fall back on: its own start is the home (a restart)
+            return {"origin": None, "mode": mode, "game": None, "label": modes["origins"]["twilight"]["label"], "native": False}
         return {"origin": None, "mode": mode, "game": None, "label": None, "native": True}
     game = None
     if o.get("cart"):
@@ -333,7 +342,7 @@ class Controller:
 def applet_path(modes, mode, applets_dir=None):
     """The settings applet's .nds for a melonDS mode: read-only in the image, built by settings-app/nds/build.sh."""
     if modes["modes"].get(mode, {}).get("emulator") != "melonds": raise SwitchError(f"{mode} has no settings applet of its own")
-    return f"{applets_dir or modes.get('applets', '/usr/share/eternalos/applets')}/eternalos-settings-{mode}.nds"
+    return f"{applets_dir or modes.get('applets', '/usr/share/eternalos/applets')}/eternalos-settings-{modes['modes'][mode].get('applet', mode)}.nds"
 
 
 def cart_path(modes, mode, applets_dir=None):
@@ -346,7 +355,9 @@ def cart_path(modes, mode, applets_dir=None):
 def check_game(mode, modes, game):
     m = modes["modes"][mode]
     if game is None: return
-    if m["emulator"] != "melonds" and not m.get("games"): raise SwitchError(f"{mode} mode takes no --game")
+    if not m.get("games"):      # a home that picks its own games (TWiLight Menu++) still opens the settings applet
+        if m["emulator"] == "melonds" and is_applet(game): return
+        raise SwitchError(f"{mode} mode takes no --game")
     if not any(game.lower().endswith(e) for e in m["games"]): raise SwitchError(f"{mode} mode runs {'/'.join(m['games'])} files")
 
 
@@ -368,6 +379,7 @@ def switch(mode, modes, ctl, game=None, missing=None):
     if m["emulator"] == "melonds":
         getattr(ctl, "prepare", lambda m: None)(mode)
         if mode == "dsi": getattr(ctl, "music_sync", lambda: None)()  # melonDS is stopped: the only moment the DSi SD folder may change
+        if m.get("twilight") and game is None: game = getattr(ctl, "boot_game", lambda m: None)(mode)   # TWiLight's own BOOT.NDS from its SD folder
         ctl.write_config(mode, game)
     ctl.start(mode, game)
     ctl.set_mode(mode)
