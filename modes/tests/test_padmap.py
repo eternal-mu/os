@@ -66,12 +66,12 @@ class Sdl(unittest.TestCase):
     def test_guid_layout_bus_crc_vendor_product_version(self):
         g = padmap.sdl_guid(3, 0x054c, 0x09cc, 0x0111, "Wireless Controller")
         c = padmap.crc16(b"Wireless Controller")
-        self.assertEqual(g, "0300" + "%02x%02x" % (c & 255, c >> 8) + "4c050000" + "cc090000" + "11010000" + "0000")
+        self.assertEqual(g, "0300" + "%02x%02x" % (c & 255, c >> 8) + "4c050000" + "cc090000" + "11010000")
         self.assertEqual(len(g), 32)
 
     def test_guid_without_vendor_and_product_carries_the_name(self):
         g = padmap.sdl_guid(0x19, 0, 0, 0, "adc-joystick")
-        self.assertEqual(g[:4], "1900"); self.assertEqual(bytes.fromhex(g[8:]).rstrip(b"\0"), b"adc-joystick")
+        self.assertEqual(g[:4], "1900"); self.assertEqual(bytes.fromhex(g[8:]).rstrip(b"\0"), b"adc-joystic")   # SDL keeps 11 characters
 
 
 class ReadInputs(unittest.TestCase):

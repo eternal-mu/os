@@ -21,6 +21,49 @@
     "system": "adc-keys-home, gpio-keys-volume, rk805 pwrkey",
     "pointer": "Goodix Capacitive TouchScreen x2"
   },
+  "pad": {
+    "evdev": "gpio-keys-control",
+    "clone": "eternalos-clone gpio-keys-control",
+    "keys": [
+      "BTN_SOUTH",
+      "BTN_EAST",
+      "BTN_NORTH",
+      "BTN_WEST",
+      "BTN_TL",
+      "BTN_TR",
+      "BTN_TL2",
+      "BTN_TR2",
+      "BTN_SELECT",
+      "BTN_START",
+      "BTN_MODE",
+      "BTN_THUMBL",
+      "BTN_THUMBR",
+      "BTN_DPAD_UP",
+      "BTN_DPAD_DOWN",
+      "BTN_DPAD_LEFT",
+      "BTN_DPAD_RIGHT"
+    ],
+    "buttons": {
+      "B": "BTN_SOUTH",
+      "A": "BTN_EAST",
+      "X": "BTN_NORTH",
+      "Y": "BTN_WEST",
+      "L": "BTN_TL",
+      "R": "BTN_TR",
+      "Select": "BTN_SELECT",
+      "Start": "BTN_START",
+      "Up": "BTN_DPAD_UP",
+      "Down": "BTN_DPAD_DOWN",
+      "Left": "BTN_DPAD_LEFT",
+      "Right": "BTN_DPAD_RIGHT"
+    },
+    "stick": {
+      "evdev": "adc-joystick",
+      "x": "ABS_X",
+      "y": "ABS_Y"
+    },
+    "_note": "modes/common/padmap.py turns this and the live /sys/class/input nodes into Azahar, melonDS and RetroArch controller settings at mode start. Face buttons by position (3DS A = east/right, B = south, X = north, Y = west): UNVERIFIED on the device, the first real press confirms (devices/rgds.md STATUS). `keys` is the fallback when the node is missing."
+  },
   "battery": {
     "path": "/sys/class/power_supply/battery"
   },
