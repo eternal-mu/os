@@ -147,6 +147,15 @@ def record_error(process, step, code, detail=None, spool=None):
 
 
 STOP_GRACE = 0.5
+SESSION_PROCS = ("azahar", "melonDS")
+
+
+def _unit_state(unit):
+    """systemd's ActiveState of `unit` ("" when it can not be read)."""
+    try:
+        return subprocess.run(["systemctl", "show", "-p", "ActiveState", "--value", unit], capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 def run(name, argv, ok=(0,), spool=None):
@@ -170,6 +179,8 @@ def run(name, argv, ok=(0,), spool=None):
     if rc not in ok and not state["stopping"]:
         # systemd signals the whole cgroup at once: the child can lose its display and exit before our own stop signal is handled; give it a moment
         time.sleep(STOP_GRACE)
+        if not state["stopping"] and name in SESSION_PROCS and _unit_state("kiosk") == "deactivating":
+            state["stopping"] = True    # the emulator lives in the login session scope: kiosk.service's stop never signals us, only the unit state tells
     record_end(name, rc, state["stopping"], ok, pid=p.pid, spool=spool)
     return 128 - rc if rc < 0 else rc
 
