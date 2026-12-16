@@ -172,3 +172,23 @@ class InstallTest(Base):
         m = {"schema": 1, "titles": [{"title_id": NINTENDO, "file": "eternalos-settings.cia", "sha256": sha(nin), "commit": "x", "installed": {}}]}
         applets.write_manifest(m, os.path.join(self.src, "manifest.json"))
         r = self.run_it(); self.assertTrue(r[NINTENDO].startswith("refused")); self.assertFalse(os.path.exists(self.user))
+
+
+@unittest.skipUnless(shutil.which("mksquashfs") and shutil.which("unsquashfs"), "needs squashfs-tools (the builder VM has them)")
+class SquashTest(CheckTest):
+    """The same cases on a real squashfs, the format of system-arm64.img: listing from unsquashfs -ll, contents from an extraction."""
+    def image(self, files, name="system.sqfs"):
+        d = os.path.join(self.tmp, "tree"); shutil.rmtree(d, True)
+        for n, data in files.items():
+            if data is None:
+                os.makedirs(os.path.join(d, n), exist_ok=True)
+            else:
+                os.makedirs(os.path.dirname(os.path.join(d, n)), exist_ok=True); open(os.path.join(d, n), "wb").write(data)
+        out = os.path.join(self.tmp, name)
+        if os.path.exists(out): os.unlink(out)
+        import subprocess
+        subprocess.run(["mksquashfs", d, out, "-noappend", "-quiet", "-no-progress"], check=True, stdout=subprocess.DEVNULL)
+        return out
+
+    def test_cli_check_manifest_flag(self):
+        pass  # the CLI case is the same code path; the tar variant covers it
