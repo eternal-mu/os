@@ -11,3 +11,5 @@ ${CC:-cc} $CF "$H/tests/settings-app/model_test.c" "$S/applet.c" "$S/draw.c" "$S
 "$T/b"
 ${CC:-cc} $CF "$H/tests/settings-app/slider_test.c" "$S/applet.c" "$S/model.c" "$S/sbproto.c" -o "$T/c"
 "$T/c"
+${CC:-cc} $CF "$H/tests/settings-app/noservice_test.c" "$S/applet.c" "$S/draw.c" "$S/model.c" "$S/sbproto.c" "$S/pages_gen.c" -o "$T/d"
+"$T/d"

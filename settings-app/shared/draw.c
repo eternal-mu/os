@@ -150,7 +150,7 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
         snprintf(text,sizeof text,"%s %s",a->row ? "Device:" : "eternalos-os",a->model.values[a->row]);
         d=text;
     }
-    else if (a->page==HOME && a->message) d="Close Settings?";
+    else if (a->page==HOME && a->message) d=a->offline ? a->message : "Close Settings?";
     if (detail) paragraph(a->message,145,330,6,1,1);
     else paragraph(d,a->choice?129:145,330,a->choice?4:6,d==text,0);
     if (a->choice) {
@@ -251,8 +251,11 @@ void app_draw(const Applet *a, const char *clock, int battery, int signal)
         for (int i=0; i<n; i++) button(a,i);
     }
     if (a->message || a->choice) {
-        if (!a->message || a->confirm) tab(0,120,"Cancel",0);
-        tab(200,120,"OK",1);
+        if (a->offline) tab(0,320,a->offline==APP_UNAVAILABLE ? "Close" : "Please wait",0);
+        else {
+            if (!a->message || a->confirm) tab(0,120,"Cancel",0);
+            tab(200,120,"OK",1);
+        }
     } else if (a->page==HOME) tab(0,320,"Close",0);
     else tab(0,120,"Back",0);
 }

@@ -14,7 +14,7 @@ typedef struct {
 typedef struct {
     sb_model model;
     void (*play)(Cue);
-    int page, home, row, choice, pending, moved, light, quit;
+    int page, home, row, choice, pending, moved, light, quit, offline;
     char version[64], path[256];
     const char *message, *long_message;
     int confirm, install;
@@ -25,6 +25,13 @@ typedef struct {
 } Item;
 
 void app_start(Applet *a, sb_transport tr, sb_ui ui, void (*play)(Cue));
+/* The service is opened off the UI thread (stock Azahar suspends the caller of an absent service forever), so the app starts in
+ * a "connecting" state and app_poll_service() moves it on: state 0 = still opening, 1 = open, 2 = refused. After
+ * APP_SERVICE_WAIT_MS of 0 it shows the "Settings service not available" page, where Close / B / A exit. Returns 1 when connected. */
+#define APP_SERVICE_WAIT_MS 2000
+enum { APP_ONLINE, APP_CONNECTING, APP_UNAVAILABLE };
+void app_connecting(Applet *a, void (*play)(Cue));
+int app_poll_service(Applet *a, int state, unsigned elapsed_ms, sb_transport tr, sb_ui ui);
 void app_slider(sb_model *m, int row, int dir, void (*play)(Cue));
 void app_input(Applet *a, Input key, int x, int y);
 int app_count(const Applet *a);
