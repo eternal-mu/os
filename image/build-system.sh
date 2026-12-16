@@ -2,7 +2,7 @@
 # The shared read-only system image: Debian 13 + sway/cage + Azahar + overlay -> $OUT/system-$ARCH.img (squashfs, zstd).
 # No kernel, boot loader or firmware in it (per-device boot pieces carry those; see docs/image.md).
 # Runs as a normal user with sudo on any Debian/Ubuntu host (the builder VM from tools/build-vm.sh); needs mmdebstrap, squashfs-tools.
-#   ARCH=arm64|amd64  AZAHAR_DIR=<dir with 'azahar' (arch-matching ELF) and runtime-packages.txt>  [MELONDS_DIR=<dir with melonDS + runtime-packages.txt>] [APPLETS_DIR=<dir with the DS/DSi settings applets>] [OVERLAY=stage/overlay] [FIRSTBOOT_BIN=<firstboot/build.sh output>] [OUT] [T]
+#   ARCH=arm64|amd64  AZAHAR_DIR=<dir with 'azahar' (arch-matching ELF) and runtime-packages.txt>  [MELONDS_DIR=<dir with melonDS + runtime-packages.txt>] [APPLETS_DIR=<dir with the DS/DSi settings applets>] [APP_DIR=<dir with eternalos-settings.cia + .manifest.json>] [OVERLAY=stage/overlay] [FIRSTBOOT_BIN=<firstboot/build.sh output>] [OUT] [T]
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 ARCH=${ARCH:-arm64}; OUT=${OUT:-/work/out}; T=${T:-/work/tmp}; OVERLAY=${OVERLAY:-$HERE/stage/overlay}
@@ -12,13 +12,23 @@ ARCH=${ARCH:-arm64}; OUT=${OUT:-/work/out}; T=${T:-/work/tmp}; OVERLAY=${OVERLAY
 mkdir -p "$OUT" "$T"
 # Our own programs, staged as one tree and synced in below: sysbridge, OTA engine, USB bridge, test helpers, the adb daemon (EWDB_BIN, optional,
 # default /work/ewdb/ewdbd-$ARCH), the eternalos-mode and sleep-hook links (modes/ and melonDS themselves are installed by the hook further down).
-# The settings app CIA is NOT in this image: `tools/release check` forbids *.cia and an installed title's nand/sdmc paths, so it is installed from data
-# (image/build-data.sh for the test disk; the installer/first-boot step for a device, not written yet).
+# The settings app CIA (APP_DIR: eternalos-settings.cia + eternalos-settings.manifest.json from settings-app/3ds/build.sh) rides in the image as
+# /usr/share/eternalos/applets/3ds/{eternalos-settings.cia,manifest.json}; eternalos-applets.service installs it into the data partition on first boot and again
+# whenever a later system image ships a different build (docs/image.md "Applets"). `tools/release check --manifest` accepts it by provenance only.
+# No manifest, no CIA: the image then has no settings app and the check below refuses any stray .cia.
+APP_DIR=${APP_DIR:-$([ -f /work/app/eternalos-settings.manifest.json ] && echo /work/app)}
+# Boot splash (stage/splash): the program, its LD_PRELOAD hand-over library and the default splash.conf + images (qemu's two heads; a device layer carries its own).
+# Built here, not in a container: needs gcc, libdrm-dev, libwlroots-0.18-dev, python3-pil on the builder (tools/build-vm.sh installs them).
 FIRSTBOOT_BIN=${FIRSTBOOT_BIN:-$([ -f /work/firstboot/eternalos-firstboot ] && echo /work/firstboot/eternalos-firstboot)}
 EWDB_BIN=${EWDB_BIN:-/work/ewdb/ewdbd-$ARCH}
 X=$T/extra; [ -d "$X" ] && sudo find "${X:?}" -mindepth 1 -delete; mkdir -p "$X/opt/eternalos" "$X/opt/eternalos/tests" "$X/usr/local/bin" "$X/usr/lib/systemd/system-sleep"
 cp_tree() { mkdir -p "$2"; tar -C "$1" --exclude __pycache__ --exclude tests -cf - . | tar -C "$2" -xf -; }
 for d in sysbridge ota usbbridge; do cp_tree "$HERE/$d" "$X/opt/eternalos/$d"; done
+mkdir -p "$X/opt/eternalos/settings-app" && cp "$HERE/settings-app/titles.conf" "$X/opt/eternalos/settings-app/"   # ota/applets.py reads the title-id range from here
+SPL=$T/splash-out; [ -d "$SPL" ] && sudo find "${SPL:?}" -mindepth 1 -delete; mkdir -p "$SPL"
+"$HERE/stage/splash/build.sh" "$HERE/devices/${SPLASH_DEVICE:-qemu}.screens.toml" "$SPL" >/dev/null
+for f in usr/local/bin/eternalos-splash usr/local/lib/eternalos-splash.so etc/eternalos/splash.conf usr/share/eternalos/splash-top.bin usr/share/eternalos/splash-bottom.bin; do install -Dm755 "$SPL/$f" "$X/$f"; done   # not screens.json/sway.conf: the device layer owns the screen map
+chmod 644 "$X/etc/eternalos/splash.conf" "$X"/usr/share/eternalos/splash-*.bin "$X/usr/local/lib/eternalos-splash.so"
 mkdir -p "$X/opt/eternalos/tests"; cp "$HERE"/tests/guest/* "$X/opt/eternalos/tests/"; cp "$HERE/tests/guest/panelstat.py" "$HERE/tests/guest/swayfs.py" "$X/opt/eternalos/tests/"; chmod 755 "$X/opt/eternalos/sysbridge/sysbridge.py"
 ln -s /opt/eternalos/modes/eternalos-mode "$X/usr/local/bin/eternalos-mode"; ln -s /opt/eternalos/modes/common/sleep-hook "$X/usr/lib/systemd/system-sleep/eternalos-modes"
 [ -f "$EWDB_BIN" ] && { install -m755 "$EWDB_BIN" "$X/usr/local/bin/ewdbd"; for t in getprop logcat input screencap bugreportz; do ln -s ewdbd "$X/usr/local/bin/ewdb-$t"; done; }
@@ -33,12 +43,13 @@ sudo mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" --componen
   --customize-hook="f=\"\$1/home/kiosk/.config/azahar-emu/qt-config.ini\"; grep -q '^layout_option=' \"\$f\" || cat '$HERE/image/qt-layout.ini' >> \"\$f\"" \
   --customize-hook="find \"\$1\" -xdev -exec chown -h 0:0 {} + 2>/dev/null; chmod 755 \"\$1\"" \
   --customize-hook="mkdir -p \"\$1/opt/azahar/usr/bin\" && cp '$AZAHAR_DIR/azahar' \"\$1/opt/azahar/usr/bin/azahar\" && chmod 755 \"\$1/opt/azahar/usr/bin/azahar\"" \
-  --customize-hook="mkdir -p \"\$1/opt/eternalos/tools\" && cp '$HERE/tools/decrypt_cia.py' '$HERE/tools/install_cias.py' \"\$1/opt/eternalos/tools/\" && if [ -n '${FIRSTBOOT_BIN:-}' ]; then cp '${FIRSTBOOT_BIN:-}' \"\$1/opt/azahar/usr/bin/eternalos-firstboot\" && chmod 755 \"\$1/opt/azahar/usr/bin/eternalos-firstboot\"; fi" \
+  --customize-hook="mkdir -p \"\$1/opt/eternalos/tools\" && cp '$HERE/tools/decrypt_cia.py' '$HERE/tools/install_cias.py' '$HERE/tools/install_app.py' '$HERE/tools/install_applets.py' \"\$1/opt/eternalos/tools/\"; { [ -z '${APP_DIR:-}' ] || { mkdir -p \"\$1/usr/share/eternalos/applets/3ds\" && install -m 644 '${APP_DIR:-}/eternalos-settings.cia' \"\$1/usr/share/eternalos/applets/3ds/\" && install -m 644 '${APP_DIR:-}/eternalos-settings.manifest.json' \"\$1/usr/share/eternalos/applets/3ds/manifest.json\"; }; } && if [ -n '${FIRSTBOOT_BIN:-}' ]; then cp '${FIRSTBOOT_BIN:-}' \"\$1/opt/azahar/usr/bin/eternalos-firstboot\" && chmod 755 \"\$1/opt/azahar/usr/bin/eternalos-firstboot\"; fi" \
   --customize-hook="mkdir -p \"\$1/opt/eternalos\" && cp -R '$HERE/modes' \"\$1/opt/eternalos/modes\" && find \"\$1/opt/eternalos\" -name __pycache__ -type d -prune -exec find {} -delete \\; ; { [ -z '$APPLETS_DIR' ] || { mkdir -p \"\$1/usr/share/eternalos/applets\" && install -m 644 '$APPLETS_DIR'/eternalos-settings-ds.nds '$APPLETS_DIR'/eternalos-settings-dsi.nds \"\$1/usr/share/eternalos/applets/\"; }; }; { [ -z '$MELONDS_DIR' ] || { mkdir -p \"\$1/opt/melonds\" && install -m 755 '$MELONDS_DIR/melonDS' \"\$1/opt/melonds/melonDS\"; }; }" \
   --customize-hook="cp '$HERE/stage/customize.sh' \"\$1/customize.sh\" && chroot \"\$1\" /customize.sh && rm \"\$1/customize.sh\"" \
   --customize-hook="chroot \"\$1\" systemctl enable sysbridge.service NetworkManager.service && chroot \"\$1\" systemctl mask ModemManager.service NetworkManager-wait-online.service hostapd.service" \
   --customize-hook="mkdir -p \"\$1/data\" \"\$1/storage\" \"\$1/usr/lib/modules\" \"\$1/usr/lib/firmware\" \"\$1/usr/lib/eternalos-gpu\" && chroot \"\$1\" chown -R 1000:1000 /home/kiosk && chroot \"\$1\" apt-get clean && find \"\$1/var/lib/apt/lists\" -mindepth 1 -delete && rm -f \"\$1/etc/machine-id\" && : > \"\$1/etc/machine-id\"" \
   trixie - http://deb.debian.org/debian 2>"$T/mmdebstrap.log" | \
   mksquashfs - "$OUT/system-$ARCH.img" -tar -comp zstd -Xcompression-level 15 -b 256K -noappend -quiet -root-uid 0 -root-gid 0 -root-mode 755
-python3 "$HERE/tools/release" check "$OUT/system-$ARCH.img" || { rm -f "$OUT/system-$ARCH.img"; echo "image holds forbidden files (Nintendo data or keys): removed"; exit 1; }
+python3 "$HERE/tools/release" check ${APP_DIR:+--manifest "$APP_DIR/eternalos-settings.manifest.json"} "$OUT/system-$ARCH.img" || { rm -f "$OUT/system-$ARCH.img"; echo "image holds forbidden files (Nintendo data or keys): removed"; exit 1; }
+[ -z "${APP_DIR:-}" ] || cp "$APP_DIR/eternalos-settings.manifest.json" "$OUT/system-$ARCH.img.applets.json"   # the same-build manifest, beside the image: the card preflight and a release build check against it
 ls -l "$OUT/system-$ARCH.img"; sha256sum "$OUT/system-$ARCH.img" | tee "$OUT/system-$ARCH.img.sha256"

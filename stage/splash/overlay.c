@@ -107,7 +107,14 @@ static int update(void *data) {
     int64_t now = now_us();
     if (!fade && !o->ready && now >= o->probe) {
         o->probe = now + 80000;
-        if (!access("/run/eternalos/fade", F_OK))
+        if (!access("/run/eternalos/firstboot-frame", F_OK)) {
+            // The first-boot setup client (firstboot/) reports its own first paint. Its dark UI never passes the
+            // lit-pixel probe below, which would hold the splash over the setup screen until the 150 s limit.
+            fprintf(stderr, "splash %s setup client ready %.3f\n", p->name, now / 1e6);
+            o->ready = true;
+            if (!ready) first_visible = now;
+            ready++;
+        } else if (!access("/run/eternalos/fade", F_OK))
             wlr_scene_output_for_each_buffer(o->out, probe_client, o);
     }
     // Some external GPU textures can't be read back. Allow the sibling

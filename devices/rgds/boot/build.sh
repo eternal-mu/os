@@ -80,7 +80,7 @@ chmod 755 "$L/etc/eternalos/clear-shader-flag.sh" "$L/etc/eternalos/azahar-run.s
 sed -i 's#^exec /usr/local/bin/eternalos-azahar dual#exec /etc/eternalos/azahar-run.sh dual#' "$L/etc/eternalos/sway.conf"
 printf '[Unit]\nDescription=eternalos: ROCKNIX Azahar state under the kiosk user (own writable copy, ROCKNIX tree untouched)\nAfter=local-fs.target\nBefore=kiosk.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/etc/eternalos/state.sh\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-state.service"
 ln -sf /etc/systemd/system/eternalos-state.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-state.service"
-ln -sf /dev/null "$L/etc/systemd/system/eternalos-splash.service"   # the shared image build never compiles stage/splash (only host/mac/build.sh did): no binary, no assets
+ln -sf /dev/null "$L/etc/systemd/system/eternalos-splash.service"   # masked on purpose: the shared image now carries stage/splash (qemu two-head splash.conf), but nobody has driven it on this panel pair's DRM yet; remove this line, add rgds' own /etc/eternalos/splash.conf (tools/splash_render.py devices/rgds.screens.toml) and test on the device
 ln -sf /etc/systemd/system/eternalos-usbnet.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-usbnet.service"
 mkdir -p "$L/etc/modprobe.d"; printf "blacklist panfrost\ninstall panfrost /bin/false\n" > "$L/etc/modprobe.d/eternalos-gpu.conf"   # libmali needs mali_kbase, not panfrost (ROCKNIX swaps them with gpudriver)
 mkdir -p "$L/etc/modules-load.d"; echo mali_kbase > "$L/etc/modules-load.d/eternalos-gpu.conf"   # libmali needs this kernel module (ROCKNIX loads it from its `gpudriver` script)

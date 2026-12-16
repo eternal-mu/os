@@ -8,7 +8,7 @@
 #   tools/build-vm.sh pull REMOTE LOCAL  copy a file or dir out of the builder
 #   tools/build-vm.sh image ARCH         sync + run image/build-all.sh in the builder; artifacts land in $OUT
 #   tools/build-vm.sh down | destroy     power off | power off and delete the builder disk (keeps the downloaded base image)
-# Env: AZAHAR_OUT (dir with azahar + runtime-packages.txt, arm64), MELONDS_OUT (dir with melonDS + runtime-packages.txt, melonds/build.sh), APP_CIA (eternalos-settings.cia), EWDB_OUT (dir with ewdbd-arm64, third_party/ewdb/build.sh), APPLETS_OUT (dir with eternalos-settings-{ds,dsi}.nds), FIRSTBOOT_BIN (firstboot/build.sh's eternalos-firstboot.stripped), PRIVATE_SRC (dir with fixes/ america/ game/, test only), WORK (default ~/.cache/eternalos-build-vm: base image, builder disk, ssh key), OUT (default $WORK/out), CPUS, MEM, DISK.
+# Env: AZAHAR_OUT (dir with azahar + runtime-packages.txt, arm64), MELONDS_OUT (dir with melonDS + runtime-packages.txt, melonds/build.sh), APP_CIA (eternalos-settings.cia; its eternalos-settings.manifest.json must sit beside it), EWDB_OUT (dir with ewdbd-arm64, third_party/ewdb/build.sh), APPLETS_OUT (dir with eternalos-settings-{ds,dsi}.nds), FIRSTBOOT_BIN (firstboot/build.sh's eternalos-firstboot.stripped), PRIVATE_SRC (dir with fixes/ america/ game/, test only), WORK (default ~/.cache/eternalos-build-vm: base image, builder disk, ssh key), OUT (default $WORK/out), CPUS, MEM, DISK.
 # The builder keeps big temporary trees on a tmpfs (/work/tmp, MEM-backed), so its disk stays small (about 2 GB real).
 set -euo pipefail
 HERE=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
@@ -51,7 +51,8 @@ users:
     ssh_authorized_keys: ["$(cat "$KEY.pub")"]
 package_update: true
 packages: [mmdebstrap, squashfs-tools, rsync, dosfstools, e2fsprogs, fdisk, gdisk, mtools, python3, python3-cryptography,
-  busybox-static, kmod, qemu-utils, u-boot-tools, mtools, grub-efi-arm64-bin, grub-common, xz-utils, zstd, cpio, binutils, ca-certificates, curl, jq, exfatprogs]
+  busybox-static, kmod, qemu-utils, u-boot-tools, mtools, grub-efi-arm64-bin, grub-common, xz-utils, zstd, cpio, binutils, ca-certificates, curl, jq, exfatprogs,
+  gcc, libc6-dev, pkg-config, libdrm-dev, libwlroots-0.18-dev, libwayland-dev, python3-pil]   # the last row builds stage/splash (image/build-system.sh)
 runcmd:
   - mkdir -p /work/tmp /work/repo /work/out
   - mount -t tmpfs -o size=6g tmpfs /work/tmp
@@ -79,7 +80,7 @@ sync() {
   [ -n "${AZAHAR_OUT:-}" ] && "${rs[@]}" "$AZAHAR_OUT/azahar" "$AZAHAR_OUT/runtime-packages.txt" build@127.0.0.1:/work/azahar-arm64/ 2>/dev/null || true
   # DS/DSi modes (melonDS + its runtime package list), the settings app CIA, the adb daemon: inputs of image/build-system.sh
   [ -n "${MELONDS_OUT:-}" ] && "${SSH[@]}" "mkdir -p /work/melonds-arm64" && "${rs[@]}" "$MELONDS_OUT/melonDS" "$MELONDS_OUT/runtime-packages.txt" build@127.0.0.1:/work/melonds-arm64/
-  [ -n "${APP_CIA:-}" ] && "${SSH[@]}" "mkdir -p /work/app" && "${rs[@]}" "$APP_CIA" build@127.0.0.1:/work/app/eternalos-settings.cia
+  [ -n "${APP_CIA:-}" ] && "${SSH[@]}" "mkdir -p /work/app" && "${rs[@]}" "$APP_CIA" build@127.0.0.1:/work/app/eternalos-settings.cia && "${rs[@]}" "${APP_CIA%.cia}.manifest.json" build@127.0.0.1:/work/app/eternalos-settings.manifest.json   # the build manifest sits beside the CIA (settings-app/3ds/build.sh); image/build-system.sh refuses a CIA without it
   [ -n "${EWDB_OUT:-}" ] && "${SSH[@]}" "mkdir -p /work/ewdb" && "${rs[@]}" "$EWDB_OUT/ewdbd-arm64" build@127.0.0.1:/work/ewdb/
   [ -n "${APPLETS_OUT:-}" ] && "${SSH[@]}" "mkdir -p /work/applets" && "${rs[@]}" "$APPLETS_OUT/eternalos-settings-ds.nds" "$APPLETS_OUT/eternalos-settings-dsi.nds" build@127.0.0.1:/work/applets/   # settings-app/nds/build.sh output
   [ -n "${FIRSTBOOT_BIN:-}" ] && "${SSH[@]}" "mkdir -p /work/firstboot" && "${rs[@]}" "$FIRSTBOOT_BIN" build@127.0.0.1:/work/firstboot/eternalos-firstboot   # firstboot/build.sh output (the stripped client)

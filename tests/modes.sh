@@ -27,7 +27,7 @@ if [ "${SHARED:-0}" = 1 ]; then
   # the `games` volume at /storage/eternalos/system like the installer will put them). DISK = a test disk whose data partition holds the user's 3DS files (HOME).
   # It is a thin overlay on the disk, 2 GiB bigger: the first boot grows `games` into it (the user's DSi NAND does not fit in 128 MiB).
   qemu-img create -q -f qcow2 -F qcow2 -b "${DISK:-$HOME/.cache/eternalos-build-vm/out/disk-qemu-arm64-private.qcow2}" $V/shared.qcow2 && qemu-img resize -q $V/shared.qcow2 +2G
-  DISK=$V/shared.qcow2 tools/run-arm64.sh --headless --keep --two-screens | tail -1
+  BOOTLINE=$(DISK=$V/shared.qcow2 tools/run-arm64.sh --headless --keep --two-screens | tail -1); echo "$BOOTLINE"
   trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
   for _ in 1 2 3 4 5 6; do   # the first serial login can time out while HOME is still starting under llvmpipe: retry (idempotent)
     N=$(gx -t 90 'mkdir -p /run/dsdata /storage/eternalos/system /storage/eternalos/games/ds && { mountpoint -q /run/dsdata || mount -o ro /dev/disk/by-label/dsdata /run/dsdata; } && cp -R /run/dsdata/system/. /storage/eternalos/system/ && cp /run/dsdata/games/* /storage/eternalos/games/ds/ && echo files=$(find /storage/eternalos/system -type f | wc -l)' | grep -o 'files=[0-9]*' | tail -1); echo "copy attempt: ${N:-no output}"; [ "${N#files=}" -ge 7 ] 2>/dev/null && break; N=; sleep 10; done
@@ -37,6 +37,10 @@ if [ "${SHARED:-0}" = 1 ]; then
   for _ in $(seq 60); do [ "$(gx 'python3 /opt/eternalos/sysbridge/firstboot.py phase; pgrep -u kiosk -x azahar | head -1' | tr '\n' ' ' | grep -o '^home [0-9]*')" != "" ] && break; sleep 3; done; sleep 25
   echo "phase and Azahar pid after the wizard is marked done: $(gx 'python3 /opt/eternalos/sysbridge/firstboot.py phase; pgrep -u kiosk -x azahar | head -1' | tr '\n' ' ')"
   DM='runuser -u kiosk -- eternalos-mode'; GAME=/storage/eternalos/games/ds/loop.nds
+  # the boot splash is in the shared image (stage/splash via image/build-system.sh): its unit ran, the hand-over happened, firstframe printed the marker the boot timer waits for
+  check "eternalos-splash.service ran without failing and handed over (splash-done)" '! gx "systemctl is-failed eternalos-splash.service" | tail -1 | grep -qx failed && gx "test -e /run/eternalos/splash-done && echo done" | tail -1 | grep -q done'
+  check "firstframe printed its boot marker (the boot timer works): ${BOOTLINE}" 'echo "$BOOTLINE" | grep -q "power-on to first HOME frame"'
+  check "the applets service installed the settings app into the data partition" 'gx "systemctl is-failed eternalos-applets.service; ls /home/kiosk/.local/share/azahar-emu/sdmc/Nintendo*/*/*/title/00040000/00d5b100/content/*.tmd" | tail -2 | grep -q tmd'
 else
   [ -f $V/out/eternalos.img ] || /bin/cp -c $ETERNALOS_WORK/out/eternalos.img $V/out/eternalos.img
   host/mac/run.sh --headless --keep --two-screens | tail -1
@@ -72,7 +76,7 @@ check "sysbridge's mode file /run/eternalos/mode says ds" '[ "$(gx "cat /run/ete
 echo "== switch ds -> dsi"; T0=$(now); gx -t 180 "$DM dsi" | tail -1; D=$(both_up $T0); BOOT_DSI=$D
 echo "DSi Menu on both panels: ${D}s"; check "DSi mode reaches its menu on both panels within ${MENU_WAIT}s" '[ "$D" != 999 ]'; shotpair dsi
 check "ds -> dsi stopped the DS emulator (one melonDS, ConsoleType 1 config in use)" '[ "$(gx "pgrep -u kiosk -x melonDS | wc -l" | tail -1 | tr -d "\r")" = 1 ] && gx "grep -q \"ConsoleType = 1\" /storage/eternalos/run/dsi/xdg/melonDS/melonDS.toml"'
-LOGERR=$(gx 'grep -iE "could not|not found|failed|error" /storage/eternalos/log/melonds.log | grep -v ALSA | grep -vE "rtc.bin|firmware.mch|LD_PRELOAD" | head -3'); [ -n "$LOGERR" ] && echo "melonDS log: $LOGERR"
+LOGERR=$(gx 'grep -iE "could not|not found|failed|error" /storage/eternalos/log/melonds.log | grep -v ALSA | grep -vE "rtc.bin|firmware.mch" | head -3'); [ -n "$LOGERR" ] && echo "melonDS log: $LOGERR"
 check "melonDS did not report a missing file or a failed load" '[ -z "$LOGERR" ]'
 echo "== HOME in DSi mode (key B -> DSi power button hotkey -> guest reset to the DSi Menu)"
 PID_A=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r'); sleep 5; R1=$(panel Virtual-1 "0 0 200 60"); python3 tools/qmp.py $R/qmp.sock key b 150; sleep 3; R2=$(panel Virtual-1 "0 0 640 480")

@@ -124,7 +124,9 @@ if want system; then
   [ "$(rd "$(pbyte system_a)" 4)" = hsqs ] && ok "system_a: squashfs magic" || bad "system_a: no squashfs at the start of the partition"
   extract system_a "$W/sys.sqfs"; unsquashfs -s "$W/sys.sqfs" > "$W/sys.s" 2>&1 || bad "system_a: unsquashfs cannot read it"; ok "system_a: readable ($(sed -n 's/^Compression //p' "$W/sys.s"))"
   unsquashfs -ll "$W/sys.sqfs" 2>/dev/null | sed 's/ -> .*//' | awk '{print $NF}' > "$W/sys.ls"; grep -q 'opt/azahar/usr/bin/azahar$' "$W/sys.ls" && ok "system_a: Azahar present" || bad "system_a: no Azahar binary"
-  if python3 -I "$REPO/tools/release" check "$W/sys.sqfs" > "$W/rel" 2>&1; then ok "system_a: no forbidden files (tools/release check: Nintendo data, keys)"; else head -5 "$W/rel"; bad "system_a: forbidden files (tools/release check)"; fi
+  # our own settings-app CIA is accepted only by the manifest of the build that made this system image (image/build-system.sh writes it beside the image as system-arm64.img.applets.json; the card build keeps it in input/ next to the system image); without one a .cia is refused
+  AM=${APPLETS_MANIFEST:-$(dirname "$IMG")/input/system-arm64.img.applets.json}; MANIFEST_ARGS=(); [ -f "$AM" ] && MANIFEST_ARGS=(--manifest "$AM")
+  if python3 -I "$REPO/tools/release" check "${MANIFEST_ARGS[@]}" "$W/sys.sqfs" > "$W/rel" 2>&1; then ok "system_a: no forbidden files (tools/release check: Nintendo data, keys)"; else head -5 "$W/rel"; bad "system_a: forbidden files (tools/release check)"; fi
   [ "$(unsquashfs -ll "$W/sys.sqfs" 2>/dev/null | grep -c -i -E 'ROCKNIX|rocknix')" = 0 ] && ok "system_a: no ROCKNIX files" || bad "system_a: contains ROCKNIX files"
   [ "$(rd "$(pbyte system_b)" 16 | tr -d '\0' | wc -c)" = 0 ] && ok "system_b: empty (the OTA streams into it)" || bad "system_b: not empty"
 fi
