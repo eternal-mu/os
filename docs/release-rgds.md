@@ -10,7 +10,7 @@ Status: `todo` / `doing (<agent or branch>)` / `done (<sha>)`.
 
 | # | Item | Status |
 |---|---|---|
-| 1 | Standalone SD image: our own boot partition (U-Boot, kernel, DTB built from public source), no ROCKNIX files copied at build or run time; Mali driver redistribution terms confirmed | doing (eternalos-rgds-card-build) |
+| 1 | Standalone SD image: our own boot partition (U-Boot, kernel, DTB built from public source), no ROCKNIX files copied at build or run time; Mali driver redistribution terms confirmed | done (3d9f4b3, branch eternalos-rgds-card-build; not yet run on the device) |
 | 2 | First-boot setup: language, Wi-Fi, time zone, then "add your system files" (Connect over USB or the card); a clear screen, never a crash or black screen, when files are missing | todo |
 | 3 | Device check on the RG DS: physical buttons, finger touch, power/volume keys, per-screen brightness, audio, Wi-Fi, battery level, charging, sleep incl. lid close (deep-sleep fallback if suspend fails) | todo |
 | 4 | Game speed survey on the RG DS (3DS, DS, DSi); auto internal resolution tuned; published "runs well" notes without game names in the repo | todo |
