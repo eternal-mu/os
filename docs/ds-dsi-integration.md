@@ -214,6 +214,16 @@ writer (2.1/2.2) and launches. The switch itself does not need a reboot of Etern
 DSi NAND settings (separate stores; the writer copies the shared fields (name, language, colour, birthday, Wi-Fi) into each at switch), and the 3DS NAND. Screen layout and
 button profile are mode properties, with `screen.*` keys remembered per mode **(new schema keys: additive)**.
 
+### Switch transition
+
+Every `eternalos-mode <3ds|ds|dsi>` (and the relaunches the keeper does for HOME in DS mode and for the applet) runs behind an overlay, except `--boot` (the boot splash is already up) and `--no-transition` / `ETERNALOS_NO_TRANSITION=1`:
+1. **Fade out** (250 ms, ease-out) both screens over the running system to the splash void colour.
+2. **Logo**: the boot splash's animation (same `motion.h` curves and baked patches, `/etc/eternalos/splash.conf`) on both panels while the old emulator stops and the next starts. A fresh trace starts when the screen is opaque and the idle highlight loops for as long as it takes; at least 600 ms on screen.
+3. **Fade in** (300 ms) once the new system drew a first real frame. The check is the boot splash's: a 64x1 strip in the middle of two rows is lit (at least 16 of 64 pixels with a channel >= 64), on every output; 3DS also waits for Azahar's NDM `ResumeDaemons` log line (or 25 s), as the boot does. The client punches those two strips as transparent holes in the logo over void-coloured pixels (invisible while the emulator behind is black) and only while the logo is opaque.
+4. **Failure**: past `transition.timeout_s` (60, `modes.json`) without a first frame, the default system (3DS) starts under the same logo with a fresh timeout; the logo then fades out whatever happens, `eternalos-mode` exits 3 and prints `mode: 3ds`. The overlay client also fades out on stdin EOF or 150 s without a command, so it can never stay up on its own.
+
+Route: `overlay.c` hooks `wlr_scene_output_create` inside the compositor and only runs at output creation, so it cannot overlay a live session. The overlay is a separate client, `eternalos-transition` (`stage/splash/transition.c`, built by `stage/splash/build.sh` from the same `motion.h`), on the wlr-layer-shell `overlay` layer of the kiosk's sway, one surface per panel in `splash.conf`. No layer shell (cage, single-screen dev runs) or no binary: the switch runs without a transition. `modes/common/transition.py` is the state machine (FADE_OUT, LOGO, FALLBACK, FADE_IN), driven with an injected clock and compositor in `modes/tests/test_transition.py`; `runtime.Overlay` is the real compositor. Each switch appends its timings to `/storage/eternalos/log/transition.log`. `tests/mode-transition.sh` runs it in the VM.
+
 ## 6. Files the user must provide, per mode
 
 Roles only; the user supplies their own console's files and the installer never downloads or generates them. None enter the repo or the OTA image.
