@@ -5,6 +5,12 @@ COPY runtime-packages.txt /tmp/runtime-packages.txt
 RUN apt-get update && apt-get install -y --no-install-recommends python3 network-manager wpasupplicant iw rfkill hostapd dnsmasq-base dropbear-bin \
     qt6-wayland $(cat /tmp/runtime-packages.txt) \
   && apt-get clean && find /var/lib/apt/lists -mindepth 1 -delete
+# DS/DSi modes: melonDS's runtime packages (melonds/runtime-packages.txt), modes/ and the binary
+COPY melonds/ /tmp/melonds/
+RUN apt-get update && apt-get install -y --no-install-recommends $(cat /tmp/melonds/runtime-packages.txt) \
+  && apt-get clean && find /var/lib/apt/lists -mindepth 1 -delete
+RUN mkdir -p /opt/melonds && { [ ! -f /tmp/melonds/melonDS ] || install -m 755 /tmp/melonds/melonDS /opt/melonds/melonDS; } && find /tmp/melonds -mindepth 1 -delete
+COPY modes/ /opt/eternalos/modes/
 COPY overlay/ /
 COPY customize.sh /customize.sh
 COPY sysbridge/ /opt/eternalos/sysbridge/

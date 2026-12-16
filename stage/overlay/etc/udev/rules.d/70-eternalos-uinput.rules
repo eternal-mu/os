@@ -1,0 +1,2 @@
+# the DS/DSi keeper (modes/common/uikbd.py) sends melonDS its hotkeys through uinput; the session user is in group input
+KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"

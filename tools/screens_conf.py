@@ -36,8 +36,13 @@ seat * hide_cursor 100
 for_window [app_id="org.azahar_emu.Azahar"] move container to workspace 1, fullscreen enable
 for_window [app_id="org.azahar_emu.Azahar" title="^Azahar$"] move container to workspace 2, fullscreen enable
 for_window [app_id="org.azahar_emu.Azahar" title="Secondary Window$"] move container to workspace 2, fullscreen enable
+# melonDS (DS and DSi modes, modes/modes.json): two windows titled "[w1]..." (top) and "[w2]..." (bottom). melonDS makes them fullscreen
+# itself (its own hotkey also hides the menu bar), so no `fullscreen enable` here.
+for_window [app_id="net.kuribo64.melonDS"] move container to workspace 1
+for_window [app_id="net.kuribo64.melonDS" title="^\\[w1\\]"] move container to workspace 1
+for_window [app_id="net.kuribo64.melonDS" title="^\\[w2\\]"] move container to workspace 2
 exec /usr/local/bin/eternalos-inputs
-exec /usr/local/bin/eternalos-azahar dual
+exec /usr/local/bin/eternalos-boot
 '''
 
 
