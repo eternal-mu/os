@@ -59,6 +59,9 @@ static int paint(struct item *it, uint32_t *used, int *nused, int *master) {
     int fd = master[card];
     if (fd < 0) fd = open(dev, O_RDWR | O_CLOEXEC);
     if (fd < 0) return -1;
+    /* wlroots reads modes with the aspect-ratio cap (flags carry PIC_AR bits). It adopts the CRTC's current mode only when
+     * the bytes match, else it modesets (a black flash). Ask for the same view so the mode we set is byte-identical. */
+    drmSetClientCap(fd, DRM_CLIENT_CAP_ASPECT_RATIO, 1);
     drmModeRes *res = drmModeGetResources(fd); drmModeConnector *c = res ? drmModeGetConnector(fd, id) : NULL;
     if (!c || c->connection != DRM_MODE_CONNECTED || !c->count_modes) goto fail;
     drmModeModeInfo *m = NULL;

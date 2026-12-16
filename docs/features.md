@@ -23,7 +23,7 @@ The one list of what ds-os is, what is planned and what is decided. Update it in
 |---|---|---|
 | Boot to HOME (Debian + cage + Azahar) | Done in VM | `c7129c8` |
 | Mac as a dev host: arm64 image + QEMU/HVF VM, `host/mac/`, `ETERNALOS_PRIVATE` path setting | Done (VM boots to HOME in about 18 s; first-run HOME dialogs and 7 UI-driven Wi-Fi checks still open) | `docs/mac.md` |
-| Animated boot splash on both panels and silent HOME fade | QEMU and RG DS display tests, with a shared sway and cage overlay | `docs/mac.md` (Boot splash) |
+| Animated boot splash on both panels and silent HOME fade | QEMU and RG DS display tests, with a shared sway and cage overlay | `docs/mac.md` (Boot splash); no modeset at the sway handoff (`tests/splash-gap.sh`) |
 | sysbridge: one settings store, versioned emulator-neutral API, device profiles | In progress | `docs/sysbridge-api.md` |
 | Speaker/headphone switching and the microphone (jack -> route, per-output volume, 3DS DSP headphone status, mic source or silence, `audio.mic`) | Done in VM (silent virtual card, uinput jack, loopback tone); real jack and mic on the RG DS untested | `sysbridge/audio.py`, `azahar/patches/0003-audio.patch`, `tests/audio.sh`, `docs/sysbridge-api.md` |
 | Wi-Fi from 3DS System Settings (NetworkManager, ac:i HLE) | In progress | |

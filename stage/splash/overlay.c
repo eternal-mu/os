@@ -152,6 +152,11 @@ __attribute__((constructor)) static void compositor_only(void) {
 struct wlr_scene_output *wlr_scene_output_create(struct wlr_scene *scene, struct wlr_output *output) {
     typeof(wlr_scene_output_create) *create = dlsym(RTLD_NEXT, "wlr_scene_output_create");
     struct wlr_scene_output *out = create(scene, output);
+    // wlroots adopts the CRTC's current mode only when it matches the splash's bytes. With
+    // no current mode its first commit is a modeset, which blanks the panel.
+    // tests/splash-gap.sh fails on a "modeset" line.
+    if (out && access("/run/eternalos/splash-done", F_OK))
+        fprintf(stderr, "splash handoff %s %s\n", output->name, output->current_mode ? "adopted" : "modeset");
     if (!out || !access("/run/eternalos/splash-done", F_OK)) return out;
     struct panel panels[2];
     int n = load_panels(getenv("ETERNALOS_SPLASH_CONF") ?: "/etc/eternalos/splash.conf", panels);
