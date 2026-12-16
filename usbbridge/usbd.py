@@ -16,9 +16,11 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from saves.api import from_profile as saves_from_profile  # noqa: E402
+from themes.api import from_profile as themes_from_profile  # noqa: E402
 from usbbridge import gadget as G  # noqa: E402
 from usbbridge.files import FileService  # noqa: E402
 from usbbridge.gamecheck import GAME_CHECKS  # noqa: E402
+from music.check import MUSIC_CHECKS  # noqa: E402
 from usbbridge.service import MAX_CHUNK, Bridge  # noqa: E402
 
 
@@ -76,7 +78,73 @@ class GamesSync:
                 self.log("games sync failed: %r" % (e,))
 
 
-def make_bridge(profile, ota_path="/etc/eternalos/ota.json"):
+class MusicSync(GamesSync):
+    """The same coalescing hook for the `music` root: copies the library into 3DS and DSi Sound's folders (music/sync.py)."""
+    def __init__(self, music, log=print):
+        super().__init__(music, log)
+
+    def __call__(self, root, path, kind):
+        if root == "music":
+            super().__call__("games", path, kind)
+
+    def _run(self):
+        while True:
+            with self.lock:
+                if not self.dirty:
+                    self.running = False
+                    return
+                self.dirty = False
+            try:
+                self.log("music sync: " + json.dumps(self.library.sync(), sort_keys=True))
+            except Exception as e:  # never take the bridge down
+                self.log("music sync failed: %r" % (e,))
+
+
+def chain(*hooks):
+    hooks = [h for h in hooks if h]
+    return (lambda root, path, kind: [h(root, path, kind) for h in hooks]) if hooks else None
+
+
+def melonds_running(proc="melonDS"):
+    """True while a process named `proc` exists (DSi SD is only written when it isn't)."""
+    try:
+        for d in os.listdir("/proc"):
+            if d.isdigit():
+                try:
+                    with open("/proc/%s/comm" % d) as f:
+                        if f.read().strip() == proc[:15]:
+                            return True
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return False
+
+
+def music_from_profile(profile):
+    """-> music.sync.Music or None. Profile block `music`: {azahar, dsi_sd, state}; the library is the `music` root."""
+    root = profile.get("usb_bridge", {}).get("roots", {}).get("music")
+    if not root:
+        return None
+    from music.sync import Music  # noqa: E402
+    m = profile.get("music", {})
+    lib = os.path.realpath(root["path"])
+    storage = os.path.dirname(lib)
+    return Music(lib, m.get("state") or os.path.join(storage, "state"), m.get("azahar") or "/home/kiosk/.local/share/azahar-emu",
+                 m.get("dsi_sd") or os.path.join(storage, "dsi-sd"), melonds_running, lambda s: print("eternalos-music: " + s, flush=True))
+
+
+def storage_from_profile(profile):
+    """-> storage.StorageReport. The volume is the card's data volume (profile games.storage, else the parent of the games root, else /storage/eternalos);
+    its roots are the bridge roots plus the theme library (profile themes.library_dir)."""
+    from usbbridge.storage import StorageReport  # noqa: E402
+    roots = {n: r["path"] for n, r in profile.get("usb_bridge", {}).get("roots", {}).items() if n in ("games", "saves", "states", "system", "music", "screenshots", "reports")}
+    games = roots.get("games")
+    volume = profile.get("games", {}).get("storage") or (os.path.dirname(os.path.realpath(games)) if games else "/storage/eternalos")
+    return StorageReport(volume, roots, themes_dir=profile.get("themes", {}).get("library_dir"))
+
+
+def make_bridge(profile, ota_path="/etc/eternalos/ota.json", transport="usb", manage_fn=None):
     roots = profile.get("usb_bridge", {}).get("roots", {})
     hook = None
     if "games" in roots:
@@ -84,18 +152,21 @@ def make_bridge(profile, ota_path="/etc/eternalos/ota.json"):
         g = profile.get("games", {})
         hook = GamesSync(Library(g.get("storage") or os.path.dirname(os.path.realpath(roots["games"]["path"])),
                                  g.get("azahar") or "/home/kiosk/.local/share/azahar-emu"), lambda m: print("eternalos-usbd: " + m, flush=True))
+    music = music_from_profile(profile)
+    hook = chain(hook, MusicSync(music, lambda m: print("eternalos-usbd: " + m, flush=True)) if music else None)
     saves = saves_from_profile(profile, lambda: device_info(profile, ota_path)["os_version"])
-    return Bridge(FileService(roots, checks=GAME_CHECKS, on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK, saves=saves,
-                  homes_fn=homes_from_profile(roots), crash_fn=sysbridge_call)
+    return Bridge(FileService(roots, checks=dict(GAME_CHECKS, **MUSIC_CHECKS), on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK, saves=saves,
+                  homes_fn=homes_from_profile(roots), crash_fn=sysbridge_call, music=music, transport=transport, manage_fn=manage_fn, themes=themes_from_profile(profile), storage=storage_from_profile(profile))
 
 
-def sysbridge_call(cmd, path="/run/sysbridge.sock", timeout=15):
-    """One read-only request to sysbridge (crashes.list, logs.bundle): the bridge never builds or scrubs a report itself. Raises OSError / ValueError."""
+def sysbridge_call(cmd, args=None, path="/run/sysbridge.sock", timeout=15):
+    """One request to sysbridge (crashes.list, logs.bundle read-only; crashes.send_one{code, include_logs}): the bridge never builds or scrubs a report
+    itself. Raises OSError / ValueError."""
     import socket
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
         c.settimeout(timeout)
         c.connect(path)
-        c.sendall((json.dumps({"id": 1, "cmd": cmd}) + "\n").encode())
+        c.sendall((json.dumps(dict(args or {}, id=1, cmd=cmd)) + "\n").encode())
         buf = b""
         while not buf.endswith(b"\n"):
             d = c.recv(65536)
@@ -179,7 +250,11 @@ def main(argv=None):
     profile = load_json(a.profile, {}) or {}
     cfg = profile.get("usb_bridge", {}).get("gadget", {})
     log = lambda m: print("eternalos-usbd: " + m, flush=True)
-    bridge, lock, stop = make_bridge(profile, a.ota), threading.Lock(), threading.Event()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sysbridge"))
+    import connectwifi  # noqa: E402
+    from dev import iface_addr  # noqa: E402
+    manage = connectwifi.manage_fn((profile.get("connect") or {}).get("dir") or "/var/lib/eternalos/connect", "usb", iface_addr)   # HELLO tells the page where Connect is served over the cable's network
+    bridge, lock, stop = make_bridge(profile, a.ota, manage_fn=manage), threading.Lock(), threading.Event()
     for s in (signal.SIGTERM, signal.SIGINT):
         signal.signal(s, lambda *_: stop.set())
     gad = G.Gadget(cfg, G.Configfs(a.configfs))

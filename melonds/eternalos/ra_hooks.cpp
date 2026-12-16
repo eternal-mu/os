@@ -263,6 +263,7 @@ struct RaHooks::Impl {
         env.reset_game = [this] { et->emuReset(); };
         c = std::make_unique<Ra::Client>(std::move(env));
         c->SetEnabled(EnvOn("ETERNALOS_RA_ENABLED", true));
+        c->SetHardcoreAllowed(EnvOn("ETERNALOS_RA_HARDCORE_ALLOWED", false)); // the build/profile flag; absent = softcore only
         c->SetHardcore(EnvOn("ETERNALOS_RA_HARDCORE", false));
         c->SignInWithStoredToken();
     }
@@ -332,6 +333,10 @@ bool RaHooks::Allow(Ra::Feature f) {
     if (!d->c || d->c->Allow(f)) return true;
     d->c->PushToast({Ra::Toast::Kind::Info, "Hardcore", Ra::BlockedText(f), "", 0, true});
     return false;
+}
+
+bool RaHooks::Permits(Ra::Feature f) const {
+    return !d->c || d->c->Allow(f);
 }
 
 void RaHooks::OnReset() {

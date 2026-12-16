@@ -107,7 +107,7 @@ class UpdateBridge:
         with self.lock:
             s = self._engine_status()
             out = {"seq": self.seq, "owner": self.owner, "version": s["version"], "build": s["build"], "channel": s["channel"],
-                   "update": None, "progress": None, "error": None, "reboot_required": s["state"] == "reboot_required" and not s.get("busy")}
+                   "update": None, "progress": None, "error": None, "last_result": s.get("last_result"), "reboot_required": s["state"] == "reboot_required" and not s.get("busy")}
             upd = s.get("update") or {}
             if upd.get("available"):
                 out["update"] = {k: upd.get(k) for k in ("version", "build", "notes", "released", "download_bytes")}

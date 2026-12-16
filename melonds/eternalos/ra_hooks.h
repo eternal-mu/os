@@ -22,6 +22,7 @@ public:
     void Tick(melonDS::NDS* nds, bool running);
     /// A feature hardcore may forbid. False = refuse (a toast tells the player why).
     bool Allow(Ra::Feature f);
+    bool Permits(Ra::Feature f) const; ///< Allow without the toast: may the player use `f` right now (false only while hardcore forbids it); any thread
     void OnReset(); ///< the console was reset (EmuInstance::reset)
     /// A load of a state the player did not ask for (the sleep keeper's resume): hardcore ends for this session.
     void ResumedFromState();

@@ -64,11 +64,31 @@ use the same route later.
 - **Proof (headless, Mac, 2026-12-16; screenshots private):** (a) EternalOS Settings tile -> the applet runs: pass, on screen
   0.8-1.7 s after START (screenshots every 0.5 s: black at 0.8 s, applet at 1.7 s);
   (c) a non-EternalOS unsigned title on the same NAND, hook armed -> stock error: pass; (d) `EternalOS.DsiLaunchHook=false` ->
-  the Settings tile gets the stock error again: pass. (b) a homebrew test game as a tile: not run. `tests/guest/mkhomebrew.py`
-  writes a DS-mode `.nds` (512-byte header, no DSi header or banner), and a Menu tile needs a DSi-mode one.
-- **Limits:** the tile opens the applet, and the applet's Close goes back to the Menu by relaunching melonDS on the NAND, as
-  for direct boot. `eternalos-mode` still points melonDS at `system/dsi/nand.bin`; switching DSi mode to the working copy (and
-  running `dsi-import add` for the applet on first use) is the follow-up in `modes/`. If a Menu version read another
+  the Settings tile gets the stock error again: pass. (b) a homebrew test game as a tile: not run. `tests/guest/mkhomebrew.py` now has a `dsi`
+  option (unit code 3, 4 KiB header, banner), which a Menu tile needs; the run is what is left.
+- **Working copy in DSi mode (built 2026-12-16, `eternalos-dsi-workcopy`):** `eternalos-mode dsi` (and every switch into DSi, HOME,
+  Close) points melonDS's `DSi.NANDPath` at `/storage/eternalos/state/dsi/nand.bin`, never at `system/dsi/nand.bin`
+  (`modes/common/workcopy.py`, `modes.json` `dsi.workcopy` and `dsi.tiles`). It runs after the old system stops and before the config is
+  written (`Controller.prepare`):
+  - missing or empty user NAND: refused before anything is written, DSi stays off (`homes.status` still decides on `system/dsi/nand.bin`);
+  - first start: copy the user's NAND to the working copy, then `dsi-import add` for each tile whose `.nds` is installed: the Settings
+    applet (`ZDSA`) and the Games cart (`ZDGC`, the DSi build's tile; skipped when the image has no cart);
+  - later starts: nothing runs. `state/dsi/eternalos-import.json` records the SHA-1 of each imported `.nds` and the user NAND's size and
+    mtime at copy time. A tile whose `.nds` changed (an OTA) is imported again alone; an importer failure is logged and retried at the next
+    start, and the copy is still used;
+  - the user's NAND changed since the copy (replaced from Connect): the copy is made again and the old one kept once as `nand.bin.prev`
+    (what melonDS saved inside it, such as DSiWare saves, is in the `.prev` only). The check compares the recorded size and mtime, not the
+    copy's mtime against the file's, because the RG DS has no RTC and its clock can be behind a file made on a PC. With no record yet
+    (a copy made by `dsi-import` by hand), a copy older than the user's file by mtime counts as stale;
+  - the user's NAND is only read (unit tests hash it and compare its mtime before and after each case: `modes/tests/test_workcopy.py`).
+- **Limits:** the tile opens the applet, and the applet's Close goes back to the Menu by relaunching melonDS on the working copy, as
+  for direct boot. Not run on a device: the whole path above is unit-tested with a fake importer; the copy-then-import chain with the
+  real melonDS NAND code is the Mac headless run of section 1 (cases a, c, d) done by hand before this change, not re-run with `eternalos-mode`
+  driving it. The image installs `tools/dsi_import.py` to `/opt/eternalos/tools/` (`image/build-system.sh`), unbuilt. The copy is 240 MB on
+  the card (a second one while `.prev` exists). Case (b), a homebrew test title as a tile (`tests/guest/mkhomebrew.py out.nds dsi`):
+  the title is built and unit-tested to be accepted by the importer, but the headless Menu run was not done (no melonDS build with
+  patch 0004 on the Mac that built this: its build outputs had been cleared, and the Docker rebuild plus the screenshot driver were outside the time limit).
+  If a Menu version read another
   title's TMD during a launch, the tile would get the stock error. Not tested: whether System Settings' Data
   Management, when it shows this one title, reads its TMD and `.app` header with no other title's TMD. If it does, that
   view would boot the applet. Title count: the 16 DSiWare titles on this NAND plus our two are all listed. No limit was
@@ -83,7 +103,7 @@ use the same route later.
 | Display | Upper Screen, Lower Screen (Original/Fill/Integer of 256x192), 3D Resolution (Auto/1x-4x), Filter (Nearest/Smooth), Appearance (Dark/Light) | `screen.top.mode`, `screen.bottom.mode`, `gfx.resolution`, **`gfx.filter`**, `ui.appearance` |
 | Audio | Sound Quality (None/Linear/Cosine/Cubic), Microphone (Device mic/Blow/Off) | **`audio.interp`**, `audio.mic` widened from bool to **`device|blow|off`** (or a new **`audio.mic.input`** to keep `audio.mic` bool) |
 | Controls | Overlay on/off, Overlay Hotkey, Fast Forward Key, Fast Forward Speed | `overlay.enabled`, `overlay.hotkey`, **`ff.key`**, **`ff.speed`** (also needed by the 3DS mockup's game options), `profile.reserved_keys` |
-| RetroAchievements | Account (status line), Sign in, Sign out, Achievements on/off, Hardcore mode on/off | melonDS mailbox `ra.status/login/logout` (answered by melonDS itself, never forwarded: the password must not reach sysbridge), **`ra.enabled`**, **`ra.hardcore`** (`docs/retroachievements.md`). Sign in needs the applet's text prompt, which the DS applet does not have yet |
+| RetroAchievements (rows at the end of Controls) | Account (status line), Sign in, Sign out, Achievements on/off (no hardcore row: softcore only) | melonDS mailbox `ra.status/login/logout` (answered by melonDS itself, never forwarded: the password must not reach sysbridge), **`ra.enabled`**, **`ra.hardcore`** (`docs/retroachievements.md`). Sign in needs the applet's text prompt, which the DS applet does not have yet. The 3DS applet has the same rows at the end of its Overlay page, answered by sysbridge (`docs/retroachievements.md`) |
 | Updates | Check, Channel, Automatic Updates, What's New, Roll Back | `ota.status/check/apply/rollback/channel/auto` |
 | Switch System | Switch to each other system (DS: 3DS, DSi; DSi: 3DS, DS), confirm "Save your game first" | **`mode.current`**, **`mode.switch {mode}`** (session stops melonDS gracefully, writes the next config, relaunches; `ds-dsi-integration.md` 5) |
 | Report a Problem | Collect Logs, Where Is My Report? | `report.collect` (melonDS log + `melonDS.toml` added, row 16 of the integration map) |
@@ -96,7 +116,7 @@ DS firmware settings and DSi System Settings own them; the guest-state writer sy
 "Overlay" and "Internal Resolution" from the 3DS home are folded into Controls and Display to fit eight tiles on a 256x192 screen.
 
 New keys and commands are additive (no `api` bump), and go through `sysbridge/schema.py` so `pages_gen.c` picks them up.
-The 3DS applet hides Switch System until modes land; then the same page appears there too.
+The 3DS applet has the same page: a last row of About ("Switch System", not a new tile: the home stays at seven) opens it. It is schema rows (`switch` page of `sysbridge/schema.py`, one `mode.switch {mode}` row per home), lists every home but the running one (`mode.current`), greys a home `homes.status` says is off with "Add its files in Connect", and asks "Save your game first" before it sends the switch. The 3DS apps home and TWiLight have no Settings app: they switch from the quick overlay (docs/overlay.md, "Switch system").
 
 ## 3. Look and feel per mode
 

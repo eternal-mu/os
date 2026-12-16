@@ -1,5 +1,5 @@
 diff --git a/src/core/hle/service/ac/ac.cpp b/src/core/hle/service/ac/ac.cpp
-index da91643..591c298 100644
+index da91643..6663e02 100644
 --- a/src/core/hle/service/ac/ac.cpp
 +++ b/src/core/hle/service/ac/ac.cpp
 @@ -12,11 +12,15 @@
@@ -18,7 +18,7 @@ index da91643..591c298 100644
  #include "common/settings.h"
  #include "core/core.h"
  #include "core/hle/ipc.h"
-@@ -433,6 +437,56 @@ static void WatchdogBeat() {
+@@ -433,6 +437,58 @@ static void WatchdogBeat() {
      SysbridgeCommand("{\"cmd\":\"app.beat\"}");
  }
  
@@ -57,12 +57,14 @@ index da91643..591c298 100644
 +        LOG_INFO(Service_AC, "3DS headphones follow Linux jack: {}", snap.jack ? "plugged" : "unplugged");
 +    }
 +    if (snap.mic >= 0) {
-+        const auto type = snap.mic ? AudioCore::InputType::Cubeb : AudioCore::InputType::Null;
++        const auto type = snap.mic == 1   ? AudioCore::InputType::Cubeb
++                          : snap.mic == 2 ? AudioCore::InputType::Static
++                                          : AudioCore::InputType::Null;
 +        const std::string dev = snap.mic_source.empty() ? "Auto" : snap.mic_source;
 +        if (Settings::values.input_type.GetValue() != type || Settings::values.input_device.GetValue() != dev) {
 +            Settings::values.input_type.SetValue(type);
 +            Settings::values.input_device.SetValue(dev);
-+            LOG_INFO(Service_AC, "3DS mic follows Linux: {} source='{}'", snap.mic ? "real" : "silence", snap.mic_source);
++            LOG_INFO(Service_AC, "3DS mic follows Linux: {} source='{}'", snap.mic == 1 ? "real" : snap.mic == 2 ? "blow" : "silence", snap.mic_source);
 +        }
 +        static bool tested = false;
 +        if (!tested && std::getenv("ETERNALOS_MIC_SELFTEST")) {
@@ -75,7 +77,7 @@ index da91643..591c298 100644
  void Module::Poll(s64 cycles_late) {
      WatchdogBeat();
      const WifiSnapshot snap = net->Snapshot();
-@@ -455,6 +509,7 @@ void Module::Poll(s64 cycles_late) {
+@@ -455,6 +511,7 @@ void Module::Poll(s64 cycles_late) {
              }
          }
      }
@@ -84,7 +86,7 @@ index da91643..591c298 100644
          const int state = !snap.enabled ? 0 : snap.linked ? 2 : 1;
          if (state != last_link_state) {
 diff --git a/src/core/hle/service/ac/ac_net.cpp b/src/core/hle/service/ac/ac_net.cpp
-index 1eb0e43..51c04a8 100644
+index 1eb0e43..81c32bc 100644
 --- a/src/core/hle/service/ac/ac_net.cpp
 +++ b/src/core/hle/service/ac/ac_net.cpp
 @@ -13,6 +13,7 @@
@@ -95,14 +97,16 @@ index 1eb0e43..51c04a8 100644
  #include "core/hle/service/ac/ac_net.h"
  
  namespace Service::AC {
-@@ -325,6 +326,13 @@ void NetBridge::Run() {
+@@ -325,6 +326,15 @@ void NetBridge::Run() {
                      LOG_INFO(Service_AC, "3DS brightness follows Linux: {}%", b);
              }
          }
 +        if (auto au = Ok(Request("{\"cmd\":\"audio.status\"}", 1500))) {
 +            s.jack = au->Flag("jack") ? 1 : 0;
 +            if (const J* m = au->Get("mic")) {
-+                s.mic = m->Flag("active") ? 1 : 0;
++                // audio.status.mic.mode: device (real capture) | blow (steady noise) | off; an older sysbridge only has `active`
++                const std::string mode = m->Text("mode");
++                s.mic = mode == "blow" ? 2 : (mode.empty() ? m->Flag("active") : mode == "device") ? 1 : 0;
 +                s.mic_source = m->Text("source");
 +            }
 +        }
@@ -110,7 +114,7 @@ index 1eb0e43..51c04a8 100644
          snap = s;
          cv.wait_for(lock, std::chrono::milliseconds(1000), [this] { return stop || pending_slot >= 0; });
 diff --git a/src/core/hle/service/ac/ac_net.h b/src/core/hle/service/ac/ac_net.h
-index 2dd005b..5ffa589 100644
+index 2dd005b..1baa644 100644
 --- a/src/core/hle/service/ac/ac_net.h
 +++ b/src/core/hle/service/ac/ac_net.h
 @@ -28,6 +28,9 @@ struct WifiSnapshot {
@@ -118,7 +122,7 @@ index 2dd005b..5ffa589 100644
      int volume = -1;        ///< system volume 0..100 from sysbridge settings (-1 unknown)
      bool mute = false;
 +    int jack = -1;          ///< headphones plugged (audio.status.jack; -1 unknown)
-+    int mic = -1;           ///< 1 = real mic input wanted, 0 = none/silence (audio.status.mic.active; -1 unknown)
++    int mic = -1;           ///< 1 = real mic input wanted, 2 = steady noise ("blow"), 0 = none/silence (audio.status.mic.mode; -1 unknown)
 +    std::string mic_source; ///< capture source name for the real mic ("" = system default)
  };
  

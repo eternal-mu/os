@@ -7,7 +7,7 @@ export const HEADER = 16;
 export const VERSION = 2;
 export const CMD = {
   HELLO: 1, BEGIN: 2, CHUNK: 3, END_ENTRY: 4, DONE: 5, ABORT: 6,
-  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18, SAVES: 0x19, HOMES: 0x1A, CRASHES: 0x1C, LOGS: 0x1D,
+  INFO: 0x10, LIST: 0x11, STAT: 0x12, GET: 0x13, PUT_BEGIN: 0x14, PUT_CHUNK: 0x15, PUT_END: 0x16, DELETE: 0x17, FREE: 0x18, SAVES: 0x19, HOMES: 0x1A, MUSIC: 0x1B, CRASHES: 0x1C, LOGS: 0x1D, CRASH_SEND: 0x1E, THEMES: 0x1F, AUTH_BEGIN: 0x20, AUTH: 0x21, STORAGE: 0x22,
 };
 export const MODE = { INSTALL: 1, RUNNING: 2 };
 export const CAP = { INSTALL: 1, FILES: 2 };
@@ -132,6 +132,9 @@ export class InstallerClient {
     const v = new DataView(p.buffer, p.byteOffset, p.byteLength);
     const info = { version: v.getUint32(0, true), maxChunk: v.getUint32(4, true), targetBytes: v.getBigUint64(8, true), filesFreeBytes: v.getBigUint64(16, true) };
     if (info.version === VERSION && p.length >= 32) { info.mode = v.getUint32(24, true); info.caps = v.getUint32(28, true); }
+    // After the 32 fixed bytes the running OS may add a JSON object {manage_urls: [...]}: where the device serves the Connect manage app (Wi-Fi / USB network).
+    info.manageUrls = [];
+    if (info.version === VERSION && p.length > 32) { try { const j = JSON.parse(new TextDecoder().decode(p.subarray(32))); if (Array.isArray(j.manage_urls)) info.manageUrls = j.manage_urls.filter((u) => typeof u === 'string' && /^http:\/\//.test(u)); } catch { /* ignore: older or odd peer */ } }
     if (info.version !== VERSION) throw new ProtocolError(ERR.UNSUPPORTED, info.version, `loader speaks protocol ${info.version}, page speaks ${VERSION}`);
     this.maxChunk = info.maxChunk; this.info = info;
     if ('recvSize' in this.t) this.t.recvSize = info.maxChunk + 4096; // GET replies carry up to maxChunk bytes
@@ -289,8 +292,15 @@ export class BridgeClient extends InstallerClient {
   /** Scrubbed device log bundle for a Connect error report: {files:{name:text}, release:{version,build}}. Only call after the user agreed to send it. */
   logs() { return this.json(CMD.LOGS, {}); }
 
+  /** Ask the device to send one crash record (the applet's Send, any `reports.auto` choice): -> {state: sent|queued|refused|none, code, message}.
+   *  `id` is a record code from crashes(); includeLogs false sends it without log files. Errors: BAD_REQUEST (malformed id), NOT_FOUND (unknown id), UNSUPPORTED (older device). */
+  storage(top = 10) { return this.json(CMD.STORAGE, { top }); } // sizes by category + the largest items (installer/PROTOCOL.md, usbbridge/storage.py)
+  themes(cmd, args = {}) { return this.json(CMD.THEMES, { ...args, cmd }); } // themes.list / install / activate / reset / remove / preview (docs/themes.md)
+  crashSend(id, includeLogs) { return this.json(CMD.CRASH_SEND, { id, include_logs: !!includeLogs }); }
+
   /** One saves.* command (device `saves/api.py`): saves.list | saves.backup | saves.restore {number|id} | saves.export {id?} | saves.import {path}. */
   saves(cmd, args = {}) { return this.json(CMD.SAVES, { ...args, cmd }); }
+  musicStatus() { return this.json(CMD.MUSIC, { cmd: 'music.status' }); }
 
   /**
    * Export the saves (or backup `opts.backup`) as a zip. The device writes it to its `transfer` root; this reads it

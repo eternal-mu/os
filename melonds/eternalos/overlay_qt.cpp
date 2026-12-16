@@ -8,6 +8,8 @@
 #include <mutex>
 #include <thread>
 #include <QApplication>
+#include <QDateTime>
+#include <QPixmap>
 #include <QFont>
 #include <QFontMetrics>
 #include <QKeyEvent>
@@ -24,6 +26,7 @@
 #include "core/eternalos/overlay_style.h"
 #include "style_ds.h"
 #include "ds_rows.h"
+#include "core/eternalos/switch_rows.h"
 #include "core/eternalos/sb_client.h"
 
 namespace EternalOS {
@@ -158,6 +161,32 @@ public:
     ToggleWatcher watcher;
     bool open = false, dark = true;
     RowSet base_rows; ///< sysbridge rows adapted for the DS (before the per-open progress row)
+    std::string cur_mode;     ///< mode.current: ds, dsi or twilight
+    std::vector<Home> homes;  ///< homes.status
+
+    /// The adapted rows as they are right now: where Return goes, the RetroAchievements row, and "Switch system" where the rule allows it
+    /// (TWiLight only, behind a state save; DS and DSi switch from their Settings app).
+    RowSet CurrentRows() const {
+        RowSet rs = base_rows;
+        if (host.return_plan) ApplyReturnRow(rs, ParseReturnPlan(host.return_plan()));
+        if (host.ra_summary) ApplyRaRow(rs, host.ra_summary());
+        ApplySwitchRow(rs, cur_mode, false, homes);
+        return rs;
+    }
+
+    /// Saves a state first when asked (a game may be running under TWiLight); if that fails nothing is lost: the overlay closes and the game goes on.
+    void SwitchTo(const std::string& mode, bool save_first) {
+        const bool plain = !mode.empty() && std::all_of(mode.begin(), mode.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; });
+        if (!plain || (save_first && !(host.save_for_switch && host.save_for_switch()))) {
+            Close();
+            return;
+        }
+        worker.Post([this, line = R"({"id":1,"cmd":"mode.switch","mode":")" + mode + "\"}"] {
+            auto r = ParseJson(SbRoundTrip(line, 5000));
+            if (!r || !r->Bool("ok"))
+                Post([this] { Close(); }); // refused: back to what was running
+        });
+    }
     Worker worker;
 
     void Post(std::function<void()> gui) { QMetaObject::invokeMethod(qApp, std::move(gui), Qt::QueuedConnection); }
@@ -205,7 +234,13 @@ public:
         worker.Post([this] {
             auto all = Request(R"({"id":1,"cmd":"settings.all"})");
             auto wifi = Request(R"({"id":2,"cmd":"wifi.status"})");
-            Post([this, all, wifi] {
+            const std::string mode = SbRoundTrip(R"({"id":5,"cmd":"mode.current"})", 800);
+            const std::string homes_reply = SbRoundTrip(R"({"id":6,"cmd":"homes.status"})", 800);
+            Post([this, all, wifi, mode, homes_reply] {
+                cur_mode = ParseCurrentMode(mode);
+                homes = ParseHomes(homes_reply);
+                if (open && !base_rows.rows.empty())
+                    model.ReplaceRows(CurrentRows());
                 if (all && all->Get("result") && all->Get("result")->Get("values"))
                     if (const JVal* vals = all->Get("result")->Get("values"))
                         for (size_t i = 0; i < vals->keys.size(); ++i)
@@ -217,6 +252,25 @@ public:
         });
     }
 
+    /// The state slots of the game (its own folder, else the emulator's list) and what blocks loading; the cheats and what blocks them.
+    void RefreshStates() {
+        std::vector<Slot> s;
+        const std::string dir = host.states_dir ? host.states_dir() : std::string();
+        if (!dir.empty()) {
+            s = ListSlots(RealFs(), dir, [](long long t) {
+                const QDateTime d = QDateTime::fromSecsSinceEpoch(t);
+                return (d.date() == QDate::currentDate() ? QStringLiteral("Today ") + d.toString(QStringLiteral("HH:mm")) : d.toString(QStringLiteral("d MMM HH:mm"))).toStdString();
+            }, host.naming ? host.naming() : Naming{});
+        } else if (host.list_states) {
+            s = host.list_states();
+        }
+        model.SetSlots(s);
+        model.SetLoadBlock(host.load_blocked ? host.load_blocked() : std::string());
+    }
+    void RefreshCheats() {
+        model.SetCheats(host.list_cheats ? host.list_cheats() : std::vector<CheatItem>{}, host.cheats_blocked ? host.cheats_blocked() : std::string());
+    }
+
     void Open() {
         if (open || !host.game_running || !host.game_running() || model.Rows().empty())
             return;
@@ -225,14 +279,10 @@ public:
         keys.swallowed.clear();
         qApp->installEventFilter(&keys);
         host.pause(true);
-        { // the progress and return rows are rebuilt at every open from a fresh copy of the adapted rows
-            RowSet rs = base_rows;
-            if (host.return_plan) ApplyReturnRow(rs, ParseReturnPlan(host.return_plan()));
-            if (host.ra_summary) ApplyRaRow(rs, host.ra_summary());
-            model.SetRows(std::move(rs));
-        }
+        model.SetRows(CurrentRows()); // rebuilt at every open from a fresh copy of the adapted rows
         model.Reset();
-        model.SetSlots(host.list_states());
+        RefreshStates();
+        RefreshCheats();
         QWidget* top = host.top_window();
         QWidget* bottom = host.bottom_window ? host.bottom_window() : nullptr;
         if (bottom) {
@@ -308,13 +358,24 @@ public:
             case Effect::Type::Native:
                 if (e.id == "state.save" && host.save_state) {
                     host.save_state(e.slot);
-                    QTimer::singleShot(400, qApp, [this] { model.SetSlots(host.list_states()); Repaint(); });
+                    if (host.save_thumb)
+                        host.save_thumb(e.slot);
+                    for (const int ms : {400, 1500}) // the emulator writes the state (and the capture its picture) a little later
+                        QTimer::singleShot(ms, qApp, [this] { RefreshStates(); Repaint(); });
+                } else if (e.id == "state.delete" && host.delete_state) {
+                    host.delete_state(e.slot);
+                    RefreshStates();
+                } else if (e.id == "cheat.toggle" && host.set_cheat) {
+                    host.set_cheat(e.slot - 1, e.json == "true");
                 } else if (e.id == "state.load" && host.load_state) {
                     host.load_state(e.slot);
                 } else if (e.id == "fast.forward" && host.fast_forward) {
                     host.fast_forward(e.json == "true");
                 } else if (e.id == "screenshot" && host.screenshot) {
                     host.screenshot();
+                } else if (e.id == "switch.system") {
+                    SwitchTo(e.json, e.arg == "save");
+                    return;
                 } else if (e.id == "home.return") {
                     Close();
                     if (host.return_home)
@@ -470,6 +531,18 @@ void OverlayWindow::paintEvent(QPaintEvent*) {
     }
 }
 
+// The thumbnail of the focused state slot, reloaded when the slot's file changes (the cache holds one picture).
+QPixmap SlotThumb(const std::string& path, long long mtime) {
+    static QString key;
+    static QPixmap pix;
+    const QString k = QString::fromStdString(path) + QLatin1Char('@') + QString::number(mtime);
+    if (k != key) {
+        key = k;
+        pix = QPixmap(QString::fromStdString(path));
+    }
+    return pix;
+}
+
 void OverlayWindow::DrawTop(QPainter& p, const Style& s, const Palette& pal) {
     const auto& m = o_.model;
     const QRectF card(s.cardL, s.cardT, s.topW - s.cardL - s.cardR, s.topH - s.cardT - s.cardB);
@@ -503,6 +576,16 @@ void OverlayWindow::DrawTop(QPainter& p, const Style& s, const Palette& pal) {
     if (m.GetMode() == OverlayModel::Mode::Choice && m.Active()) {
         const auto& r = *m.Active();
         extra = QStringLiteral("Current setting: %1").arg(QString::fromStdString(m.ValueText(r)));
+    }
+    QPixmap thumb;
+    if (m.GetMode() == OverlayModel::Mode::Slots && m.Selected() >= 0 && m.Selected() < static_cast<int>(m.Slots().size()) && !m.Slots()[m.Selected()].thumb.empty())
+        thumb = SlotThumb(m.Slots()[m.Selected()].thumb, m.Slots()[m.Selected()].mtime);
+    if (!thumb.isNull()) { // the slot's picture above its time
+        const QRectF area = panel.adjusted(10, 6, -10, -34);
+        const QSizeF sz = QSizeF(thumb.size()).scaled(area.size(), Qt::KeepAspectRatio);
+        p.drawPixmap(QRectF(area.center().x() - sz.width() / 2, area.top(), sz.width(), sz.height()), thumb, QRectF(thumb.rect()));
+        extra = QString::fromStdString(m.Describe());
+        body = QString();
     }
     const QRectF body_r = panel.adjusted(10, 6, -10, extra.isEmpty() ? -6 : -26);
     Text(p, body, body_r, s.bodySize, C(pal.ink), Qt::AlignCenter | Qt::TextWordWrap, false, QFont::Normal);
@@ -544,21 +627,26 @@ void OverlayWindow::DrawBottom(QPainter& p, const Style& s, const Palette& pal, 
     double y = s.rowsY;
     if (m.GetMode() == Mode::Modal) {
         Text(p, QString::fromStdString(m.ModalText()), QRectF(x, 50, w, 110), 17, C(pal.ink), Qt::AlignCenter | Qt::TextWordWrap, false, QFont::Medium);
-    } else if (m.GetMode() == Mode::Choice || m.GetMode() == Mode::Slots) {
+    } else if (m.GetMode() == Mode::Choice || m.GetMode() == Mode::Slots || m.GetMode() == Mode::Cheats) {
         const Row& r = *m.Active();
         Text(p, QString::fromStdString(r.label), QRectF(x, 12, w, 22), 15, C(pal.inkSoft), Qt::AlignCenter, false, QFont::DemiBold);
-        const int n = m.GetMode() == Mode::Slots ? OverlayModel::kSlots : static_cast<int>(r.choices.size());
+        const bool cheats = m.GetMode() == Mode::Cheats;
+        const int total = m.GetMode() == Mode::Slots ? OverlayModel::kSlots : cheats ? static_cast<int>(m.Cheats().size()) : static_cast<int>(r.choices.size());
+        const int n = cheats ? std::min(total, 5) : total, first = cheats ? m.CheatsTop(5) : 0; // a long cheat list scrolls with the selection
         const double oh = n > 4 ? 26 : s.pillH, gap = n > 4 ? 6 : s.pillGap;
         p.setPen(Qt::NoPen);
         Pill(p, QRectF(x - 6, y - 6, w + 12, n * oh + (n - 1) * gap + 12), 14, C(pal.surface));
-        for (int i = 0; i < n; ++i) {
-            const QRectF b(x + 4, y + i * (oh + gap), w - 8, oh);
+        for (int k = 0; k < n; ++k) {
+            const int i = first + k;
+            const QRectF b(x + 4, y + k * (oh + gap), w - 8, oh);
             const bool chosen = i == m.Selected();
             Pill(p, b, 11, chosen ? C(pal.violet) : C(pal.surface2));
             QString label = m.GetMode() == Mode::Slots
                                 ? QStringLiteral("Slot %1 \xC2\xB7 %2").arg(i + 1).arg(m.Slots()[i].used ? QString::fromStdString(m.Slots()[i].when) : QStringLiteral("Empty"))
-                                : QString::fromStdString(r.choices[i].label);
-            Text(p, label, b, s.rowFont + 2, chosen ? C(pal.onViolet) : C(pal.inkSoft), Qt::AlignCenter, false, chosen ? QFont::DemiBold : QFont::Medium);
+                                : cheats ? QStringLiteral("%1  %2").arg(m.Cheats()[i].on ? QStringLiteral("ON ") : QStringLiteral("OFF")).arg(QString::fromStdString(m.Cheats()[i].name))
+                                         : QString::fromStdString(r.choices[i].label);
+            const bool grey = m.GetMode() == Mode::Choice && r.choices[i].disabled; // a home without its files
+            Text(p, label, b, s.rowFont + 2, grey ? C(pal.inkDim) : chosen ? C(pal.onViolet) : C(pal.inkSoft), Qt::AlignCenter, false, chosen ? QFont::DemiBold : QFont::Medium);
             hits.push_back({Hit::Option, i, b});
         }
     } else {
@@ -621,7 +709,7 @@ void OverlayWindow::DrawBottom(QPainter& p, const Style& s, const Palette& pal, 
         }
     }
     // the button tabs along the bottom edge
-    const bool cancellable = m.GetMode() == Mode::Choice || m.GetMode() == Mode::Slots || (m.GetMode() == Mode::Modal && m.ModalCancellable());
+    const bool cancellable = m.GetMode() == Mode::Choice || m.GetMode() == Mode::Slots || m.GetMode() == Mode::Cheats || (m.GetMode() == Mode::Modal && m.ModalCancellable());
     struct Tab { QString key, label; bool right; Hit::Kind kind; };
     std::vector<Tab> tabs;
     if (m.GetMode() == Mode::Rows)
@@ -629,7 +717,7 @@ void OverlayWindow::DrawBottom(QPainter& p, const Style& s, const Palette& pal, 
     else {
         if (cancellable)
             tabs.push_back({QStringLiteral("B"), QStringLiteral("Cancel"), false, Hit::TabB});
-        tabs.push_back({QStringLiteral("A"), QStringLiteral("OK"), true, Hit::TabA});
+        tabs.push_back({QStringLiteral("A"), m.GetMode() == Mode::Cheats ? QStringLiteral("Toggle") : QStringLiteral("OK"), true, Hit::TabA});
     }
     for (const Tab& t : tabs) {
         const double tw = 104;
@@ -662,7 +750,13 @@ void OverlayWindow::mousePressEvent(QMouseEvent* e) {
             case Hit::Minus: o_.Run(m.TapRow(it->arg, -1)); break;
             case Hit::Plus: o_.Run(m.TapRow(it->arg, +1)); break;
             case Hit::Page: m.TapPage(it->arg); break;
-            case Hit::Option: m.TapOption(it->arg); break;
+            case Hit::Option: {
+                const bool again = m.GetMode() == OverlayModel::Mode::Cheats && m.Selected() == it->arg; // a second tap on a cheat switches it
+                m.TapOption(it->arg);
+                if (again)
+                    o_.Run(m.Press(Input::A));
+                break;
+            }
             case Hit::TabA: o_.Run(m.Press(Input::A)); break;
             case Hit::TabB: o_.Run(m.Press(Input::B)); break;
             }

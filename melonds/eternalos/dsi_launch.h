@@ -53,7 +53,7 @@ private:
     std::unique_ptr<Impl> d;
 };
 
-/// `melonDS --eternalos-dsi-nand <list|import|remove> --nand <nand.bin> --bios7 <biosdsi7.bin> [arg]`: the NAND half of
+/// `melonDS --eternalos-dsi-nand <list|import|remove|twlcfg-get|twlcfg-put> --nand <nand.bin> --bios7 <biosdsi7.bin> [arg]`: the NAND half of
 /// tools/dsi-import. Returns -1 if argv is not this command (normal start), else the exit code.
 int DsiNandCli(int argc, char** argv);
 

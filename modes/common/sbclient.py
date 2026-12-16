@@ -18,3 +18,8 @@ def call(cmd, sock=SOCK, timeout=5, **args):
 def settings(sock=SOCK):
     r = call("settings.all", sock)
     return (r or {}).get("result", {}).get("values", {}) if r and r.get("ok") else {}
+
+
+def seed_start_home(sock=SOCK):
+    """Ask sysbridge to apply the card's start_home once (docs/firstboot.md). Best effort: no daemon, no key, a refusal are all fine."""
+    return call("firstboot.seed_start", sock)

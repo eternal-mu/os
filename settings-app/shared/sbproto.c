@@ -124,6 +124,14 @@ void sb_reply_error(const char *reply, char *out, size_t cap)
     if (p) read_scalar(p, out, cap);
 }
 
+void sb_reply_message(const char *reply, char *out, size_t cap)
+{
+    const char *p = find_key(reply, "message");
+    if (!cap) return;
+    out[0] = 0;
+    if (p) read_scalar(p, out, cap);
+}
+
 int sb_field(const char *reply, const char *k, char *out, size_t cap)
 {
     const char *res = find_key(reply, "result");
@@ -185,4 +193,15 @@ const char *sb_obj_next(const char *cur, char *out, size_t cap)
     memcpy(out, start, n);
     out[n] = 0;
     return p + 1;
+}
+
+int sb_home_enabled(const char *reply, const char *id)
+{
+    const char *cur = sb_obj_array(reply, "homes");
+    char obj[256], v[16], name[16];
+    while (cur && (cur = sb_obj_next(cur, obj, sizeof obj))) {
+        if (!sb_field(obj, "id", name, sizeof name) || strcmp(name, id)) continue;
+        return sb_field(obj, "enabled", v, sizeof v) && !strcmp(v, "true");
+    }
+    return -1;
 }

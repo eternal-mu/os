@@ -5,6 +5,8 @@ H=$(cd "$(dirname "$0")/../.." && pwd); T=$(mktemp -d)
 trap 'find "${T:?}" -mindepth 1 -delete; rmdir "${T:?}"' EXIT
 ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$H/melonds/eternalos" -I"$H/azahar/overlay/src" "$H/tests/melonds/hooks_test.cpp" -o "$T/t"
 "$T/t" "$H/tests/azahar/overlay_rows.json"
+${CXX:-c++} -std=c++20 -Wall -Wextra -I"$H/melonds/eternalos" -I"$H/azahar/overlay/src" "$H/tests/melonds/cheats_test.cpp" -o "$T/c"
+"$T/c"
 # the guest header must stay C99 and agree with the host layout
 cc -std=c99 -Wall -Wextra -fsyntax-only -x c - -I"$H/melonds/eternalos" <<'C'
 #include "mailbox_guest.h"

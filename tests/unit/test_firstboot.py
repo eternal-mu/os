@@ -71,7 +71,7 @@ class Scan(T):
         r = fb.scan([self.root])
         self.assertTrue(r["ready"])
         self.assertEqual(self.found(r), {"3ds.home": True, "3ds.keys": True, "ds.files": False, "dsi.files": False, "dsi.nand": False})
-        self.assertEqual({m: v["ok"] for m, v in r["modes"].items()}, {"3ds": True, "ds": False, "dsi": False})
+        self.assertEqual({m: v["ok"] for m, v in r["modes"].items()}, {"3ds": True, "ds": False, "dsi": False, "hb": False, "twilight": False})
         self.assertFalse(any(i["required"] for i in r["items"]))
 
     def test_one_part_is_not_enough(self):
@@ -119,8 +119,8 @@ class Scan(T):
 class Phase(unittest.TestCase):
     def test_table(self):
         P = fb.phase
-        self.assertEqual(P(done=False, installed=False, ready=False), "wizard")
-        self.assertEqual(P(done=False, installed=True, ready=True), "wizard")
+        self.assertEqual(P(done=False, installed=False, ready=False), "missing")   # no EternalOS setup screen any more (docs/native-onboarding.md)
+        self.assertEqual(P(done=False, installed=True, ready=True), "home")
         self.assertEqual(P(done=True, installed=True, ready=False), "home")
         self.assertEqual(P(done=True, installed=True, ready=True), "home")
         self.assertEqual(P(done=True, installed=False, ready=True), "install")
@@ -246,18 +246,18 @@ class State(T):
         self.store = Store(self.tmp + "/settings.json")
         return fb.FirstBoot(self.tmp + "/fb.json", self.store, roots=[self.root], nand=self.tmp + "/nand", **kw)
 
-    def test_fresh_state_is_wizard_and_complete_persists(self):
+    def test_fresh_state_has_no_wizard_and_complete_persists(self):
         f = self.make()
-        self.assertEqual(f.status()["phase"], "wizard")
+        self.assertEqual(f.status()["phase"], "missing")
         f.complete(language="English", zone="Europe/Paris")
         self.assertEqual(self.make().status()["phase"], "missing")  # done, but nothing installed or ready
         self.assertEqual(self.store.get("time.zone"), "Europe/Paris")
 
-    def test_corrupt_or_newer_state_file_means_wizard(self):
+    def test_corrupt_or_newer_state_file_is_a_fresh_state(self):
         open(self.tmp + "/fb.json", "w").write("{nope")
-        self.assertEqual(self.make().status()["phase"], "wizard")
+        self.assertEqual(self.make().status()["phase"], "missing")
         json.dump({"schema": 99, "done": True}, open(self.tmp + "/fb.json", "w"))
-        self.assertEqual(self.make().status()["phase"], "wizard")
+        self.assertEqual(self.make().status()["phase"], "missing")
 
     def test_language_is_handed_to_azahar_once(self):
         f = self.make()
@@ -267,6 +267,20 @@ class State(T):
         self.assertEqual(g.take_language(), 2)
         self.assertIsNone(g.take_language())
         self.assertIsNone(self.make().take_language())
+
+    def test_wizard_language_also_sets_the_ds_and_dsi_language(self):
+        f = self.make()
+        for name, code in (("Français", "fr"), ("English", "en"), ("Deutsch", "de"), ("Español", "es"), ("Italiano", "it"), ("日本語", "ja")):
+            f.complete(language=name, zone=None); self.assertEqual(self.store.get("user.language"), code, name)
+        f.complete(language="Nederlands", zone=None)           # no DS/DSi language for it: the last value stays
+        self.assertEqual(self.store.get("user.language"), "ja")
+        f.complete(language=None, zone="UTC"); self.assertEqual(self.store.get("user.language"), "ja")
+
+    def test_a_refused_completion_leaves_user_language_alone(self):
+        f = self.make()
+        with self.assertRaises(ValueError):
+            f.complete(language="Français", zone="Mars/Base")
+        self.assertEqual(self.store.get("user.language"), "en")
 
     def test_every_listed_language_maps_to_a_system_language_id(self):
         ids = [l["id"] for l in fb.LANGUAGES]
@@ -278,7 +292,7 @@ class State(T):
         for kw in ({"language": "Klingon", "zone": "UTC"}, {"language": "English", "zone": "Mars/Base"}, {"language": "English", "zone": "../etc/passwd"}):
             with self.assertRaises(ValueError):
                 f.complete(**kw)
-        self.assertEqual(f.status()["phase"], "wizard")
+        self.assertEqual(f.status()["phase"], "missing")
         self.assertEqual(self.store.get("time.zone"), "UTC")
 
     def test_zone_only_or_language_only_completion(self):
@@ -295,9 +309,82 @@ class State(T):
         self.assertEqual(f.status()["phase"], "home")
         self.assertTrue(f.status()["installed"])
 
-    def test_reset_returns_to_the_wizard(self):
+    def test_reset_returns_to_a_fresh_state(self):
         f = self.make(); f.complete(language="English", zone="UTC"); f.reset()
-        self.assertEqual(f.status()["phase"], "wizard")
+        self.assertEqual(f.status()["phase"], "missing")
+
+
+class StartHomeKey(T):
+    """The card's `system/setup.json` `{"start_home": "<home id>"}` (docs/firstboot.md, "Card setup file"): which home the first boot starts in.
+    Written by Connect's install flow or by hand; read once by `seed_start_home`, which saves it to `session.mode`."""
+    def make(self):
+        self.store = Store(self.tmp + "/settings.json")
+        return fb.FirstBoot(self.tmp + "/fb.json", self.store, roots=[self.root], nand=self.tmp + "/nand", on_zone=lambda z: None)
+
+    def key(self, v, name="setup.json"):
+        os.makedirs(self.root, exist_ok=True)
+        open(self.root + "/" + name, "w").write(v if isinstance(v, str) else json.dumps(v))
+
+    def test_read_setup_is_forgiving(self):
+        self.assertEqual(fb.read_setup([self.root]), {})                                    # no file
+        for bad in ("{nope", "[1]", '"ds"', "", "null"):
+            self.key(bad); self.assertEqual(fb.read_setup([self.root]), {}, bad)
+        self.key({"start_home": "ds"}); self.assertEqual(fb.read_setup([self.root]), {"start_home": "ds"})
+        self.assertEqual(fb.read_setup([]), {}); self.assertEqual(fb.read_setup([None, 7, ""]), {})
+
+    def test_read_setup_refuses_a_symlink_or_a_huge_file(self):
+        outside = self.tmp + "/outside.json"; open(outside, "w").write('{"start_home": "ds"}')
+        self.key({"start_home": "ds"}); self.assertEqual(fb.read_setup([self.root]), {"start_home": "ds"}); os.remove(self.root + "/setup.json")
+        os.symlink(outside, self.root + "/setup.json")
+        self.assertEqual(fb.read_setup([self.root]), {})
+        os.remove(self.root + "/setup.json"); self.key('{"start_home": "ds", "pad": "%s"}' % ("x" * 70000))
+        self.assertEqual(fb.read_setup([self.root]), {})
+
+    def test_the_key_must_name_an_enabled_home(self):
+        put_3ds(self.root); put_ds(self.root); f = self.make()
+        for v, want in (("ds", "ds"), ("3ds", "3ds"), ("dsi", None), ("DS", None), (" ds", None), ("psp", None), ("", None), (None, None), (7, None), (["ds"], None)):
+            self.key({"start_home": v}); self.assertEqual(f.card_start_home(), want, v)
+        self.key({"other": 1}); self.assertIsNone(f.card_start_home())
+
+    def test_seed_saves_the_choice_to_session_mode_once(self):
+        put_3ds(self.root); put_ds(self.root); self.key({"start_home": "ds"})
+        f = self.make()
+        self.assertEqual(f.seed_start_home(), {"applied": True, "mode": "ds"})
+        self.assertEqual(Store(self.tmp + "/settings.json").get("session.mode"), "ds")
+        self.store.set("session.mode", "3ds")                                              # the user changes it in Settings
+        self.key({"start_home": "ds"})
+        self.assertEqual(f.seed_start_home(), {"applied": False, "mode": "3ds"})           # never re-applied
+        self.assertEqual(self.make().seed_start_home()["applied"], False)                  # survives a restart
+
+    def test_a_key_naming_a_home_that_is_off_waits_until_it_is_on(self):
+        put_ds(self.root); self.key({"start_home": "dsi"}); f = self.make()
+        self.assertEqual(f.seed_start_home(), {"applied": False, "mode": "3ds"})           # the default stands (the first enabled home boots)
+        put_dsi(self.root)                                                                 # its files arrive later
+        self.assertEqual(f.seed_start_home(), {"applied": True, "mode": "dsi"})
+
+    def test_no_key_leaves_session_mode_alone(self):
+        put_ds(self.root); f = self.make(); self.store.set("session.mode", "dsi")
+        self.assertEqual(f.seed_start_home(), {"applied": False, "mode": "dsi"})
+
+    def test_no_store_is_a_no_op(self):
+        put_ds(self.root); self.key({"start_home": "ds"})
+        f = fb.FirstBoot(self.tmp + "/fb.json", None, roots=[self.root], nand=self.tmp + "/nand")
+        self.assertEqual(f.seed_start_home(), {"applied": False, "mode": None})
+
+    def test_reset_lets_the_key_apply_again(self):
+        put_ds(self.root); self.key({"start_home": "ds"}); f = self.make(); f.seed_start_home(); f.reset(); self.store.set("session.mode", "3ds")
+        self.assertTrue(f.seed_start_home()["applied"])
+
+    def test_the_socket_command(self):
+        put_3ds(self.root); put_ds(self.root); self.key({"start_home": "ds"})
+        store = Store(self.tmp + "/st.json")
+        f = fb.FirstBoot(self.tmp + "/fb2.json", store, roots=[self.root], nand=self.tmp + "/az/nand", on_zone=lambda z: None)  # never None: the Bridge would wire the real clock
+        path = self.tmp + "/s.sock"
+        srv = make_server(path, Bridge(FakeWifi({}), store=store, firstboot=f))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        c = Client(path)
+        self.assertEqual(c.call(cmd="firstboot.seed_start")["result"], {"applied": True, "mode": "ds"})
+        self.assertEqual(store.get("session.mode"), "ds")
 
 
 class Zone(unittest.TestCase):
@@ -511,15 +598,15 @@ class Socket(T):
 
     def test_homes_status_verb_and_a_home_that_is_off_refuses_mode_switch(self):
         r = self.call("homes.status")["result"]
-        self.assertEqual(r["ready"], False); self.assertEqual([h["id"] for h in r["homes"]], ["3ds", "ds", "dsi"])
+        self.assertEqual(r["ready"], False); self.assertEqual([h["id"] for h in r["homes"]], ["3ds", "ds", "dsi", "hb", "twilight"])
         self.assertEqual(r["homes"][1], {"id": "ds", "label": "DS", "enabled": False, "missing": ["bios9", "bios7", "firmware"]})
         sw = self.call("mode.switch", mode="ds"); self.assertFalse(sw["ok"]); self.assertEqual(sw["error"], "home_off")
         put_ds(self.root)                                   # files arrive (a bridge copy): on at once, no reboot
         r = self.call("homes.status")["result"]
-        self.assertTrue(r["ready"]); self.assertEqual([h["enabled"] for h in r["homes"]], [False, True, False])
+        self.assertTrue(r["ready"]); self.assertEqual([h["enabled"] for h in r["homes"]], [False, True, False, False, False])
 
     def test_status_files_and_options(self):
-        self.assertEqual(self.call("firstboot.status")["result"]["phase"], "wizard")
+        self.assertEqual(self.call("firstboot.status")["result"]["phase"], "missing")
         put_3ds(self.root)
         r = self.call("firstboot.files")["result"]
         self.assertTrue(r["ready"]); self.assertEqual(len(r["items"]), 5)
@@ -535,7 +622,7 @@ class Socket(T):
     def test_bad_input_is_bad_value(self):
         r = self.call("firstboot.complete", language="Klingon", zone="UTC")
         self.assertEqual((r["ok"], r["error"]), (False, "bad_value"))
-        self.assertEqual(self.call("firstboot.status")["result"]["phase"], "wizard")
+        self.assertEqual(self.call("firstboot.status")["result"]["phase"], "missing")
 
     def test_install_runs_in_the_background_and_reports(self):
         r = self.call("firstboot.install")
@@ -555,7 +642,7 @@ class Socket(T):
         self.assertEqual(self.call("firstboot.detect_zone")["result"], {"zone": "Asia/Tokyo"})
         self.call("firstboot.complete", language="English", zone="UTC")
         self.call("firstboot.reset")
-        self.assertEqual(self.call("firstboot.status")["result"]["phase"], "wizard")
+        self.assertEqual(self.call("firstboot.status")["result"]["phase"], "missing")
 
     def test_without_firstboot_configured_the_commands_say_so(self):
         d = tempfile.mkdtemp(); path = d + "/s.sock"

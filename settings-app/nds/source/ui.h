@@ -15,14 +15,15 @@ extern const char *const *const sb_help[];
 #define UI_STACK 4
 #define UI_TEXT 1200
 
+#define NHOMES 5            /* 3ds, ds, dsi, hb (3DS apps), twilight: the homes the Switch page can list */
 typedef struct { int page, sel, pending, moved, row; } UiFrame;
 typedef struct {
     sb_model model;
     int dsi, light, quit, dirty;
-    char home_on[3];      /* 3ds, ds, dsi: is that home on (homes.status); read when the switch page opens */
+    char home_on[NHOMES];  /* 3ds, ds, dsi, hb, twilight (HOME_IDS): is that home on (homes.status); read when the switch page opens */
     UiFrame st[UI_STACK];
     int sp;
-    char sys[8], cur[8], version[40], clock[24];
+    char sys[8], cur[16], version[40], clock[24];
     struct { int on, top, cancel, what, arg; char text[UI_TEXT]; } modal;
 } UI;
 

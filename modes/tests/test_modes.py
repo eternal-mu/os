@@ -13,8 +13,8 @@ def cfg(mode, settings=SET, **kw):
 
 
 class ModesFile(unittest.TestCase):
-    def test_three_modes_and_defaults(self):
-        self.assertEqual(sorted(MODES["modes"]), ["3ds", "ds", "dsi"])
+    def test_five_homes_and_defaults(self):
+        self.assertEqual(sorted(MODES["modes"]), ["3ds", "ds", "dsi", "hb", "twilight"])
         self.assertEqual(MODES["default"], "3ds")
 
     def test_every_melonds_mode_has_files_and_a_home_action(self):
@@ -35,7 +35,19 @@ class RetroAchievementsEnv(unittest.TestCase):
     def test_settings_map_through_in_both_melonds_modes(self):
         for mode in ("ds", "dsi"):
             _, env = cfg(mode, {"ra.enabled": False, "ra.hardcore": True})
-            self.assertEqual((env["ETERNALOS_RA_ENABLED"], env["ETERNALOS_RA_HARDCORE"]), ("0", "1"), mode)
+            self.assertEqual((env["ETERNALOS_RA_ENABLED"], env["ETERNALOS_RA_HARDCORE"], env["ETERNALOS_RA_HARDCORE_ALLOWED"]), ("0", "0", "0"), mode)   # softcore only: a stored hardcore is ignored
+
+    def test_hardcore_reaches_melonds_only_when_the_flag_allows_it(self):
+        ml.RA_HARDCORE_ALLOWED = True
+        try:
+            _, env = cfg("ds", {"ra.hardcore": True})
+            self.assertEqual((env["ETERNALOS_RA_HARDCORE"], env["ETERNALOS_RA_HARDCORE_ALLOWED"]), ("1", "1"))
+        finally: ml.RA_HARDCORE_ALLOWED = False
+
+    def test_flag_mirrors_the_schema_and_is_off(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'sysbridge'))
+        import schema
+        self.assertIs(schema.RA_HARDCORE_ALLOWED, False); self.assertIs(ml.RA_HARDCORE_ALLOWED, schema.RA_HARDCORE_ALLOWED)
 
     def test_junk_values_never_turn_hardcore_on_and_no_secret_reaches_env_or_toml(self):
         text, env = ml.build_config("ds", MODES, {"ra.hardcore": "yes", "ra.token": "TOKEN123", "ra.password": "pw"}, storage="/storage")
@@ -54,7 +66,7 @@ class DsConfig(unittest.TestCase):
         self.assertTrue(c["Emu"]["ExternalBIOSEnable"])
         self.assertEqual(c["DS"]["BIOS9Path"], "/storage/eternalos/system/ds/bios9.bin")
         self.assertEqual(c["DS"]["BIOS7Path"], "/storage/eternalos/system/ds/bios7.bin")
-        self.assertEqual(c["DS"]["FirmwarePath"], "/storage/eternalos/system/ds/firmware.bin")
+        self.assertEqual(c["DS"]["FirmwarePath"], "/storage/eternalos/state/ds/firmware.bin")   # melonDS writes the firmware back: a work copy
         self.assertNotIn("NANDPath", c.get("DSi", {}))
 
     def test_menu_boot_has_no_direct_boot(self):
@@ -86,9 +98,9 @@ class DsiConfig(unittest.TestCase):
         self.assertEqual(c["Emu"]["ConsoleType"], 1)
         self.assertTrue(c["Emu"]["ExternalBIOSEnable"], "DS BIOS switch is checked in DSi mode too (doc 6.1)")
         self.assertTrue(c["DSi"]["ExternalBIOSEnable"])
-        self.assertEqual(c["DSi"]["NANDPath"], "/storage/eternalos/system/dsi/nand.bin")
+        self.assertEqual(c["DSi"]["NANDPath"], "/storage/eternalos/state/dsi/nand.bin")
         self.assertEqual(c["DSi"]["BIOS9Path"], "/storage/eternalos/system/dsi/bios9i.bin")
-        self.assertEqual(c["DSi"]["FirmwarePath"], "/storage/eternalos/system/dsi/firmware.bin")
+        self.assertEqual(c["DSi"]["FirmwarePath"], "/storage/eternalos/state/dsi/firmware.bin")
         self.assertFalse(c["Emu"]["DirectBoot"])
 
     def test_power_button_hotkey_on_home_key(self):
@@ -130,8 +142,13 @@ class Hooks(unittest.TestCase):
         self.assertTrue(f["OverrideSettings"]); self.assertEqual(f["Username"], "Ada"); self.assertEqual(f["Language"], 2)
         self.assertEqual((f["BirthdayMonth"], f["BirthdayDay"]), (7, 4)); self.assertEqual(f["FavouriteColour"], 5)
 
-    def test_firmware_override_never_in_dsi_mode(self):
+    def test_dsi_override_needs_nickname_and_language_because_melonds_writes_every_field(self):
+        # melonDS' DSi path overwrites nickname, language, colour, birthday and message in the NAND unconditionally: a partial set would blank the rest
         c, _ = cfg("dsi", dict(SET, **{"user.nickname": "Ada"})); self.assertFalse(c["Instance0"]["Firmware"]["OverrideSettings"])
+        c, _ = cfg("dsi", dict(SET, **{"user.language": "fr"})); self.assertFalse(c["Instance0"]["Firmware"]["OverrideSettings"])
+        c, _ = cfg("dsi", dict(SET, **{"user.nickname": "Ada", "user.language": "fr", "user.birthday": "7-4"}))
+        f = c["Instance0"]["Firmware"]
+        self.assertTrue(f["OverrideSettings"]); self.assertEqual((f["Username"], f["Language"], f["BirthdayMonth"], f["BirthdayDay"]), ("Ada", 2, 7, 4))
 
     def test_bad_user_values_ignored(self):
         c, _ = cfg("ds", dict(SET, **{"user.nickname": "", "user.language": "klingon", "user.birthday": "13-45", "user.colour": 99}))
@@ -198,6 +215,30 @@ class FastForward(unittest.TestCase):
         self.assertIn("turbo_limit=300", ml.azahar_ff_ini({"ff.speed": "3x"}, self.PROF))
         self.assertIn("turbo_limit=0", ml.azahar_ff_ini({"ff.speed": "unlimited"}, self.PROF))
         self.assertNotIn("KeySeq", ml.azahar_ff_ini({}, {"reserved_keys": ["f12"]}))
+
+    def test_azahar_motion_ini(self):
+        """3DS motion comes from sysbridge's local DSU server: the input profile's motion device is otherhook UDP on 127.0.0.1:26760 (docs/input.md)."""
+        t = ml.azahar_motion_ini({}, {"motion": {"iio": "icm42607p"}})
+        self.assertIn("[Controls]\nprofiles\\1\\motion_device\\default=false\nprofiles\\1\\motion_device=engine:otherhookudp", t)
+        self.assertIn("profiles\\1\\udp_input_address=127.0.0.1", t); self.assertIn("profiles\\1\\udp_input_port=26760", t)
+        self.assertIn("profiles\\size=1", ml.azahar_motion_ini({}, {"motion": {"iio": "x"}}, base=""))
+        self.assertNotIn("profiles\\size", ml.azahar_motion_ini({}, {"motion": {"iio": "x"}}, base="[Controls]\nprofiles\\size=2\n"))
+
+    def test_azahar_motion_ini_off_or_no_imu_leaves_the_stock_motion_device(self):
+        self.assertEqual(ml.azahar_motion_ini({}, {}), "")                                                   # no IMU on this device
+        self.assertEqual(ml.azahar_motion_ini({}, {"motion": {"iio": None}}), "")
+        t = ml.azahar_motion_ini({"input.motion": False}, {"motion": {"iio": "icm42607p"}})
+        self.assertIn("motion_device=engine:motion_emu", t); self.assertNotIn("otherhookudp", t)            # off: nothing listens, no stray UDP client
+
+    def test_azahar_motion_ini_merges_into_an_existing_config(self):
+        base = "[Controls]\nprofile=0\nprofiles\\size=1\nprofiles\\1\\motion_device=engine:motion_emu,update_period:100\nprofiles\\1\\name=Default\n\n[Renderer]\nfoo=1\n"
+        prof = {"motion": {"iio": "icm42607p"}}
+        out = ml.merge_ini(base, ml.azahar_ff_ini({}, {"reserved_keys": ["f12"]}) + ml.azahar_motion_ini({}, prof, base=base))
+        self.assertIn("profiles\\1\\motion_device=engine:otherhookudp\n", out)
+        self.assertNotIn("motion_emu", out)
+        self.assertEqual(out.count("profiles\\size=1"), 1); self.assertIn("profiles\\1\\name=Default", out); self.assertIn("foo=1", out)
+        back = ml.merge_ini(out, ml.azahar_motion_ini({"input.motion": False}, prof, base=out))   # turning it off puts the stock device back
+        self.assertIn("motion_device=engine:motion_emu", back); self.assertNotIn("otherhookudp", back)
 
     def test_merge_ini_replaces_in_section(self):
         base = "[Renderer]\nturbo_limit=200\nfoo=1\n\n[Layout]\na=b\n"
@@ -282,6 +323,35 @@ class Switch(unittest.TestCase):
     def test_restart_same_mode_is_a_restart(self):
         c = FakeCtl("melonds"); ml.switch("ds", MODES, c); self.assertEqual(c.log[0], ("stop", "melonds"))
 
+class GameIdOf(unittest.TestCase):
+    """modelib.game_id_of: the games-index id of the launched file (the overlay's per-game state folder); '' when unknown."""
+    def setUp(self):
+        import tempfile
+        self.t = tempfile.TemporaryDirectory(); self.root = self.t.name
+        os.makedirs(self.root + "/games/ds"); os.makedirs(self.root + "/state")
+        open(self.root + "/games/ds/a.nds", "w").write("x"); open(self.root + "/games/ds/b.nds", "w").write("x")
+        json.dump({"schema": 1, "games": {"aa11": {"id": "aa11", "system": "ds", "path": "ds/a.nds"},
+                                          "bb22": {"id": "bb22", "system": "ds", "path": "ds/c.nds", "dupes": ["ds/b.nds"]}}},
+                  open(self.root + "/state/games.json", "w"))
+    def tearDown(self): self.t.cleanup()
+    def test_found_by_path_and_by_dupe(self):
+        self.assertEqual(ml.game_id_of(self.root, self.root + "/games/ds/a.nds"), "aa11")
+        self.assertEqual(ml.game_id_of(self.root, self.root + "/games/ds/b.nds"), "bb22")
+    def test_unknown_gives_empty(self):
+        open(self.root + "/games/ds/new.nds", "w").write("x")
+        for g in (None, "", self.root + "/games/ds/new.nds", "/etc/passwd", self.root + "/games/../state/games.json", self.root + "/games/ds/missing.nds"):
+            self.assertEqual(ml.game_id_of(self.root, g), "", g)
+    def test_bad_index_gives_empty(self):
+        open(self.root + "/state/games.json", "w").write("{not json")
+        self.assertEqual(ml.game_id_of(self.root, self.root + "/games/ds/a.nds"), "")
+        os.unlink(self.root + "/state/games.json")
+        self.assertEqual(ml.game_id_of(self.root, self.root + "/games/ds/a.nds"), "")
+        json.dump({"schema": 1, "games": {"x": 5, "aa11": {"id": "aa11", "path": ["ds/a.nds"]}}}, open(self.root + "/state/games.json", "w"))
+        self.assertEqual(ml.game_id_of(self.root, self.root + "/games/ds/a.nds"), "")
+    def test_ids_that_are_not_safe_names_are_dropped(self):
+        json.dump({"schema": 1, "games": {"../x": {"id": "../x", "path": "ds/a.nds"}}}, open(self.root + "/state/games.json", "w"))
+        self.assertEqual(ml.game_id_of(self.root, self.root + "/games/ds/a.nds"), "")
+
 class RunMode(unittest.TestCase):
     def test_run_mode_file_written_for_every_mode(self):
         import tempfile, runtime
@@ -331,3 +401,28 @@ class AppletSettings(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Onboarding(unittest.TestCase):
+    """docs/native-onboarding.md: while the start home runs its own first-run, the guest's settings are the user's answers, not ours."""
+    def test_override_is_off_while_the_home_onboards(self):
+        full = dict(SET, **{"user.nickname": "Ada", "user.language": "fr"})
+        for mode in ("ds", "dsi"):
+            c, _ = cfg(mode, full); self.assertTrue(c["Instance0"]["Firmware"]["OverrideSettings"], mode)
+            c, _ = cfg(mode, full, onboarding=True); self.assertFalse(c["Instance0"]["Firmware"]["OverrideSettings"], mode)
+            self.assertNotIn("Username", c["Instance0"]["Firmware"])
+
+    def test_switch_syncs_after_the_stop_and_arms_the_target(self):
+        calls = []
+        class Ctl(ml.Controller):
+            def current_running(self): return "melonds"
+            def stop(self, k): calls.append("stop"); return True
+            def onboard_sync(self): calls.append("sync")
+            def onboard_arm(self, m): calls.append("arm " + m); return True
+            def prepare(self, m): calls.append("prepare")
+            def write_config(self, m, g): calls.append("config %s" % self.onboarding)
+            def start(self, m, g): calls.append("start")
+            def set_mode(self, m): pass
+            def agent(self, on): pass
+        ml.switch("ds", MODES, Ctl(), missing=[])
+        self.assertEqual(calls, ["stop", "sync", "prepare", "arm ds", "config True", "start"])

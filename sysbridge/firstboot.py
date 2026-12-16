@@ -24,6 +24,7 @@ for _d in (os.path.join(_HERE, "..", "modes", "common"), "/opt/eternalos/modes/c
     if os.path.isdir(_d) and _d not in sys.path:
         sys.path.append(_d)
 import crashwatch  # noqa: E402  (failures become crash reports: docs/crash-reports.md)
+import guestcfg  # noqa: E402  (modes/common/guestcfg.py: the homes' own settings files, docs/native-onboarding.md)
 import homes  # noqa: E402  (modes/common/homes.py: the one list of which home needs which files)
 
 STATE_SCHEMA = 1
@@ -32,6 +33,8 @@ DEFAULT_ROOTS = [STORAGE + "/system"]  # <root>/3ds, <root>/ds, <root>/dsi
 DEFAULT_NAND = "/home/kiosk/.local/share/azahar-emu/nand"
 DEFAULT_DEST = "/home/kiosk/.local/share/azahar-emu"
 DEFAULT_STATE = "/var/lib/eternalos/firstboot.json"
+MELONDS = "/opt/melonds/melonDS"
+ONBOARD_HOMES = ("3ds", "ds", "dsi")  # homes with a native first-run; 3DS apps and TWiLight Menu++ have none
 TOOLS = "/opt/eternalos/tools"
 
 # Azahar's SystemLanguage ids (the 3DS config block). `native` is what the wizard shows; `name` is what is stored/sent.
@@ -56,6 +59,9 @@ REGIONS = {"jpn": ("00008202", 0, (0,)), "usa": ("00008f02", 1, (1, 2, 5, 9)), "
            "chn": ("0000a102", 4, (6,)), "kor": ("0000a902", 5, (7,)), "twn": ("0000b102", 6, (11,))}
 HOME_IDS = tuple(r[0] for r in REGIONS.values())  # JPN USA EUR CHN KOR TWN
 DEFAULT_REGION = "usa"  # no HOME Menu installed yet (wizard before install): the image's long-standing pin
+
+
+DS_LANGUAGE = {0: "ja", 1: "en", 2: "fr", 3: "de", 4: "it", 5: "es"}  # the 3DS language ids the DS and DSi can also show -> the `user.language` choices
 
 
 def region_language_ids(region):
@@ -175,7 +181,7 @@ def _item_found(item, roots, modes=None):
 
 
 def scan(roots, modes=None):
-    """{ready, items:[{id,mode,label,required,found}], modes:{3ds|ds|dsi:{ok}}, homes:[...]}. `ready`: at least one home is complete.
+    """{ready, items:[{id,mode,label,required,found}], modes:{3ds|ds|dsi|hb:{ok}}, homes:[...]}. `ready`: at least one home is complete.
     Never raises; odd roots count as empty."""
     roots = [r for r in (roots or []) if isinstance(r, str) and r]
     modes = modes or homes.load_modes()
@@ -183,16 +189,38 @@ def scan(roots, modes=None):
     ok = {i["id"]: i["found"] for i in items}
     three = [r for r, i in (("home", "3ds.home"), ("keys", "3ds.keys")) if not ok[i]]
     hs = homes.status(modes, roots, three)
-    return {"ready": any(h["enabled"] for h in hs), "items": items, "homes": hs,
+    return {"ready": homes.ready(hs, modes), "items": items, "homes": hs,
             "modes": {h["id"]: {"ok": h["enabled"], "missing": h["missing"]} for h in hs}}
+
+
+SETUP_FILE = "setup.json"   # <system root>/setup.json: `{"start_home": "<home id>"}`, written by Connect's install flow or by hand (docs/firstboot.md)
+SETUP_MAX = 64 * 1024
+
+
+def read_setup(roots):
+    """The card's setup file: the first root that has a regular, non-symlink `setup.json` holding a JSON object. {} for anything else
+    (missing, unreadable, huge, not an object): a bad file is never fatal and never changes anything."""
+    for r in roots or []:
+        if not isinstance(r, str) or not r:
+            continue
+        p = os.path.join(r, SETUP_FILE)
+        try:
+            if os.path.islink(p) or not os.path.isfile(p) or os.path.getsize(p) > SETUP_MAX:
+                continue
+            with open(p, "rb") as f:
+                d = json.loads(f.read(SETUP_MAX + 1).decode("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict):
+            return d
+    return {}
 
 
 # ---- which screen ----
 def phase(done, installed, ready, three_ds=None):
     """ready: some home is complete. three_ds: the 3DS files are complete (None = same as ready): they get installed first.
-    A DS/DSi-only card goes straight to "home" (the session starts that home); the 3DS install happens once its files arrive."""
-    if not done:
-        return "wizard"
+    A DS/DSi-only card goes straight to "home" (the session starts that home); the 3DS install happens once its files arrive.
+    There is no EternalOS setup screen: the start home's own first-run is the onboarding (docs/native-onboarding.md). `done` is kept for callers."""
     if installed:
         return "home"
     if (ready if three_ds is None else three_ds):
@@ -224,6 +252,32 @@ def home_app(nand):
 # ---- zone and language ----
 def zone_ok(z, zoneinfo="/usr/share/zoneinfo"):
     return isinstance(z, str) and bool(_ZONE_RE.match(z)) and (z in {q["zone"] for q in ZONES} or os.path.isfile(os.path.join(zoneinfo, z)))
+
+
+def _readb(path):
+    with open(path, "rb") as f:
+        return f.read(1 << 20)  # the largest file read here is a 512 KB firmware
+
+
+def zone_offset(z, now=None):
+    """The zone's UTC offset in seconds now, or None."""
+    try:
+        import datetime
+        import zoneinfo
+        t = datetime.datetime.fromtimestamp(now if now is not None else time.time(), zoneinfo.ZoneInfo(z))
+        return int(t.utcoffset().total_seconds())
+    except Exception:  # noqa: BLE001  (no tzdata, a bad name: no offset)
+        return None
+
+
+def zone_from_offset(s):
+    """A fixed-offset zone for an entered local time that is `s` seconds from UTC: whole hours, Etc/GMT signs inverted (POSIX). None past +-14 h."""
+    if not isinstance(s, int) or isinstance(s, bool):
+        return None
+    h = int(round(s / 3600))
+    if not -12 <= h <= 14:
+        return None
+    return "UTC" if h == 0 else "Etc/GMT%+d" % -h
 
 
 def _fetch(url):
@@ -333,6 +387,9 @@ class FirstBoot:
         self.storage, self.need_mount = storage, need_mount
         self.progress, self.result = None, None  # install(): {"pct","label"} while running, then its result, for firstboot.status
         self._lock = threading.Lock()
+        # native onboarding (docs/native-onboarding.md): hooks sysbridge fills in (the clock, Wi-Fi) and the DSi NAND tool
+        self.on_clock, self.on_wifi, self.nand_cli = None, None, self._nand_cli
+        self.melonds, self.log = MELONDS, (lambda m: print(m, file=sys.stderr))
 
     def _load(self):
         try:
@@ -370,6 +427,197 @@ class FirstBoot:
         r = scan(self.roots)
         return {"ready": r["ready"], "homes": r["homes"]}
 
+    def card_start_home(self):
+        """The home the card's setup file names, when it is an enabled home; else None."""
+        v = read_setup(self.roots).get("start_home")
+        return v if isinstance(v, str) and any(h["id"] == v and h["enabled"] for h in self.homes()["homes"]) else None
+
+    def seed_start_home(self):
+        """Once: save the card's `start_home` to `session.mode` (the settings apps' System row), so the first boot goes straight to that home.
+        Never applied again after it took effect (the user's own changes and later files never move it); a key naming a home that is still
+        off waits until that home is on. `firstboot.seed_start` (eternalos-mode --boot calls it before reading the mode)."""
+        if self.store is None:
+            return {"applied": False, "mode": None}
+        with self._lock:
+            d = self._load()
+            v = None if d.get("start_home_applied") else self.card_start_home()
+            if v is not None:
+                self.store.set("session.mode", v)
+                d["start_home_applied"] = True
+                self._save(d)
+            self._onboard_begin()
+            return {"applied": v is not None, "mode": self.store.get("session.mode")}
+
+    # ---- native onboarding (docs/native-onboarding.md) ----
+    def _onboard_begin(self):
+        """First boot, once a home is on: the home this boot starts in runs its own first-run. Recorded once; `reset` starts it over."""
+        d = self._load()
+        if d.get("onboard"):
+            return
+        on = [h["id"] for h in self.homes()["homes"] if h["enabled"]]
+        mode = self.store.get("session.mode") if self.store is not None else None
+        home = mode if mode in on else (on[0] if on else None)
+        if home is None:
+            return
+        # a card that already finished EternalOS' old setup wizard (an existing device, a VM test image marked done) keeps its settings
+        d["onboard"] = {"home": home, "state": "pending" if home in ONBOARD_HOMES and not d.get("done") else "none"}
+        self._save(d)
+
+    def onboard_status(self):
+        o = self._load().get("onboard") or {}
+        return {"home": o.get("home"), "state": o.get("state")}
+
+    def _guest(self, home):
+        """The work copy a home's onboarding writes, and the user's original it was made from (never written)."""
+        if home == "3ds":
+            return os.path.join(self.nand, "data", "0" * 32, "sysdata", "00010017", "00000000", "config"), None
+        if home in ("ds", "dsi"):
+            return os.path.join(self.storage, "state", home, "firmware.bin"), os.path.join(self.roots[0], home, "firmware.bin")
+        raise ValueError("bad_value")
+
+    def _nand_cli(self, cmd, d):
+        """`melonDS --eternalos-dsi-nand twlcfg-get|twlcfg-put DIR` on the DSi NAND work copy (melonds/eternalos/dsi_launch.cpp). Only while melonDS is stopped."""
+        r = subprocess.run([self.melonds, "--eternalos-dsi-nand", cmd, "--nand", os.path.join(self.storage, "state", "dsi", "nand.bin"),
+                            "--bios7", os.path.join(self.roots[0], "dsi", "bios7i.bin"), d], capture_output=True, timeout=60)
+        return r.returncode == 0
+
+    def _write_work(self, path, data, original):
+        if os.path.islink(path) or (original and os.path.exists(original) and os.path.realpath(path) == os.path.realpath(original)):
+            raise OSError("the work copy is the user's own file")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        new = not os.path.exists(path)
+        tmp = path + ".eternalos-tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+        if new:
+            _give(os.path.dirname(path), None, os.lchown)  # Azahar and melonDS run as the session user
+
+    def _twl(self, write=None):
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="eternalos-twl-") as d:
+            if not self.nand_cli("twlcfg-get", d):
+                raise OSError("twlcfg-get failed")
+            names = ("TWLCFG0.dat", "TWLCFG1.dat")
+            got = [_readb(os.path.join(d, n)) for n in names]
+            if write is None:
+                return got
+            for n, b in zip(names, got):
+                with open(os.path.join(d, n), "wb") as f:
+                    f.write(write(b))
+            if not self.nand_cli("twlcfg-put", d):
+                raise OSError("twlcfg-put failed")
+
+    def onboard_arm(self, home):
+        """Before the start home starts: mark its work copy "setup not done" once, so it runs its own first-run. -> {"onboarding": bool}:
+        True while that home's onboarding is under way (eternalos-mode then leaves the guest's settings alone: no melonDS override)."""
+        if not isinstance(home, str) or not re.fullmatch(r"[a-z0-9]{1,16}", home):
+            raise ValueError("bad_value")
+        with self._lock:
+            d = self._load()
+            o = d.get("onboard") or {}
+            if o.get("home") != home or o.get("state") not in ("pending", "armed"):
+                return {"onboarding": False}
+            if o["state"] == "armed":
+                return {"onboarding": True}
+            try:
+                if home == "dsi":
+                    self._twl(write=guestcfg.twl_invalidate)
+                else:
+                    path, orig = self._guest(home)
+                    if home == "3ds":
+                        data = guestcfg.cfg_mark_setup(_readb(path)) if os.path.isfile(path) else guestcfg.cfg_blank()
+                    else:
+                        data = guestcfg.fw_mark_unset(_readb(path))
+                    self._write_work(path, data, orig)
+            except (OSError, ValueError, subprocess.SubprocessError) as e:
+                self.log("firstboot: onboarding not armed for %s (%s); the home starts as it is" % (home, e))
+                crashwatch.record_error("firstboot", "onboard_arm", home)
+                return {"onboarding": False}
+            o["state"] = "armed"
+            d["onboard"] = o
+            self._save(d)
+            return {"onboarding": True}
+
+    def _onboard_read(self, home):
+        if home == "dsi":
+            r = guestcfg.twl_read(*self._twl())
+            path, _ = self._guest("dsi")
+            try:
+                r["wifi"] = guestcfg.fw_access_points(_readb(path))   # the DSi's Internet settings live in its firmware
+            except (OSError, ValueError):
+                pass
+            return r
+        path, _ = self._guest(home)
+        b = _readb(path)
+        return guestcfg.cfg_read(b) if home == "3ds" else guestcfg.fw_read(b)
+
+    def onboard_sync(self, home):
+        """After (or during) the start home's first-run: read what it wrote and push it to settings, the clock and Wi-Fi, once.
+        -> {"synced": bool}. Not finished yet (setup still required, no valid block): nothing changes, ask again later."""
+        with self._lock:
+            d = self._load()
+            o = d.get("onboard") or {}
+            if o.get("home") != home or o.get("state") != "armed":
+                return {"synced": False}
+            try:
+                r = self._onboard_read(home)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return {"synced": False}
+            if not r["done"]:
+                return {"synced": False}
+            self._apply_onboarding(r, home, d)
+            o["state"] = "done"
+            d["onboard"] = o
+            self._save(d)
+            return {"synced": True, "language": r["language"], "zone": self.store.get("time.zone") if self.store is not None else None}
+
+    def onboard_poll(self):
+        """While the 3DS or DS home's first-run is under way: its file can be read while the emulator runs (Azahar's config savegame, melonDS'
+        firmware copy are written whole), so the answers sync without waiting for a switch. DSi (inside the NAND) syncs at the stop only.
+        -> True once there is nothing left to wait for."""
+        o = self.onboard_status()
+        if o["state"] != "armed":
+            return o["state"] in ("done", "none")
+        if o["home"] in ("3ds", "ds"):
+            return self.onboard_sync(o["home"])["synced"]
+        return False
+
+    def _hook(self, fn, *a):
+        try:
+            if fn:
+                fn(*a)
+        except Exception as e:  # noqa: BLE001  (a clock or Wi-Fi failure never undoes the sync)
+            self.log("firstboot: onboarding hook failed (%s)" % type(e).__name__)
+
+    def _apply_onboarding(self, r, home, d):
+        st = self.store
+        if st is not None:
+            for key, v in (("user.language", r["language"]), ("user.nickname", r["nickname"]), ("user.birthday", r["birthday"])):
+                if v:
+                    try:
+                        st.set(key, v)
+                    except (ValueError, KeyError):
+                        pass
+        if home != "3ds" and r["lang_id"] in DS_LANGUAGE:
+            d["language_pending"] = r["lang_id"]  # the 3DS home takes it once at its first start (patch 0005), as the wizard's did
+        card = read_setup(self.roots).get("time_zone")
+        off = r.get("time_offset_s")
+        if zone_ok(card):
+            zone = card
+            zo = zone_offset(card)
+            if zo is not None and isinstance(off, int) and abs(off - zo) > 120:
+                self._hook(self.on_clock, int(time.time() + off - zo))  # the user's entered time is the truth; the zone came from Connect
+        else:
+            zone = zone_from_offset(off)
+            zone = zone if zone and zone_ok(zone) else None
+        if zone and st is not None:
+            st.set("time.zone", zone)
+            self._hook(self.on_zone, zone)
+        if r["wifi"]:
+            w = r["wifi"][0]
+            self._hook(self.on_wifi, w["ssid"], w["security"], w["passphrase"])
+
     def detect(self):
         return detect_zone()
 
@@ -402,6 +650,8 @@ class FirstBoot:
             self.store.set("time.zone", zone)
             if self.on_zone:
                 self.on_zone(zone)
+        if lang in DS_LANGUAGE and self.store is not None:
+            self.store.set("user.language", DS_LANGUAGE[lang])  # the DS and DSi homes follow the wizard's language (modelib writes it into the guest)
         d = self._load()
         d["done"] = True
         if lang is not None:
@@ -441,6 +691,17 @@ class FirstBoot:
             self.result, self.progress = r, None
         threading.Thread(target=work, daemon=True).start()
         return True
+
+
+def run_onboard_poll(f, sleep=time.sleep, every=10.0):
+    """sysbridge thread: polls the start home's first-run until it synced (or there is none). Never raises."""
+    while True:
+        try:
+            if f.onboard_poll():
+                return
+        except Exception:  # noqa: BLE001
+            pass
+        sleep(every)
 
 
 class BootHealth:

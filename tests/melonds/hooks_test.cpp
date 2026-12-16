@@ -5,6 +5,7 @@
 #include <vector>
 #include "ctl.h"
 #include "ds_rows.h"
+#include "core/eternalos/switch_rows.h"
 #include "hw_map.h"
 #include "mailbox.h"
 #include "mailbox_guest.h" // the guest half the applets use (settings-app/nds/source/transport_melonds.c), run here against the real host Port
@@ -156,7 +157,7 @@ static void test_rows(const char* rows_json) {
     std::stringstream ss;
     ss << f.rdbuf();
     auto rs = ParseRows(ss.str());
-    CHECK(rs && rs->rows.size() == 13);
+    CHECK(rs && rs->rows.size() == 15);
     if (!rs) return;
     AdaptRowsForDs(*rs, true);
     std::string ids;
@@ -186,6 +187,33 @@ static void test_rows(const char* rows_json) {
     CHECK(n == 1 && ra->rows[at].label == "Achievements 4/12" && ra->rows.back().id == "home.return");
     ApplyRaRow(*ra, "");
     CHECK(ra->rows.size() == before);
+}
+
+// Switch system in the melonDS overlay: DS and DSi switch from their Settings app (no entry); a TWiLight home cannot tell its menu from a
+// running game (nds-bootstrap runs inside the same melonDS), so it always asks "your game is saved first" and the frontend saves a state.
+static void test_switch_row(const char* rows_json) {
+    std::ifstream f(rows_json);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    const std::vector<Home> homes = {{"3ds", "3DS", true}, {"ds", "DS", true}, {"dsi", "DSi", true}, {"twilight", "TWiLight", true}};
+    auto rows = [&](bool dsi) { auto rs = ParseRows(ss.str()); AdaptRowsForDs(*rs, dsi); return *rs; };
+    for (const char* mode : {"ds", "dsi"}) {
+        RowSet rs = rows(std::string(mode) == "dsi");
+        const size_t n = rs.rows.size();
+        ApplySwitchRow(rs, mode, true, homes);
+        CHECK(rs.rows.size() == n);
+    }
+    RowSet rs = rows(true);
+    const size_t n = rs.rows.size();
+    ApplySwitchRow(rs, "twilight", true, homes);
+    CHECK(rs.rows.size() == n + 1);
+    int at = -1;
+    for (size_t i = 0; i < rs.rows.size(); ++i)
+        if (rs.rows[i].id == "switch.system") at = static_cast<int>(i);
+    CHECK(at >= 0 && at + 1 < static_cast<int>(rs.rows.size()) && rs.rows[at + 1].id == "home.return");   // just before Return
+    CHECK(at >= 0 && rs.rows[at].choices.size() == 3 && rs.rows[at].arg == "save");                          // every other home; save first
+    ApplyReturnRow(rs, ReturnPlan{"Return to menu", false});   // the rows' other adapters keep working with it
+    CHECK(rs.rows.size() == n + 1);
 }
 
 // Return to the origin home: the overlay's last row follows /run/eternalos/home.json (label, native) written by eternalos-mode.
@@ -243,7 +271,7 @@ int main(int argc, char** argv) {
     test_guest_transport();
     test_maps();
     test_ctl();
-    if (argc > 1) test_rows(argv[1]), test_return_row(argv[1]);
+    if (argc > 1) test_rows(argv[1]), test_return_row(argv[1]), test_switch_row(argv[1]);
     std::printf("%d checks, %d failed\n", runs, fails);
     return fails ? 1 : 0;
 }

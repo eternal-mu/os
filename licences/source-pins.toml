@@ -1,0 +1,73 @@
+# What tools/source-release.py bundles per release, next to licences/components.toml (one [[component]] there, [[source]] entries here).
+# Every component whose licence names GPL (so LGPL too) needs at least one entry or the tool and its unit test fail.
+# Added automatically, not listed here: the `pins` of a component (tarballs from devices/rgds/card/pins.txt, ROCKNIX text files from
+# rocknix-files.txt) and, for `debian = true` components, the binary packages that image/packages.txt and runtime-packages.txt claim.
+# kind = "git"  : url + commit (40 hex, the pin), or pinfile = a key=value file in this repo with `commit`/`repo` (azahar/PIN, melonds/PIN);
+#                 submodules = true also fetches submodules. The tree (no .git) is stored as a .tar.gz; its sha256 goes in sha256sums.
+# kind = "repo" : paths in this repo (our patches, configs, build scripts), copied to ours/<path>.
+
+[[source]]
+component = "kernel"
+kind = "repo"
+paths = ["devices/rgds/card", "devices/rgds/boot"]
+
+[[source]]
+component = "uboot"
+kind = "repo"
+paths = ["devices/rgds/card/uboot.sh", "devices/rgds/card/pins.txt", "devices/rgds/boot/boot.cmd", "devices/rgds/boot/extlinux.conf"]
+
+[[source]]
+component = "azahar"
+kind = "git"
+pinfile = "azahar/PIN"
+submodules = true
+
+[[source]]
+component = "azahar"
+kind = "repo"
+paths = ["azahar", "host/mac/build.sh"]
+
+[[source]]
+component = "melonds"
+kind = "git"
+pinfile = "melonds/PIN"
+
+[[source]]
+component = "melonds"
+kind = "repo"
+paths = ["melonds"]
+
+# TWiLight Menu++ ships as the unmodified upstream release pack (image/fetch-twilight.sh); these are the sources of that release.
+[[source]]
+component = "twilight"
+kind = "git"
+url = "https://github.com/DS-Homebrew/TWiLightMenu"
+commit = "8d3a32ff0b5cb7e588b9d030ab6e88bc2412f1bc"
+
+[[source]]
+component = "nds-bootstrap"
+kind = "git"
+url = "https://github.com/DS-Homebrew/nds-bootstrap"
+commit = "b9044ff2e66d5a522f9678c185f421a603f97d7a"
+
+# Apache-2.0, not GPL: bundled because the spec wants it with the rest; its one patch is ours.
+[[source]]
+component = "ewdb"
+kind = "git"
+url = "https://github.com/BrandonKowalski/ewdb"
+pinfile = "third_party/ewdb/PIN"
+
+[[source]]
+component = "ewdb"
+kind = "repo"
+paths = ["third_party/ewdb"]
+
+[[source]]
+component = "busybox"
+kind = "repo"
+paths = ["image/packages.txt", "image/build-system.sh"]
+
+[[source]]
+component = "debian-base"
+kind = "repo"
+paths = ["image/packages.txt", "image/build-system.sh", "licences/runtime-packages.txt"]

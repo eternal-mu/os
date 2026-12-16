@@ -62,6 +62,9 @@ public:
     void SetEnabled(bool on);
     /// Turning hardcore on with a game loaded makes rcheevos ask for a reset: Env::reset_game runs at the end of the next Frame()/Pump().
     void SetHardcore(bool on);
+    /// The build/profile flag `ra.hardcore_allowed` (sysbridge/schema.py RA_HARDCORE_ALLOWED). False (the default, and in the beta): SetHardcore(true)
+    /// is ignored, so hardcore is never requested from rcheevos whatever a stored setting or control line says.
+    void SetHardcoreAllowed(bool allowed) { hc_allowed_ = allowed; if (!allowed) SetHardcore(false); }
 
     // ---- account
     /// Username + password, once. The password goes into the login request and nowhere else; the token is stored, the password is not kept.
@@ -110,7 +113,7 @@ private:
     TokenStore store_;
     rc_client_t* rc_ = nullptr;
     std::shared_ptr<Shared> sh_;
-    bool enabled_ = false, want_hc_ = true, session_soft_ = false, console_blocked_ = false, pending_reset_ = false;
+    bool enabled_ = false, want_hc_ = true, session_soft_ = false, console_blocked_ = false, pending_reset_ = false, hc_allowed_ = false;
     bool game_loaded_ = false, game_known_ = false, offline_ = false;
     std::string softcore_reason_, err_, user_, secret_pw_, secret_tok_;
     Status::Login login_ = Status::Login::SignedOut;

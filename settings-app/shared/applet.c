@@ -10,22 +10,26 @@ static const Item home[] = {
     {"Internal\nResolution","Render 3D games at a higher resolution than the original hardware.",-1},
     {"Report a\nProblem","Send the developers a report with logs and screenshots. No game data or account details.",-1},
     {"Developer","SSH access over USB or Wi-Fi, with a password made for this device.",-1},
-    {"About","Version, device and software licences.",-1},
-    {"Saves","Backups of your save files, made before every update. Restore, export or import them.",-1},
-    {"Crash\nReports","Choose whether crashes and install errors are sent to the developers, and look at the ones waiting.",-1}
+    {"About","Version, device, software licences, and your save backups.",-1}
 };
 
 /* Display order differs from schema order. Keep info rows in the model for descriptions. */
-static const Item menus[][8] = {
+static const Item menus[][10] = {
     [UPDATES] = {
         {"Check for Updates","Look for a newer system version on the current channel.",5},
         {"Update Channel","Stable gets tested releases.\nBeta gets new features sooner and may have bugs.",3},
         {"Automatic Updates","Download updates while the system is charging.\nYou are always asked before one is applied.",4},
         {"What's New","See what changed in the latest update.",2},
-        {"Roll Back","Go back to the version installed before the last update.\nGames and save data are kept.",7}},
+        {"Roll Back","Go back to the version installed before the last update.\nGames and save data are kept.",7},
+        {"Homebrew Launcher","The launcher in the 3DS apps home. A newer version shows here once it has been checked to work.",8},
+        {"Update Homebrew\nLauncher","Install the newer Homebrew Launcher. The 3DS apps home cannot be open. The old one is kept.",9}},
     [OVERLAY] = {
         {"Overlay","Allow the overlay to open during games.",0},
-        {"Hotkey","Press these buttons together during a game to open the overlay.",1}},
+        {"Hotkey","Press these buttons together during a game to open the overlay.",1},
+        {"Account","Your RetroAchievements account and progress in the running game.",2},
+        {"Sign In","Sign in once with your RetroAchievements username and password.\nOnly a login token is kept, never the password.",3},
+        {"Sign Out","Forget this account on this card.",4},
+        {"Achievements","Track RetroAchievements in DS and DSi games.\nTakes effect when the game starts.",5}},
     [SCREEN] = {
         {"Upper Screen","How the upper screen's picture fits the panel.",0},
         {"Lower Screen","How the lower screen's picture fits the panel.",1},
@@ -44,18 +48,20 @@ static const Item menus[][8] = {
         {"Addresses","Where to connect: ssh root@ the USB or Wi-Fi address.",4},
         {"Show Password","Reveal this device's SSH password. Keys in /storage/.ssh also work.",5},
         {"New Password","Make a new random password. The old one stops working.",6},
-        {"Host Key","Check this fingerprint the first time you connect.",7}},
+        {"Host Key","Check this fingerprint the first time you connect.",7},
+        {"Local Wireless","Find other EternalOS devices on this Wi-Fi to play DS or 3DS games together. Off by default.",8},
+        {"Connect over Wi-Fi","Manage this device from a browser on the same Wi-Fi, with a password.",9}},
     [ABOUT] = {
         {"System Version","Installed system version.",0},
         {"Device","Device running EternalOS.",1},
-        {"Software Licences","Open-source software in this system and its licences.",2}},
-
-    [SAVES] = {
-        {"Backups","The last 5 backups, newest first: number, date, version, size.",0},
-        {"Back Up Now","Copy all your saves into a new backup.",1},
-        {"Restore Backup","Put a backup's saves back. Type its number from the list.\nYour current saves are kept in a backup first.",2},
-        {"Export to Card","Write all your saves to transfer/saves-export.zip on the card.",3},
-        {"Import from Card","Load saves from transfer/saves-import.zip on the card.\nYour current saves are kept in a backup first.",4}},
+        {"Software Licences","Open-source software in this system and its licences.",2},
+        {"Backups","The last 5 backups, newest first: number, date, version, size.",3},
+        {"Back Up Now","Copy all your saves into a new backup.",4},
+        {"Restore Backup","Put a backup's saves back. Type its number from the list.\nYour current saves are kept in a backup first.",5},
+        {"Export to Card","Write all your saves to transfer/saves-export.zip on the card.",6},
+        {"Import from Card","Load saves from transfer/saves-import.zip on the card.\nYour current saves are kept in a backup first.",7},
+        {"Crash Reports","Choose whether crashes and install errors are sent to the developers, and look at the ones waiting.",8},
+        {"Switch System","Restart as the DS, the DSi or the 3DS apps menu.\nYour games and saves stay where they are.",9}},
     [CRASHES] = {
         {"Send Crash Reports","Automatically sends them, asks you each time, or never sends. Names, paths and addresses are removed first.",0},
         {"Waiting for You","How many reports are waiting for you to send or delete.",1},
@@ -64,12 +70,41 @@ static const Item menus[][8] = {
         {"Send It","Send the next report to the developers.",4},
         {"Delete It","Delete the next report without sending it.",5},
         {"Send All","Send every waiting report.",6},
-        {"Delete All","Delete every waiting report.",7}}
+        {"Delete All","Delete every waiting report.",7}},
+    [CONNECT] = {
+        {"Connect over Wi-Fi","Open the address below in a browser on the same Wi-Fi and enter the password.\nNot encrypted: use it only on a network you trust. Off by default.",0},
+        {"Address","Open this in a browser on the same Wi-Fi.",1},
+        {"Address by IP","Use this one if the name above does not open.",2},
+        {"Show Password","Shown once after the first time you turn this on. Choose New Password to get another.",3},
+        {"New Password","Make a new random password. The old one stops working and open sessions end.",4}}
 };
+
+/* The Switch System page lists every home but the running one, in schema order: position i is schema row switch_row(a, i). */
+static int switch_row(const Applet *a, int i)
+{
+    const sb_page *p = &sb_pages[SWITCH];
+    for (int r=0; r<p->nrows; r++) {
+        if (a->model.home_cur[0] && p->rows[r].val && !strcmp(p->rows[r].val,a->model.home_cur)) continue;
+        if (!i--) return r;
+    }
+    return 0;
+}
+
+static int switch_off(const Applet *a, int i) { return !a->model.home_on[switch_row(a,i)]; }
+
+static const char *switch_help(int on)
+{
+    return on ? "Restart as this system.\nYour games and saves stay where they are." :
+        "Its system files are not on the card yet.\nAdd its files in Connect.";
+}
 
 Item app_item(const Applet *a, int i)
 {
     if (a->page == HOME) return home[i];
+    if (a->page == SWITCH) {
+        int r = switch_row(a,i);
+        return (Item){sb_pages[SWITCH].rows[r].label,switch_help(!switch_off(a,i)),r};
+    }
     if (a->page == UPDATES && i == 0 && a->install)
         return (Item){"Install Update","An update is available. Install it now?",6};
     return menus[a->page][i];
@@ -77,6 +112,7 @@ Item app_item(const Applet *a, int i)
 
 int app_disabled(const Applet *a, int i)
 {
+    if (a->page == SWITCH) return switch_off(a,i);
     return i == 1 && a->page == OVERLAY && strcmp(a->model.values[0],"On");
 }
 
@@ -87,8 +123,14 @@ static const sb_row *current(const Applet *a)
 
 int app_count(const Applet *a)
 {
-    if (a->page == HOME) return sb_npages;
-    if (!a->choice) return (int[]){5,2,3,1,4,8,3,5}[a->page];
+    if (a->page == HOME) return CRASHES;   /* the home tiles: Crash Reports, Saves and Switch System are reached from About, not from a tile */
+    if (a->page == SWITCH) {
+        int n = 0;
+        for (int r=0; r<sb_pages[SWITCH].nrows; r++)
+            if (!a->model.home_cur[0] || !sb_pages[SWITCH].rows[r].val || strcmp(sb_pages[SWITCH].rows[r].val,a->model.home_cur)) n++;
+        return n;
+    }
+    if (!a->choice) return (int[]){7,6,3,1,4,10,10,8,0,5}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -112,7 +154,7 @@ Box app_box(const Applet *a, int i)
 {
     if (a->page == HOME) {
         if (!i) return (Box){4,0,312,30};
-        return (Box){16+(i-1)%2*148,38+(i-1)/2*44,140,40};   /* 7 tiles in 4 rows: the last row ends above the Close strip (y 214) */
+        return (Box){16+(i-1)%2*148,38+(i-1)/2*58,140,51};
     }
     if (a->choice) {
         int n = app_count(a);
@@ -121,9 +163,11 @@ Box app_box(const Applet *a, int i)
     }
     if (a->page == UPDATES || a->page == REPORT) {
         if (!i) return (Box){21,16,278,58};
+        if (a->page == UPDATES) return (Box){32,80+(i-1)*22,256,20};   /* 6 rows under the version tile, above the Back strip */
         return (Box){32,86+(i-1)*30,256,25};
     }
-    if (a->page == DEVELOPER || a->page == SAVES) return (Box){32,10+i*26,256,23};
+    if (a->page == ABOUT || a->page == DEVELOPER) return (Box){32,6+i*21,256,19};   /* 10 rows: Saves rows, the Crash Reports and Switch System links; Developer has 9 */
+    if (a->page == CRASHES || a->page == CONNECT || a->page == OVERLAY) return (Box){32,10+i*26,256,23};
     return (Box){30,46+i*40,260,30};
 }
 
@@ -226,7 +270,7 @@ static void activate(Applet *a, int confirmed)
     }
     if (a->choice) { save(a); return; }
     if (app_disabled(a,a->row)) {
-        message(a,"Enable the overlay first.",0,ERROR_CUE);
+        message(a,a->page == SWITCH ? "Add its files in Connect\nto use this system." : "Enable the overlay first.",0,ERROR_CUE);
         return;
     }
     int row = app_item(a,a->row).model_row;
@@ -235,6 +279,12 @@ static void activate(Applet *a, int confirmed)
         return;
     }
     const sb_row *r = current(a);
+    if (r->cmd && !strcmp(r->cmd,"@page")) {   /* About > Crash Reports: a page that is not a home tile; B returns to About */
+        a->page = sbm_page_index(r->arg); a->row = 0; a->moved = 1;
+        sbm_open_page(m,a->page);
+        if (*m->status) { a->page = r->arg && !strcmp(r->arg,"connect") ? DEVELOPER : ABOUT; message(a,m->status,0,ERROR_CUE); } else a->play(OPEN);
+        return;
+    }
     if (r->kind == SB_ROW_SETTING && r->vtype == SB_V_INT) {
         app_slider(m,row,1,a->play);
         return;
@@ -249,9 +299,15 @@ static void activate(Applet *a, int confirmed)
     }
     if (!confirmed) {
         const char *prompt = NULL;
-        if (a->page == DEVELOPER && r->confirm) prompt = "Make a new password?\nThe old one stops working.";
-        if (a->page == SAVES && r->confirm) prompt = !strcmp(r->cmd,"saves.restore") ? "Restore a backup?\nYour current saves are kept\nin a backup first." :
+        if ((a->page == DEVELOPER || a->page == CONNECT) && r->confirm) prompt = "Make a new password?\nThe old one stops working.";
+        if (a->page == OVERLAY && r->confirm) prompt = "Sign out of RetroAchievements?\nYou can sign in again later.";
+        if (a->page == ABOUT && r->confirm) prompt = !strcmp(r->cmd,"saves.restore") ? "Restore a backup?\nYour current saves are kept\nin a backup first." :
             "Import saves from the card?\nYour current saves are kept\nin a backup first.";
+        if (a->page == SWITCH) {   /* a running game is closed by the switch: say so before it happens */
+            static char ask[96];
+            snprintf(ask,sizeof ask,"Switch to %s?\nSave your game first.\nSettings closes now.",r->label);
+            prompt = ask;
+        }
         if (a->page == UPDATES) prompt = r->confirm ? "Roll back to the previous version?" :
             a->install ? "Install the update now?" : "Connect to the Internet and\ncheck for an update?";
         if (prompt) { message(a,prompt,1,OPEN); return; }
@@ -259,6 +315,14 @@ static void activate(Applet *a, int confirmed)
     m->detail[0] = 0;
     sbm_activate(m,row);
     if (!strcmp(m->status,"Cancelled")) { a->play(BACK); return; }
+    if (a->page == SWITCH) {   /* mode.switch: the session stops this app along with the system */
+        static char going[64];
+        if (m->failed) { message(a,"Could not switch.\nCheck that this system's files\nare added.",0,ERROR_CUE); return; }
+        snprintf(going,sizeof going,"Switching to %s...",r->label);
+        a->quit = 1;
+        message(a,going,0,OK);
+        return;
+    }
     if (m->failed) {
         message(a,m->status,0,ERROR_CUE);
         return;
@@ -315,7 +379,7 @@ void app_input(Applet *a, Input key, int x, int y)
         int run = a->confirm && key == ACCEPT;
         a->message = a->long_message = NULL;
         a->confirm = 0;
-        if (a->page == DEVELOPER) memset(a->model.detail,0,sizeof a->model.detail);  /* a shown password does not linger */
+        if (a->page == DEVELOPER || a->page == CONNECT) memset(a->model.detail,0,sizeof a->model.detail);  /* a shown password does not linger */
         if (run) activate(a,1);
         else a->play(key == CANCEL ? BACK : OK);
         return;
@@ -323,7 +387,7 @@ void app_input(Applet *a, Input key, int x, int y)
     if (key == ACCEPT) { activate(a,0); return; }
     if (key == CANCEL) {
         if (a->page == HOME) { message(a,"Close Settings and return\nto the HOME Menu?",1,BACK); return; }
-        if (!a->choice || a->page == RESOLUTION) a->page = HOME;
+        if (!a->choice || a->page == RESOLUTION) a->page = !a->choice && (a->page == CRASHES || a->page == SWITCH) ? ABOUT : !a->choice && a->page == CONNECT ? DEVELOPER : HOME;
         a->choice = 0;
         a->play(BACK);
         return;

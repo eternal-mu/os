@@ -270,7 +270,17 @@ int DsiNandCli(int argc, char** argv)
         else if (!strcmp(argv[i], "--bios7") && i + 1 < argc) bios7 = argv[++i];
         else arg = argv[i];
     }
-    if (cmd != "list" && cmd != "import" && cmd != "remove") return CliFail("usage: --eternalos-dsi-nand <list|import|remove> --nand N --bios7 B [arg]");
+    const bool twlGet = cmd == "twlcfg-get", twlPut = cmd == "twlcfg-put";
+    if (cmd != "list" && cmd != "import" && cmd != "remove" && !twlGet && !twlPut)
+        return CliFail("usage: --eternalos-dsi-nand <list|import|remove|twlcfg-get|twlcfg-put> --nand N --bios7 B [arg]");
+    if (twlPut) { // only two 16 KB files, nothing else, ever (docs/native-onboarding.md)
+        for (const char* n : {"TWLCFG0.dat", "TWLCFG1.dat"}) {
+            FILE* t = fopen((arg + "/" + n).c_str(), "rb");
+            long tsz = -1;
+            if (t) { fseek(t, 0, SEEK_END); tsz = ftell(t); fclose(t); }
+            if (tsz != 0x4000) return CliFail("not a 16 KB TWLCFG file: ", arg + "/" + n);
+        }
+    }
     std::vector<u8> bios(0x10000);
     FILE* b = fopen(bios7.c_str(), "rb");
     if (!b || fread(bios.data(), 1, bios.size(), b) != bios.size()) { if (b) fclose(b); return CliFail("cannot read the DSi ARM7 BIOS"); }
@@ -280,13 +290,23 @@ int DsiNandCli(int argc, char** argv)
     if (probe) { fseek(probe, 0, SEEK_END); nsz = ftell(probe); fclose(probe); }
     if (nsz < 0x10EE00 + 0x100000) return CliFail("NAND missing, empty or too small: ", nand); // fail safe, never create one
 
-    Platform::FileHandle* fh = Platform::OpenLocalFile(nand, cmd == "list" ? Platform::FileMode::Read : Platform::FileMode::ReadWriteExisting);
+    Platform::FileHandle* fh = Platform::OpenLocalFile(nand, cmd == "list" || twlGet ? Platform::FileMode::Read : Platform::FileMode::ReadWriteExisting);
     if (!fh) return CliFail("cannot open ", nand);
     DSi_NAND::NANDImage img(fh, &bios[0x8308]);
     if (!img) return CliFail("not a DSi NAND (or the BIOS does not match it): ", nand);
     DSi_NAND::NANDMount m(img);
     if (!m) return CliFail("cannot mount the NAND's FAT partition: ", nand);
 
+    if (twlGet || twlPut) { // the DSi's System Settings pair, in or out of shared1: native onboarding reads and marks it (sysbridge/firstboot.py)
+        if (arg.empty()) return CliFail("twlcfg needs a folder");
+        for (const char* n : {"TWLCFG0.dat", "TWLCFG1.dat"}) {
+            std::string inNand = std::string("0:/shared1/") + n, host = arg + "/" + n;
+            bool ok = twlGet ? m.ExportFile(inNand.c_str(), host.c_str()) : m.ImportFile(inNand.c_str(), host.c_str());
+            if (!ok) return CliFail("TWLCFG copy failed: ", n);
+        }
+        printf("%s ok\n", cmd.c_str());
+        return 0;
+    }
     if (cmd == "list") { // EternalOS-range titles only: "<lo>\t<content sha1>"
         std::vector<u32> ids;
         m.ListTitles(kEternalosCategory, ids);

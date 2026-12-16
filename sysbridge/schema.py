@@ -8,13 +8,14 @@ PAGES  the v1 settings-app pages, in order; rows are setting keys or actions (a 
 ACTIONS quick-overlay actions that are commands, not stored values."""
 
 SCREEN_MODES = ["original", "fill", "integer"]
-MODES = ["3ds", "ds", "dsi"]
+MODES = ["3ds", "ds", "dsi", "hb", "twilight"]
 USER_LANGUAGES = ["ja", "en", "fr", "de", "it", "es"]
 RESOLUTIONS = ["auto", "1x", "2x", "3x", "4x"]
 GFX_FILTERS = ["nearest", "smooth"]
 AUDIO_INTERPS = ["none", "linear", "cosine", "cubic"]
 MIC_INPUTS = ["device", "blow", "off"]
 FF_SPEEDS = ["2x", "3x", "unlimited"]
+ONLINE_DS = ["off", "wiimmfi", "wiilink"]   # modes/common/wfc.py SERVICES
 
 KEYS = {
     "display.brightness": (int, 1, 100, 100),
@@ -26,6 +27,7 @@ KEYS = {
     "dev.ssh.usb": (bool, None, None, True),    # dropbear on the USB gadget network (needs the cable): on out of the box
     "dev.ssh.wifi": (bool, None, None, False),  # also on the Wi-Fi address: off until the user turns it on
     "dev.adb.usb": (bool, None, None, False),   # adb over the USB cable (ewdbd; no adb AUTH, so off until the user turns it on)
+    "connect.wifi": (bool, None, None, False),  # Connect over Wi-Fi (sysbridge/connectwifi.py): a web page served by the device, password-protected; off until the user turns it on
     "time.zone": (str, None, None, "UTC"),
     # overlay (read by the quick overlay, written by the settings app)
     "overlay.enabled": (bool, None, None, True),
@@ -39,7 +41,8 @@ KEYS = {
     # DS/DSi applets (docs/ds-dsi-applets.md 2); ff.* apply to every system (one shared setting)
     "gfx.filter": (str, None, None, "nearest"),
     "audio.interp": (str, None, None, "cubic"),
-    "audio.mic.input": (str, None, None, "device"),  # what a DS/DSi game hears when audio.mic is on
+    "audio.mic.input": (str, None, None, "device"),  # what a game hears when audio.mic is on: every system (3DS, DS, DSi)
+    "input.motion": (bool, None, None, True),        # 3DS motion controls from the device's IMU (no effect on a device whose profile has no `motion.iio`)
     "ff.key": (str, None, None, "default"),          # "default" = the device's last reserved key; never the overlay's
     "ff.speed": (str, None, None, "2x"),
     # hybrid sleep (docs/sleep.md): after this long asleep, or below this battery %, save a state and power off
@@ -56,7 +59,17 @@ KEYS = {
     "ra.hardcore": (bool, None, None, False),
     # crash and error reports (docs/crash-reports.md): automatic = send now, ask = keep them for the Reports page, never = keep the last 5 to read
     "reports.auto": (str, None, None, "ask"),
+    # online and wireless (advanced; docs/online-play.md, docs/local-play.md). online.ds = the DS online service whose DNS goes into the guest's Wi-Fi slots
+    # (modes/common/wfc.py; choices = its SERVICES, kept equal by tests/unit/test_wfc.py); localplay.enabled = discovery and sessions between EternalOS devices
+    "online.ds": (str, None, None, "off"),
+    "localplay.enabled": (bool, None, None, False),
 }
+
+# RetroAchievements hardcore is off and hidden in this release (Kyle 2026-12-16: "Softcore only in beta"). `ra.hardcore_allowed` (this constant): while
+# False there is no hardcore row in any UI, modelib never sets ETERNALOS_RA_HARDCORE, and the melonDS client ignores a hardcore request even from a
+# stored `ra.hardcore` value. Save states, rewind and fast forward stay available. Flip it (and add the row back) only with RetroAchievements'
+# approval of EternalOS (docs/retroachievements.md).
+RA_HARDCORE_ALLOWED = False
 
 REPORT_AUTO = ["automatic", "ask", "never"]
 
@@ -69,6 +82,8 @@ META = {
     "dev.ssh.usb": {"label": "SSH over USB", "page": "developer", "help": "Listens only on the USB cable's network. On by default."},
     "dev.ssh.wifi": {"label": "SSH over Wi-Fi", "page": "developer", "help": "Also listens on the Wi-Fi address. Off by default."},
     "dev.adb.usb": {"label": "USB debugging (adb)", "page": "developer", "help": "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default."},
+    "connect.wifi": {"label": "Connect over Wi-Fi", "page": "connect",
+                     "help": "Manage this device from a browser on the same Wi-Fi: open the address shown here and enter the password. The connection is not encrypted, so use it only on a network you trust; the password is what protects it. Off by default."},
     "overlay.enabled": {"label": "Quick overlay", "page": "overlay", "help": "On by default."},
     "overlay.hotkey": {"label": "Hotkey", "page": "overlay", "choices_from": "profile.reserved_keys",
                        "help": "One of this device's reserved keys."},
@@ -83,6 +98,7 @@ META = {
                    "help": "Nearest keeps hard pixels. Smooth softens scaled pictures."},
     "audio.interp": {"label": "Sound quality", "page": "audio", "choices": AUDIO_INTERPS,
                      "help": "Smoothing for the original sound chip. Cubic sounds best; None is the original."},
+    "input.motion": {"label": "Motion controls", "page": "overlay", "help": "Tilt and turn the console in games that use motion. Off holds the console still."},
     "audio.mic.input": {"label": "Microphone", "page": "audio", "choices": MIC_INPUTS,
                         "help": "What games hear when they use the microphone: the device's, a steady blow noise, or silence."},
     "ff.key": {"label": "Fast forward key", "page": "controls", "choices_from": "profile.reserved_keys",
@@ -98,6 +114,10 @@ META = {
     "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS and DSi games. Takes effect when the game starts."},
     "reports.auto": {"label": "Send crash reports automatically", "page": "crashes", "choices": REPORT_AUTO,
                      "help": "When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose."},
+    "online.ds": {"label": "Online service", "page": None, "choices": ONLINE_DS,
+                  "help": "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk."},
+    "localplay.enabled": {"label": "Local wireless", "page": None,
+                          "help": "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs."},
     "ra.hardcore": {"label": "Hardcore mode", "page": None,
                     "help": "No save-state loading, rewind, slow motion or cheats. Points count as hardcore only once RetroAchievements has approved EternalOS; until then they count as softcore. Turning it on restarts the game."},
 }
@@ -107,7 +127,17 @@ CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "C
                  "1x": "1x", "2x": "2x", "3x": "3x", "4x": "4x",
                  "nearest": "Nearest", "smooth": "Smooth", "none": "None", "linear": "Linear", "cosine": "Cosine", "cubic": "Cubic",
                  "automatic": "Automatically", "ask": "Ask each time", "never": "Never",
-                 "device": "Device mic", "blow": "Blow", "off": "Off", "unlimited": "Unlimited", "stable": "Stable", "beta": "Beta"}
+                 "device": "Device mic", "blow": "Blow", "wiimmfi": "Wiimmfi", "wiilink": "WiiLink WFC", "off": "Off", "unlimited": "Unlimited", "stable": "Stable", "beta": "Beta"}
+
+# RetroAchievements rows (docs/retroachievements.md): one definition for the DS and DSi applets' Controls page and the 3DS applet's Overlay page.
+# ra.* is answered by melonDS's mailbox in the DS applets and by sysbridge (ra.py) in the 3DS applet; the password never reaches a log either way.
+RA_ROWS = [
+        {"kind": "info", "cmd": "ra.status", "field": "text", "label": "Account", "help": "Your RetroAchievements account and progress in the running game."},
+        {"kind": "action", "cmd": "ra.login", "label": "Sign in", "prompt": ["user", "password"],
+         "help": "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password."},
+        {"kind": "action", "cmd": "ra.logout", "label": "Sign out", "confirm": True, "help": "Forget this account on this card."},
+        {"kind": "setting", "key": "ra.enabled"},
+]
 
 # row kinds: setting (a KEYS key; its type and range come from KEYS/META) | info (a read-only field of a command's reply; `lazy` =
 # only filled by an action's reply, never fetched on its own) | choice / toggle (a command that sets `arg`, current value read from
@@ -123,10 +153,18 @@ PAGES = [
         {"kind": "action", "cmd": "ota.check", "label": "Check for update"},
         {"kind": "action", "cmd": "ota.apply", "label": "Install update"},
         {"kind": "action", "cmd": "ota.rollback", "label": "Roll back", "confirm": True},
+        {"kind": "info", "cmd": "hbmenu.status", "field": "summary", "label": "Homebrew Launcher"},
+        {"kind": "action", "cmd": "hbmenu.update", "label": "Update Homebrew Launcher", "show": "message"},
     ]},
     {"id": "overlay", "title": "Overlay", "rows": [
         {"kind": "setting", "key": "overlay.enabled"},
         {"kind": "setting", "key": "overlay.hotkey"},
+        *RA_ROWS,
+        # Microphone for 3DS games (the DS applets list the same key on their Audio page) and motion controls (no effect on a device without an IMU: the page
+        # model is compiled into the applet, so a row cannot be hidden per device yet).
+        # The 3DS home stays at seven tiles, so these live on the Overlay page (the only controls-like page) instead of a page of their own.
+        {"kind": "setting", "key": "audio.mic.input"},
+        {"kind": "setting", "key": "input.motion"},
     ]},
     {"id": "screen", "title": "Screen", "rows": [
         {"kind": "setting", "key": "screen.top.mode"},
@@ -152,18 +190,20 @@ PAGES = [
         {"kind": "action", "cmd": "dev.password", "label": "Show password", "show": "password"},
         {"kind": "action", "cmd": "dev.password.new", "label": "New password", "confirm": True, "show": "password"},
         {"kind": "info", "cmd": "dev.status", "field": "fingerprint", "label": "Host key"},
+        {"kind": "setting", "key": "localplay.enabled"},
+        {"kind": "action", "cmd": "@page", "arg": "connect", "label": "Connect over Wi-Fi"},   # a sub-page, not a home tile
     ]},
     {"id": "about", "title": "About", "rows": [
         {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version"},
         {"kind": "info", "cmd": "about.get", "field": "device", "label": "Device"},
         {"kind": "action", "cmd": "about.licences", "label": "Open-source licences", "show": "text"},
-    ]},
-    {"id": "saves", "title": "Saves", "rows": [
         {"kind": "info", "cmd": "saves.list", "field": "summary", "label": "Backups"},
         {"kind": "action", "cmd": "saves.backup", "label": "Back up now", "show": "message"},
         {"kind": "action", "cmd": "saves.restore", "label": "Restore backup", "confirm": True, "prompt": ["number"], "show": "message"},
         {"kind": "action", "cmd": "saves.export", "label": "Export to card", "show": "message"},
         {"kind": "action", "cmd": "saves.import", "label": "Import from card", "confirm": True, "show": "message"},
+        {"kind": "action", "cmd": "@page", "arg": "crashes", "label": "Crash reports"},   # `@page`: open the page whose id is `arg` (a sub-page, not a home tile)
+        {"kind": "action", "cmd": "@page", "arg": "switch", "label": "Switch System"},
     ]},
     {"id": "crashes", "title": "Crash reports", "rows": [
         {"kind": "setting", "key": "reports.auto"},
@@ -174,6 +214,20 @@ PAGES = [
         {"kind": "action", "cmd": "crashes.delete", "label": "Delete it", "confirm": True},
         {"kind": "action", "cmd": "crashes.send_all", "label": "Send all", "confirm": True, "show": "message"},
         {"kind": "action", "cmd": "crashes.delete_all", "label": "Delete all", "confirm": True},
+    ]},
+    # One row per home, in MODES order. `val` is the value of request field `arg`. The applet leaves out the running home and greys a home that
+    # `homes.status` says is off (settings-app/shared/applet.c); the DS and DSi applets build the same list natively (DS_PAGES note below).
+    {"id": "switch", "title": "Switch System", "rows": [
+        {"kind": "action", "cmd": "mode.switch", "arg": "mode", "val": m, "label": label, "confirm": True}
+        for m, label in (("3ds", "3DS"), ("ds", "DS"), ("dsi", "DSi"), ("hb", "3DS apps"), ("twilight", "TWiLight Menu++"))
+    ]},
+    # Connect over Wi-Fi (docs/connect-wifi.md): reached from Developer; the address rows show the .local name and the IP, the password is shown once.
+    {"id": "connect", "title": "Connect over Wi-Fi", "rows": [
+        {"kind": "setting", "key": "connect.wifi"},
+        {"kind": "info", "cmd": "connect.status", "field": "address_name", "label": "Address"},
+        {"kind": "info", "cmd": "connect.status", "field": "address_ip", "label": "Address by IP"},
+        {"kind": "action", "cmd": "connect.password", "label": "Show password", "show": "password"},
+        {"kind": "action", "cmd": "connect.password.new", "label": "New password", "confirm": True, "show": "password"},
     ]},
 ]
 
@@ -199,14 +253,7 @@ DS_PAGES = [
         {"kind": "setting", "key": "overlay.hotkey", "label": "Overlay Hotkey", "help": "Press these together to open the overlay."},
         {"kind": "setting", "key": "ff.key"},
         {"kind": "setting", "key": "ff.speed"},
-    ]},
-    {"id": "achievements", "title": "RetroAchievements", "rows": [
-        {"kind": "info", "cmd": "ra.status", "field": "text", "label": "Account", "help": "Your RetroAchievements account and progress in the running game."},
-        {"kind": "action", "cmd": "ra.login", "label": "Sign in", "prompt": ["user", "password"],
-         "help": "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password."},
-        {"kind": "action", "cmd": "ra.logout", "label": "Sign out", "confirm": True, "help": "Forget this account on this card."},
-        {"kind": "setting", "key": "ra.enabled"},
-        {"kind": "setting", "key": "ra.hardcore"},
+        *RA_ROWS,
     ]},
     {"id": "updates", "title": "Updates", "rows": [
         {"kind": "action", "cmd": "ota.check", "label": "Check for updates", "help": "Look for a newer EternalOS on the current channel."},
@@ -217,7 +264,29 @@ DS_PAGES = [
         {"kind": "info", "cmd": "ota.check", "field": "notes", "label": "What's new", "lazy": True, "help": "What changed in the latest version. Choose Check for updates first."},
         {"kind": "action", "cmd": "ota.rollback", "label": "Roll back", "confirm": True, "help": "Go back to the version before the last update. Games and saves are kept."},
     ]},
-    {"id": "saves", "title": "Saves", "rows": [
+    {"id": "report", "title": "Report a problem", "rows": [
+        {"kind": "action", "cmd": "report.collect", "label": "Collect logs", "confirm": True, "show": "path",
+         "help": "Gather the system and emulator logs into one file. No game data, saves or system files."},
+        {"kind": "action", "cmd": "report.last", "label": "Where is my report?", "show": "path", "help": "Shows where the latest report file is."},
+    ]},
+    {"id": "developer", "title": "Developer", "rows": [
+        {"kind": "setting", "key": "dev.ssh.usb"},
+        {"kind": "setting", "key": "dev.ssh.wifi"},
+        {"kind": "setting", "key": "dev.adb.usb"},
+        {"kind": "setting", "key": "online.ds"},
+        {"kind": "setting", "key": "localplay.enabled"},
+        {"kind": "info", "cmd": "localplay.status", "field": "text", "label": "Nearby", "help": "Other EternalOS devices on this Wi-Fi that are hosting."},
+        {"kind": "info", "cmd": "dev.status", "field": "addresses", "label": "Addresses", "help": "Where to connect: ssh root@<address>."},
+        {"kind": "action", "cmd": "dev.password", "label": "Show password", "show": "password", "help": "Reveal this device's SSH password."},
+        {"kind": "action", "cmd": "dev.password.new", "label": "New password", "confirm": True, "show": "password",
+         "help": "Make a new random password. The old one stops working."},
+        {"kind": "action", "cmd": "@page", "arg": "connect", "label": "Connect over Wi-Fi", "help": "Manage this device from a browser on the same Wi-Fi."},
+    ]},
+    {"id": "about", "title": "About", "rows": [
+        {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version", "help": "The installed EternalOS release."},
+        {"kind": "info", "cmd": "about.get", "field": "system", "label": "System", "help": "Name, language and the other settings of this system are in its own Settings."},
+        {"kind": "info", "cmd": "about.get", "field": "files", "label": "System files", "help": "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only."},
+        {"kind": "action", "cmd": "about.licences", "label": "Open-source licences", "show": "text", "help": "Open-source software and its licences."},
         {"kind": "info", "cmd": "saves.list", "field": "summary", "label": "Backups",
          "help": "Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept."},
         {"kind": "action", "cmd": "saves.backup", "label": "Back up now", "show": "message", "help": "Copy all your saves into a new backup."},
@@ -227,11 +296,7 @@ DS_PAGES = [
          "help": "Write all your saves to one file, transfer/saves-export.zip on the card, to copy to a computer."},
         {"kind": "action", "cmd": "saves.import", "label": "Import from card", "confirm": True, "show": "message",
          "help": "Load saves from transfer/saves-import.zip on the card. Your current saves are kept in a backup first."},
-    ]},
-    {"id": "report", "title": "Report a problem", "rows": [
-        {"kind": "action", "cmd": "report.collect", "label": "Collect logs", "confirm": True, "show": "path",
-         "help": "Gather the system and emulator logs into one file. No game data, saves or system files."},
-        {"kind": "action", "cmd": "report.last", "label": "Where is my report?", "show": "path", "help": "Shows where the latest report file is."},
+        {"kind": "action", "cmd": "@page", "arg": "crashes", "label": "Crash reports", "help": "Choose whether crashes and install errors are sent to the developers, and look at the ones waiting."},
     ]},
     {"id": "crashes", "title": "Crash reports", "rows": [
         {"kind": "setting", "key": "reports.auto"},
@@ -243,20 +308,14 @@ DS_PAGES = [
         {"kind": "action", "cmd": "crashes.send_all", "label": "Send all", "confirm": True, "show": "message"},
         {"kind": "action", "cmd": "crashes.delete_all", "label": "Delete all", "confirm": True},
     ]},
-    {"id": "developer", "title": "Developer", "rows": [
-        {"kind": "setting", "key": "dev.ssh.usb"},
-        {"kind": "setting", "key": "dev.ssh.wifi"},
-        {"kind": "setting", "key": "dev.adb.usb"},
-        {"kind": "info", "cmd": "dev.status", "field": "addresses", "label": "Addresses", "help": "Where to connect: ssh root@<address>."},
-        {"kind": "action", "cmd": "dev.password", "label": "Show password", "show": "password", "help": "Reveal this device's SSH password."},
-        {"kind": "action", "cmd": "dev.password.new", "label": "New password", "confirm": True, "show": "password",
-         "help": "Make a new random password. The old one stops working."},
-    ]},
-    {"id": "about", "title": "About", "rows": [
-        {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version", "help": "The installed EternalOS release."},
-        {"kind": "info", "cmd": "about.get", "field": "system", "label": "System", "help": "Name, language and the other settings of this system are in its own Settings."},
-        {"kind": "info", "cmd": "about.get", "field": "files", "label": "System files", "help": "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only."},
-        {"kind": "action", "cmd": "about.licences", "label": "Open-source licences", "show": "text", "help": "Open-source software and its licences."},
+    {"id": "connect", "title": "Connect over Wi-Fi", "rows": [
+        {"kind": "setting", "key": "connect.wifi"},
+        {"kind": "info", "cmd": "connect.status", "field": "address_name", "label": "Address", "help": "Open this in a browser on the same Wi-Fi."},
+        {"kind": "info", "cmd": "connect.status", "field": "address_ip", "label": "Address by IP", "help": "Use this one if the name above does not open."},
+        {"kind": "action", "cmd": "connect.password", "label": "Show password", "show": "password",
+         "help": "Shown once after the first time you turn this on. Choose New password to get another."},
+        {"kind": "action", "cmd": "connect.password.new", "label": "New password", "confirm": True, "show": "password",
+         "help": "Make a new random password. The old one stops working and open sessions end."},
     ]},
 ]
 

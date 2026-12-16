@@ -9,12 +9,14 @@ and decides what happens to them from the user's choice `reports.auto`:
 A record is `KR-XXXX-XXXX.zip` (the kdreport) + `.json` (meta) + `.txt` (the scrubbed summary) in `<dir>/crashes/`. Everything in a record is
 scrubbed with report.scrub before it is written: log lines, the backtrace, the summary. Core files are read for their backtrace and then
 deleted (only files named like a core dump of that pid, in the core dump folders); they are never uploaded."""
+import io
 import json
 import os
 import re
 import subprocess
 import threading
 import time
+import zipfile
 
 import crashwatch
 import report as R
@@ -151,6 +153,27 @@ def clean_spool(spool, keep=()):
             except OSError:
                 pass
     return gone
+
+
+def strip_logs(data):
+    """The report zip without its logs/ entries and without the `logs` section in the manifest (the user said no logs); the manifest says
+    so in `omitted` (reason user_off). Entries stay stored, as in every report."""
+    src = zipfile.ZipFile(io.BytesIO(data))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+        for i in src.infolist():
+            if i.filename.startswith("logs/"):
+                continue
+            b = src.read(i.filename)
+            if i.filename == "manifest.json":
+                m = json.loads(b)
+                m["sections"] = [s for s in m.get("sections", []) if s.get("name") != "logs"]
+                m["omitted"] = [o for o in m.get("omitted", []) if o.get("name") != "logs"] + [{"name": "logs", "reason": "user_off"}]
+                if isinstance(m.get("consent"), dict):
+                    m["consent"]["sections"] = [s for s in m["consent"].get("sections", []) if s != "logs"]
+                b = json.dumps(m, separators=(",", ":")).encode()
+            z.writestr(zipfile.ZipInfo(i.filename, i.date_time), b, zipfile.ZIP_STORED)
+    return out.getvalue()
 
 
 # ---- the manager -------------------------------------------------------------------------------------------------------------------
@@ -472,6 +495,30 @@ class Crashes:
                 res = self.reports.deliver(data, m)
             self._drop(m["code"])   # sent, refused for good, or handed to report.py's queue: this copy is done
             return res
+
+    def send_one(self, code, include_logs=True):
+        """Send for one named record, from Connect over the USB bridge (same path as the applet's Send; the `never` choice does not matter, the user asked).
+        include_logs=False sends it without the logs/ entries. A record that is already sent (auto) answers with its state and uploads nothing.
+        {"state": sent|queued|refused|none, "code", "message"}; ValueError("not_found") for a code we do not have."""
+        with self.lock:
+            m = next((x for x in self.list() if x["code"] == code), None)
+            if m is None:
+                raise ValueError("not_found")
+            zp = os.path.join(self.dir, code + ".zip")
+            if not os.path.isfile(zp):
+                return {"state": m.get("state") or "none", "code": code, "message": "Already handled."}
+            try:
+                data = open(zp, "rb").read()
+                if not include_logs:
+                    data = strip_logs(data)
+                    m = dict(m, sections=[s for s in m.get("sections", []) if s != "logs"])    # the upload says what is in the file
+            except (OSError, zipfile.BadZipFile):
+                self._drop(code)
+                return {"state": "none", "code": code, "message": "Nothing to send."}
+            with self.reports.lock:
+                res = self.reports.deliver(data, m)
+            self._drop(code)
+            return dict(res, code=res.get("code") or code)
 
     def send_all(self):
         n = 0

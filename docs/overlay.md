@@ -5,10 +5,57 @@ native applet) turns it off. While a game runs the overlay offers only quick liv
 opened from HOME with the game closed, and the overlay never launches it.
 
 ## Rows (the approved list, mockup `mockups/overlay/`)
-Resume, Save state, Load state (3 slots, each with its time; greyed while nothing is saved), Fast forward (toggle), Screenshot,
+Resume, Save state, Load state (4 slots, each with its time and picture; greyed while nothing is saved), Delete state, Cheats, Fast forward (toggle), Screenshot,
 Brightness (Upper/Lower when the schema has per-screen keys), Volume, Screen mode, Internal resolution, Swap screens, Wi-Fi, Sleep,
 Return to HOME. Pages of four (3+3 when there are six), D-pad or touch; sliders have five steps; choices and slots open a list; Return
-to HOME asks first. No rewind (Azahar has none), no RetroAchievements, no "open full settings" row.
+to HOME asks first. No rewind (Azahar has none), no "open full settings" row; RetroAchievements shows only as a progress row in melonDS.
+
+## States and cheats
+Rows `state.save`, `state.load`, `state.delete` (kind `slots`) and `cheats` (kind `cheats`) come from `sysbridge/overlay.py`. Pure logic (host-tested in
+`tests/azahar/states_cheats_test.cpp`, `overlay_test.cpp`, `tests/melonds/cheats_test.cpp`): `core/eternalos/states_cheats.h` (paths, slot listing, safe delete,
+cheat parsing, toggle files, RA gate) and `core/eternalos/overlay_model.h` (the pages). Both overlays share them; only the emulator glue differs.
+
+**Save states.** Four user slots (`OverlayModel::kSlots` = `kUserSlots`), each shown as "Slot 2 · Today 14:05" with the picture on the top screen. Saving over a used slot asks
+first; Load asks and closes the overlay; Delete always asks ("This cannot be undone") and an empty slot only says it is empty. Pictures are written next to the state on
+Save (melonDS: both screens at 320 px; Azahar: the render window's screenshot). Files live per game, no names:
+
+| | Folder | Slot files | Game id |
+|---|---|---|---|
+| 3DS | `/storage/eternalos/states/3ds/<title id>/` | Core's own `<TID>.NN.cst`, `<TID>.NN.png` (Core and the sleep keeper only get their StatesDir pointed there when the title starts) | the title id (an installed 3DS game has no file; the index maps it 1:1 to its title id) |
+| DS, DSi | `/storage/eternalos/states/<ds\|dsi>/<id>/` | `slotNN.state`, `slotNN.png` | the games index id (`modes/common/modelib.py game_id_of`, written to `launch.json` as `game_id`) |
+
+The sleep keeper's slot (`slot99`, melonDS `ETERNALOS_STATE_SLOT`) is never listed, and `DeleteSlot` refuses it, any slot outside 1..4, an odd system or id, and anything that is not a
+regular file (a symlink in a slot position is not followed). With no game id (firmware menu, a file outside the index) melonDS keeps its own state folder and
+the list reads it. Old states in the previous folders (`states/<mode>/<rom>.mlN`, `<user>/states/<TID>.NN.cst`) are not shown.
+RetroAchievements: loads stay blocked while hardcore is on (`RA_HARDCORE_ALLOWED` is False, so hardcore never starts; the `Load state` row greys with the reason if it ever does, from `RaHooks::Permits(StateLoad)`).
+
+**Cheats.** User files, copied in with EternalOS Connect's file manager or USB, in each emulator's own text format; no codes are bundled or fetched:
+
+| | File | Format |
+|---|---|---|
+| 3DS | `/storage/eternalos/cheats/3ds/<title id>.txt` (Azahar's `CheatsDir` points there; Core loads it at boot) | `[name]`, optional `*citra_enabled`, `*comment`, then Gateway code lines |
+| DS, DSi | `/storage/eternalos/cheats/<ds\|dsi>/<game code>.txt` (the 4 characters at 0x0C of the ROM header) | `CAT name`, `CODE 0\|1 name`, then `XXXXXXXX XXXXXXXX` lines (melonDS's cheat editor format; assumed from memory of its source, unverified against the pinned build) |
+
+The overlay lists each cheat with ON/OFF, a tap or A switches it live (Azahar: `CheatBase::SetEnabled`; melonDS: the engine's code list is rebuilt from the switched-on cheats within 100 ms).
+The user's file is never written: the switches are saved in `/storage/eternalos/cheats/<system>/.state/<id>.on` (one cheat name per line, so reordering the file keeps them) and apply from the start of the next run.
+A missing file or no cheats greys the row ("No cheats for this game."). **RetroAchievements on (any session, softcore too) turns cheats off**: the row greys with "Cheats are off while RetroAchievements is on.", an open list closes, and melonDS's
+engine list is emptied (and refilled when RA is off again). Azahar has no RetroAchievements, so the gate is open there.
+
+Not done: Connect has no Cheats folder shortcut yet (the file manager reaches `/storage/eternalos/cheats/` as it is; a shortcut next to Games would make it discoverable, a follow-up for the Connect owner).
+Icons reuse the existing set (`states`, `settings`). Not compiled into Azahar or melonDS and not run on a device: see the checklist in `docs/features.md`.
+
+## Switch system (3DS apps and TWiLight homes)
+The 3DS apps home (hbmenu) and TWiLight Menu++ have no Settings app, so the overlay offers **Switch system**, a list of every other home from
+`homes.status` (a home without its files greyed: "Add its files in EternalOS Connect"), then "Switch to X?" and `mode.switch {mode}`.
+Rule: a switch restarts the emulator, so it never happens over a running game. Per home (`switch_rows.h`, host-tested in `tests/azahar` and `tests/melonds`):
+
+| Home | Entry | Why |
+|---|---|---|
+| 3DS apps (`hb`, Azahar) | shown only while the Homebrew Launcher itself is in front (`hb:ldr` has not chained an app: `Service::HBLDR::Chained()`); hidden while an app or game runs, use "Return to 3DS apps" first | the launcher holds nothing to lose |
+| TWiLight (`twilight`, melonDS) | always shown, behind "Your game is saved as a state first": the frontend saves a state to the sleep keeper's slot (`SlotFor(99)`, docs/sleep.md) and only then switches; if the save fails nothing switches and the game goes on | nds-bootstrap runs games inside the same melonDS, so its menu cannot be told from a game |
+| 3DS, DS, DSi | none: Settings > Switch System (3DS: About) | their Settings app is one press away and the overlay only exists over a game |
+
+Limit: the TWiLight safety state is written but nothing loads it back automatically yet (no resume marker); it is a net against a mis-press, not a resume feature.
 
 ## How it is built
 | Piece | File | Notes |
@@ -52,7 +99,7 @@ through in the VM (the image built for the check had the overlay, row order and 
 ## Not done / limits
 - Needs the `overlay.toggle` / `overlay.state` commands of `eternalos-sys-buttons`; on a sysbridge without them the overlay never opens.
 - Per-screen brightness: the schema has one `display.brightness`; per-screen rows appear as soon as `display.brightness.top/bottom` exist.
-- Save-state thumbnails: Azahar's states carry none; slots show their time only.
+- Save-state thumbnails are separate png files next to the state (Azahar's own states carry none); a state saved elsewhere has none.
 - Fast-forward hold key and the "Return to HOME" close semantics: Return to HOME presses HOME for the game (the HOME Menu opens, game suspended).
 - Brightness cannot be seen in the VM (no backlight); the stored value and the slider are checked instead.
 - Fonts: Outfit and Inter are not in the image; the overlay falls back to DejaVu Sans.

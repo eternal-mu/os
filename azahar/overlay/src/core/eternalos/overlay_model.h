@@ -9,11 +9,13 @@
 #include <string>
 #include <vector>
 #include "core/eternalos/overlay_json.h"
+#include "core/eternalos/states_cheats.h"
 
 namespace EternalOS {
 
 struct Choice {
     std::string value, label;
+    bool disabled = false; ///< shown greyed, cannot be picked (a home whose files are missing)
 };
 
 struct Row {
@@ -67,7 +69,7 @@ inline std::optional<RowSet> ParseRows(const std::string& reply) {
         r.steps = std::max(2, j.Int("steps", 5));
         if (const JVal* ch = j.Get("choices"))
             for (const auto& c : ch->a)
-                r.choices.push_back({c.Str("value"), c.Str("label")});
+                r.choices.push_back({c.Str("value"), c.Str("label"), c.Bool("disabled")});
         if (!r.id.empty())
             out.rows.push_back(std::move(r));
     }
@@ -82,24 +84,21 @@ struct Effect {
     enum class Type {
         SetKey,  ///< sysbridge settings.set {key, json}
         SbCmd,   ///< sysbridge command `cmd`; with `arg` non-empty it carries {arg: json}
-        Native,  ///< the emulator frontend does it: id = resume | state.save | state.load | fast.forward | screenshot | home.return
+        Native,  ///< the emulator frontend does it: id = resume | state.save | state.load | fast.forward | screenshot | home.return | switch.system (json = the home, arg "save" = save a state first)
         Close,   ///< close the overlay and resume the game
     } type;
     std::string key, json, cmd, arg, id;
     int slot = 0;
 };
 
-struct Slot {
-    bool used = false;
-    std::string when; ///< "Today 14:05" etc., filled by the frontend
-};
+using Slot = StateSlot; ///< used, when ("Today 14:05", filled by the frontend), thumb (png path or "")
 
 enum class Input { Up, Down, Left, Right, A, B };
 
 class OverlayModel {
 public:
-    static constexpr int kSlots = 3;
-    enum class Mode { Rows, Choice, Slots, Modal };
+    static constexpr int kSlots = kUserSlots;
+    enum class Mode { Rows, Choice, Slots, Cheats, Modal };
 
     // ---- data in
     void SetRows(RowSet rs) {
@@ -115,6 +114,24 @@ public:
     }
     void SetSlots(const std::vector<Slot>& s) { slots_ = s; slots_.resize(kSlots); }
     const std::vector<Slot>& Slots() const { return slots_; }
+    /// Why loading a state is not allowed right now (RetroAchievements hardcore); "" = allowed. Greys "Load state" with this text.
+    void SetLoadBlock(const std::string& reason) { load_block_ = reason; }
+    /// The game's cheats and why they cannot be used ("" = they can: RetroAchievements is off). A block closes an open cheat list.
+    void SetCheats(const std::vector<CheatItem>& c, const std::string& blocked) {
+        cheats_ = c;
+        cheat_block_ = blocked;
+        if (mode_ == Mode::Cheats && (!blocked.empty() || c.empty()))
+            mode_ = Mode::Rows;
+        sub_sel_ = mode_ == Mode::Cheats ? std::min(sub_sel_, std::max(0, static_cast<int>(c.size()) - 1)) : sub_sel_;
+    }
+    const std::vector<CheatItem>& Cheats() const { return cheats_; }
+    /// First visible cheat when `lines` fit on screen: the selection stays in view, moving the window only when it has to.
+    int CheatsTop(int lines) const {
+        if (lines <= 0 || mode_ != Mode::Cheats)
+            return 0;
+        const int n = static_cast<int>(cheats_.size());
+        return std::clamp(sub_sel_ - lines + 1, 0, std::max(0, n - lines));
+    }
 
     // ---- structure
     const std::vector<Row>& Rows() const { return rows_; }
@@ -146,8 +163,13 @@ public:
     // ---- derived values for drawing
     /// 0 = Load state greyed because there is nothing to load.
     std::string Disabled(const Row& r) const {
-        if (r.id == "state.load" && std::none_of(slots_.begin(), slots_.end(), [](const Slot& s) { return s.used; }))
+        const bool any = std::any_of(slots_.begin(), slots_.end(), [](const Slot& s) { return s.used; });
+        if (r.id == "state.load" && !load_block_.empty())
+            return load_block_;
+        if ((r.id == "state.load" || r.id == "state.delete") && !any)
             return "No saved states yet.";
+        if (r.kind == "cheats")
+            return !cheat_block_.empty() ? cheat_block_ : cheats_.empty() ? "No cheats for this game." : std::string();
         return {};
     }
     int SliderValue(const Row& r) const { return std::atoi(Value(r.key).c_str()); }
@@ -170,6 +192,12 @@ public:
     std::string ValueText(const Row& r) const {
         if (r.kind == "toggle")
             return Value(r.src == "setting" ? r.key : r.id) == "true" ? "ON" : "OFF";
+        if (r.kind == "cheats") {
+            if (!cheat_block_.empty() || cheats_.empty())
+                return cheat_block_.empty() ? std::string() : "Off";
+            const auto on = std::count_if(cheats_.begin(), cheats_.end(), [](const CheatItem& c) { return c.on; });
+            return std::to_string(on) + " on";
+        }
         if (r.kind == "choice") {
             const std::string cur = Value(r.keys.empty() ? r.key : r.keys[0]);
             for (const auto& c : r.choices)
@@ -182,12 +210,18 @@ public:
     std::string Describe() const {
         if (mode_ == Mode::Modal)
             return "Paused";
+        if (mode_ == Mode::Cheats && sub_sel_ >= 0 && sub_sel_ < static_cast<int>(cheats_.size()))
+            return cheats_[sub_sel_].name + " \xC2\xB7 " + (cheats_[sub_sel_].on ? "On" : "Off");
         if (mode_ == Mode::Slots) {
             const auto& s = slots_[sub_sel_];
             return "Slot " + std::to_string(sub_sel_ + 1) + " \xC2\xB7 " + (s.used ? s.when : std::string("Empty slot"));
         }
-        if (mode_ == Mode::Choice && sub_sel_ >= 0)
-            return rows_[sub_row_].help;
+        if (mode_ == Mode::Choice && sub_sel_ >= 0) {
+            const Row& a = rows_[sub_row_];
+            if (a.src == "switch" && sub_sel_ < static_cast<int>(a.choices.size()) && a.choices[sub_sel_].disabled)
+                return "Add its files in EternalOS Connect to use it.";
+            return a.help;
+        }
         const int i = RowAt(sel_);
         if (i < 0)
             return {};
@@ -203,6 +237,7 @@ public:
         case Mode::Modal: return PressModal(in);
         case Mode::Choice:
         case Mode::Slots: return PressSub(in);
+        case Mode::Cheats: return PressCheats(in);
         default: return PressRows(in);
         }
     }
@@ -227,11 +262,19 @@ public:
     }
     /// A tap on option `i` of the open choice/slot list selects it (A or OK applies).
     void TapOption(int i) {
-        if (mode_ == Mode::Choice || mode_ == Mode::Slots) {
-            const int n = mode_ == Mode::Slots ? kSlots : static_cast<int>(rows_[sub_row_].choices.size());
+        if (mode_ == Mode::Choice || mode_ == Mode::Slots || mode_ == Mode::Cheats) {
+            const int n = mode_ == Mode::Slots ? kSlots : mode_ == Mode::Cheats ? static_cast<int>(cheats_.size()) : static_cast<int>(rows_[sub_row_].choices.size());
             if (i >= 0 && i < n)
                 sub_sel_ = i;
         }
+    }
+    /// Swaps the rows for a fresh set (the home list arrived after the overlay opened). Position is kept; ignored while a list or notice is open.
+    void ReplaceRows(RowSet rs) {
+        if (mode_ != Mode::Rows)
+            return;
+        rows_ = std::move(rs.rows);
+        page_ = std::min(page_, std::max(0, PageCount() - 1));
+        sel_ = std::min(sel_, std::max(0, static_cast<int>(PageRows().size()) - 1));
     }
     /// Opens the overlay fresh (first page, nothing open).
     void Reset() {
@@ -243,6 +286,8 @@ public:
 private:
     std::vector<Row> rows_;
     std::vector<Slot> slots_ = std::vector<Slot>(kSlots);
+    std::vector<CheatItem> cheats_;
+    std::string load_block_, cheat_block_;
     std::map<std::string, std::string> values_;
     Mode mode_ = Mode::Rows;
     int page_ = 0, sel_ = 0, sub_row_ = -1, sub_sel_ = 0;
@@ -287,6 +332,10 @@ private:
             return {{Effect::Type::Close, {}, {}, {}, {}, "resume", 0}};
         if (r.kind == "slider")
             return {};
+        if (r.kind == "cheats") {
+            Open(Mode::Cheats, i, 0);
+            return {};
+        }
         if (r.kind == "slots") {
             int first = 0;
             if (r.id == "state.load")
@@ -301,6 +350,11 @@ private:
             for (size_t c = 0; c < r.choices.size(); ++c)
                 if (r.choices[c].value == v)
                     cur = static_cast<int>(c);
+            if (r.src == "switch") { // no current value: start on the first home that can be picked
+                cur = 0;
+                while (cur + 1 < static_cast<int>(r.choices.size()) && r.choices[cur].disabled)
+                    ++cur;
+            }
             Open(Mode::Choice, i, cur);
             return {};
         }
@@ -333,6 +387,12 @@ private:
         const Row& r = rows_[sub_row_];
         if (mode_ == Mode::Choice) {
             const Choice& c = r.choices[sub_sel_];
+            if (r.src == "switch") { // a greyed home does nothing; any other asks first, then the frontend (saves a state if arg == "save" and) switches
+                if (c.disabled)
+                    return {};
+                OpenModal("Switch to " + c.label + "?\n" + r.confirm, true, {{Effect::Type::Native, {}, c.value, {}, r.arg, "switch.system", 0}}, Mode::Choice);
+                return {};
+            }
             std::vector<Effect> eff;
             for (const auto& k : r.keys.empty() ? std::vector<std::string>{r.key} : r.keys) {
                 values_[k] = c.value;
@@ -341,11 +401,15 @@ private:
             mode_ = Mode::Rows;
             return eff;
         }
-        const bool load = r.id == "state.load";
+        const bool load = r.id == "state.load", del = r.id == "state.delete";
         const Slot& s = slots_[sub_sel_];
         Effect e{Effect::Type::Native, {}, {}, {}, {}, r.id, sub_sel_ + 1};
-        if (load && !s.used) {
+        if ((load || del) && !s.used) {
             OpenModal("This slot is empty.", false, {}, Mode::Slots);
+            return {};
+        }
+        if (del) { // destructive: always asks, and the frontend deletes only this slot
+            OpenModal("Delete slot " + Num(sub_sel_ + 1) + "?\nThis cannot be undone.", true, {e}, Mode::Slots);
             return {};
         }
         if (s.used) {
@@ -368,6 +432,24 @@ private:
         mode_ = accepted ? Mode::Rows : modal_back_;
         modal_ok_.clear();
         return ok;
+    }
+    /// Cheat list: up/down move, A switches the cheat live (the list stays open), B goes back.
+    std::vector<Effect> PressCheats(Input in) {
+        const int n = static_cast<int>(cheats_.size());
+        if (n == 0 || !cheat_block_.empty()) {
+            mode_ = Mode::Rows;
+            return {};
+        }
+        if (in == Input::Up || in == Input::Down) {
+            sub_sel_ = std::clamp(sub_sel_ + (in == Input::Down ? 1 : -1), 0, n - 1);
+        } else if (in == Input::A) {
+            CheatItem& c = cheats_[sub_sel_];
+            c.on = !c.on; // optimistic, the frontend persists it
+            return {{Effect::Type::Native, {}, c.on ? "true" : "false", {}, {}, "cheat.toggle", sub_sel_ + 1}};
+        } else if (in == Input::B) {
+            mode_ = Mode::Rows;
+        }
+        return {};
     }
     std::vector<Effect> PressSub(Input in) {
         const int n = mode_ == Mode::Slots ? kSlots : static_cast<int>(rows_[sub_row_].choices.size());

@@ -18,7 +18,12 @@ static char ssh_pw[16] = "k7m3q9xt4pwd";
 static char rep_cat[16] = "bug", rep_note[64];
 static char saves_number[32];
 static int saves_backups, saves_cmds;
+static char ra_user[40], ra_pass[40], ra_seen_user[40], ra_seen_pass[40];
+static int ra_logins, ra_logouts, ra_fail;
 static int rep_shots = 1, rep_begins, rep_queued, rep_offline;
+static int hb_new = 1, hb_updates;
+static char home_cur[8] = "3ds", switched[8];   /* mode.current / the last mode.switch */
+static int home_dsi_on = 0, switches, switch_fail;
 
 static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
 {
@@ -31,7 +36,7 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "settings.all"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"values\": {\"overlay.enabled\": %s, \"overlay.hotkey\": \"%s\", \"screen.top.mode\": \"%s\", "
                  "\"screen.bottom.mode\": \"original\", \"ui.appearance\": \"%s\", \"gfx.resolution\": \"%s\", "
-                 "\"dev.ssh.usb\": %s, \"dev.ssh.wifi\": %s, \"dev.adb.usb\": %s}}}", overlay ? "true" : "false", hot, top, appearance, res,
+                 "\"dev.ssh.usb\": %s, \"dev.ssh.wifi\": %s, \"dev.adb.usb\": %s, \"localplay.enabled\": false}}}", overlay ? "true" : "false", hot, top, appearance, res,
                  ssh_usb ? "true" : "false", ssh_wifi ? "true" : "false", adb_usb ? "true" : "false");
     else if (!strcmp(cmd, "settings.set")) {
         sb_field(req, "key", k, sizeof k); sb_field(req, "value", v, sizeof v);
@@ -50,6 +55,9 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "ota.channel")) { sb_field(req, "channel", v, sizeof v); strcpy(channel, v); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"channel\": \"%s\"}}", channel); }
     else if (!strcmp(cmd, "ota.auto")) { sb_field(req, "enabled", v, sizeof v); auto_upd = !strcmp(v, "true"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"enabled\": %s}}", v); }
     else if (!strcmp(cmd, "ota.check")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"available\": true, \"version\": \"0.4.0\", \"notes\": \"Fixes\\nMore fixes\"}}");
+    else if (!strcmp(cmd, "hbmenu.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"installed\": \"v2.4.4\", \"summary\": \"%s\"}}", hb_new ? "v2.4.4, v2.4.5 ready" : "v2.4.5");
+    else if (!strcmp(cmd, "hbmenu.update")) { hb_updates++; hb_new = 0; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"installed\": \"v2.4.5\", \"message\": \"Homebrew Launcher is now v2.4.5.\"}}"); }
     else if (!strcmp(cmd, "ota.rollback")) snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"no_previous\"}");
     else if (!strcmp(cmd, "report.begin")) { rep_begins++; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"shots\": 2}}"); }
     else if (!strcmp(cmd, "report.status"))
@@ -63,6 +71,7 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
         else snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"sent\", \"message\": \"Sent. Your report code is KR-AAAA-BBBB\"}}");
     }
     else if (!strcmp(cmd, "report.collect")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"path\": \"/var/lib/eternalos/reports/r.tar.gz\", \"bytes\": 10}}");
+    else if (!strcmp(cmd, "crashes.status")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"waiting_text\": \"None\", \"next\": \"-\"}}");
     else if (!strcmp(cmd, "saves.list"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"count\": %d, \"summary\": \"%s\"}}", saves_backups,
                  saves_backups ? "1  2027-01-15 08:00  0.3.1  1.2 MB" : "No backups yet.");
@@ -73,14 +82,40 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     }
     else if (!strcmp(cmd, "saves.export")) { saves_cmds++; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"message\": \"Saved 6 files to transfer/saves-export.zip on the card.\"}}"); }
     else if (!strcmp(cmd, "saves.import")) { saves_cmds++; snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"not_found\"}"); }
+    else if (!strcmp(cmd, "ra.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"%s\", \"text\": \"%s\"}}", *ra_user ? "signed_in" : "signed_out", *ra_user ? ra_user : "Not signed in");
+    else if (!strcmp(cmd, "ra.login") && ra_fail) { ra_logins++; snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"bad_credentials\", \"message\": \"Wrong user name or password.\"}"); }
+    else if (!strcmp(cmd, "ra.login")) {
+        sb_field(req, "user", ra_seen_user, sizeof ra_seen_user); sb_field(req, "password", ra_seen_pass, sizeof ra_seen_pass); ra_logins++;
+        strcpy(ra_user, ra_seen_user); strcpy(ra_pass, ra_seen_pass);
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"signed_in\", \"user\": \"%s\"}}", ra_user);
+    }
+    else if (!strcmp(cmd, "ra.logout")) { ra_logouts++; ra_user[0] = 0; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"signed_out\"}}"); }
     else if (!strcmp(cmd, "about.licences")) snprintf(reply,cap,"{\"ok\":true,\"result\":{\"text\":\"Licences\"}}");
     else if (!strcmp(cmd, "dev.status"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"addresses\": \"169.254.170.2, 192.168.100.100\", "
                  "\"fingerprint\": \"SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG\"}}");
+    else if (!strcmp(cmd, "localplay.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"off\", \"text\": \"Off\", \"nearby\": []}}");
     else if (!strcmp(cmd, "dev.adb"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"%s\"}}", adb_usb ? "on, no sign-in" : "off");
+    else if (!strcmp(cmd, "connect.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"address_name\": \"http://eternalos.local:8731\", \"address_ip\": \"http://192.168.1.23:8731\"}}");
+    else if (!strcmp(cmd, "connect.password")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"password\": \"hk7m2xq9\"}}");
+    else if (!strcmp(cmd, "connect.password.new")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"password\": \"zr4n8wc3\"}}");
     else if (!strcmp(cmd, "dev.password")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"password\": \"%s\"}}", ssh_pw);
     else if (!strcmp(cmd, "dev.password.new")) { strcpy(ssh_pw, "n3wp4ssw0rd2"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"password\": \"%s\"}}", ssh_pw); }
+    else if (!strcmp(cmd, "homes.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"ready\": true, \"homes\": [{\"id\": \"3ds\", \"label\": \"3DS\", \"enabled\": true, \"missing\": []}, "
+                 "{\"id\": \"ds\", \"label\": \"DS\", \"enabled\": true, \"missing\": []}, {\"id\": \"dsi\", \"label\": \"DSi\", \"enabled\": %s, \"missing\": []}, "
+                 "{\"id\": \"hb\", \"label\": \"3DS apps\", \"enabled\": true, \"missing\": []}, "
+                 "{\"id\": \"twilight\", \"label\": \"TWiLight Menu++\", \"enabled\": %s, \"missing\": []}]}}", home_dsi_on ? "true" : "false", home_dsi_on ? "true" : "false");
+    else if (!strcmp(cmd, "mode.current")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"mode\": \"%s\", \"modes\": [\"3ds\", \"ds\", \"dsi\", \"hb\", \"twilight\"]}}", home_cur);
+    else if (!strcmp(cmd, "mode.switch")) {
+        if (switch_fail) { snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"home_off\"}"); return 0; }
+        sb_field(req, "mode", switched, sizeof switched); switches++;
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {}}");
+    }
     else if (!strcmp(cmd, "about.get")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"version\": \"0.3.0\", \"device\": \"qemu-vm\"}}");
     else goto bad;
     return 0;
@@ -147,6 +182,7 @@ static void choices(int index)
 }
 static void walk(void)
 {
+    ra_logins=ra_logouts=0;
     overlay=0;
     auto_upd=1;
     app_start(&app,(sb_transport){fake,NULL},(sb_ui){NULL,NULL,NULL},record);
@@ -173,16 +209,22 @@ static void walk(void)
     tap(OVERLAY,OPEN);
     tap(1,ERROR_CUE); press(CANCEL,BACK);
     tap(0,OPEN); press(UP,MOVE); press(ACCEPT,ON);
-    choices(1); press(CANCEL,BACK);
+    choices(1);
+    /* RetroAchievements rows end the Overlay page (the 3DS counterpart of the DS applets' Controls page): reachable by d-pad and by touch */
+    CHECK(app.page==OVERLAY && app_count(&app)==6);
+    app.row=0; for (int k=0;k<5;k++) press(DOWN,MOVE);
+    CHECK(app.row==5);
+    press(DOWN,ERROR_CUE);
+    tap(2,OK); press(ACCEPT,OK);                          /* Account: the status line */
+    tap(5,OPEN); CHECK(app.choice); press(CANCEL,BACK);   /* Achievements on/off: a choice list */
+    CHECK(!ra_logins && !ra_logouts);                     /* no keyboard in the walk: Sign in cancels */
+    tap(3,BACK); CHECK(!ra_logins);
+    tap(4,OPEN); press(ACCEPT,OK); CHECK(ra_logouts==1);  /* Sign out asks first */
+    press(ACCEPT,OK); press(CANCEL,BACK);
+    CHECK(app.page==HOME);
     choices(RESOLUTION);
     tap(REPORT,OPEN); tap(0,BACK);   /* no keyboard in the walk: the note prompt cancels */
     tap(3,OK); press(CANCEL,BACK); press(CANCEL,BACK);
-    /* Saves: the list, back up now; restore asks first, then for a number (no keyboard in the walk: cancelled) */
-    tap(SAVES,OPEN);
-    tap(0,OK); press(CANCEL,BACK);
-    tap(1,OK); press(CANCEL,BACK);
-    tap(2,OPEN); press(ACCEPT,BACK);
-    press(CANCEL,BACK);
     /* Developer: both toggles, addresses and host key (info), show password, new password (asks first) */
     tap(DEVELOPER,OPEN);
     choices(0); choices(1);
@@ -198,6 +240,50 @@ static void walk(void)
     tap(6,OPEN); press(CANCEL,BACK); CHECK(!strcmp(ssh_pw,"k7m3q9xt4pwd"));
     tap(6,OPEN); press(ACCEPT,OK); CHECK(!strcmp(ssh_pw,"n3wp4ssw0rd2")); press(ACCEPT,OK);
     tap(7,OK); press(ACCEPT,OK);
+    /* Developer > Connect over Wi-Fi: a sub-page (no home tile): both addresses, the password once, a new one asks first; B returns to Developer */
+    CHECK(app_count(&app)==10);   /* the page's row limit (21 px rows above the Back strip): no more rows here */
+    tap(9,OPEN); CHECK(app.page==CONNECT && app_count(&app)==5);
+    tap(1,OK); CHECK(!strcmp(app.message,"http://eternalos.local:8731")); press(ACCEPT,OK);
+    tap(2,OK); CHECK(!strcmp(app.message,"http://192.168.1.23:8731")); press(ACCEPT,OK);
+    tap(3,OK); CHECK(!strcmp(sbm_detail(&app.model),"hk7m2xq9")); press(ACCEPT,OK);
+    CHECK(!*sbm_detail(&app.model));              /* the shown password is wiped on dismiss */
+    tap(4,OPEN); press(CANCEL,BACK);              /* declined: nothing changes */
+    tap(4,OPEN); press(ACCEPT,OK); CHECK(!strcmp(sbm_detail(&app.model),"zr4n8wc3")); press(ACCEPT,OK);
+    CHECK(!*sbm_detail(&app.model));
+    press(CANCEL,BACK); CHECK(app.page==DEVELOPER);
+    press(CANCEL,BACK);
+    tap(ABOUT,OPEN);
+    /* Saves live under About (rows 3-7), reachable by d-pad and touch: the list, back up now; restore asks first, then for a number (no keyboard: cancelled) */
+    CHECK(app_count(&app)==10);
+    tap(3,OK); press(CANCEL,BACK);
+    tap(4,OK); press(CANCEL,BACK);
+    tap(5,OPEN); press(ACCEPT,BACK);
+    app.row=0; for (int k=0;k<7;k++) press(DOWN,MOVE); CHECK(app.row==7);   /* the last Saves row by d-pad */
+    press(DOWN,MOVE); CHECK(app.row==8); press(ACCEPT,OPEN); CHECK(app.page==CRASHES);   /* About > Crash Reports: a sub-page, no home tile */
+    press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* B returns to About, not Home */
+    tap(8,OPEN); CHECK(app.page==CRASHES); press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* and by touch */
+    CHECK(app_count(&app)==10 && sb_npages==10);
+    press(CANCEL,BACK);
+    /* Switch System: the last About row opens a page of the other homes (the current one is left out); a home without its files is greyed and
+       says so; a switch asks first, then sends mode.switch and closes Settings */
+    tap(ABOUT,OPEN);
+    CHECK(app_count(&app)==10);
+    tap(9,OPEN); CHECK(app.page==SWITCH);
+    CHECK(app_count(&app)==4 && !strcmp(app_item(&app,0).label,"DS") && !strcmp(app_item(&app,1).label,"DSi") && !strcmp(app_item(&app,2).label,"3DS apps") && !strcmp(app_item(&app,3).label,"TWiLight Menu++"));
+    CHECK(!app_disabled(&app,0) && app_disabled(&app,1) && !app_disabled(&app,2) && app_disabled(&app,3));   /* TWiLight needs the DSi files too */
+    switches=0;
+    tap(1,ERROR_CUE); CHECK(app.message && strstr(app.message,"Connect") && !switches);   /* greyed: says what to do, sends nothing */
+    press(ACCEPT,OK);
+    tap(0,OPEN); CHECK(app.confirm && strstr(app.message,"DS") && strstr(app.message,"Save your game") && !switches);
+    press(CANCEL,BACK); CHECK(!switches && !app.quit);
+    switch_fail=1; tap(0,OPEN); press(ACCEPT,ERROR_CUE); CHECK(!app.quit && strstr(app.message,"Could not")); press(ACCEPT,OK); switch_fail=0;
+    tap(0,OPEN); press(ACCEPT,OK); CHECK(switches==1 && !strcmp(switched,"ds") && app.quit);
+    press(ACCEPT,OK); app.quit=0;
+    press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* B returns to About */
+    home_dsi_on=1; strcpy(home_cur,"hb"); tap(9,OPEN);
+    CHECK(app_count(&app)==4 && !strcmp(app_item(&app,0).label,"3DS") && !strcmp(app_item(&app,2).label,"DSi") && !app_disabled(&app,2) && !app_disabled(&app,3));   /* the running home is the one left out */
+    strcpy(home_cur,"3ds"); home_dsi_on=0;
+    press(CANCEL,BACK);
     press(CANCEL,BACK);
     tap(ABOUT,OPEN);
     for (int i=0;i<3;i++) { tap(i,OK); press(ACCEPT,OK); }
@@ -222,16 +308,16 @@ int main(void)
     sbm_init(&m, tr, ui);
     CHECK(sbm_connect(&m) == 0 && !strcmp(m.device, "qemu-vm"));
 
-    CHECK(sb_npages == 9);
+    CHECK(sb_npages == 10);   /* no Saves, Crash Reports or Switch System home tile: About links to the Crash Reports and Switch System pages */
     /* Saves: the list (info), back up, restore asks for a number, export, import (a missing file is an error shown as such) */
-    p = page_index("saves"); CHECK(p == SAVES); sbm_open_page(&m, p);
-    CHECK(!strcmp(sbm_row_value(&m, 0), "No backups yet."));
-    sbm_activate(&m, 1); CHECK(saves_backups == 1 && !strncmp(sbm_detail(&m), "Backed up 6 files", 17));
-    sbm_open_page(&m, p); CHECK(!strncmp(sbm_row_value(&m, 0), "1  2027-01-15 08:00", 19));
-    answer_confirm = 0; saves_cmds = 0; sbm_activate(&m, 2); CHECK(saves_cmds == 0 && !strcmp(sbm_status(&m), "Cancelled"));   /* declined: nothing sent */
-    answer_confirm = 1; sbm_activate(&m, 2); CHECK(saves_cmds == 1 && !strncmp(saves_number, "it broke (number)", 17) && !strncmp(sbm_detail(&m), "Restored 6 files", 16));
-    sbm_activate(&m, 3); CHECK(!strncmp(sbm_detail(&m), "Saved 6 files to transfer/", 26));
-    sbm_activate(&m, 4); CHECK(m.failed);
+    CHECK(page_index("saves") < 0); p = page_index("about"); sbm_open_page(&m, p);
+    CHECK(!strcmp(sbm_row_value(&m, 3), "No backups yet."));
+    sbm_activate(&m, 4); CHECK(saves_backups == 1 && !strncmp(sbm_detail(&m), "Backed up 6 files", 17));
+    sbm_open_page(&m, p); CHECK(!strncmp(sbm_row_value(&m, 3), "1  2027-01-15 08:00", 19));
+    answer_confirm = 0; saves_cmds = 0; sbm_activate(&m, 5); CHECK(saves_cmds == 0 && !strcmp(sbm_status(&m), "Cancelled"));   /* declined: nothing sent */
+    answer_confirm = 1; sbm_activate(&m, 5); CHECK(saves_cmds == 1 && !strncmp(saves_number, "it broke (number)", 17) && !strncmp(sbm_detail(&m), "Restored 6 files", 16));
+    sbm_activate(&m, 6); CHECK(!strncmp(sbm_detail(&m), "Saved 6 files to transfer/", 26));
+    sbm_activate(&m, 7); CHECK(m.failed);
     p = page_index("developer"); CHECK(p == DEVELOPER); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 0), "On") && !strcmp(sbm_row_value(&m, 1), "Off"));   /* USB on, Wi-Fi off by default */
     sbm_activate(&m, 1); CHECK(ssh_wifi == 1 && !strcmp(sbm_row_value(&m, 1), "On"));
@@ -271,6 +357,10 @@ int main(void)
     r = row_index(p, "Check for update"); sbm_activate(&m, r);
     CHECK(strstr(sbm_status(&m), "0.4.0") && !strncmp(sbm_detail(&m), "Fixes\nMore", 10));
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Changelog")), "Fixes")); /* first line in the row */
+    r = row_index(p, "Homebrew Launcher"); CHECK(!strcmp(sbm_row_value(&m, r), "v2.4.4, v2.4.5 ready"));      /* the version, and that a verified newer one is ready */
+    r = row_index(p, "Update Homebrew Launcher"); sbm_activate(&m, r);
+    CHECK(hb_updates == 1 && !strncmp(sbm_detail(&m), "Homebrew Launcher is now v2.4.5.", 32));
+    CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Homebrew Launcher")), "v2.4.5"));
     r = row_index(p, "Roll back"); answer_confirm = 0; calls = 0; sbm_activate(&m, r); CHECK(calls == 0 && !strcmp(sbm_status(&m), "Cancelled"));
     answer_confirm = 1; sbm_activate(&m, r); CHECK(!strcmp(sbm_status(&m), "Error: no_previous"));
 
@@ -287,6 +377,24 @@ int main(void)
     CHECK(strstr(sbm_detail(&m), "Wi-Fi") && !strcmp(sbm_row_value(&m, row_index(p, "Waiting to send")), "1"));
     { sb_ui none = { NULL, confirm, NULL }; sbm_init(&m, tr, none); sbm_connect(&m); sbm_open_page(&m, p);
       sbm_activate(&m, row_index(p, "Send report")); CHECK(!strcmp(sbm_status(&m), "Cancelled")); } /* cancelling the keyboard sends nothing */
+
+    /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, after the overlay rows on the Overlay page (then Microphone and Motion controls); no hardcore row anywhere */
+    sbm_init(&m, tr, ui); sbm_connect(&m);
+    p = page_index("overlay"); sbm_open_page(&m, p);
+    CHECK(sb_pages[p].nrows == 8);
+    { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements" }; int k;
+      for (k = 0; k < 4; k++) CHECK(row_index(p, want[k]) == 2 + k); }
+    for (r = 0; r < sb_npages; r++) { int q; for (q = 0; q < sb_pages[r].nrows; q++) CHECK(!sb_pages[r].rows[q].key || strcmp(sb_pages[r].rows[q].key, "ra.hardcore")); }
+    CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Account")), "Not signed in"));
+    ra_logins = 0; sbm_activate(&m, row_index(p, "Sign in"));
+    CHECK(ra_logins == 1 && !strcmp(ra_seen_user, "it broke (user)") && !strcmp(ra_seen_pass, "it broke (password)"));   /* the keyboard is asked for user, then password */
+    CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Account")), "it broke (user)"));
+    ra_fail = 1; sbm_activate(&m, row_index(p, "Sign in"));
+    CHECK(!strcmp(sbm_status(&m), "Wrong user name or password.") && !strstr(sbm_status(&m), "bad_credentials"));   /* the message, not the code */
+    ra_fail = 0; sbm_activate(&m, row_index(p, "Sign in"));
+    ra_logouts = 0; answer_confirm = 0; sbm_activate(&m, row_index(p, "Sign out")); CHECK(!ra_logouts);
+    answer_confirm = 1; sbm_activate(&m, row_index(p, "Sign out")); CHECK(ra_logouts == 1 && !strcmp(sbm_row_value(&m, row_index(p, "Account")), "Not signed in"));
+    sbm_init(&m, tr, ui); sbm_connect(&m);
 
     p = page_index("about"); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 1), "qemu-vm"));

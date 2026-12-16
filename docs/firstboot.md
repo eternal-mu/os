@@ -1,7 +1,8 @@
 # First boot
 
-What a user sees the first time the card boots, and every boot after: a setup wizard (language, Wi-Fi, time zone, system
-files), then HOME. Never a black screen and never a crash: whatever is wrong, the client says what and what to do.
+What a user sees the first time the card boots, and every boot after: the start home's **own** first-run (3DS initial setup, the DS
+firmware's settings screen, the DSi's initial setup; `docs/native-onboarding.md`), then that home. There is no EternalOS setup screen. EternalOS' own
+client shows only the 3DS install progress and the files-missing screen. Never a black screen and never a crash: whatever is wrong, the client says what and what to do.
 Mockups: `mockups/firstboot/` (`node mockups/firstboot/shots.mjs` regenerates `shots/`). Checklist row 2 of `docs/release-rgds.md`.
 
 ## Pieces
@@ -10,15 +11,20 @@ Mockups: `mockups/firstboot/` (`node mockups/firstboot/shots.mjs` regenerates `s
 |---|---|---|
 | Logic | `sysbridge/firstboot.py` | the files check, the phase, the wizard's settings writes, the install of the user's files, boot health. No UI |
 | Commands | `firstboot.*` in sysbridge (`docs/sysbridge-api.md`) | the one interface the client and the settings app use |
-| Wizard model | `firstboot/src/model.h` | pure C++: screens, focus, keys, modals. Headless test `firstboot/test/model_test.cpp` |
+| Onboarding | `modes/common/guestcfg.py`, `FirstBoot.onboard_*` | the homes' own first-runs: mark the start home's work copy, read back and sync the answers (`docs/native-onboarding.md`) |
+| Client model | `firstboot/src/model.h` | pure C++: screens, focus, keys, modals. Headless test `firstboot/test/model_test.cpp`. Its wizard screens are no longer launched |
 | Client | `firstboot/src/app.cpp` | Qt Widgets, one window per panel (or one stacked window), touch, keys and a gamepad (`evdev_pad.h`). Built by `firstboot/build.sh` in the Azahar build environment |
 | Session | `stage/overlay/usr/local/bin/eternalos-azahar` | runs the client before Azahar while the phase is not `home` |
-| Language hand-off | `azahar/patches/0005-firstboot-language.patch` | Azahar takes the wizard's language once at game start |
+| Language hand-off | `azahar/patches/0005-firstboot-language.patch` | Azahar takes a pending language once at start (now: the DS or DSi first-run's, when the card started there) |
 
 ## The card
 
 The card has a seventh partition, `games` (exFAT, label `ETERNALOS`, last, grown to fill the card on first boot), mounted at
-`/storage/eternalos`. A Windows or macOS computer reads it with a card reader. The folder names are a contract with the Connect site:
+`/storage/eternalos`. A Windows or macOS computer reads it with a card reader. The folder names are a contract with the Connect site. **A plan path is a path on this volume**
+(`installer/site/lib/cardpath.mjs`: `system/3ds/sysdata/aes_keys.txt`, `system/ds/bios9.bin`, `system/setup.json`); Connect's `system` root
+is the volume's `system/` folder, so it PUTs the same entry as `3ds/sysdata/aes_keys.txt`. On a card reader the volume is the drive named
+`ETERNALOS`, and the user's folders go in its `system` folder (there is no `eternalos` folder on it). `tests/unit/test_install_card.py` writes the
+installer's real plan through the bridge's file service and reads it back with this module's `scan` and `read_setup`:
 
 ```
 system/3ds   system/ds   system/dsi      the user's own system files (3DS: sysdata/aes_keys.txt, firmware/*.cia, optional nand/, sdmc/;
@@ -32,18 +38,48 @@ First boot creates the tree when the volume is mounted (`FirstBoot.prepare`, als
 not grown yet, or unformatted) the files step and the missing screen show **Card storage not ready** (power off, check the card),
 never a crash or an empty list.
 
+## Card setup file (which home starts first)
+
+`system/setup.json` on the ETERNALOS volume (the Connect `system` root, path `setup.json`; on a card reader `ETERNALOS/system/setup.json`):
+
+```json
+{"start_home": "ds"}
+```
+
+`"time_zone"` (optional, a tz name such as `"Europe/Paris"`) is the zone the native first-runs cannot ask for; read once, when the start home's
+answers are synced (`docs/native-onboarding.md`). `start_home` is a home id: `3ds`, `ds`, `dsi`, `hb` (3DS apps) or `twilight`. Connect's install flow writes it when the user picks a home; the manual
+install steps tell the user to create or edit it. Absent, unreadable, not a JSON object, over 64 KB, a symlink, or naming a home that is off: ignored, and the
+default stands, **the first enabled home** (3DS, DS, DSi order). Other keys are ignored.
+
+Read once, at the first boot decision: `eternalos-mode --boot` asks sysbridge (`firstboot.seed_start`) before it reads `session.mode`; sysbridge saves the
+value to `session.mode` (the settings apps' System row, one source of truth) and records `start_home_applied` in `firstboot.json`. After that the file is never read
+again (the user's own changes in Settings, files arriving later and a re-edit all leave the choice alone); a key naming a home whose files are not there yet waits
+until that home is on. `firstboot.reset` lets it apply once more. So the first boot goes straight to that home, with no step asked in setup.
+
+### What the first boot shows in each home
+
+**Since native onboarding (2026-12-16):** the start home's own first-run, in every home (`docs/native-onboarding.md`). The rest of this section is the
+earlier state, kept for its test notes.
+
+
+The setup wizard (Welcome, Language, Wi-Fi, Time zone, Crash Reports) is a 3DS-look Qt client that `eternalos-azahar` runs, so it only appears when the 3DS home
+starts (or no home is ready yet). **A first boot that goes straight to the DS or DSi home does not run it**: the home's own first-run is all there is, and the
+wizard's questions are not asked until the 3DS home first starts. Language is the one answer that does reach the DS and DSi (`complete` also sets `user.language`),
+the time zone is `time.zone` (a DS/DSi default of UTC until the wizard or Settings sets it). Tested through the real melonDS build against the user's own files (`docs/ds-dsi-integration.md`, "First run in the DS and DSi homes").
+**Open:** the wizard in the DS and DSi homes' own look (or running it before melonDS starts) is not built.
+
 ## Phases
 
 `firstboot.py phase` (also `firstboot.status`) decides what a boot shows. `eternalos-azahar` loops: ask, run the client, ask again.
 
 | Phase | When | Client |
 |---|---|---|
-| `wizard` | the wizard has not been completed | `eternalos-firstboot wizard`: Welcome, Language, Wi-Fi, Time zone, Crash Reports ("Send crash reports automatically?": Yes / Ask each time / Never, focus on Ask each time; writes `reports.auto`, `docs/crash-reports.md`), System files, then Done (or Setting Up) |
-| `install` | done, HOME not installed, the files are there | `eternalos-firstboot install`: Setting Up with progress |
-| `missing` | done, HOME not installed, no files (removed, card swapped) | `eternalos-firstboot missing`: the missing-files screen; it starts the install by itself once the files are back |
+| `install` | HOME not installed, the 3DS files are there | `eternalos-firstboot install`: Setting Up with progress |
+| `missing` | HOME not installed, no home has its files (removed, card swapped, a new card) | `eternalos-firstboot missing`: the missing-files screen; it starts the install by itself once the files are back |
 | `home` | HOME Menu is installed | no client; Azahar starts |
 
-A client that crashes three times, or a phase that never moves on (8 loops), falls through to Azahar: a fault in setup is never a
+There is no `wizard` phase any more (`phase()` ignores `done`): the 3DS onboarding is HOME's own initial setup, which starts with Azahar
+(`eternalos-azahar` arms it first). Crash-report consent is not asked at first boot (`reports.auto` stays "ask"). A client that crashes three times, or a phase that never moves on (8 loops), falls through to Azahar: a fault in setup is never a
 black screen. The HOME Menu is found by title (`00040030/<region id>`, HOME ids only), whatever its region.
 
 No home's files are required on their own: setup needs at least one complete home (3DS, DS or DSi, any one; `homes.status`, docs/sysbridge-api.md). Homes without files show "Not added (optional)" and are off until the files arrive (EternalOS Connect); the summary names them. A DS or DSi only card skips the 3DS install (phase `home`); the 3DS install runs once its files arrive. With no complete home the boot shows the missing-files screen.
@@ -93,10 +129,11 @@ slot unmarked; the bootloader's retry counter then falls back to the previous sl
 
 | What | Command |
 |---|---|
-| files check, phase, state, install, zone, storage, boot health, rollback, socket commands | `python3 -m unittest discover -s tests/unit -p test_firstboot.py` |
+| files check, phase, state, install, zone, storage, boot health, rollback, socket commands, the card `start_home` key | `python3 -m unittest discover -s tests/unit -p test_firstboot.py` |
 | wizard model and the gamepad map | `firstboot/build.sh --test` |
 | sway placement of the two windows | `python3 tools/test_screens_conf.py` |
 | VM: wizard by injected keys to HOME, install on the device, missing and no-storage screens | `R=<private VM dir> tests/firstboot.sh [walk\|install\|bare\|missing\|nostorage\|all]` (the image needs `tools/imgsync.sh --firstboot BIN`, else the wizard never shows and no marker appears; `LOADX=4` stretches every wait on a loaded host) |
+| `sysbridge/hw.py` host guard (time, zone, power, mixer refused off a EternalOS image) | `python3 -m unittest discover -s tests/unit -p test_hostguard.py` |
 | `firstframe` (the HOME-frame marker) with a stub `grim` | `python3 tests/unit/test_firstframe.py` |
 
 `tests/firstboot.sh` edits the image between boots, so give it a private copy (`cp --sparse=always`) prepared with

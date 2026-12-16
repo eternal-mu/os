@@ -130,7 +130,7 @@ void Client::Log(const std::string& s) {
 }
 
 // ------------------------------------------------------------------------------------------------------ settings
-bool Client::HardcoreOn() const { return enabled_ && want_hc_ && !session_soft_ && !console_blocked_; }
+bool Client::HardcoreOn() const { return hc_allowed_ && enabled_ && want_hc_ && !session_soft_ && !console_blocked_; }
 
 void Client::Apply() { rc_client_set_hardcore_enabled(rc_, HardcoreOn() ? 1 : 0); }
 
@@ -142,6 +142,7 @@ void Client::SetEnabled(bool on) {
 }
 
 void Client::SetHardcore(bool on) {
+    if (on && !hc_allowed_) return; // softcore only in this release
     if (on == want_hc_ && !(on && session_soft_)) return;
     want_hc_ = on;
     if (on) session_soft_ = false, softcore_reason_.clear(); // switching back on is a fresh start: rcheevos asks for the reset (EndReset)
@@ -291,9 +292,9 @@ bool Client::CanPause(uint32_t* frames) {
 
 Status Client::GetStatus() const {
     Status s;
-    s.login = login_, s.user = user_, s.error = err_, s.enabled = enabled_, s.hardcore_wanted = want_hc_;
+    s.login = login_, s.user = user_, s.error = err_, s.enabled = enabled_, s.hardcore_wanted = want_hc_ && hc_allowed_;
     s.hardcore_active = HardcoreOn() && login_ == Status::Login::SignedIn;
-    s.offline = offline_, s.softcore_reason = want_hc_ ? softcore_reason_ : "";
+    s.offline = offline_, s.softcore_reason = want_hc_ && hc_allowed_ ? softcore_reason_ : "";
     s.game_loaded = game_loaded_, s.game_known = game_known_;
     if (game_known_) {
         if (const rc_client_game_t* g = rc_client_get_game_info(rc_)) s.game_title = g->title ? g->title : "";

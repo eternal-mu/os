@@ -1,0 +1,622 @@
+Subject: [PATCH] vulkan: no image size queries on Arm's proprietary driver (libmali)
+
+Arm's proprietary Vulkan driver (g29p1 on the RG DS's Mali-G52) segfaults in its shader compiler
+(cmpbe_v2_compile_multiple_shaders) on any pipeline whose SPIR-V has an image size query
+(OpImageQuerySize / OpImageQuerySizeLod, i.e. textureSize()/imageSize()). With
+VkPhysicalDeviceDriverProperties::driverID == VK_DRIVER_ID_ARM_PROPRIETARY (or
+ETERNALOS_NO_IMAGE_QUERY=1; =0 forces it off) the fragment shaders and the texture filters take the
+sizes from push constants instead. Anywhere else the generated shaders are unchanged.
+
+Idea and driver diagnosis: ROCKNIX fork of ARMSX2, DRIVER_NO_IMAGE_QUERY
+(beebono/distribution, 001-vulkan-mali-no-image-query.patch, GPL).
+
+---
+diff --git a/src/video_core/host_shaders/texture_filtering/bicubic.frag b/src/video_core/host_shaders/texture_filtering/bicubic.frag
+index 8a1687e..b5b023a 100644
+--- a/src/video_core/host_shaders/texture_filtering/bicubic.frag
++++ b/src/video_core/host_shaders/texture_filtering/bicubic.frag
+@@ -10,6 +10,15 @@ layout(location = 0) out vec4 frag_color;
+ 
+ layout(binding = 0) uniform sampler2D input_texture;
+ 
++#ifdef ETERNALOS_NO_IMAGE_QUERY
++// Vulkan on Arm's proprietary driver: the source size comes from the push constants
++// (FilterPushConstants::tex_size) because the driver crashes on image size queries.
++layout(push_constant) uniform EternalosSourceSize {
++    layout(offset = 20) float eternalos_source_w;
++    layout(offset = 24) float eternalos_source_h;
++};
++#endif
++
+ // from http://www.java-gaming.org/index.php?topic=35123.0
+ vec4 cubic(float v) {
+     vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
+@@ -22,7 +31,11 @@ vec4 cubic(float v) {
+ }
+ 
+ vec4 textureBicubic(sampler2D tex_sampler, vec2 texCoords) {
++#ifdef ETERNALOS_NO_IMAGE_QUERY
++    vec2 texSize = vec2(eternalos_source_w, eternalos_source_h);
++#else
+     vec2 texSize = vec2(textureSize(tex_sampler, 0));
++#endif
+     vec2 invTexSize = 1.0 / texSize;
+ 
+     texCoords = texCoords * texSize - 0.5;
+diff --git a/src/video_core/host_shaders/texture_filtering/mmpx.frag b/src/video_core/host_shaders/texture_filtering/mmpx.frag
+index 7e4252f..deb95f9 100644
+--- a/src/video_core/host_shaders/texture_filtering/mmpx.frag
++++ b/src/video_core/host_shaders/texture_filtering/mmpx.frag
+@@ -9,6 +9,15 @@ layout(location = 0) in vec2 tex_coord;
+ layout(location = 0) out vec4 frag_color;
+ layout(binding = 0) uniform sampler2D tex;
+ 
++#ifdef ETERNALOS_NO_IMAGE_QUERY
++// Vulkan on Arm's proprietary driver: the source size comes from the push constants
++// (FilterPushConstants::tex_size) because the driver crashes on image size queries.
++layout(push_constant) uniform EternalosSourceSize {
++    layout(offset = 20) float eternalos_source_w;
++    layout(offset = 24) float eternalos_source_h;
++};
++#endif
++
+ #define src(x, y) texture(tex, coord + vec2(x, y) * 1.0 / source_size)
+ 
+ float luma(vec4 col){
+@@ -49,7 +58,11 @@ bool none_eq4(vec4 B, vec4 A0, vec4 A1, vec4 A2, vec4 A3) {
+ 
+ void main()
+ {
++#ifdef ETERNALOS_NO_IMAGE_QUERY
++    vec2 source_size = vec2(eternalos_source_w, eternalos_source_h);
++#else
+     vec2 source_size = vec2(textureSize(tex, 0));
++#endif
+     vec2 pos = fract(tex_coord * source_size) - vec2(0.5, 0.5);
+     vec2 coord = tex_coord - pos / source_size;
+ 
+diff --git a/src/video_core/host_shaders/texture_filtering/scale_force.frag b/src/video_core/host_shaders/texture_filtering/scale_force.frag
+index 46a24c6..15e8a61 100644
+--- a/src/video_core/host_shaders/texture_filtering/scale_force.frag
++++ b/src/video_core/host_shaders/texture_filtering/scale_force.frag
+@@ -31,6 +31,15 @@ layout(location = 0) out vec4 frag_color;
+ 
+ layout(binding = 0) uniform sampler2D input_texture;
+ 
++#ifdef ETERNALOS_NO_IMAGE_QUERY
++// Vulkan on Arm's proprietary driver: the source size comes from the push constants
++// (FilterPushConstants::tex_size) because the driver crashes on image size queries.
++layout(push_constant) uniform EternalosSourceSize {
++    layout(offset = 20) float eternalos_source_w;
++    layout(offset = 24) float eternalos_source_h;
++};
++#endif
++
+ vec2 tex_size;
+ vec2 inv_tex_size;
+ 
+@@ -104,7 +113,11 @@ void main() {
+     vec4 tr = textureLodOffset(input_texture, tex_coord, 0.0, ivec2(1, 1));
+ 
+ 
++#ifdef ETERNALOS_NO_IMAGE_QUERY
++    tex_size = vec2(eternalos_source_w, eternalos_source_h);
++#else
+     tex_size = vec2(textureSize(input_texture, 0));
++#endif
+     inv_tex_size = 1.0 / tex_size;
+     center_matrix = mat4x3(cc.rgb, cc.rgb, cc.rgb, cc.rgb);
+     center_alpha = cc.aaaa;
+diff --git a/src/video_core/host_shaders/texture_filtering/xbrz_freescale.frag b/src/video_core/host_shaders/texture_filtering/xbrz_freescale.frag
+index cae1a6b..65e35f2 100644
+--- a/src/video_core/host_shaders/texture_filtering/xbrz_freescale.frag
++++ b/src/video_core/host_shaders/texture_filtering/xbrz_freescale.frag
+@@ -13,6 +13,12 @@ layout(binding = 0) uniform sampler2D tex;
+ #ifdef VULKAN
+ layout(push_constant) uniform PushConstants {
+     layout(offset = 16) float scale;
++#ifdef ETERNALOS_NO_IMAGE_QUERY
++    // Source size (FilterPushConstants::tex_size): the Arm proprietary driver crashes on image
++    // size queries
++    layout(offset = 20) float eternalos_source_w;
++    layout(offset = 24) float eternalos_source_h;
++#endif
+ };
+ #else
+ layout(location = 2) uniform float scale;
+@@ -55,7 +61,11 @@ float GetLeftRatio(vec2 center, vec2 origin, vec2 direction) {
+ #define P(x, y) textureOffset(tex, coord, ivec2(x, y))
+ 
+ void main() {
++#ifdef ETERNALOS_NO_IMAGE_QUERY
++    vec2 source_size = vec2(eternalos_source_w, eternalos_source_h);
++#else
+     vec2 source_size = vec2(textureSize(tex, 0));
++#endif
+     vec2 pos = fract(tex_coord * source_size) - vec2(0.5, 0.5);
+     vec2 coord = tex_coord - pos / source_size;
+ 
+diff --git a/src/video_core/renderer_vulkan/vk_blit_helper.cpp b/src/video_core/renderer_vulkan/vk_blit_helper.cpp
+index 4ac3b6f..9a0fc44 100644
+--- a/src/video_core/renderer_vulkan/vk_blit_helper.cpp
++++ b/src/video_core/renderer_vulkan/vk_blit_helper.cpp
+@@ -87,6 +87,9 @@ struct FilterPushConstants {
+     std::array<float, 2> tex_scale;
+     std::array<float, 2> tex_offset;
+     float res_scale; // For xBRZ filter
++    // Size of the source texture, for the filters that would otherwise query it. Only read when
++    // Instance::NoImageQuery is set (the Arm proprietary driver crashes on image size queries).
++    std::array<float, 2> tex_size;
+ };
+ 
+ inline constexpr vk::PushConstantRange FILTER_PUSH_CONSTANT_RANGE{
+@@ -186,6 +189,12 @@ inline constexpr vk::SamplerCreateInfo SAMPLER_CREATE_INFO{
+     .unnormalizedCoordinates = VK_FALSE,
+ };
+ 
++/// Preamble for the filter shaders that query the size of their source image: with it they read
++/// the size from the push constants instead (see Instance::NoImageQuery).
++std::string_view NoImageQueryPreamble(const Instance& instance) {
++    return instance.NoImageQuery() ? "#define ETERNALOS_NO_IMAGE_QUERY 1\n" : "";
++}
++
+ constexpr vk::PipelineLayoutCreateInfo PipelineLayoutCreateInfo(
+     const vk::DescriptorSetLayout* set_layout, bool compute = false, bool filter = false) {
+     return vk::PipelineLayoutCreateInfo{
+@@ -327,12 +336,14 @@ BlitHelper::BlitHelper(const Instance& instance_, Scheduler& scheduler_,
+                                    vk::ShaderStageFlagBits::eCompute, device)},
+       blit_depth_stencil_frag{VK_NULL_HANDLE},
+       // Texture filtering shader modules
+-      bicubic_frag{Compile(HostShaders::BICUBIC_FRAG, vk::ShaderStageFlagBits::eFragment, device)},
+-      scale_force_frag{
+-          Compile(HostShaders::SCALE_FORCE_FRAG, vk::ShaderStageFlagBits::eFragment, device)},
+-      xbrz_frag{
+-          Compile(HostShaders::XBRZ_FREESCALE_FRAG, vk::ShaderStageFlagBits::eFragment, device)},
+-      mmpx_frag{Compile(HostShaders::MMPX_FRAG, vk::ShaderStageFlagBits::eFragment, device)},
++      bicubic_frag{Compile(HostShaders::BICUBIC_FRAG, vk::ShaderStageFlagBits::eFragment, device,
++                           NoImageQueryPreamble(instance_))},
++      scale_force_frag{Compile(HostShaders::SCALE_FORCE_FRAG, vk::ShaderStageFlagBits::eFragment,
++                               device, NoImageQueryPreamble(instance_))},
++      xbrz_frag{Compile(HostShaders::XBRZ_FREESCALE_FRAG, vk::ShaderStageFlagBits::eFragment,
++                        device, NoImageQueryPreamble(instance_))},
++      mmpx_frag{Compile(HostShaders::MMPX_FRAG, vk::ShaderStageFlagBits::eFragment, device,
++                        NoImageQueryPreamble(instance_))},
+       refine_frag{Compile(HostShaders::REFINE_FRAG, vk::ShaderStageFlagBits::eFragment, device)},
+       x_gradient_frag{
+           Compile(HostShaders::X_GRADIENT_FRAG, vk::ShaderStageFlagBits::eFragment, device)},
+@@ -1125,6 +1136,7 @@ void BlitHelper::DrawFilter(vk::Pipeline pipeline, vk::PipelineLayout layout,
+         .tex_offset = {static_cast<float>(tex_rect.left) / static_cast<float>(tex_extent.width),
+                        static_cast<float>(tex_rect.bottom) / static_cast<float>(tex_extent.height)},
+         .res_scale = res_scale,
++        .tex_size = {static_cast<float>(tex_extent.width), static_cast<float>(tex_extent.height)},
+     };
+ 
+     scheduler.Record([pipeline, layout, descriptor_set, area,
+diff --git a/src/video_core/renderer_vulkan/vk_instance.cpp b/src/video_core/renderer_vulkan/vk_instance.cpp
+index 077541c..08d7b69 100644
+--- a/src/video_core/renderer_vulkan/vk_instance.cpp
++++ b/src/video_core/renderer_vulkan/vk_instance.cpp
+@@ -2,6 +2,7 @@
+ // Licensed under GPLv3 or any later version
+ // Refer to the LICENSE.txt file included.
+ 
++#include <cstdlib>
+ #include <span>
+ #include <boost/container/static_vector.hpp>
+ #include <fmt/ranges.h>
+@@ -415,6 +416,18 @@ bool Instance::CreateDevice() {
+     driver_id = driver.driverID;
+     vendor_name = driver.driverName.data();
+ 
++    // Arm's proprietary driver (libmali) crashes in its shader compiler on SPIR-V that queries an
++    // image size (OpImageQuerySize*), so shaders get the sizes from push constants instead.
++    // ETERNALOS_NO_IMAGE_QUERY=0/1 forces the mode off/on for testing.
++    no_image_query = driver_id == vk::DriverIdKHR::eArmProprietary;
++    const char* const override_env = std::getenv("ETERNALOS_NO_IMAGE_QUERY");
++    if (override_env && (override_env[0] == '0' || override_env[0] == '1')) {
++        no_image_query = override_env[0] == '1';
++    }
++    if (no_image_query) {
++        LOG_INFO(Render_Vulkan, "Shaders will not query image sizes (push constants instead)");
++    }
++
+     features = feature_chain.get().features;
+     if (available_extensions.empty()) {
+         LOG_CRITICAL(Render_Vulkan, "No extensions supported by device.");
+diff --git a/src/video_core/renderer_vulkan/vk_instance.h b/src/video_core/renderer_vulkan/vk_instance.h
+index 80682ca..4c20509 100644
+--- a/src/video_core/renderer_vulkan/vk_instance.h
++++ b/src/video_core/renderer_vulkan/vk_instance.h
+@@ -196,6 +196,12 @@ public:
+         return properties.deviceID;
+     }
+ 
++    /// Returns true when shaders must not query image sizes (Arm proprietary driver, see
++    /// ETERNALOS_NO_IMAGE_QUERY in vk_instance.cpp) and take them from push constants instead.
++    bool NoImageQuery() const {
++        return no_image_query;
++    }
++
+     /// Returns the driver ID.
+     vk::DriverId GetDriverID() const {
+         return driver_id;
+@@ -321,6 +327,7 @@ protected:
+     vk::PhysicalDeviceProperties properties;
+     vk::PhysicalDeviceFeatures features;
+     vk::DriverIdKHR driver_id;
++    bool no_image_query{};
+     DebugCallback debug_callback;
+     std::string vendor_name;
+     VmaAllocator allocator{};
+diff --git a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
+index 675bb4c..370ce42 100644
+--- a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
++++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
+@@ -110,6 +110,7 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
+         .has_logic_op = !instance.NeedsLogicOpEmulation(),
+         .vk_disable_spirv_optimizer = Settings::values.disable_spirv_optimizer.GetValue(),
+         .vk_use_spirv_generator = Settings::values.spirv_shader_gen.GetValue(),
++        .vk_no_image_query = instance.NoImageQuery(),
+         .is_vulkan = true,
+     };
+ 
+@@ -137,11 +138,19 @@ void PipelineCache::BuildLayout() {
+     descriptor_set_layouts[1] = descriptor_heaps[1].Layout();
+     descriptor_set_layouts[2] = descriptor_heaps[2].Layout();
+ 
++    // Only in no-image-query mode: the fragment shader reads the texture sizes from here
++    constexpr vk::PushConstantRange image_size_range = {
++        .stageFlags = vk::ShaderStageFlagBits::eFragment,
++        .offset = 0,
++        .size = sizeof(Pica::Shader::ImageSizePushConstants),
++    };
++    const bool no_image_query = instance.NoImageQuery();
++
+     const vk::PipelineLayoutCreateInfo layout_info = {
+         .setLayoutCount = NumRasterizerSets,
+         .pSetLayouts = descriptor_set_layouts.data(),
+-        .pushConstantRangeCount = 0,
+-        .pPushConstantRanges = nullptr,
++        .pushConstantRangeCount = no_image_query ? 1u : 0u,
++        .pPushConstantRanges = no_image_query ? &image_size_range : nullptr,
+     };
+     pipeline_layout = instance.GetDevice().createPipelineLayoutUnique(layout_info);
+ }
+@@ -420,7 +429,7 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
+ 
+     const bool is_dirty = scheduler.IsStateDirty(StateFlags::Pipeline);
+     const bool pipeline_dirty = (current_pipeline != pipeline) || is_dirty;
+-    scheduler.Record([this, is_dirty, pipeline_dirty, pipeline,
++    scheduler.Record([this, is_dirty, pipeline_dirty, pipeline, image_sizes = image_sizes,
+                       current_dynamic = current_info.dynamic_info, dynamic = info.dynamic_info,
+                       descriptor_sets = bound_descriptor_sets, offsets = offsets,
+                       current_rasterization = current_info.state.rasterization,
+@@ -530,6 +539,11 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
+ 
+         cmdbuf.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, *pipeline_layout, 0,
+                                   descriptor_sets, offsets);
++
++        if (instance.NoImageQuery()) {
++            cmdbuf.pushConstants(*pipeline_layout, vk::ShaderStageFlagBits::eFragment, 0,
++                                 sizeof(image_sizes), &image_sizes);
++        }
+     });
+ 
+     current_info = info;
+diff --git a/src/video_core/renderer_vulkan/vk_pipeline_cache.h b/src/video_core/renderer_vulkan/vk_pipeline_cache.h
+index 0efcdc5..2ffc20d 100644
+--- a/src/video_core/renderer_vulkan/vk_pipeline_cache.h
++++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.h
+@@ -11,6 +11,7 @@
+ #include "video_core/renderer_vulkan/vk_graphics_pipeline.h"
+ #include "video_core/renderer_vulkan/vk_resource_pool.h"
+ #include "video_core/renderer_vulkan/vk_shader_disk_cache.h"
++#include "video_core/shader/generator/image_size_constants.h"
+ #include "video_core/shader/generator/pica_fs_config.h"
+ #include "video_core/shader/generator/profile.h"
+ #include "video_core/shader/generator/shader_gen.h"
+@@ -70,6 +71,12 @@ public:
+     /// Returns true when the emulator crashed the last time it loaded the caches of the title
+     bool LoadCacheCrashed(u64 title_id) const;
+ 
++    /// Sets the image sizes pushed to the fragment shader by the next BindPipeline
++    /// (only used when the instance has NoImageQuery set)
++    void SetImageSizes(const Pica::Shader::ImageSizePushConstants& sizes) {
++        image_sizes = sizes;
++    }
++
+     /// Binds a pipeline using the provided information
+     bool BindPipeline(PipelineInfo& info, bool wait_built = false);
+ 
+@@ -163,6 +170,7 @@ private:
+     Pica::Shader::Profile profile{};
+     vk::UniquePipelineCache driver_pipeline_cache;
+     vk::UniquePipelineLayout pipeline_layout;
++    Pica::Shader::ImageSizePushConstants image_sizes{};
+     std::size_t num_worker_threads;
+     Common::ThreadWorker pipeline_workers;
+     Common::ThreadWorker shader_workers;
+diff --git a/src/video_core/renderer_vulkan/vk_rasterizer.cpp b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
+index 6b753b8..601fc23 100644
+--- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
++++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
+@@ -660,6 +660,14 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+     const auto texture_set = pipeline_cache.Acquire(use_cube_heap ? DescriptorHeapType::Texture
+                                                                   : DescriptorHeapType::Texture);
+ 
++    // Image sizes for shaders that must not query them (see Instance::NoImageQuery)
++    image_sizes = {};
++    const auto set_image_size = [this](u32 unit, const Surface& surface) {
++        const auto size = surface.ImageSize();
++        image_sizes.size[unit][0] = size[0];
++        image_sizes.size[unit][1] = size[1];
++    };
++
+     for (u32 texture_index = 0; texture_index < pica_textures.size(); ++texture_index) {
+         const auto& texture = pica_textures[texture_index];
+ 
+@@ -702,6 +710,7 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+                 Surface& surface = res_cache.GetTextureSurface(texture);
+                 Sampler& sampler = res_cache.GetSampler(texture.config);
+                 surface.flags |= VideoCore::SurfaceFlagBits::ShadowSource;
++                set_image_size(texture_index, surface);
+                 update_queue.AddImageSampler(texture_set, texture_index, 0, surface.StorageView(),
+                                              sampler.Handle());
+                 continue;
+@@ -726,9 +735,14 @@ void RasterizerVulkan::SyncTextureUnits(const Framebuffer* framebuffer) {
+         const bool is_feedback_loop = color_view == surface.FramebufferView();
+         const vk::ImageView texture_view =
+             is_feedback_loop ? surface.CopyImageView() : surface.ImageView();
++        set_image_size(texture_index, surface);
+         update_queue.AddImageSampler(texture_set, texture_index, 0, texture_view, sampler.Handle());
+     }
+ 
++    if (instance.NoImageQuery()) {
++        pipeline_cache.SetImageSizes(image_sizes);
++    }
++
+     if ((pipeline_info.state.blending.rgb_blend_emulation ||
+          pipeline_info.state.blending.alpha_blend_emulation) &&
+         framebuffer->color_id) {
+@@ -789,6 +803,12 @@ void RasterizerVulkan::BindShadowCube(const Pica::TexturingRegs::FullTextureConf
+         const VideoCore::SurfaceId surface_id = res_cache.GetTextureSurface(info);
+         Surface& surface = res_cache.GetSurface(surface_id);
+         surface.flags |= VideoCore::SurfaceFlagBits::ShadowSource;
++        if (face == CubeFace::PositiveX) {
++            // The shader reads the size of the first face
++            const auto size = surface.ImageSize();
++            image_sizes.size[0][0] = size[0];
++            image_sizes.size[0][1] = size[1];
++        }
+         update_queue.AddImageSampler(texture_set, 0, binding, surface.StorageView(),
+                                      sampler.Handle());
+     }
+diff --git a/src/video_core/renderer_vulkan/vk_rasterizer.h b/src/video_core/renderer_vulkan/vk_rasterizer.h
+index 3c7ebb5..8b77b94 100644
+--- a/src/video_core/renderer_vulkan/vk_rasterizer.h
++++ b/src/video_core/renderer_vulkan/vk_rasterizer.h
+@@ -121,6 +121,7 @@ private:
+     RenderManager& renderpass_cache;
+     DescriptorUpdateQueue& update_queue;
+     PipelineCache pipeline_cache;
++    Pica::Shader::ImageSizePushConstants image_sizes{};
+     TextureRuntime runtime;
+     RasterizerCache res_cache;
+ 
+diff --git a/src/video_core/renderer_vulkan/vk_texture_runtime.h b/src/video_core/renderer_vulkan/vk_texture_runtime.h
+index 16df4d2..71a29cf 100644
+--- a/src/video_core/renderer_vulkan/vk_texture_runtime.h
++++ b/src/video_core/renderer_vulkan/vk_texture_runtime.h
+@@ -228,6 +228,12 @@ public:
+         return height;
+     }
+ 
++    /// Returns the size of level 0 of the image the current views refer to
++    std::array<s32, 2> ImageSize() const noexcept {
++        const Handle& handle = handles[current];
++        return {static_cast<s32>(handle.width), static_cast<s32>(handle.height)};
++    }
++
+     /// Returns resolution scale of the surface
+     u32 GetResScale() const noexcept {
+         return res_scale;
+diff --git a/src/video_core/shader/generator/glsl_fs_shader_gen.cpp b/src/video_core/shader/generator/glsl_fs_shader_gen.cpp
+index 972a248..748f26b 100644
+--- a/src/video_core/shader/generator/glsl_fs_shader_gen.cpp
++++ b/src/video_core/shader/generator/glsl_fs_shader_gen.cpp
+@@ -2,7 +2,9 @@
+ // Licensed under GPLv3 or any later version
+ // Refer to the LICENSE.txt file included.
+ 
++#include "common/assert.h"
+ #include "video_core/shader/generator/glsl_fs_shader_gen.h"
++#include "video_core/shader/generator/image_size_constants.h"
+ 
+ namespace Pica::Shader::Generator::GLSL {
+ 
+@@ -120,10 +122,41 @@ FragmentModule::FragmentModule(const FSConfig& config_, const UserConfig& user_,
+     for (u32 i = 0; i < 4; i++) {
+         DefineTexUnitSampler(i);
+     }
++    if (profile.is_vulkan && profile.vk_no_image_query) {
++        ReplaceImageQueries();
++    }
+ }
+ 
+ FragmentModule::~FragmentModule() = default;
+ 
++// Drivers that crash on image size queries (Profile::vk_no_image_query) get the sizes from a push
++// constant block (see ImageSizePushConstants) instead of textureSize(). The queries only occur in
++// the helpers written above, so the text is rewritten once at the end of the constructor.
++void FragmentModule::ReplaceImageQueries() {
++    const auto replace_all = [this](std::string_view from, std::string_view to) {
++        for (size_t pos = out.find(from); pos != std::string::npos; pos = out.find(from, pos)) {
++            out.replace(pos, from.size(), to);
++            pos += to.size();
++        }
++    };
++    replace_all("textureSize(tex0[0], 0)", "eternalos_image_size[0]");
++    for (u32 i = 0; i < 3; i++) {
++        replace_all(fmt::format("textureSize(tex{}, 0)", i),
++                    fmt::format("eternalos_image_size[{}]", i));
++    }
++    // The texture 1 and 2 LOD code splits the call over two string literals, which are joined
++    // here already, so no further forms are expected.
++    ASSERT_MSG(out.find("textureSize") == std::string::npos, "Unhandled image size query");
++
++    // The block goes right after the uniform block definitions, before any use
++    const std::string block = fmt::format(
++        "layout(push_constant) uniform EternalosImageSizes {{ ivec2 eternalos_image_size[{}]; }};\n",
++        IMAGE_SIZE_ENTRIES);
++    const auto binding = out.find("layout(set = 0, binding = 3)");
++    ASSERT(binding != std::string::npos);
++    out.insert(binding, block);
++}
++
+ std::string FragmentModule::Generate() {
+     // We round the interpolated primary color to the nearest 1/255th
+     // This maintains the PICA's 8 bits of precision
+diff --git a/src/video_core/shader/generator/glsl_fs_shader_gen.h b/src/video_core/shader/generator/glsl_fs_shader_gen.h
+index c3a709a..74daa4c 100644
+--- a/src/video_core/shader/generator/glsl_fs_shader_gen.h
++++ b/src/video_core/shader/generator/glsl_fs_shader_gen.h
+@@ -81,6 +81,7 @@ private:
+     void DefineShadowHelpers();
+     void DefineProcTexSampler();
+     void DefineTexUnitSampler(u32 i);
++    void ReplaceImageQueries();
+ 
+ private:
+     FSConfig config;
+diff --git a/src/video_core/shader/generator/image_size_constants.h b/src/video_core/shader/generator/image_size_constants.h
+new file mode 100644
+index 0000000..001640b
+--- /dev/null
++++ b/src/video_core/shader/generator/image_size_constants.h
+@@ -0,0 +1,23 @@
++// Copyright Azahar Emulator Project
++// Licensed under GPLv3 or any later version
++// Refer to the LICENSE.txt file included.
++
++#pragma once
++
++#include "common/common_types.h"
++
++namespace Pica::Shader {
++
++/// Image sizes the fragment shader reads from a push constant block when Profile::vk_no_image_query
++/// is set (Arm's proprietary Vulkan driver crashes compiling SPIR-V that queries an image size).
++/// Entry i is the size of the image bound to texture unit i; the last entry is spare.
++inline constexpr u32 IMAGE_SIZE_ENTRIES = 4;
++
++struct ImageSizePushConstants {
++    s32 size[IMAGE_SIZE_ENTRIES][2]{{1, 1}, {1, 1}, {1, 1}, {1, 1}};
++
++    auto operator<=>(const ImageSizePushConstants&) const = default;
++};
++static_assert(sizeof(ImageSizePushConstants) == 32, "Push constant block is 32 bytes in the shader");
++
++} // namespace Pica::Shader
+diff --git a/src/video_core/shader/generator/profile.h b/src/video_core/shader/generator/profile.h
+index 8f50e1b..38dcc4b 100644
+--- a/src/video_core/shader/generator/profile.h
++++ b/src/video_core/shader/generator/profile.h
+@@ -43,6 +43,7 @@ struct Profile {
+ 
+     u8 vk_disable_spirv_optimizer{};
+     u8 vk_use_spirv_generator{};
++    u8 vk_no_image_query{}; // Shaders take image sizes from push constants (Arm proprietary driver)
+     std::array<VKFormatTraits, 16> vk_format_traits{};
+ 
+     u8 is_vulkan{};
+diff --git a/src/video_core/shader/generator/spv_fs_shader_gen.cpp b/src/video_core/shader/generator/spv_fs_shader_gen.cpp
+index 62d878e..e5ca81c 100644
+--- a/src/video_core/shader/generator/spv_fs_shader_gen.cpp
++++ b/src/video_core/shader/generator/spv_fs_shader_gen.cpp
+@@ -779,7 +779,7 @@ Id FragmentModule::SampleShadow() {
+ 
+     const Id sampled_image{OpLoad(TypeSampledImage(image2d_u32_id), tex0_id)};
+     const Id shadow_texture{OpImage(image2d_u32_id, sampled_image)};
+-    const Id px_size{OpImageQuerySizeLod(ivec_ids.Get(2), shadow_texture, ConstS32(0))};
++    const Id px_size{GetImageSize(shadow_texture, 0)};
+     const Id coord{OpFma(vec_ids.Get(2), OpConvertSToF(vec_ids.Get(2), px_size), texcoord0,
+                          ConstF32(-0.5f, -0.5f))};
+     const Id coord_floor{OpFloor(vec_ids.Get(2), coord)};
+@@ -979,7 +979,7 @@ void FragmentModule::DefineTexSampler(u32 texture_unit) {
+     const auto sample_lod = [&](Id tex_id) {
+         const Id sampled_image{OpLoad(TypeSampledImage(image2d_id), tex_id)};
+         const Id tex_image{OpImage(image2d_id, sampled_image)};
+-        const Id tex_size{OpImageQuerySizeLod(ivec_ids.Get(2), tex_image, ConstS32(0))};
++        const Id tex_size{GetImageSize(tex_image, texture_unit)};
+         const Id coord{OpFMul(vec_ids.Get(2), texcoord, OpConvertSToF(vec_ids.Get(2), tex_size))};
+         const Id abs_dfdx_coord{OpFAbs(vec_ids.Get(2), OpDPdx(vec_ids.Get(2), coord))};
+         const Id abs_dfdy_coord{OpFAbs(vec_ids.Get(2), OpDPdy(vec_ids.Get(2), coord))};
+@@ -1508,7 +1508,9 @@ void FragmentModule::DefineArithmeticTypes() {
+ void FragmentModule::DefineEntryPoint() {
+     AddCapability(spv::Capability::Shader);
+     AddCapability(spv::Capability::SampledBuffer);
+-    AddCapability(spv::Capability::ImageQuery);
++    if (!profile.vk_no_image_query) {
++        AddCapability(spv::Capability::ImageQuery);
++    }
+     if (use_fragment_shader_barycentric) {
+         AddCapability(spv::Capability::FragmentBarycentricKHR);
+         AddExtension("SPV_KHR_fragment_shader_barycentric");
+@@ -1569,6 +1571,19 @@ void FragmentModule::DefineUniformStructs() {
+         TypePointer(spv::StorageClass::Uniform, shader_data_struct_id), spv::StorageClass::Uniform);
+     Decorate(shader_data_id, spv::Decoration::DescriptorSet, 0);
+     Decorate(shader_data_id, spv::Decoration::Binding, 2);
++
++    if (profile.vk_no_image_query) {
++        // struct { ivec2 size[IMAGE_SIZE_ENTRIES]; } as a push constant block, see
++        // ImageSizePushConstants
++        const Id image_size_array_id{TypeArray(ivec_ids.Get(2), ConstU32(IMAGE_SIZE_ENTRIES))};
++        const Id image_sizes_struct_id{TypeStruct(image_size_array_id)};
++        Decorate(image_size_array_id, spv::Decoration::ArrayStride, 8u);
++        MemberDecorate(image_sizes_struct_id, 0, spv::Decoration::Offset, 0u);
++        Decorate(image_sizes_struct_id, spv::Decoration::Block);
++        image_sizes_id = AddGlobalVariable(
++            TypePointer(spv::StorageClass::PushConstant, image_sizes_struct_id),
++            spv::StorageClass::PushConstant);
++    }
+ }
+ 
+ void FragmentModule::DefineInterface() {
+diff --git a/src/video_core/shader/generator/spv_fs_shader_gen.h b/src/video_core/shader/generator/spv_fs_shader_gen.h
+index a1636bc..83266e9 100644
+--- a/src/video_core/shader/generator/spv_fs_shader_gen.h
++++ b/src/video_core/shader/generator/spv_fs_shader_gen.h
+@@ -9,6 +9,7 @@
+ 
+ #include "video_core/pica/regs_framebuffer.h"
+ #include "video_core/pica/regs_texturing.h"
++#include "video_core/shader/generator/image_size_constants.h"
+ 
+ namespace Pica::Shader {
+ struct FSConfig;
+@@ -133,6 +134,17 @@ private:
+         return OpLoad(type, OpAccessChain(uniform_ptr, shader_data_id, ids...));
+     }
+ 
++    /// Returns the size of the image bound to a texture unit. The image size query is avoided on
++    /// drivers that crash on it (Profile::vk_no_image_query): the host pushes the sizes instead.
++    [[nodiscard]] Id GetImageSize(Id image, u32 texture_unit) {
++        if (profile.vk_no_image_query) {
++            const Id ptr{TypePointer(spv::StorageClass::PushConstant, ivec_ids.Get(2))};
++            return OpLoad(ivec_ids.Get(2), OpAccessChain(ptr, image_sizes_id, ConstS32(0),
++                                                         ConstS32(static_cast<s32>(texture_unit))));
++        }
++        return OpImageQuerySizeLod(ivec_ids.Get(2), image, ConstS32(0));
++    }
++
+     /// Pads the provided vector by inserting args at the end
+     template <typename... Args>
+     [[nodiscard]] Id PadVectorF32(Id vector, Id pad_type_id, Args&&... args) {
+@@ -242,6 +254,7 @@ private:
+     Id image2d_u32_id{};
+     Id sampler_id{};
+     Id shader_data_id{};
++    Id image_sizes_id{}; // Push constants, only with Profile::vk_no_image_query
+ 
+     Id primary_color_id{};
+     Id texcoord_id[NUM_NON_PROC_TEX_UNITS]{};

@@ -38,6 +38,8 @@ typedef struct {
     const char *dyn_choices[SBM_DYN]; /* the hotkey row's choices, from profile.reserved_keys */
     int ndyn;
     int page;
+    char home_cur[16];            /* the Switch System page: the running home (mode.current), "" when unknown */
+    char home_on[SBM_MAX_ROWS];   /* ... and per row: 1 when that home's files are there (homes.status; unknown counts as on) */
 } sb_model;
 
 void sbm_init(sb_model *m, sb_transport tr, sb_ui ui);
@@ -45,6 +47,7 @@ void sbm_init(sb_model *m, sb_transport tr, sb_ui ui);
 int sbm_connect(sb_model *m);
 /* Loads page `p`: refreshes every row's value. */
 void sbm_open_page(sb_model *m, int p);
+int sbm_page_index(const char *id);   /* the index of the page with this schema id, -1 if none (the `@page` rows open one) */
 const char *sbm_row_value(const sb_model *m, int row);
 /* A / tap on a row: toggle, next choice, or run the action. */
 void sbm_activate(sb_model *m, int row);

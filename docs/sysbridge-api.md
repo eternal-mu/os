@@ -19,12 +19,16 @@ Clients call `hello` first and check `api`.
 | `sleep.deep_now` | | diagnostic: save a state and power off without suspending; `{powering_off}` |
 | `app.poll` / `app.ack` | `session,title_id,boot_file` / `seq,ok,title_id?,boot_file?,state?,error?,dirty?` | emulator side of hybrid sleep: poll returns `{want:{op:save\|load,seq,slot,...}}` when sysbridge needs something; ack answers it |
 | `settings.schema` | | `keys` (`key,type,min?,max?,default,label,page,quick,choices?,help?`), `pages` (the settings app's page model), `actions` (quick-overlay commands), `choice_labels`. Same source as the store (`sysbridge/schema.py`) |
+| `localplay.status` | | local wireless (docs/local-play.md): `state` (off/idle/hosting/joining/active), `text` (one line for the Settings row), `nearby` (`id,name,sys,emu,port,slots,free,addr`), `ended?` (`disabled`/`wifi_lost`) |
+| `localplay.nearby` | | `nearby` only (empty while the `localplay.enabled` setting is off) |
+| `localplay.host` / `localplay.leave` | | `{ok,state}`; refusals are results, not protocol errors: `{ok:false,error}` with `disabled`, `wifi_off`, `unsupported_system`, `busy`, `start_failed`, `not_wired` (no emulator hookup yet) |
+| `localplay.join` | `id` (a nearby host's id) | `{ok,state}` or `{ok:false,error}` (`not_found`, `different_system`, `full`, plus the host refusals); `bad_request` without `id` |
 | `overlay.rows` | | `rows` (the quick overlay's rows in order, built from the schema's `quick` flags and actions: `sysbridge/overlay.py`), `reserved_keys` |
 | `profile.reserved_keys` | | `keys`: `["default", <the profile's reserved keys>]` (choices for `overlay.hotkey`) |
 | `report.collect` | | `path`, `bytes`, `files`: a tar.gz of the sysbridge/kiosk journals, Azahar log, melonDS log (`/storage/eternalos/log/melonds.log`), settings, profile, version. Never NAND, keys or games |
 | `report.begin` / `report.status` / `report.category{category}` / `report.screenshots{enabled}` / `report.send{note?, mode?}` / `report.flush` | | Bug reports (docs/bug-reports.md): `begin` captures both screens, `send` -> `state` (`sent`/`queued`/`refused`), `code`, `message` |
 | `about.get` / `about.licences` (`licences`: id, name, version, licence per component; `text`: one short line each, from `/usr/share/eternalos/licences`, docs/licences.md) | | `version`,`build`,`device`,`api`,`system` (`3DS`/`DS`/`DSi`), `files` (`yours` = the running DS/DSi mode's own BIOS/firmware/NAND are on the card, else `built-in`; roles only, never paths) / `licences`,`text` |
-| `mode.switch` | `mode` (`3ds`/`ds`/`dsi`), `origin` (a home name, `[A-Za-z0-9_.:-]{1,64}`), `game` (an index id) | stores `session.mode` and starts `eternalos-mode <mode>`. With `game`, that game's file from the index is booted (`--game`) and stamped played; `bad_value`, and nothing is stopped, for an id that is not in the index, a file that is gone, or a game the mode cannot run (DS mode runs `ds`; DSi mode `ds` and `dsi`; `3ds` takes none). `origin` is the home the game was launched from (`3ds`, `dsimenu`, `dscart`, `dsicart`; the Games cart sends `dscart` / `dsicart`): it is recorded, and HOME, the overlay's Return row and the applet's Close go back to it (`mode.return`; docs/ds-dsi-integration.md, Origin). Without `game`, DS mode boots the Games cart (`modes/eternalos-mode`, when installed), DSi mode its menu In `3ds` mode `game` is accepted only for a `.3dsx` homebrew file (a forwarder tile, `docs/forwarders.md`); raw paths are never taken. |
+| `mode.switch` | `mode` (`3ds`/`ds`/`dsi`/`twilight`; no `game` for `twilight`), `origin` (a home name, `[A-Za-z0-9_.:-]{1,64}`), `game` (an index id) | stores `session.mode` and starts `eternalos-mode <mode>`. With `game`, that game's file from the index is booted (`--game`) and stamped played; `bad_value`, and nothing is stopped, for an id that is not in the index, a file that is gone, or a game the mode cannot run (DS mode runs `ds`; DSi mode `ds` and `dsi`; `3ds` takes none). `origin` is the home the game was launched from (`3ds`, `dsimenu`, `dscart`, `dsicart`; the Games cart sends `dscart` / `dsicart`): it is recorded, and HOME, the overlay's Return row and the applet's Close go back to it (`mode.return`; docs/ds-dsi-integration.md, Origin). Without `game`, DS mode boots the Games cart (`modes/eternalos-mode`, when installed), DSi mode its menu In `3ds` mode `game` is accepted only for a `.3dsx` homebrew file (a forwarder tile, `docs/forwarders.md`); raw paths are never taken. |
 | `mode.return` | | HOME / Return / the applet's Close: switch (with the transition) to the origin home of the running game, or this system's own menu when it has none (`eternalos-mode return`). The melonDS overlay's "Return to ..." row sends it when the origin is another home |
 | `applet.open` | | the running DS/DSi mode's settings applet is direct-booted as the cart (`eternalos-mode <mode> --game /usr/share/eternalos/applets/eternalos-settings-<mode>.nds`); `bad_value` on a 3DS system or when the applet file is not installed. Closing the applet sends `mode.return` (back to the origin home; an older sysbridge: `mode.switch` for the same mode) |
 | `games.list` | `systems` (`["ds","dsi"]` or `"ds,dsi"`; `3ds` is also valid), `offset` (0), `limit` (8, at most 40), `icons` (false) | the games index (`docs/games.md`) for a home that is not Azahar: `{total, offset, count, games: [{id, title, homebrew, played, system, icon?}]}`. Sorted for a list: games, then homebrew; inside each, played most recently first, then by title. `count` is what this reply holds: it stops short of the 8192-byte DS mailbox reply, so the next page starts at `offset + count`. Titles are cut at 48 characters. `icon` (only with `icons: true`) is the wire form of `games.icon`. `bad_value` for an empty or unknown `systems`, a negative offset or a limit under 1 |
@@ -99,7 +103,7 @@ not start another: it answers `running:true` with the owner and the same status,
 
 | cmd | args | result |
 |---|---|---|
-| `update.status` | | `{phase, owner, seq, version, build, channel, update, progress, error, reboot_required}`. `phase`: `idle`, `checking`, `downloading`, `available`, `up_to_date`, `reboot_required`, `error`. `owner`: `"nim"`, `"app"` or null. `progress`: `{done,total,pct}` of the real `ota.stage` download or null. `error`: `{ota, code, result, text}` (see the error table in `docs/system-update.md`). `seq` increases on every phase change |
+| `update.status` | | `{phase, owner, seq, version, build, channel, update, progress, error, last_result, reboot_required}`. `phase`: `idle`, `checking`, `downloading`, `available`, `up_to_date`, `reboot_required`, `error`. `owner`: `"nim"`, `"app"` or null. `progress`: `{done,total,pct}` of the real `ota.stage` download or null. `error`: `{ota, code, result, text}` (see the error table in `docs/system-update.md`). `seq` increases on every phase change |
 | `update.check` | `owner?` | Runs `ota.check` in the background; poll `update.status` for `up_to_date` / `available` |
 | `update.start` | `owner?` (`nim`/`app`) | Check, then (if an update exists and the battery and free space allow) download, verify and mark the new slot. `{started:true,owner,status}` or `{started:false,running:true,owner,status}` when one is already running |
 | `update.cancel` | | Stops a running update (`ota.cancel`) |
@@ -108,6 +112,10 @@ not start another: it answers `running:true` with the owner and the same status,
 
 Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outside `reboot_required`. Failures during an update are reported in
 `status.error`, not as command errors.
+
+## RetroAchievements (`ra.*`, `sysbridge/ra.py`, design in `docs/retroachievements.md`)
+`ra.status` -> `{state: signed_in|signed_out, user?, text}` · `ra.login {user, password}` (runs `ra_login.py`, password on its stdin only) -> `{state, user, text}` ·
+`ra.logout` -> `{state}`. Errors: `bad_credentials`, `ra_unreachable`, `ra_rate_limited`, `ra_server`, `ra_failed`, `bad_value`, each with a plain-text `message` beside the code (`ra.ERROR_TEXT`, the one table; the applet shows the message, never the code). The DS/DSi applets' `ra.*` is answered by melonDS instead.
 
 ## Saves (`saves.*`, `saves/`, design in `docs/saves.md`)
 | cmd | args | reply |
@@ -119,6 +127,28 @@ Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outsi
 | `saves.import` | `path?` (default `saves-import.zip`) | `{imported, safety, message}` |
 Errors: `no_space`, `damaged`, `bad_archive`, `not_found`, `busy`, `bad_request`, `saves_unavailable` (no `saves` block in the profile). The update glue backs up the saves before `ota.apply`: errors `saves_no_space` (`052-0942`) and `saves_backup_failed` (`052-0943`).
 
+## Themes (`themes.*`, `themes/`, design in `docs/themes.md`)
+Custom 3DS HOME themes. The same commands are the USB bridge's THEMES verb (0x1F); a package arrives in the `transfer` dir first.
+| cmd | args | reply |
+|---|---|---|
+| `themes.list` | | `{ready, reason?, themes:[{id, name, author, description, body_size, bgm_size, has_bgm, has_preview, added, active}], active:{mode:"default"\|"single"\|"shuffle"\|"other", ids}, limits, free_bytes}`; `ready:false` + `reason` (`busy`, `no_home`, `no_theme_extdata`) = activate and reset will fail |
+| `themes.install` | `path` (in the transfer dir), `activate?` | `{id, name, already, warnings, activated, activate_error?}` |
+| `themes.activate` | `ids` (1 = single, 2..10 = shuffle) | `{mode, ids}`; Azahar must be stopped |
+| `themes.reset` | | `{mode:"default"}`; Azahar must be stopped |
+| `themes.remove` | `id` | `{removed, was_active}`: the library copy only |
+| `themes.preview` | `id` | `{root:"transfer", path:"theme-preview.png", size}` |
+Errors: `bad_request`, `not_found`, `bad_package` (detail `missing_body`, `bad_body`, `body_too_big`, `bad_bgm`, `bgm_too_big`, `bad_archive`), `library_full`, `no_space`, `busy`, `no_home`, `no_theme_extdata`, `io`, `themes_unavailable` (no `themes` block in the profile). Profile block `themes`: `{azahar, library_dir, transfer_dir?, process?}` (`azahar` and `transfer_dir` default to the `saves` block's).
+
+## Music (bridge request `music.status`, `music/`, design in `docs/music.md`)
+Not a sysbridge socket command: a USB bridge request, verb **`MUSIC` = 0x1B**, payload `{"cmd":"music.status"}`; INFO has `music: true` when the device has a library, else the verb is `UNSUPPORTED`. Files go through the bridge files root **`music`**.
+Reply (read-only):
+```json
+{"tracks": 12, "bytes": 52428800, "free_bytes": 3000000000,
+ "per_app": {"3ds": {"visible": 12, "skipped": []},
+             "dsi":  {"visible": 10, "pending": false, "skipped": [{"path": "Album/x.mp3", "reason": "mp3_not_supported"}]}}}
+```
+`tracks`/`bytes` = playable files in the library; `visible` = copies currently in that app's folder; `skipped[].reason` = `mp3_not_supported` (DSi), `folder_limit` (over 100 in a folder), `total_limit` (over 3,000); `dsi.pending` = true while the DSi copy differs from the library (melonDS is running, or the next DSi start will apply it). Put refusals: GAME_REFUSED with `unknown_format`, `mismatch`, `bad_name`, `too_deep`, `no_space`.
+
 ## app.beat (liveness)
 
 `{"cmd":"app.beat"}` — the emulator sends this every ~3 s from its emulation thread. sysbridge's supervisor arms on the first beat
@@ -127,22 +157,33 @@ is restarted by systemd (`Restart=always`). Beats from a client that never sent 
 
 ## Homes (`homes.status`, `modes/common/homes.py`)
 No home is required on its own: a home is **enabled** when every file `modes/modes.json` lists for it is on the card (a plain file, plausible size; 3DS: HOME data + keys, checked by `firstboot.py`). Setup needs at least one enabled home (`ready`). DSi shares the DS BIOS, so a missing DS BIOS turns both off. Read from disk on every call: files that just arrived (a USB bridge copy) turn a home on with no reboot.
-`homes.status` -> `{"ready": true, "homes": [{"id": "3ds", "label": "3DS", "enabled": false, "missing": ["home", "keys"]}, {"id": "ds", "label": "DS", "enabled": true, "missing": []}, {"id": "dsi", "label": "DSi", "enabled": false, "missing": ["bios9i", "bios7i", "firmware", "nand"]}]}` (modes.json order; `missing` are the roles in modes.json `files`). `mode.switch` on a home that is off -> error `home_off`, and `session.mode` is not changed. `eternalos-mode ds|dsi` refuses the same way (exit 2, "DS is off: it needs your own files first (...). Add them from EternalOS Connect."); `--boot` starts the stored last home if it is on, else the first enabled home (3DS, DS, DSi), else exits 4 (no home has files: the missing-files screen).
+`homes.status` -> `{"ready": true, "homes": [{"id": "3ds", "label": "3DS", "enabled": false, "missing": ["home", "keys"]}, {"id": "ds", "label": "DS", "enabled": true, "missing": []}, {"id": "dsi", "label": "DSi", "enabled": false, "missing": ["bios9i", "bios7i", "firmware", "nand"]}, {"id": "hb", "label": "3DS apps", "enabled": true, "missing": []}, {"id": "twilight", "label": "TWiLight Menu++", "enabled": false, "missing": ["bios9i", "bios7i", "firmware", "nand", "twilight", "twilight_menu"]}]}` (modes.json order; `twilight` also needs the unmodified release pack under `/usr/share/eternalos/twilight`, roles `image_files`; `missing` are the roles in modes.json `files`). `mode.switch` on a home that is off -> error `home_off`, and `session.mode` is not changed. `eternalos-mode ds|dsi` refuses the same way (exit 2, "DS is off: it needs your own files first (...). Add them from EternalOS Connect."); `--boot` starts the stored last home if it is on, else the first enabled home (3DS, DS, DSi, 3DS apps), else exits 4 (no home has files: the missing-files screen).
+
+## Homebrew Launcher (`hbmenu.*`, `sysbridge/hbmenu.py`, design in `docs/homebrew.md` section 2.1)
+The "3DS apps" home (`hb`) boots upstream's `boot.3dsx`; the card copy (`<card>/eternalos/system/hbmenu/boot.3dsx`) shadows the image's factory copy. Updates come only from the signed OTA manifest's `components.hbmenu` (`docs/ota.md`).
+- `hbmenu.status` -> `{"installed": "v2.4.4"|null, "source": ..., "available": "v2.4.5"|null, "update": bool, "previous": ..., "running": bool, "summary": "v2.4.4, v2.4.5 ready"}`. `refresh: true` re-reads the manifest first.
+- `hbmenu.update` -> `{"version", "message"}`: download, check size, 3DSX magic and sha256, refuse a downgrade, write beside the target, fsync, atomic rename; the previous copy is kept. Errors (`code`): `home_running` (the 3DS apps home is running), `no_update`, `bad_size`, `bad_hash`, `bad_file`, `network`, `write_failed`, `unsafe`, `busy`.
+- `hbmenu.rollback` -> restores the previous copy (or drops the card copy to fall back to the image's); `no_previous` when there is nothing to go back to; `home_running` as above.
 
 ## First boot (`firstboot.*`, `sysbridge/firstboot.py`, design in `docs/firstboot.md`)
 `hello` reports `"firstboot": true`. Without `/etc/eternalos/firstboot.json` the defaults apply (`/storage/eternalos`, `need_mount` true).
-`firstboot.status` -> `{phase: wizard|install|missing|home, done, installed, home_app, ready, storage, language_pending, progress, install}` ·
+`firstboot.status` -> `{phase: install|missing|home, done, installed, home_app, ready, storage, language_pending, progress, install}` ·
 `firstboot.files` -> `{ready (at least one home complete), storage, items:[{id, mode, label, required (always false), found}], modes:{id:{ok, missing}}, homes}` (ids `3ds.home 3ds.keys ds.files dsi.files dsi.nand`;
 also creates the card folder tree when the volume is mounted) · `firstboot.options` -> `{languages, zones}` · `firstboot.detect_zone` -> `{zone}`
 (one HTTP request to a public IP service; empty when offline) · `firstboot.complete {language, zone}` (`bad_value`) · `firstboot.language_take`
 -> `{language}` once, then `null` (Azahar, patch 0005) · `firstboot.install` (background; poll `firstboot.status`; `files_missing`) ·
-`firstboot.reset`. Errors: `firstboot_unavailable`, `bad_value`, `files_missing`.
+`firstboot.seed_start` -> `{applied, mode}` (once: saves the card's `system/setup.json` `start_home` to `session.mode`; `eternalos-mode --boot` calls it before it reads the mode) ·
+`firstboot.complete` also sets `user.language` when the wizard language is one the DS/DSi can show (ja en fr de it es) ·
+`firstboot.onboard` -> `{home, state: pending|armed|done|none|null}` · `firstboot.onboard_arm {home}` -> `{onboarding}` (once, the start home only: its work copy marked
+"setup not done"; true while its first-run is under way) · `firstboot.onboard_sync {home}` -> `{synced, language?, zone?}` (reads back what the home's own first-run wrote and
+pushes it to settings, the clock and Wi-Fi slot 1, once; `docs/native-onboarding.md`). `phase` is never `wizard` any more ·
+`firstboot.reset` (also starts onboarding over). Errors: `firstboot_unavailable`, `bad_value`, `files_missing`.
 
 ## Audio routing and microphone (`sysbridge/audio.py`)
 
 | cmd | args | result |
 |---|---|---|
-| `audio.status` | | `jack` (headphones plugged), `output` (`speaker`\|`headphones`), `volume` `{speaker,headphones}`, `mic` `{present,enabled,active,source}`, `seq` |
+| `audio.status` | | `jack` (headphones plugged), `output` (`speaker`\|`headphones`), `volume` `{speaker,headphones}`, `mic` `{present,enabled,active,source,input,mode}`, `seq` |
 | `audio.events` | `since?` (seq) | `seq`, `events`: `[{seq,type: jack\|output\|mic,value}]` (last 64; poll with the last seq) |
 
 - Jack: input switch `SW_HEADPHONE_INSERT` found by `audio.jack.name` / `.path` in the profile, polled every 0.3 s. Plugged → the profile's `audio.route.headphones`
@@ -152,5 +193,7 @@ also creates the card folder tree when the volume is mounted) · `firstboot.opti
 - Mic: `audio.mic` (bool, default true) in the store. `mic.present` comes from the profile (`audio.mic.source` null = no mic); `mic.source` is the capture
   source name for the emulator ("" = system default). `active` = present and enabled. An emulator with `active=false` gives the game silence, not an error.
   The mic is opened by the emulator only when a game starts sampling.
+- `audio.mic.input` (`device`|`blow`|`off`, default `device`): what a game hears. `mic.mode` is the result: `device`, `blow` (steady noise, works with no mic) or `off`; the master `audio.mic` off or a missing mic (for `device`) gives `off`. `mic.input` is the stored choice. `audio.events` emits `mic` with the new mode.
 - 3DS side: Azahar polls `settings.all` / `audio.status`, sets `simulate_headphones_plugged` (DSP `GetHeadphoneStatus`) from `jack`, and picks the
-  null or the real (cubeb) mic input from `mic.active` / `mic.source`.
+  real (cubeb), static noise or null mic input from `mic.mode` / `mic.source` (`docs/input.md`).
+- `motion.status` -> `{available, enabled, port, rotate}`: the profile has an IMU (`motion.iio`), `input.motion` is on, the local DSU UDP port Azahar reads (26760) and the picture rotation. The IMU is served by `sysbridge/motion.py`, not over this socket.

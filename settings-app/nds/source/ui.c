@@ -8,26 +8,24 @@
 #include "theme.h"
 #include "widgets.h"
 
-enum { PG_HOME = -1, PG_SWITCH = -2, PG_ABOUT = 9 };   /* indices into sb_pages (generated, tools/gen-pages.py): crashes (7) has no DS row yet, so Developer is 8 and About 9; tests/settings-app/nds/host.c checks the order */
+enum { PG_HOME = -1, PG_SWITCH = -2, PG_ABOUT = 6 };
 enum { M_INFO, M_ACTION, M_CLOSE, M_SWITCH };
 enum { FR_HOME, FR_MENU, FR_CHOICE };
-#define NHOME 10
+#define NHOME 8
 #define VIS 5
 
 typedef struct { const char *label, *icon, *desc; int page; } Home;
 static const Home home_items[NHOME] = {
     {"Display", "screen", "Screen fit, 3D resolution and the colour theme.", 0},
     {"Audio", "volume", "Sound quality and the microphone.", 1},
-    {"Controls", "games", "The overlay and its hotkey, fast forward.", 2},
-    {"Achievements", "games", "Sign in to RetroAchievements for DS and DSi games.", 3},
-    {"Updates", "updates", "Update EternalOS, pick a channel, or go back a version.", 4},
-    {"Saves", "updates", "Backups of your saves, made before every update. Restore, export or import them.", 5},
+    {"Controls", "games", "The overlay and its hotkey, fast forward, RetroAchievements.", 2},
+    {"Updates", "updates", "Update EternalOS, pick a channel, or go back a version.", 3},
     {"Switch System", "swap", "Restart as another system.\nYour games and saves stay where they are.", PG_SWITCH},
-    {"Report a Problem", "report", "Collect the logs into one file for a bug report.", 6},
-    {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 8},
-    {"About", "about", "Version, system files and licences.", PG_ABOUT},
+    {"Report a Problem", "report", "Collect the logs into one file for a bug report.", 4},
+    {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 5},
+    {"About", "about", "Version, system files, licences and your save backups.", 6},
 };
-static const char *const page_icon[] = {"screen", "volume", "games", "games", "updates", "updates", "report", "report", "developer", "about"};  /* Achievements borrows Games, Saves the Updates icon */
+static const char *const page_icon[] = {"screen", "volume", "games", "updates", "report", "developer", "about", "report", "developer"};   /* the last two are sub-pages: Crash reports (About) and Connect over Wi-Fi (Developer) */
 
 #define TH(u) ((u)->light ? &theme_light : &theme_dark)
 
@@ -81,44 +79,48 @@ static const UiFrame *curc(const UI *u) { return &u->st[u->sp]; }
 static int frame_kind(const UiFrame *f) { return f->page == PG_HOME ? FR_HOME : f->row >= 0 ? FR_CHOICE : FR_MENU; }
 
 /* the systems this one can switch to, in the mockup's order */
+static const char *const HOME_IDS[NHOMES] = {"3ds", "ds", "dsi", "hb", "twilight"};
 static int others(const UI *u, const char **out)
 {
-    static const char *const all[] = {"3ds", "ds", "dsi"};
+    /* every home but the running one (TWiLight Menu++ runs this DSi applet too, so the running one is what mode.current said) */
+    const char *run = u->cur[0] ? u->cur : u->dsi ? "dsi" : "ds";
     int i, n = 0;
-    for (i = 0; i < 3; i++) if (strcmp(all[i], u->dsi ? "dsi" : "ds") != 0) out[n++] = all[i];
+    for (i = 0; i < NHOMES; i++) if (strcmp(HOME_IDS[i], run) != 0) out[n++] = HOME_IDS[i];
     return n;
 }
-static const char *others_at(const UI *u, int i) { const char *o[3]; others(u, o); return o[i]; }
-static int home_idx(const char *m) { return strcmp(m, "3ds") == 0 ? 0 : strcmp(m, "ds") == 0 ? 1 : 2; }
+static const char *others_at(const UI *u, int i) { const char *o[NHOMES]; others(u, o); return o[i]; }
+static int home_idx(const char *m)
+{
+    int i;
+    for (i = 0; i < NHOMES; i++) if (strcmp(m, HOME_IDS[i]) == 0) return i;
+    return 2;
+}
 static int home_is_on(const UI *u, const char *m) { return u->home_on[home_idx(m)]; }
 /* "Needs DS files. Add them from EternalOS Connect." */
 static void home_needs(const char *m, char *out, size_t cap)
 {
+    if (strcmp(m, "hb") == 0) { snprintf(out, cap, "3DS apps is not installed on this system."); return; }
+    if (strcmp(m, "twilight") == 0) { snprintf(out, cap, "Needs DSi files and the TWiLight Menu++ pack."); return; }   /* the DSi files plus the pack in the system image */
     snprintf(out, cap, "Needs %s files. Add them from EternalOS Connect.", strcmp(m, "3ds") == 0 ? "3DS" : strcmp(m, "ds") == 0 ? "DS" : "DSi");
 }
-static const char *mode_label(const char *m) { return strcmp(m, "3ds") == 0 ? "3DS" : strcmp(m, "ds") == 0 ? "DS" : "DSi"; }
+static const char *mode_label(const char *m)
+{
+    return strcmp(m, "3ds") == 0 ? "3DS" : strcmp(m, "ds") == 0 ? "DS" : strcmp(m, "twilight") == 0 ? "TWiLight Menu++" : strcmp(m, "hb") == 0 ? "3DS apps" : "DSi";
+}
 
 /* homes.status: {"ready":..,"homes":[{"id":"3ds",..,"enabled":true,..},..]}. A reply that can't be read leaves every home on (the switch still refuses). */
 static void refresh_homes(UI *u)
 {
-    static const char *const id[3] = {"3ds", "ds", "dsi"};
-    char r[1024], key[16];
+    char r[1800];
     int i;
-    for (i = 0; i < 3; i++) u->home_on[i] = 1;
+    for (i = 0; i < NHOMES; i++) u->home_on[i] = 1;
     if (!call(u, "homes.status", NULL, NULL, r, sizeof r)) return;
-    for (i = 0; i < 3; i++) {
-        const char *p, *e;
-        snprintf(key, sizeof key, "\"id\":\"%s\"", id[i]);
-        p = strstr(r, key);
-        if (!p) continue;
-        e = strstr(p, "\"enabled\":");
-        if (e) u->home_on[i] = strncmp(e + 10, "true", 4) == 0;
-    }
+    for (i = 0; i < NHOMES; i++) u->home_on[i] = sb_home_enabled(r, HOME_IDS[i]) != 0;   /* not listed: on */
 }
 
 static int nrows(const UI *u, const UiFrame *f)
 {
-    const char *o[3];
+    const char *o[NHOMES];
     if (f->page == PG_HOME) return NHOME;
     if (f->page == PG_SWITCH) return others(u, o);
     if (f->row >= 0) return sbm_choice_count(&u->model, f->row);
@@ -181,6 +183,7 @@ static void run_row(UI *u, int row)
 static void activate_row(UI *u, int row)
 {
     const sb_row *r = &sb_pages[cur(u)->page].rows[row];
+    if (r->cmd && strcmp(r->cmd, "@page") == 0) { open_page(u, sbm_page_index(r->arg)); return; }   /* About > Crash reports */
     if (r->kind == SB_ROW_INFO) return; /* read-only: its value shows with its description on the upper screen */
     if (row_dim(u, cur(u)->page, row)) return;
     if (sbm_choice_count(&u->model, row) > 0) { open_choice(u, row); return; }
@@ -212,7 +215,7 @@ static void modal_ok(UI *u)
     if (what == M_ACTION) run_row(u, arg);
     else if (what == M_CLOSE) do_close(u);
     else if (what == M_SWITCH) {
-        const char *o[3];
+        const char *o[NHOMES];
         char r[256], t[64];
         others(u, o);
         call(u, "mode.switch", "mode", o[arg], r, sizeof r);
@@ -251,7 +254,7 @@ static void press_a(UI *u, int i)
     f->moved = 1;
     if (kind == FR_HOME) { open_page(u, home_items[f->sel].page); return; }
     if (f->page == PG_SWITCH) {
-        const char *o[3];
+        const char *o[NHOMES];
         char t[80];
         others(u, o);
         if (!home_is_on(u, o[f->sel])) { char n[64]; home_needs(o[f->sel], n, sizeof n); ui_modal(u, n, 0, 0, M_INFO, 0); return; }
@@ -302,7 +305,7 @@ static int layout(const UI *u, Cell *out)
     const UiFrame *f = curc(u);
     int kind = frame_kind(f), n = nrows(u, f), k, c = 0;
     if (kind == FR_HOME && !u->dsi) {
-        for (k = 0; k < n; k++) { Cell e = {k, 6 + (k % 2) * 124, 5 + (k / 2) * 31, 120, 28}; out[c++] = e; }   /* 10 items = 5 rows, above the tab strip (y 168) */
+        for (k = 0; k < n; k++) { Cell e = {k, 6 + (k % 2) * 124, 5 + (k / 2) * 40, 120, 36}; out[c++] = e; }
     } else if (kind == FR_HOME) {
         for (k = 0; k < n; k++) {
             int d = k - f->sel, ctr = d == 0, w = ctr ? 64 : 48;
@@ -486,8 +489,8 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
         if (!dsi) {
             gfx_rrect(c->x, c->y, c->w, c->h, 7, t->surface2, 255);
             gfx_rring(c->x, c->y, c->w, c->h, 7, focus ? 2 : 1, focus ? t->violet : t->line, 255);
-            gfx_icon(icon, 16, c->x + 8, c->y + (c->h - 16) / 2, t->icon, 255);   /* icon left of the label: 5 rows of tiles */
-            gfx_text(F10, c->x + 30, c->y + (c->h - gfx_font_h(F10)) / 2, label, t->ink, 255);
+            gfx_icon(icon, 16, c->x + (c->w - 16) / 2, c->y + 4, t->icon, 255);
+            gfx_text(F10, c->x + (c->w - gfx_text_w(F10, label)) / 2, c->y + 4 + 16 + 2, label, t->ink, 255);
         } else {
             int px = focus ? 30 : 22;
             gfx_rrect(c->x, c->y, c->w, c->h, 12, t->surface2, 255);
@@ -497,7 +500,7 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
         return;
     }
     if (f->page == PG_SWITCH) {
-        const char *o[3];
+        const char *o[NHOMES];
         others(u, o);
         snprintf(tmp, sizeof tmp, "Switch to %s", mode_label(o[c->i]));
         label = tmp;

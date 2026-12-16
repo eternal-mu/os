@@ -3,6 +3,7 @@
   "default": "3ds",
   "storage": "/storage",
   "applets": "/usr/share/eternalos/applets",
+  "dsi_import": "/opt/eternalos/tools/dsi_import.py",
   "modes": {
     "3ds": {
       "label": "3DS", "emulator": "azahar", "process": "azahar", "app_id": "org.azahar_emu.Azahar",
@@ -11,13 +12,33 @@
     "ds": {
       "label": "DS", "emulator": "melonds", "console_type": 0, "menu": "DS firmware menu",
       "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "firmware": "ds/firmware.bin"},
-      "home": "relaunch", "games": [".nds", ".srl"], "cart": "eternalos-games-ds.nds"
+      "home": "relaunch", "games": [".nds", ".srl"], "cart": "eternalos-games-ds.nds",
+      "fwcopy": "state/ds/firmware.bin"
     },
     "dsi": {
       "label": "DSi", "emulator": "melonds", "console_type": 1, "menu": "DSi Menu",
       "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "bios9i": "dsi/bios9i.bin", "bios7i": "dsi/bios7i.bin",
                 "firmware": "dsi/firmware.bin", "nand": "dsi/nand.bin"},
-      "home": "power_button", "games": [".dsi", ".nds", ".srl"]
+      "home": "power_button", "games": [".dsi", ".nds", ".srl"],
+      "workcopy": "state/dsi/nand.bin", "fwcopy": "state/dsi/firmware.bin",
+      "tiles": [{"code": "ZDSA", "name": "EternalOS Settings", "nds": "eternalos-settings-dsi.nds"},
+                {"code": "ZDGC", "name": "EternalOS Games", "nds": "eternalos-games-dsi.nds"}]
+    },
+    "hb": {
+      "label": "3DS apps", "emulator": "azahar", "process": "azahar", "app_id": "org.azahar_emu.Azahar",
+      "launch": ["/usr/local/bin/eternalos-azahar", "dual", "hb"],
+      "standalone": true, "files": {"launcher": "hbmenu/boot.3dsx"}, "factory_root": "/usr/share/eternalos/system"
+    },
+    "twilight": {
+      "label": "TWiLight Menu++", "emulator": "melonds", "console_type": 1, "menu": "TWiLight Menu++",
+      "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "bios9i": "dsi/bios9i.bin", "bios7i": "dsi/bios7i.bin",
+                "firmware": "dsi/firmware.bin", "nand": "dsi/nand.bin"},
+      "image_files": {"twilight": "/usr/share/eternalos/twilight/BOOT.NDS", "twilight_menu": "/usr/share/eternalos/twilight/_nds/TWiLightMenu/main.srldr"},
+      "home": "relaunch", "games": [], "applet": "dsi",
+      "workcopy": "state/dsi/nand.bin", "fwcopy": "state/dsi/firmware.bin",
+      "twilight": {"_note": "TWiLight Menu++ unmodified from upstream (the pack is read-only in the image). It runs from a FAT image of `work`/sd (melonDS FolderSync): the pack, our settings.ini, the card's games as symlinks (never copied; the exFAT card cannot hold links, so `work` is on the data partition) and the saves bridged to the per-game files below (modes/common/twilight.py, docs/homebrew.md).",
+                   "pack": "/usr/share/eternalos/twilight", "work": "/home/kiosk/.local/share/eternalos/twilight",
+                   "games": {"ds": "eternalos/games/ds", "dsi": "eternalos/games/dsi"}, "saves": {"ds": "eternalos/saves/ds", "dsi": "eternalos/saves/dsi"}}
     }
   },
   "origins": {
@@ -25,7 +46,9 @@
     "3ds": {"mode": "3ds", "label": "Return to HOME Menu"},
     "dsimenu": {"mode": "dsi", "label": "Return to DSi Menu"},
     "dscart": {"mode": "ds", "label": "Return to Games", "cart": "eternalos-games-ds.nds"},
-    "dsicart": {"mode": "dsi", "label": "Return to Games", "cart": "eternalos-games-dsi.nds"}
+    "dsicart": {"mode": "dsi", "label": "Return to Games", "cart": "eternalos-games-dsi.nds"},
+    "hb": {"mode": "hb", "label": "Return to 3DS apps"},
+    "twilight": {"mode": "twilight", "label": "Return to TWiLight Menu++"}
   },
   "transition": {
     "_note": "eternalos-mode's switch overlay (modes/common/transition.py): fade out, the Fold logo while the next system starts (at least min_hold_ms), fade into it once it drew a real frame; timeout_s then falls back to 3DS under the logo.",

@@ -3,6 +3,7 @@ choices, the rate limits, scrubbing of everything that leaves, and the destructi
 only well-named files go, anything unexpected stays."""
 import io
 import json
+import struct
 import os
 import stat
 import subprocess
@@ -184,7 +185,8 @@ class Policy(unittest.TestCase):
         self.assertEqual((w["kind"], w["signature"]), ("crash", "azahar:SIGSEGV:GetPixel>Draw>main"))
         z = zip_texts(open(os.path.join(g.c.dir, w["code"] + ".zip"), "rb").read())
         man = json.loads(z["manifest.json"])
-        self.assertEqual((man["category"], man["kind"], man["source"], man["auto"], man["signature"]), ("crash", "crash", "device", True, w["signature"]))
+        self.assertEqual((man["category"], man["crash"]["kind"], man["crash"]["signature"], man["crash"]["count"]), ("crash", "crash", w["signature"], 1))
+        self.assertEqual((man["format"], man["version"], man["frontend"]["id"]), ("kdreport", 2, "eternalos"))
         self.assertIn("crash/summary.txt", z)
         self.assertIn("GetPixel", z["crash/backtrace.txt"])
         self.assertIn("EternalOS 1.2.3 (build 7)", z["crash/summary.txt"])
@@ -244,18 +246,21 @@ class Policy(unittest.TestCase):
         g.crash()
         made = g.c.ingest()
         self.assertEqual(made[0]["state"], "sent")
-        prep = [c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"][0][3]
-        self.assertEqual((prep["kind"], prep["source"], prep["auto"], prep["count"], prep["category"]), ("crash", "device", True, 1, "crash"))
-        self.assertEqual(prep["signature"], "azahar:SIGSEGV:GetPixel>Draw>main")
-        self.assertEqual(prep["note"], "")
+        prep = [c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"][0][3]
+        self.assertEqual((prep["category"], prep["note"]), ("crash", "auto:crash"))
+        self.assertEqual(prep["consent"], {"textVersion": R.CONSENT_TEXT_VERSION_AUTO})
+        self.assertEqual(prep["app"]["frontend"], "eternalos")
+        man = json.loads(zip_texts(g.http.whole(prep["code"]))["manifest.json"])
+        self.assertEqual((man["crash"]["kind"], man["crash"]["signature"], man["crash"]["count"]), ("crash", "azahar:SIGSEGV:GetPixel>Draw>main", 1))
         self.assertEqual(g.c.waiting(), [])
         self.assertEqual(g.c.list()[0]["state"], "sent")                      # the summary stays readable
 
     def test_user_reports_say_user(self):
         g = Rig2(self)
         g.r.send("bug", "hi", shots=False)
-        prep = [c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"][0][3]
-        self.assertEqual((prep["kind"], prep["source"], prep["auto"], prep["signature"]), ("user", "device", False, ""))
+        prep = [c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"][0][3]
+        self.assertNotIn("note", prep)                                       # a user report carries no auto tag
+        self.assertNotIn("crash", json.loads(zip_texts(g.http.whole(prep["code"]))["manifest.json"]))
 
     def test_one_upload_per_signature_per_day_then_counted(self):
         g = Rig2(self, "automatic")
@@ -263,13 +268,13 @@ class Policy(unittest.TestCase):
             g.crash(pid=100 + _)
             g.c.ingest()
             g.clock[0] += 60
-        self.assertEqual(len([c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"]), 1)
+        self.assertEqual(len([c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"]), 1)
         g.clock[0] += 86400
         g.crash(pid=999)
         g.c.ingest()
-        preps = [c[3] for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"]
+        preps = [c[3] for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"]
         self.assertEqual(len(preps), 2)
-        self.assertEqual(preps[1]["count"], 3)                                  # the two suppressed ones plus this one
+        self.assertEqual(json.loads(zip_texts(g.http.whole(preps[1]["code"]))["manifest.json"])["crash"]["count"], 3)   # the two suppressed ones plus this one
 
     def test_at_most_ten_a_day(self):
         g = Rig2(self, "automatic")
@@ -277,11 +282,11 @@ class Policy(unittest.TestCase):
             g.crash(process="p%d" % i, pid=500 + i)
             g.c.ingest()
             g.clock[0] += 60
-        self.assertEqual(len([c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"]), 10)
+        self.assertEqual(len([c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"]), 10)
         g.clock[0] += 86400
         g.crash(process="p13", pid=777)
         g.c.ingest()
-        self.assertEqual(len([c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"]), 11)
+        self.assertEqual(len([c for c in g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"]), 11)
 
     def test_offline_automatic_goes_to_the_report_queue(self):
         g = Rig2(self, "automatic")
@@ -293,7 +298,7 @@ class Policy(unittest.TestCase):
         self.assertTrue(meta["auto"] and meta["kind"] == "crash")
         g.net_down = False
         self.assertEqual(g.r.flush(), 1)
-        self.assertTrue([c for c in g.http.calls if c[0] == "POST" and c[3].get("auto") is True])
+        self.assertTrue([c for c in g.http.calls if c[0] == "POST" and c[3].get("note") == "auto:crash"])
 
     def test_error_event_is_an_error_report(self):
         g = Rig2(self, "ask")
@@ -302,7 +307,7 @@ class Policy(unittest.TestCase):
         w, = g.c.waiting()
         self.assertEqual((w["kind"], w["signature"]), ("error", "firstboot:install:step_failed"))
         z = zip_texts(open(os.path.join(g.c.dir, w["code"] + ".zip"), "rb").read())
-        self.assertEqual(json.loads(z["manifest.json"])["category"], "error")
+        self.assertEqual(json.loads(z["manifest.json"])["category"], "other")        # the function has no `error` category
         self.assertIn("Step: install", z["crash/summary.txt"])
 
     def test_no_backtrace_still_makes_a_report(self):
@@ -478,7 +483,7 @@ class Page(unittest.TestCase):
 
     def test_send_all_and_delete_all(self):
         self.assertEqual(self.call("crashes.send_all")["sent"], 2)
-        self.assertEqual(len([c for c in self.g.http.calls if c[0] == "POST" and c[3]["action"] == "prepare"]), 2)
+        self.assertEqual(len([c for c in self.g.http.calls if c[0] == "POST" and c[3]["action"] == "begin"]), 2)
         self.g.crash(process="third")
         self.g.c.ingest()
         self.assertEqual(self.call("crashes.delete_all")["deleted"], 1)
@@ -612,6 +617,73 @@ class Failures(unittest.TestCase):
         self.assertEqual(os.listdir(sp), [])                                       # the user's missing files are not a fault of ours
 
 
+class SendOne(unittest.TestCase):
+    """crashes.send_one{code, include_logs} (USB verb 0x1E): the applet's Send for one named record."""
+    def setUp(self):
+        self.g = Rig2(self, "never")   # "never" still allows an explicit send
+        self.b = Bridge(FakeWifi({}), store=self.g.store, reports=self.g.r, crash=self.g.c)
+        self.g.crash(process="azahar")
+        self.g.c.ingest()
+        self.code = self.g.c.waiting()[0]["code"]
+
+    def call(self, **kw):
+        return self.b.handle(dict(cmd="crashes.send_one", **kw))
+
+    def test_sends_with_logs(self):
+        r = self.call(code=self.code, include_logs=True)
+        self.assertEqual(r["state"], "sent")
+        self.assertTrue(r["code"])
+        self.assertEqual(self.g.c.waiting(), [])
+
+    def test_without_logs_strips_them(self):
+        uploaded = []
+        orig = self.g.r.deliver
+        self.g.r.deliver = lambda data, meta: (uploaded.append(zip_texts(data)), orig(data, meta))[1]
+        self.assertEqual(self.call(code=self.code, include_logs=False)["state"], "sent")
+        names = list(uploaded[0])
+        self.assertFalse([n for n in names if n.startswith("logs/")])
+        self.assertIn("crash/summary.txt", names)
+        m = json.loads(uploaded[0]["manifest.json"])
+        self.assertNotIn("logs", [x["name"] for x in m["sections"]])
+        self.assertNotIn("logs", m["consent"]["sections"])
+        self.assertIn({"name": "logs", "reason": "user_off"}, m["omitted"])
+        self.assertNotIn("logs", self.g.http.posts("begin")[-1]["sections"])
+
+    def test_with_logs_keeps_them(self):
+        uploaded = []
+        orig = self.g.r.deliver
+        self.g.r.deliver = lambda data, meta: (uploaded.append(zip_texts(data)), orig(data, meta))[1]
+        self.call(code=self.code, include_logs=True)
+        self.assertTrue([n for n in uploaded[0] if n.startswith("logs/")])
+
+    def test_bad_requests(self):
+        for kw in ({"code": "../../etc/passwd", "include_logs": True}, {"code": "KR-xx", "include_logs": True}, {"code": 5, "include_logs": True},
+                   {"include_logs": True}, {"code": self.code, "include_logs": "yes"}, {"code": self.code}):
+            with self.assertRaises(ValueError, msg=repr(kw)):
+                self.call(**kw)
+        with self.assertRaisesRegex(ValueError, "not_found"):
+            self.call(code="KR-2222-2222", include_logs=True)
+        self.assertEqual(len(self.g.c.waiting()), 1)   # nothing was dropped
+
+    def test_already_sent_returns_its_state(self):
+        g = Rig2(self, "automatic")
+        b = Bridge(FakeWifi({}), store=g.store, reports=g.r, crash=g.c)
+        g.crash(process="azahar")
+        g.c.ingest()
+        rec = g.c.list()[0]
+        self.assertEqual(rec["state"], "sent")
+        n = len(g.http.calls)
+        r = b.handle({"cmd": "crashes.send_one", "code": rec["code"], "include_logs": True})
+        self.assertEqual((r["state"], r["code"]), ("sent", rec["code"]))
+        self.assertEqual(len(g.http.calls), n)   # nothing uploaded again
+
+    def test_offline_queues(self):
+        self.g.net_down = True
+        r = self.call(code=self.code, include_logs=True)
+        self.assertEqual((r["state"], r["code"]), ("queued", self.code))
+        self.assertEqual(self.g.r.status()["queued"], 1)
+
+
 class UsbBridge(unittest.TestCase):
     def test_verbs_and_ids(self):
         from usbbridge.files import FileService
@@ -630,6 +702,31 @@ class UsbBridge(unittest.TestCase):
             self.assertEqual((cmd, seq, json.loads(payload)["cmd"]), (verb | 0x80, 7, name))
         b = UB(FileService({}), lambda: {}, crash_fn=lambda cmd: (_ for _ in ()).throw(OSError("down")))
         self.assertEqual(decode(b.process(encode(CMD["LOGS"], 1, b"")))[0], 0xFF)
+
+    def test_crash_send_verb(self):
+        from usbbridge.files import FileService
+        from usbbridge.service import Bridge as UB
+        from usbbridge.wire import CMD, ERR, decode, encode
+        self.assertEqual(CMD["CRASH_SEND"], 0x1E)
+        self.assertEqual(len(set(CMD.values())), len(CMD))
+        seen = []
+        b = UB(FileService({}), lambda: {}, crash_fn=lambda cmd, args=None: seen.append((cmd, args)) or {"state": "sent", "code": "KR-2222-2222"})
+        req = json.dumps({"id": "KR-2222-2222", "include_logs": False}).encode()
+        cmd, seq, payload = decode(b.process(encode(CMD["CRASH_SEND"], 9, req)))
+        self.assertEqual((cmd, seq, json.loads(payload)), (0x1E | 0x80, 9, {"state": "sent", "code": "KR-2222-2222"}))
+        self.assertEqual(seen, [("crashes.send_one", {"code": "KR-2222-2222", "include_logs": False})])
+        seen.clear()
+        for bad in (b"", b"{}", b"[]", b"not json", json.dumps({"id": "../x", "include_logs": True}).encode(), json.dumps({"id": 5, "include_logs": True}).encode(),
+                    json.dumps({"id": "KR-2222-2222", "include_logs": "yes"}).encode(), json.dumps({"id": "KR-2222-2222"}).encode()):
+            r = decode(b.process(encode(CMD["CRASH_SEND"], 1, bad)))
+            self.assertEqual((r[0], struct.unpack_from("<I", r[2])[0]), (0xFF, ERR["BAD_REQUEST"]), bad)
+        self.assertEqual(seen, [])   # refused before sysbridge is asked
+        b = UB(FileService({}), lambda: {})
+        self.assertEqual(struct.unpack_from("<I", decode(b.process(encode(CMD["CRASH_SEND"], 1, req)))[2])[0], ERR["UNSUPPORTED"])   # without sysbridge
+        for err, name in (("not_found", "NOT_FOUND"), ("bad_value", "BAD_REQUEST"), ("other", "IO")):
+            b = UB(FileService({}), lambda: {}, crash_fn=lambda cmd, args=None, e=err: (_ for _ in ()).throw(ValueError(e)))
+            r = decode(b.process(encode(CMD["CRASH_SEND"], 1, req)))
+            self.assertEqual((r[0], struct.unpack_from("<I", r[2])[0]), (0xFF, ERR[name]))
 
     def test_io_and_verify_failures_are_noted_but_refusals_are_not(self):
         from usbbridge import service
