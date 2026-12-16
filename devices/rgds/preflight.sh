@@ -20,7 +20,7 @@ echo "== 1. static"; "$BV" up >/dev/null && "$BV" sync >/dev/null && "$BV" push 
 echo "== 2. qemu"; mkdir -p "$PF/key" && cp "$PF/test_key.pub" "$PF/key/" && "$BV" push "$PF/key/" /work/preflight/key/ >/dev/null 2>&1; "$BV" run "devices/rgds/preflight-disks.sh /work/preflight/card /work/preflight/vm" >/dev/null && "$BV" pull /work/preflight/vm/ "$PF/vm/" || { echo "FAIL  disks"; exit 2; }
 APPEND=$(grep 'setenv bootargs' "$HERE/devices/rgds/boot/boot-rocknix.cmd" | head -1 | sed 's/.*setenv bootargs //; s/console=ttyS2,1500000 console=tty0/console=ttyAMA0/; s/loglevel=4/loglevel=7/')
 runvm() { # name kernel initrd storage-img extra-append timeout  -> sets T_EXIT (seconds) and ALIVE (1 = had to be killed)
-  local n=$1 ser="$PF/$1.serial"; : > "$ser"; cp "$PF/vm/flash.img" "$PF/$n-flash.img"; cp "$PF/vm/$4" "$PF/$n-storage.img"; [ -n "${PUTFLAG:-}" ] && { : > "$PF/bench-mute"; mcopy -i "$PF/$n-flash.img" "$PF/bench-mute" ::eternalos/bench-mute; }
+  local n=$1 ser="$PF/$1.serial"; : > "$ser"; cp "$PF/vm/flash.img" "$PF/$n-flash.img"; cp "$PF/vm/$4" "$PF/$n-storage.img"; [ -n "${PUTFLAG:-}" ] && { : > "$PF/bench-mute"; mcopy -i "$PF/$n-flash.img" "$PF/bench-mute" ::eternalos/bench-mute; }; [ -n "${PUTFS:-}" ] && { echo "$PUTFS" > "$PF/bench-failsafe"; mcopy -i "$PF/$n-flash.img" "$PF/bench-failsafe" ::eternalos/bench-failsafe; }
   qemu-system-aarch64 -machine virt,highmem=on -accel hvf -cpu host -smp 2 -m 2048 -nographic -monitor none -no-reboot -serial "file:$ser" \
     -device i6300esb -action watchdog=reset ${QEXTRA:-} -kernel "$2" -initrd "$3" -append "$APPEND $5" -drive "file=$PF/$n-flash.img,if=virtio,format=raw" -drive "file=$PF/$n-storage.img,if=virtio,format=raw" >/dev/null 2>&1 &
   local pid=$! t0=$(date +%s); ALIVE=0; echo $pid > "$PF/$1.pid"
@@ -63,6 +63,10 @@ PUTFLAG=1 ssh_case S1 "systemd.mask=kiosk.service systemd.mask=sysbridge.service
 mcopy -i "$PF/S1-flash.img" ::eternalos/bench-report.log - 2>/dev/null | grep -q -- '^-- listeners' && ok "S1 bench flag on the card: eternalos-bench-report wrote a snapshot to the FAT (visible from ROCKNIX)" || bad "S1 no bench-report.log on the FAT"
 grep -aq 'eternalos-bench-mute: flag present' "$PF/S1.serial" && ok "S1 bench flag on the card: eternalos-bench-mute ran" || bad "S1 eternalos-bench-mute did not run"
 ssh_case S2 ""                              # mode real (kiosk, sway, Azahar on lavapipe running)
+echo "-- F: bench failsafe (flag with 20 s on the card): the guest reboots itself, nobody asked it to"
+PUTFS=20 runvm F "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage.img "systemd.mask=kiosk.service" 150
+if [ $ALIVE = 0 ] && has F "eternalos-bench-failsafe: deadline (20 s)" && [ "$T_EXIT" -ge 15 ]; then ok "F rebooted itself after ${T_EXIT} s (failsafe 20 s, no one touched it)"; else bad "F no self-reboot (alive at limit: $ALIVE, exit after ${T_EXIT} s; see $PF/F.serial)"; fi
+mcopy -i "$PF/F-flash.img" ::eternalos/last-boot.log - 2>/dev/null | grep -q 'eternalos-bench-failsafe:.*rebooting to ROCKNIX' && ok "F last-boot.log on the FAT names the failsafe" || bad "F last-boot.log lacks the failsafe line"
 echo "-- D/E: the hardware watchdog resets a hung userspace and a dead kernel"
 wdt_case() { # name mode panic-arg marker
   runvm "$1" "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage.img "eternalos.selftest=$2 $3" 240
