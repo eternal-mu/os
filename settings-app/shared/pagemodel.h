@@ -36,6 +36,7 @@ typedef struct {
     int confirm;              /* ACTION: ask "Are you sure?" */
     const char *prompts[SB_MAX_PROMPTS]; /* ACTION: text fields to ask for, in order; the last is secret if it is "password" */
     int nprompts;
+    const char *val;          /* ACTION with `arg`: the value sent as that request field (mode.switch {mode: val}); NULL = none */
 } sb_row;
 
 typedef struct {

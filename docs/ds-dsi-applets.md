@@ -116,7 +116,7 @@ DS firmware settings and DSi System Settings own them; the guest-state writer sy
 "Overlay" and "Internal Resolution" from the 3DS home are folded into Controls and Display to fit eight tiles on a 256x192 screen.
 
 New keys and commands are additive (no `api` bump), and go through `sysbridge/schema.py` so `pages_gen.c` picks them up.
-The 3DS applet hides Switch System until modes land; then the same page appears there too.
+The 3DS applet has the same page: a last row of About ("Switch System", not a new tile: the home stays at seven) opens it. It is schema rows (`switch` page of `sysbridge/schema.py`, one `mode.switch {mode}` row per home), lists every home but the running one (`mode.current`), greys a home `homes.status` says is off with "Add its files in Connect", and asks "Save your game first" before it sends the switch. The 3DS apps home and TWiLight have no Settings app: they switch from the quick overlay (docs/overlay.md, "Switch system").
 
 ## 3. Look and feel per mode
 

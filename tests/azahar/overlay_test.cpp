@@ -5,6 +5,7 @@
 #include "overlay_trigger.h"
 #include "overlay_model.h"
 #include "overlay_style.h"
+#include "core/eternalos/switch_rows.h"
 
 static int fails = 0, runs = 0;
 #define CHECK(c) do { ++runs; if (!(c)) { ++fails; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -181,6 +182,109 @@ static void test_model(const char* fixture) {
     CHECK(!ParseRows("{\"v\":1,\"ok\":false,\"error\":\"unavailable\"}") && !ParseRows("nonsense"));
 }
 
+
+// ---- "Switch system": offered only where no game can be lost (docs/overlay.md)
+static const char* kHomes = R"({"v":1,"ok":true,"result":{"ready":true,"homes":[{"id":"3ds","label":"3DS","enabled":true,"missing":[]},)"
+                            R"({"id":"ds","label":"DS","enabled":true,"missing":[]},{"id":"dsi","label":"DSi","enabled":false,"missing":["nand"]},)"
+                            R"({"id":"hb","label":"3DS apps","enabled":true,"missing":[]}]}})";
+
+static RowSet BaseRows(const char* path) {
+    auto rs = ParseRows(ReadFile(path));
+    return rs ? *rs : RowSet{};
+}
+static int FindRow(const OverlayModel& m, const std::string& id) {
+    for (size_t i = 0; i < m.Rows().size(); ++i)
+        if (m.Rows()[i].id == id) return static_cast<int>(i);
+    return -1;
+}
+
+static void test_switch(const char* path) {
+    auto homes = ParseHomes(kHomes);
+    CHECK(homes.size() == 4 && homes[0].id == "3ds" && homes[0].label == "3DS" && homes[0].enabled);
+    CHECK(homes.size() == 4 && homes[2].id == "dsi" && !homes[2].enabled && homes[3].id == "hb" && homes[3].label == "3DS apps");
+    CHECK(ParseHomes("nonsense").empty() && ParseHomes(R"({"ok":false,"error":"x"})").empty());
+    CHECK(ParseCurrentMode(R"({"v":1,"ok":true,"result":{"mode":"hb","modes":["3ds","hb"]}})") == "hb" && ParseCurrentMode("junk").empty());
+
+    // which home gets which rule
+    CHECK(RuleFor("hb", true) == SwitchRule::AtMenu);       // hbmenu in front: nothing to lose
+    CHECK(RuleFor("hb", false) == SwitchRule::Hidden);      // an app or game runs: return first
+    CHECK(RuleFor("twilight", true) == SwitchRule::SaveFirst && RuleFor("twilight", false) == SwitchRule::SaveFirst);  // cannot tell: save first
+    CHECK(RuleFor("3ds", true) == SwitchRule::Hidden && RuleFor("ds", true) == SwitchRule::Hidden && RuleFor("dsi", true) == SwitchRule::Hidden && RuleFor("", true) == SwitchRule::Hidden);
+
+    // the row: before "Return", the other homes only, a home without its files greyed
+    RowSet rs = BaseRows(path);
+    const size_t base = rs.rows.size();
+    ApplySwitchRow(rs, "hb", true, homes);
+    CHECK(rs.rows.size() == base + 1);
+    OverlayModel m;
+    m.SetRows(rs);
+    const int at = FindRow(m, "switch.system");
+    CHECK(at >= 0 && at < FindRow(m, "home.return") && m.Rows()[at].label == "Switch system");
+    if (at >= 0) {
+        const Row& r = m.Rows()[at];
+        CHECK(r.choices.size() == 3 && r.choices[0].value == "3ds" && r.choices[1].value == "ds" && r.choices[2].value == "dsi");
+        CHECK(!r.choices[0].disabled && !r.choices[1].disabled && r.choices[2].disabled);
+        // open the list: a greyed home does nothing and explains itself, an enabled one asks first
+        m.TapPage(m.PageCount());                      // out of range: ignored
+        for (int p = 0; p < m.PageCount(); ++p) {
+            m.TapPage(p);
+            const auto pr = m.PageRows();
+            if (std::find(pr.begin(), pr.end(), at) != pr.end()) break;
+        }
+        CHECK(m.TapRow(at).empty() && m.GetMode() == OverlayModel::Mode::Choice);
+        m.TapOption(2);
+        CHECK(m.Describe().find("Connect") != std::string::npos);
+        CHECK(m.Press(Input::A).empty() && m.GetMode() == OverlayModel::Mode::Choice);  // greyed: no effect, list stays open
+        m.TapOption(1);
+        CHECK(m.Press(Input::A).empty() && m.GetMode() == OverlayModel::Mode::Modal);
+        CHECK(m.ModalText().find("Switch to DS?") == 0 && m.ModalText().find("saved as a state") == std::string::npos);
+        CHECK(m.Press(Input::B).empty() && m.GetMode() == OverlayModel::Mode::Choice);  // Cancel goes back to the list, nothing sent
+        m.Press(Input::A);
+        auto e = m.Press(Input::A);
+        CHECK(e.size() == 1 && e[0].type == Effect::Type::Native && e[0].id == "switch.system" && e[0].json == "ds" && e[0].arg.empty());
+        CHECK(m.GetMode() == OverlayModel::Mode::Rows);
+    }
+
+    // idempotent; a game running (or nothing known) removes it again
+    ApplySwitchRow(rs, "hb", true, homes);
+    CHECK(rs.rows.size() == base + 1);
+    ApplySwitchRow(rs, "hb", false, homes);
+    CHECK(rs.rows.size() == base);
+    RowSet none = BaseRows(path);
+    ApplySwitchRow(none, "hb", true, {});
+    CHECK(none.rows.size() == base);                    // homes unknown: fail safe, no entry
+    ApplySwitchRow(none, "hb", true, {{"hb", "3DS apps", true}, {"dsi", "DSi", false}});
+    CHECK(none.rows.size() == base);                    // nothing to switch to: no entry
+    for (const char* mode : {"3ds", "ds", "dsi"}) {
+        RowSet other = BaseRows(path);
+        ApplySwitchRow(other, mode, true, homes);
+        CHECK(other.rows.size() == base);               // those homes switch from their Settings app
+    }
+
+    // a home that cannot tell menu from game (TWiLight): always behind "your game is saved first"
+    RowSet tw = BaseRows(path);
+    auto th = homes;
+    th.push_back({"twilight", "TWiLight", true});
+    ApplySwitchRow(tw, "twilight", false, th);
+    OverlayModel t;
+    t.SetRows(tw);
+    const int ti = FindRow(t, "switch.system");
+    CHECK(ti >= 0);
+    if (ti >= 0) {
+        CHECK(t.Rows()[ti].choices.size() == 4);
+        for (int p = 0; p < t.PageCount(); ++p) {
+            t.TapPage(p);
+            const auto pr = t.PageRows();
+            if (std::find(pr.begin(), pr.end(), ti) != pr.end()) break;
+        }
+        t.TapRow(ti);
+        t.Press(Input::A);
+        CHECK(t.GetMode() == OverlayModel::Mode::Modal && t.ModalText().find("Your game is saved as a state first") != std::string::npos);
+        auto e = t.Press(Input::A);
+        CHECK(e.size() == 1 && e[0].type == Effect::Type::Native && e[0].id == "switch.system" && e[0].json == "3ds" && e[0].arg == "save");
+    }
+}
+
 static void test_style() {
     const Style& s = Style3ds();
     CHECK(s.topW == 400 && s.botW == 320 && s.topH == 240 && s.botH == 240);
@@ -192,6 +296,7 @@ int main(int argc, char** argv) {
     test_json();
     test_trigger();
     test_model(argc > 1 ? argv[1] : "overlay_rows.json");
+    test_switch(argc > 1 ? argv[1] : "overlay_rows.json");
     test_style();
     std::printf("overlay_test: %d checks, %d failed\n", runs, fails);
     return fails ? 1 : 0;

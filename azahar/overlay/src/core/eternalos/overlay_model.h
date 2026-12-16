@@ -14,6 +14,7 @@ namespace EternalOS {
 
 struct Choice {
     std::string value, label;
+    bool disabled = false; ///< shown greyed, cannot be picked (a home whose files are missing)
 };
 
 struct Row {
@@ -67,7 +68,7 @@ inline std::optional<RowSet> ParseRows(const std::string& reply) {
         r.steps = std::max(2, j.Int("steps", 5));
         if (const JVal* ch = j.Get("choices"))
             for (const auto& c : ch->a)
-                r.choices.push_back({c.Str("value"), c.Str("label")});
+                r.choices.push_back({c.Str("value"), c.Str("label"), c.Bool("disabled")});
         if (!r.id.empty())
             out.rows.push_back(std::move(r));
     }
@@ -82,7 +83,7 @@ struct Effect {
     enum class Type {
         SetKey,  ///< sysbridge settings.set {key, json}
         SbCmd,   ///< sysbridge command `cmd`; with `arg` non-empty it carries {arg: json}
-        Native,  ///< the emulator frontend does it: id = resume | state.save | state.load | fast.forward | screenshot | home.return
+        Native,  ///< the emulator frontend does it: id = resume | state.save | state.load | fast.forward | screenshot | home.return | switch.system (json = the home, arg "save" = save a state first)
         Close,   ///< close the overlay and resume the game
     } type;
     std::string key, json, cmd, arg, id;
@@ -186,8 +187,12 @@ public:
             const auto& s = slots_[sub_sel_];
             return "Slot " + std::to_string(sub_sel_ + 1) + " \xC2\xB7 " + (s.used ? s.when : std::string("Empty slot"));
         }
-        if (mode_ == Mode::Choice && sub_sel_ >= 0)
-            return rows_[sub_row_].help;
+        if (mode_ == Mode::Choice && sub_sel_ >= 0) {
+            const Row& a = rows_[sub_row_];
+            if (a.src == "switch" && sub_sel_ < static_cast<int>(a.choices.size()) && a.choices[sub_sel_].disabled)
+                return "Add its files in EternalOS Connect to use it.";
+            return a.help;
+        }
         const int i = RowAt(sel_);
         if (i < 0)
             return {};
@@ -232,6 +237,14 @@ public:
             if (i >= 0 && i < n)
                 sub_sel_ = i;
         }
+    }
+    /// Swaps the rows for a fresh set (the home list arrived after the overlay opened). Position is kept; ignored while a list or notice is open.
+    void ReplaceRows(RowSet rs) {
+        if (mode_ != Mode::Rows)
+            return;
+        rows_ = std::move(rs.rows);
+        page_ = std::min(page_, std::max(0, PageCount() - 1));
+        sel_ = std::min(sel_, std::max(0, static_cast<int>(PageRows().size()) - 1));
     }
     /// Opens the overlay fresh (first page, nothing open).
     void Reset() {
@@ -301,6 +314,11 @@ private:
             for (size_t c = 0; c < r.choices.size(); ++c)
                 if (r.choices[c].value == v)
                     cur = static_cast<int>(c);
+            if (r.src == "switch") { // no current value: start on the first home that can be picked
+                cur = 0;
+                while (cur + 1 < static_cast<int>(r.choices.size()) && r.choices[cur].disabled)
+                    ++cur;
+            }
             Open(Mode::Choice, i, cur);
             return {};
         }
@@ -333,6 +351,12 @@ private:
         const Row& r = rows_[sub_row_];
         if (mode_ == Mode::Choice) {
             const Choice& c = r.choices[sub_sel_];
+            if (r.src == "switch") { // a greyed home does nothing; any other asks first, then the frontend (saves a state if arg == "save" and) switches
+                if (c.disabled)
+                    return {};
+                OpenModal("Switch to " + c.label + "?\n" + r.confirm, true, {{Effect::Type::Native, {}, c.value, {}, r.arg, "switch.system", 0}}, Mode::Choice);
+                return {};
+            }
             std::vector<Effect> eff;
             for (const auto& k : r.keys.empty() ? std::vector<std::string>{r.key} : r.keys) {
                 values_[k] = c.value;

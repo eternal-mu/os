@@ -572,6 +572,7 @@ struct Hooks::Impl {
             return out;
         };
         h.save_state = [this](int s) { std::string p; SaveState(s, p); };
+        h.save_for_switch = [this] { std::string p; return SaveState(SlotFor(99), p); }; // the sleep keeper's slot (docs/sleep.md): TWiLight cannot tell menu from game
         h.load_state = [this](int s) { std::string e; LoadState(s, e); };
         h.fast_forward = [this](bool on) { ei->fastForwardToggled = on; };
         h.ra_summary = [this] { return ra->Summary(); };

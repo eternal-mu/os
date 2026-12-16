@@ -19,6 +19,8 @@ struct OverlayHost {
     std::function<void(bool)> fast_forward;
     std::function<void()> screenshot;
     std::function<void()> return_home;
+    std::function<bool()> menu_in_front;                ///< the home's own menu (not an app or game) is on screen; unset = the Homebrew Launcher check (hb:ldr)
+    std::function<bool()> save_for_switch;              ///< save a state before a switch (a home that cannot tell menu from game); false = it failed, do not switch
     std::function<QWidget*()> top_window;               ///< the window that shows the top screen
     std::function<QWidget*()> bottom_window;            ///< the separate bottom-screen window when shown, else null
 };

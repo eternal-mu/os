@@ -22,6 +22,8 @@ static char ra_user[40], ra_pass[40], ra_seen_user[40], ra_seen_pass[40];
 static int ra_logins, ra_logouts;
 static int rep_shots = 1, rep_begins, rep_queued, rep_offline;
 static int hb_new = 1, hb_updates;
+static char home_cur[8] = "3ds", switched[8];   /* mode.current / the last mode.switch */
+static int home_dsi_on = 0, switches, switch_fail;
 
 static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
 {
@@ -96,6 +98,17 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"%s\"}}", adb_usb ? "on, no sign-in" : "off");
     else if (!strcmp(cmd, "dev.password")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"password\": \"%s\"}}", ssh_pw);
     else if (!strcmp(cmd, "dev.password.new")) { strcpy(ssh_pw, "n3wp4ssw0rd2"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"password\": \"%s\"}}", ssh_pw); }
+    else if (!strcmp(cmd, "homes.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"ready\": true, \"homes\": [{\"id\": \"3ds\", \"label\": \"3DS\", \"enabled\": true, \"missing\": []}, "
+                 "{\"id\": \"ds\", \"label\": \"DS\", \"enabled\": true, \"missing\": []}, {\"id\": \"dsi\", \"label\": \"DSi\", \"enabled\": %s, \"missing\": []}, "
+                 "{\"id\": \"hb\", \"label\": \"3DS apps\", \"enabled\": true, \"missing\": []}, "
+                 "{\"id\": \"twilight\", \"label\": \"TWiLight Menu++\", \"enabled\": %s, \"missing\": []}]}}", home_dsi_on ? "true" : "false", home_dsi_on ? "true" : "false");
+    else if (!strcmp(cmd, "mode.current")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"mode\": \"%s\", \"modes\": [\"3ds\", \"ds\", \"dsi\", \"hb\", \"twilight\"]}}", home_cur);
+    else if (!strcmp(cmd, "mode.switch")) {
+        if (switch_fail) { snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"home_off\"}"); return 0; }
+        sb_field(req, "mode", switched, sizeof switched); switches++;
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {}}");
+    }
     else if (!strcmp(cmd, "about.get")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"version\": \"0.3.0\", \"device\": \"qemu-vm\"}}");
     else goto bad;
     return 0;
@@ -223,7 +236,7 @@ static void walk(void)
     press(CANCEL,BACK);
     tap(ABOUT,OPEN);
     /* Saves live under About (rows 3-7), reachable by d-pad and touch: the list, back up now; restore asks first, then for a number (no keyboard: cancelled) */
-    CHECK(app_count(&app)==9);
+    CHECK(app_count(&app)==10);
     tap(3,OK); press(CANCEL,BACK);
     tap(4,OK); press(CANCEL,BACK);
     tap(5,OPEN); press(ACCEPT,BACK);
@@ -231,7 +244,28 @@ static void walk(void)
     press(DOWN,MOVE); CHECK(app.row==8); press(ACCEPT,OPEN); CHECK(app.page==CRASHES);   /* About > Crash Reports: a sub-page, no home tile */
     press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* B returns to About, not Home */
     tap(8,OPEN); CHECK(app.page==CRASHES); press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* and by touch */
-    CHECK(app_count(&app)==9 && sb_npages==8);
+    CHECK(app_count(&app)==10 && sb_npages==9);
+    press(CANCEL,BACK);
+    /* Switch System: the last About row opens a page of the other homes (the current one is left out); a home without its files is greyed and
+       says so; a switch asks first, then sends mode.switch and closes Settings */
+    tap(ABOUT,OPEN);
+    CHECK(app_count(&app)==10);
+    tap(9,OPEN); CHECK(app.page==SWITCH);
+    CHECK(app_count(&app)==4 && !strcmp(app_item(&app,0).label,"DS") && !strcmp(app_item(&app,1).label,"DSi") && !strcmp(app_item(&app,2).label,"3DS apps") && !strcmp(app_item(&app,3).label,"TWiLight Menu++"));
+    CHECK(!app_disabled(&app,0) && app_disabled(&app,1) && !app_disabled(&app,2) && app_disabled(&app,3));   /* TWiLight needs the DSi files too */
+    switches=0;
+    tap(1,ERROR_CUE); CHECK(app.message && strstr(app.message,"Connect") && !switches);   /* greyed: says what to do, sends nothing */
+    press(ACCEPT,OK);
+    tap(0,OPEN); CHECK(app.confirm && strstr(app.message,"DS") && strstr(app.message,"Save your game") && !switches);
+    press(CANCEL,BACK); CHECK(!switches && !app.quit);
+    switch_fail=1; tap(0,OPEN); press(ACCEPT,ERROR_CUE); CHECK(!app.quit && strstr(app.message,"Could not")); press(ACCEPT,OK); switch_fail=0;
+    tap(0,OPEN); press(ACCEPT,OK); CHECK(switches==1 && !strcmp(switched,"ds") && app.quit);
+    press(ACCEPT,OK); app.quit=0;
+    press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* B returns to About */
+    home_dsi_on=1; strcpy(home_cur,"hb"); tap(9,OPEN);
+    CHECK(app_count(&app)==4 && !strcmp(app_item(&app,0).label,"3DS") && !strcmp(app_item(&app,2).label,"DSi") && !app_disabled(&app,2) && !app_disabled(&app,3));   /* the running home is the one left out */
+    strcpy(home_cur,"3ds"); home_dsi_on=0;
+    press(CANCEL,BACK);
     press(CANCEL,BACK);
     tap(ABOUT,OPEN);
     for (int i=0;i<3;i++) { tap(i,OK); press(ACCEPT,OK); }
@@ -256,7 +290,7 @@ int main(void)
     sbm_init(&m, tr, ui);
     CHECK(sbm_connect(&m) == 0 && !strcmp(m.device, "qemu-vm"));
 
-    CHECK(sb_npages == 8);   /* no Saves or Crash Reports home tile: Saves rows end About, which links to the Crash Reports page */
+    CHECK(sb_npages == 9);   /* no Saves, Crash Reports or Switch System home tile: About links to the Crash Reports and Switch System pages */
     /* Saves: the list (info), back up, restore asks for a number, export, import (a missing file is an error shown as such) */
     CHECK(page_index("saves") < 0); p = page_index("about"); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 3), "No backups yet."));

@@ -186,3 +186,14 @@ const char *sb_obj_next(const char *cur, char *out, size_t cap)
     out[n] = 0;
     return p + 1;
 }
+
+int sb_home_enabled(const char *reply, const char *id)
+{
+    const char *cur = sb_obj_array(reply, "homes");
+    char obj[256], v[16], name[16];
+    while (cur && (cur = sb_obj_next(cur, obj, sizeof obj))) {
+        if (!sb_field(obj, "id", name, sizeof name) || strcmp(name, id)) continue;
+        return sb_field(obj, "enabled", v, sizeof v) && !strcmp(v, "true");
+    }
+    return -1;
+}

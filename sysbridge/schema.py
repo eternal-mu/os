@@ -182,6 +182,7 @@ PAGES = [
         {"kind": "action", "cmd": "saves.export", "label": "Export to card", "show": "message"},
         {"kind": "action", "cmd": "saves.import", "label": "Import from card", "confirm": True, "show": "message"},
         {"kind": "action", "cmd": "@page", "arg": "crashes", "label": "Crash reports"},   # `@page`: open the page whose id is `arg` (a sub-page, not a home tile)
+        {"kind": "action", "cmd": "@page", "arg": "switch", "label": "Switch System"},
     ]},
     {"id": "crashes", "title": "Crash reports", "rows": [
         {"kind": "setting", "key": "reports.auto"},
@@ -192,6 +193,12 @@ PAGES = [
         {"kind": "action", "cmd": "crashes.delete", "label": "Delete it", "confirm": True},
         {"kind": "action", "cmd": "crashes.send_all", "label": "Send all", "confirm": True, "show": "message"},
         {"kind": "action", "cmd": "crashes.delete_all", "label": "Delete all", "confirm": True},
+    ]},
+    # One row per home, in MODES order. `val` is the value of request field `arg`. The applet leaves out the running home and greys a home that
+    # `homes.status` says is off (settings-app/shared/applet.c); the DS and DSi applets build the same list natively (DS_PAGES note below).
+    {"id": "switch", "title": "Switch System", "rows": [
+        {"kind": "action", "cmd": "mode.switch", "arg": "mode", "val": m, "label": label, "confirm": True}
+        for m, label in (("3ds", "3DS"), ("ds", "DS"), ("dsi", "DSi"), ("hb", "3DS apps"), ("twilight", "TWiLight Menu++"))
     ]},
 ]
 

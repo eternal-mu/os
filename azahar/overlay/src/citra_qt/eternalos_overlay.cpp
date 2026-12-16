@@ -25,6 +25,8 @@
 #include "core/eternalos/overlay_model.h"
 #include "core/eternalos/overlay_style.h"
 #include "core/eternalos/sb_client.h"
+#include "core/eternalos/switch_rows.h"
+#include "core/hle/service/hbldr/hbldr.h"
 #include "core/frontend/input.h"
 #include "input_common/main.h"
 
@@ -155,6 +157,9 @@ public:
 
     OverlayHost host;
     OverlayModel model;
+    RowSet base_rows;           ///< sysbridge's rows, before the per-open "Switch system" entry
+    std::string cur_mode;       ///< mode.current: the running home ("hb" under the 3DS apps home)
+    std::vector<Home> homes;    ///< homes.status
     ToggleWatcher watcher;
     bool open = false, dark = true;
     Worker worker;
@@ -190,9 +195,32 @@ public:
                         Close(); // turned off from Settings while open
                 }
                 if (!rows.empty())
-                    if (auto rs = ParseRows(rows))
+                    if (auto rs = ParseRows(rows)) {
+                        base_rows = *rs;
                         model.SetRows(std::move(*rs));
+                    }
             });
+        });
+    }
+
+    /// The rows with the "Switch system" entry the rule allows right now (docs/overlay.md): only at the Homebrew Launcher's own menu, never over an app.
+    RowSet CurrentRows() const {
+        RowSet rs = base_rows;
+        ApplySwitchRow(rs, cur_mode, host.menu_in_front ? host.menu_in_front() : !Service::HBLDR::Chained(), homes);
+        return rs;
+    }
+
+    /// The switch itself: a home that cannot tell menu from game saves a state first; if that fails the game goes on.
+    void SwitchTo(const std::string& mode, bool save_first) {
+        const bool plain = !mode.empty() && std::all_of(mode.begin(), mode.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; });
+        if (!plain || (save_first && !(host.save_for_switch && host.save_for_switch()))) {
+            Close();
+            return;
+        }
+        worker.Post([this, line = R"({"id":1,"cmd":"mode.switch","mode":")" + mode + "\"}"] {
+            auto r = ParseJson(SbRoundTrip(line, 5000));
+            if (!r || !r->Bool("ok"))
+                Post([this] { Close(); }); // refused (its files went away): back to what was running
         });
     }
 
@@ -201,7 +229,13 @@ public:
         worker.Post([this] {
             auto all = Request(R"({"id":1,"cmd":"settings.all"})");
             auto wifi = Request(R"({"id":2,"cmd":"wifi.status"})");
-            Post([this, all, wifi] {
+            const std::string mode = SbRoundTrip(R"({"id":5,"cmd":"mode.current"})", 800);
+            const std::string homes_reply = SbRoundTrip(R"({"id":6,"cmd":"homes.status"})", 800);
+            Post([this, all, wifi, mode, homes_reply] {
+                cur_mode = ParseCurrentMode(mode);
+                homes = ParseHomes(homes_reply);
+                if (open && !base_rows.rows.empty())
+                    model.ReplaceRows(CurrentRows());
                 if (all && all->Get("result") && all->Get("result")->Get("values"))
                     if (const JVal* vals = all->Get("result")->Get("values"))
                         for (size_t i = 0; i < vals->keys.size(); ++i)
@@ -221,6 +255,8 @@ public:
         keys.swallowed.clear();
         qApp->installEventFilter(&keys);
         host.pause(true);
+        if (!base_rows.rows.empty())
+            model.SetRows(CurrentRows());
         model.Reset();
         model.SetSlots(host.list_states());
         QWidget* top = host.top_window();
@@ -306,6 +342,9 @@ public:
                     host.fast_forward(e.json == "true");
                 } else if (e.id == "screenshot" && host.screenshot) {
                     host.screenshot();
+                } else if (e.id == "switch.system") {
+                    SwitchTo(e.json, e.arg == "save");
+                    return;
                 } else if (e.id == "home.return") {
                     Close();
                     if (host.return_home)
@@ -561,7 +600,8 @@ void OverlayWindow::DrawBottom(QPainter& p, const Style& s, const Palette& pal, 
             QString label = m.GetMode() == Mode::Slots
                                 ? QStringLiteral("Slot %1 \xC2\xB7 %2").arg(i + 1).arg(m.Slots()[i].used ? QString::fromStdString(m.Slots()[i].when) : QStringLiteral("Empty"))
                                 : QString::fromStdString(r.choices[i].label);
-            Text(p, label, b, s.rowFont + 2, chosen ? C(pal.onViolet) : C(pal.inkSoft), Qt::AlignCenter, false, chosen ? QFont::DemiBold : QFont::Medium);
+            const bool grey = m.GetMode() == Mode::Choice && r.choices[i].disabled; // a home without its files
+            Text(p, label, b, s.rowFont + 2, grey ? C(pal.inkDim) : chosen ? C(pal.onViolet) : C(pal.inkSoft), Qt::AlignCenter, false, chosen ? QFont::DemiBold : QFont::Medium);
             hits.push_back({Hit::Option, i, b});
         }
     } else {

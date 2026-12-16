@@ -23,7 +23,7 @@ def render(pages=PAGES, ds=False):
             ch = None
             f = dict(kind="SB_ROW_" + {"setting": "SETTING", "info": "INFO", "choice": "CHOICE", "toggle": "TOGGLE", "action": "ACTION"}[r["kind"]],
                      label=None, key=None, vtype="SB_V_BOOL", mn=0, mx=0, step=1, choices=None, nch=0, dyn=0, cmd=r.get("cmd"), arg=r.get("arg"),
-                     field=r.get("field") or r.get("show"), rc=None, rf=None, lazy=int(bool(r.get("lazy"))), confirm=int(bool(r.get("confirm"))))
+                     field=r.get("field") or r.get("show"), rc=None, rf=None, lazy=int(bool(r.get("lazy"))), confirm=int(bool(r.get("confirm"))), val=r.get("val"))
             if r["kind"] == "setting":
                 k = r["key"]
                 t, lo, hi, _ = KEYS[k]
@@ -46,11 +46,11 @@ def render(pages=PAGES, ds=False):
                 out.append("static const char *const cl_%d_%d[] = {%s};" % (pi, ri, ", ".join(q(CHOICE_LABELS.get(c, c.capitalize())) for c in ch)))
                 f["choices"], f["nch"] = ("ch_%d_%d" % (pi, ri), "cl_%d_%d" % (pi, ri)), len(ch)
             pr = r.get("prompt") or []
-            rows.append("    {%s, %s, %s, %s, %d, %d, %d, %s, %s, %d, %d, %s, %s, %s, %s, %s, %d, %d, {%s}, %d}" % (
+            rows.append("    {%s, %s, %s, %s, %d, %d, %d, %s, %s, %d, %d, %s, %s, %s, %s, %s, %d, %d, {%s}, %d, %s}" % (
                 f["kind"], q(f["label"]), q(f["key"]), f["vtype"], f["mn"], f["mx"], f["step"],
                 f["choices"][0] if f["choices"] else "NULL", f["choices"][1] if f["choices"] else "NULL", f["nch"], f["dyn"],
                 q(f["cmd"]), q(f["arg"]), q(f["field"]), q(f["rc"]), q(f["rf"]), f["lazy"], f["confirm"],
-                ", ".join(q(x) for x in pr) if pr else "NULL", len(pr)))
+                ", ".join(q(x) for x in pr) if pr else "NULL", len(pr), q(f["val"])))
         out.append("static const sb_row rows_%d[] = {\n%s\n};" % (pi, ",\n".join(rows)))
         out.append("")
     out.append("const sb_page sb_pages[] = {")

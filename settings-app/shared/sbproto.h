@@ -33,5 +33,7 @@ int sb_str_array(const char *reply, const char *key, char *pool, size_t pool_cap
  * next {...} into out (NUL-terminated; read it with sb_field) and returns the cursor after it, or NULL when there is no more. */
 const char *sb_obj_array(const char *reply, const char *key);
 const char *sb_obj_next(const char *cur, char *out, size_t cap);
+/* homes.status: 1 when the home `id` is listed and enabled, 0 when listed and off, -1 when it is not in the reply (read it as "on": the switch refuses). */
+int sb_home_enabled(const char *reply, const char *id);
 
 #endif

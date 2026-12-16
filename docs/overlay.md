@@ -10,6 +10,19 @@ Brightness (Upper/Lower when the schema has per-screen keys), Volume, Screen mod
 Return to HOME. Pages of four (3+3 when there are six), D-pad or touch; sliders have five steps; choices and slots open a list; Return
 to HOME asks first. No rewind (Azahar has none), no RetroAchievements, no "open full settings" row.
 
+## Switch system (3DS apps and TWiLight homes)
+The 3DS apps home (hbmenu) and TWiLight Menu++ have no Settings app, so the overlay offers **Switch system**, a list of every other home from
+`homes.status` (a home without its files greyed: "Add its files in EternalOS Connect"), then "Switch to X?" and `mode.switch {mode}`.
+Rule: a switch restarts the emulator, so it never happens over a running game. Per home (`switch_rows.h`, host-tested in `tests/azahar` and `tests/melonds`):
+
+| Home | Entry | Why |
+|---|---|---|
+| 3DS apps (`hb`, Azahar) | shown only while the Homebrew Launcher itself is in front (`hb:ldr` has not chained an app: `Service::HBLDR::Chained()`); hidden while an app or game runs, use "Return to 3DS apps" first | the launcher holds nothing to lose |
+| TWiLight (`twilight`, melonDS) | always shown, behind "Your game is saved as a state first": the frontend saves a state to the sleep keeper's slot (`SlotFor(99)`, docs/sleep.md) and only then switches; if the save fails nothing switches and the game goes on | nds-bootstrap runs games inside the same melonDS, so its menu cannot be told from a game |
+| 3DS, DS, DSi | none: Settings > Switch System (3DS: About) | their Settings app is one press away and the overlay only exists over a game |
+
+Limit: the TWiLight safety state is written but nothing loads it back automatically yet (no resume marker); it is a net against a mis-press, not a resume feature.
+
 ## How it is built
 | Piece | File | Notes |
 |---|---|---|

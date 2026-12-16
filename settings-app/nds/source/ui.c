@@ -111,18 +111,11 @@ static const char *mode_label(const char *m)
 /* homes.status: {"ready":..,"homes":[{"id":"3ds",..,"enabled":true,..},..]}. A reply that can't be read leaves every home on (the switch still refuses). */
 static void refresh_homes(UI *u)
 {
-    char r[1800], key[24];
+    char r[1800];
     int i;
     for (i = 0; i < NHOMES; i++) u->home_on[i] = 1;
     if (!call(u, "homes.status", NULL, NULL, r, sizeof r)) return;
-    for (i = 0; i < NHOMES; i++) {
-        const char *p, *e;
-        snprintf(key, sizeof key, "\"id\":\"%s\"", HOME_IDS[i]);
-        p = strstr(r, key);
-        if (!p) continue;
-        e = strstr(p, "\"enabled\":");
-        if (e) u->home_on[i] = strncmp(e + 10, "true", 4) == 0;
-    }
+    for (i = 0; i < NHOMES; i++) u->home_on[i] = sb_home_enabled(r, HOME_IDS[i]) != 0;   /* not listed: on */
 }
 
 static int nrows(const UI *u, const UiFrame *f)
