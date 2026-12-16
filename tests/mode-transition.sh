@@ -76,7 +76,7 @@ for m in ds dsi; do
   gx "rm -f $LOG"; gx -t 120 "$DM $m --game $GAME --origin 3ds" | tail -1 | grep -q "^mode: $m" || { echo "FAIL  eternalos-mode $m --game --origin refused"; FAILED=1; }   # mode.switch takes a game ID from the index; a homebrew at a known path is a direct call
   for i in $(seq $MENU_WAIT); do gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q '^[0-9]' && break; sleep 1; done; sleep 8
   check "$m: the game runs with origin 3ds recorded (storage copy, /run copy, overlay plan)" 'gx "cat /storage/eternalos/origin /run/eternalos/origin; cat /run/eternalos/home.json" | tr -d "\r" | tr "\n" " " | grep -q "^3ds 3ds .*Return to HOME Menu"'
-  [ $m = dsi ] && check "dsi: the power-button hotkey is not bound while HOME leaves for 3DS" '! gx "grep -c HK_PowerButton /storage/eternalos/run/dsi/xdg/melonDS/melonDS.toml" | tail -1 | grep -qv "^0"'
+  [ $m = dsi ] && check "dsi: the power-button hotkey is not bound to B while HOME leaves for 3DS (melonDS itself writes the key back unbound after it starts)" '! gx "grep -cE \"HK_PowerButton *= *66\" /storage/eternalos/run/dsi/xdg/melonDS/melonDS.toml" | tail -1 | grep -qv "^0"'
   python3 tools/qmp.py $R/qmp.sock key b 150; seen=0
   for i in $(seq 120); do logo Virtual-1 | grep -q " logo " && seen=1; gx "pgrep -u kiosk -x azahar; echo --; pgrep -u kiosk -x melonDS" | tr -d '\r' | tr '\n' ' ' | grep -Eq '^[0-9]+ -- $' && break; sleep 0.5; done
   sleep 10; A=$(panel Virtual-1); shotpair origin-$m

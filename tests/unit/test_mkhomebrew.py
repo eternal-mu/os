@@ -8,7 +8,7 @@ import mkhomebrew as mk, dsi_import as di
 class Homebrew(unittest.TestCase):
     def test_ds_title_is_the_old_512_byte_header_one(self):
         r = mk.build()
-        self.assertEqual((len(r), r[0x12], r[0x84]), (0x800, 0, 0)); self.assertEqual(int.from_bytes(r[0x84:0x88], "little"), 0x200)
+        self.assertEqual((len(r), r[0x12], r[0x84]), (0x10000, 0, 0)); self.assertEqual(int.from_bytes(r[0x84:0x88], "little"), 0x200)   # 64 KiB: melonDS refuses a cart under 4 KiB
 
     def test_dsi_title_has_dsi_unit_code_header_and_banner(self):
         r = mk.build(dsi=True)

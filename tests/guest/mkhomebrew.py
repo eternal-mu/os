@@ -49,6 +49,7 @@ def build(counter=False, dsi=False):
         rom = bytes(h) + arm9 + bytes(0x400 - 0x204) + arm7 + bytes(0x800 - 0x404)
     if counter: rom += bytes(0x10000 - len(rom))     # melonDS refuses a cart under 8 KiB
     elif dsi: rom += bytes(0x2000 - len(rom))
+    else: rom += bytes(0x10000 - len(rom))           # melonDS refuses a cart under 4 KiB (NDSCart::ParseROM): the plain 2 KiB homebrew never drew
     return rom
 
 
