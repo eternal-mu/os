@@ -24,7 +24,7 @@ document.getElementById("homeicon").src = ICON;
 // ---- state ----
 const S = { get appearance() { return document.documentElement.dataset.theme === "light" ? "Light" : "Dark"; },
   set appearance(value) { setTheme(value.toLowerCase(), true); }, version: "0.4.2", channel: "Stable", autoUpdate: "ON", overlay: "ON", hotkey: "Select + R",
-  scrTop: "Original", scrBot: "Original", res: "Auto", lastBundle: "", sshUsb: "ON", sshWifi: "OFF", password: "k7m3q9xt4pwd" };
+  scrTop: "Original", scrBot: "Original", res: "Auto", lastBundle: "", sshUsb: "ON", sshWifi: "OFF", adb: "OFF", password: "k7m3q9xt4pwd" };
 const BUNDLE = "/sdcard/eternalos/reports/report-2026-12-15-1042.zip";
 
 // ---- pages ----
@@ -84,6 +84,7 @@ const P = {
   developer: { kind: "menu", title: "Developer", icon: "developer", items: [
     { id: "sshusb", l: "SSH over USB", v: () => S.sshUsb, d: "Allow SSH on the USB cable's network.\nNeeds the cable, so it is on by default.", go: "sshusb" },
     { id: "sshwifi", l: "SSH over Wi-Fi", v: () => S.sshWifi, d: "Also allow SSH on the Wi-Fi network.\nOff by default.", go: "sshwifi" },
+    { id: "adb", l: "USB Debugging (adb)", v: () => S.adb, d: "Let adb on a computer use the cable.\nNo sign-in: anyone with the cable gets root.", go: "adb" },
     { id: "addr", l: "Addresses", v: () => S.sshWifi === "ON" ? "169.254.170.2, 192.168.1.23" : "169.254.170.2", d: "Where to connect: ssh root@ the USB or Wi-Fi address.",
       act() { msg("USB  169.254.170.2" + (S.sshWifi === "ON" ? "\nWi-Fi  192.168.1.23" : "") + "\n\nssh root@<address>", { top: true }); } },
     { id: "pw", l: "Show Password", d: "Reveal this device's SSH password.\nKeys in /storage/.ssh also work.",
@@ -94,6 +95,7 @@ const P = {
       act() { msg("SHA256:3mK9vQ2xT8nLw0aYb5cHd7\neFg1iJkR4sU6pZoA+MxN8vB2qT", { top: true }); } },
   ]},
   sshusb: { kind: "choice", title: "SSH over USB", icon: "developer", key: "sshUsb", label: "SSH over USB", desc: "Allow SSH on the USB cable's network.", opts: [{ l: "ON" }, { l: "OFF" }] },
+  adb: { kind: "choice", title: "USB Debugging (adb)", icon: "developer", key: "adb", label: "USB debugging (adb)", desc: "No sign-in: only for your own computer.", opts: [{ l: "ON" }, { l: "OFF" }] },
   sshwifi: { kind: "choice", title: "SSH over Wi-Fi", icon: "developer", key: "sshWifi", label: "SSH over Wi-Fi", desc: "Also allow SSH on the Wi-Fi network.", opts: [{ l: "ON" }, { l: "OFF" }] },
   about: { kind: "menu", title: "About", icon: "about", items: [
     { id: "ver", l: "System Version", v: () => S.version, d: "eternalos-os " + S.version + " (Stable), build 2026-12-12." },

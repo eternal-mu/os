@@ -222,7 +222,7 @@ class Schema(unittest.TestCase):
         self.assertEqual(KEYS["dev.adb.usb"][3], False)
         dev = next(p for p in PAGES if p["id"] == "developer")
         self.assertIn({"kind": "setting", "key": "dev.adb.usb"}, dev["rows"])
-        self.assertTrue(any(r.get("cmd") == "dev.adb" and r.get("field") == "warning" for r in dev["rows"]))
+        self.assertTrue(any(r.get("cmd") == "dev.adb" and r.get("field") == "state" for r in dev["rows"]))
 
 
 if __name__ == "__main__":

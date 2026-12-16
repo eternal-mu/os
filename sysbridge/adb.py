@@ -164,7 +164,7 @@ class Adb:
             if not self._real():
                 changed = want != self.on
                 self.on = self.ok = want
-                self.note = "on" if want else "off"
+                self.note = "on, no sign-in" if want else "off"
                 return changed
             linked = self._gadget_up() and G.function_linked(self.cfs, self.gadget)
             if want and not self._gadget_up():
@@ -174,13 +174,13 @@ class Adb:
                 self.on = True
                 self.ok = self._enable()
                 if self.ok:
-                    self.note = "on"
+                    self.note = "on, no sign-in"
                 return True
             if want:
                 self.on = True
                 if self.run(["systemctl", "is-active", "--quiet", "eternalos-adb.service"]) != 0:
                     self.run(["systemctl", "restart", "eternalos-adb.service"])  # keep ewdbd alive across crashes
-                self.ok, self.note = True, "on"
+                self.ok, self.note = True, "on, no sign-in"
                 return False
             if linked or self.on:
                 if self._gadget_up():

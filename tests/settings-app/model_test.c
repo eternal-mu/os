@@ -13,7 +13,7 @@ static char top[16] = "original", res[8] = "auto", hot[16] = "default", channel[
 static int overlay = 0, auto_upd = 1;
 static int calls;
 static int answer_confirm = 1;
-static int ssh_usb = 1, ssh_wifi = 0;
+static int ssh_usb = 1, ssh_wifi = 0, adb_usb = 0;
 static char ssh_pw[16] = "k7m3q9xt4pwd";
 
 static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
@@ -27,8 +27,8 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "settings.all"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"values\": {\"overlay.enabled\": %s, \"overlay.hotkey\": \"%s\", \"screen.top.mode\": \"%s\", "
                  "\"screen.bottom.mode\": \"original\", \"ui.appearance\": \"%s\", \"gfx.resolution\": \"%s\", "
-                 "\"dev.ssh.usb\": %s, \"dev.ssh.wifi\": %s}}}", overlay ? "true" : "false", hot, top, appearance, res,
-                 ssh_usb ? "true" : "false", ssh_wifi ? "true" : "false");
+                 "\"dev.ssh.usb\": %s, \"dev.ssh.wifi\": %s, \"dev.adb.usb\": %s}}}", overlay ? "true" : "false", hot, top, appearance, res,
+                 ssh_usb ? "true" : "false", ssh_wifi ? "true" : "false", adb_usb ? "true" : "false");
     else if (!strcmp(cmd, "settings.set")) {
         sb_field(req, "key", k, sizeof k); sb_field(req, "value", v, sizeof v);
         if (!strcmp(k, "screen.top.mode")) { if (strcmp(v, "original") && strcmp(v, "fill") && strcmp(v, "integer")) goto bad; strcpy(top, v); }
@@ -38,6 +38,7 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
         else if (!strcmp(k, "overlay.hotkey")) strcpy(hot, v);
         else if (!strcmp(k, "dev.ssh.usb")) ssh_usb = !strcmp(v, "true");
         else if (!strcmp(k, "dev.ssh.wifi")) ssh_wifi = !strcmp(v, "true");
+        else if (!strcmp(k, "dev.adb.usb")) adb_usb = !strcmp(v, "true");
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {}}");
     }
     else if (!strcmp(cmd, "profile.reserved_keys")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"keys\": [\"default\", \"f12\"]}}");
@@ -51,6 +52,8 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "dev.status"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"addresses\": \"169.254.170.2, 192.168.100.100\", "
                  "\"fingerprint\": \"SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG\"}}");
+    else if (!strcmp(cmd, "dev.adb"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"%s\"}}", adb_usb ? "on, no sign-in" : "off");
     else if (!strcmp(cmd, "dev.password")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"password\": \"%s\"}}", ssh_pw);
     else if (!strcmp(cmd, "dev.password.new")) { strcpy(ssh_pw, "n3wp4ssw0rd2"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"password\": \"%s\"}}", ssh_pw); }
     else if (!strcmp(cmd, "about.get")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"version\": \"0.3.0\", \"device\": \"qemu-vm\"}}");
@@ -153,12 +156,16 @@ static void walk(void)
     choices(0); choices(1);
     tap(1,OPEN); press(UP,MOVE); press(ACCEPT,ON);
     CHECK(ssh_wifi==1);
-    tap(2,OK); press(ACCEPT,OK);
-    tap(3,OK); CHECK(!strcmp(sbm_detail(&app.model),"k7m3q9xt4pwd")); press(ACCEPT,OK);
+    CHECK(adb_usb==0);                            /* USB debugging (adb) is off until turned on */
+    tap(2,OPEN); press(UP,MOVE); press(ACCEPT,ON);
+    CHECK(adb_usb==1);
+    tap(3,OK); press(ACCEPT,OK);                  /* adb status line */
+    tap(4,OK); press(ACCEPT,OK);
+    tap(5,OK); CHECK(!strcmp(sbm_detail(&app.model),"k7m3q9xt4pwd")); press(ACCEPT,OK);
     CHECK(!*sbm_detail(&app.model));              /* the shown password is wiped on dismiss */
-    tap(4,OPEN); press(CANCEL,BACK); CHECK(!strcmp(ssh_pw,"k7m3q9xt4pwd"));
-    tap(4,OPEN); press(ACCEPT,OK); CHECK(!strcmp(ssh_pw,"n3wp4ssw0rd2")); press(ACCEPT,OK);
-    tap(5,OK); press(ACCEPT,OK);
+    tap(6,OPEN); press(CANCEL,BACK); CHECK(!strcmp(ssh_pw,"k7m3q9xt4pwd"));
+    tap(6,OPEN); press(ACCEPT,OK); CHECK(!strcmp(ssh_pw,"n3wp4ssw0rd2")); press(ACCEPT,OK);
+    tap(7,OK); press(ACCEPT,OK);
     press(CANCEL,BACK);
     tap(ABOUT,OPEN);
     for (int i=0;i<3;i++) { tap(i,OK); press(ACCEPT,OK); }
@@ -188,10 +195,12 @@ int main(void)
     CHECK(!strcmp(sbm_row_value(&m, 0), "On") && !strcmp(sbm_row_value(&m, 1), "Off"));   /* USB on, Wi-Fi off by default */
     sbm_activate(&m, 1); CHECK(ssh_wifi == 1 && !strcmp(sbm_row_value(&m, 1), "On"));
     sbm_activate(&m, 1); CHECK(ssh_wifi == 0);
-    CHECK(!strncmp(sbm_row_value(&m, 2), "169.254.170.2, ", 15) && !strncmp(sbm_row_value(&m, 5), "SHA256:", 7));
-    sbm_activate(&m, 3); CHECK(!strcmp(sbm_detail(&m), "k7m3q9xt4pwd"));
-    answer_confirm = 0; sbm_activate(&m, 4); CHECK(!strcmp(sbm_status(&m), "Cancelled") && !strcmp(ssh_pw, "k7m3q9xt4pwd"));
-    answer_confirm = 1; sbm_activate(&m, 4); CHECK(!strcmp(sbm_detail(&m), "n3wp4ssw0rd2")); strcpy(ssh_pw, "k7m3q9xt4pwd");
+    CHECK(!strcmp(sbm_row_value(&m, 2), "Off") && !strcmp(sbm_row_value(&m, 3), "off"));  /* adb: off by default */
+    sbm_activate(&m, 2); CHECK(adb_usb == 1 && !strcmp(sbm_row_value(&m, 2), "On")); sbm_activate(&m, 2); CHECK(adb_usb == 0);
+    CHECK(!strncmp(sbm_row_value(&m, 4), "169.254.170.2, ", 15) && !strncmp(sbm_row_value(&m, 7), "SHA256:", 7));
+    sbm_activate(&m, 5); CHECK(!strcmp(sbm_detail(&m), "k7m3q9xt4pwd"));
+    answer_confirm = 0; sbm_activate(&m, 6); CHECK(!strcmp(sbm_status(&m), "Cancelled") && !strcmp(ssh_pw, "k7m3q9xt4pwd"));
+    answer_confirm = 1; sbm_activate(&m, 6); CHECK(!strcmp(sbm_detail(&m), "n3wp4ssw0rd2")); strcpy(ssh_pw, "k7m3q9xt4pwd");
     p = page_index("screen"); CHECK(p >= 0);
     sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 0), "Original"));

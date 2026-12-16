@@ -14,7 +14,7 @@ static const Item home[] = {
 };
 
 /* Display order differs from schema order. Keep info rows in the model for descriptions. */
-static const Item menus[][6] = {
+static const Item menus[][8] = {
     [UPDATES] = {
         {"Check for Updates","Look for a newer system version on the current channel.",5},
         {"Update Channel","Stable gets tested releases.\nBeta gets new features sooner and may have bugs.",3},
@@ -35,10 +35,12 @@ static const Item menus[][6] = {
     [DEVELOPER] = {
         {"SSH over USB","Allow SSH on the USB cable's network. Needs the cable, so it is on by default.",0},
         {"SSH over Wi-Fi","Also allow SSH on the Wi-Fi network. Off by default.",1},
-        {"Addresses","Where to connect: ssh root@ the USB or Wi-Fi address.",2},
-        {"Show Password","Reveal this device's SSH password. Keys in /storage/.ssh also work.",3},
-        {"New Password","Make a new random password. The old one stops working.",4},
-        {"Host Key","Check this fingerprint the first time you connect.",5}},
+        {"USB Debugging (adb)","Let adb on a computer use the cable. No sign-in: anyone with the cable gets root. Off by default.",2},
+        {"adb Status","Whether adb is running. It has no sign-in, so turn it off when you are done.",3},
+        {"Addresses","Where to connect: ssh root@ the USB or Wi-Fi address.",4},
+        {"Show Password","Reveal this device's SSH password. Keys in /storage/.ssh also work.",5},
+        {"New Password","Make a new random password. The old one stops working.",6},
+        {"Host Key","Check this fingerprint the first time you connect.",7}},
     [ABOUT] = {
         {"System Version","Installed system version.",0},
         {"Device","Device running eternalos-os.",1},
@@ -66,7 +68,7 @@ static const sb_row *current(const Applet *a)
 int app_count(const Applet *a)
 {
     if (a->page == HOME) return sb_npages;
-    if (!a->choice) return (int[]){5,2,3,1,2,6,3}[a->page];
+    if (!a->choice) return (int[]){5,2,3,1,2,8,3}[a->page];
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -101,7 +103,7 @@ Box app_box(const Applet *a, int i)
         if (!i) return (Box){21,16,278,58};
         return (Box){32,86+(i-1)*30,256,25};
     }
-    if (a->page == DEVELOPER) return (Box){32,14+i*30,256,25};
+    if (a->page == DEVELOPER) return (Box){32,10+i*26,256,23};
     return (Box){30,46+i*40,260,30};
 }
 

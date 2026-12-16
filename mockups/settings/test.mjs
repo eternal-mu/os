@@ -65,7 +65,7 @@ export async function overflowAt(page) {
 }
 export const SETTINGS_STATES = ["home,0", "home,1", "home,2", "home,4", "home,5", "updates,0", "updates,0,a", "updates,3,a", "updates,4,a", "channel,1", "auto,0",
   "overlay,0", "overlay,1", "ovl,0", "hotkey,2", "screen,0", "screen,2", "appearance,0", "appearance,1", "scrTop,1", "scrBot,2", "res,0", "res,4",
-  "report,0", "report,0,a", "report,1", "report,1,a", "developer,0", "developer,2", "developer,2,a", "developer,3,a", "developer,4,a", "developer,5,a", "sshusb,0", "sshwifi,1", "about,0", "about,1", "about,2", "about,2,a"];
+  "report,0", "report,0,a", "report,1", "report,1,a", "developer,0", "developer,2", "developer,2,a", "developer,3,a", "developer,4,a", "developer,5,a", "sshusb,0", "sshwifi,1", "adb,0", "adb,1", "about,0", "about,1", "about,2", "about,2,a"];
 SETTINGS_STATES.push("home,6","games,0","defaults,1","mode,2","filter,1","fast,0","speed,2","hold,1",
   "states,1","autoSave,1","library,0","slots0,0","slots0,0,a","slots1,2","slots2,1","overlay,2","overlay,3","rows,0",
   ...[0,1,2].flatMap(g=>[0,1,2,3].map(i=>`group${g},${i}`)));
