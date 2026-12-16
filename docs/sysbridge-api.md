@@ -109,6 +109,16 @@ Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outsi
 | `saves.import` | `path?` (default `saves-import.zip`) | `{imported, safety, message}` |
 Errors: `no_space`, `damaged`, `bad_archive`, `not_found`, `busy`, `bad_request`, `saves_unavailable` (no `saves` block in the profile). The update glue backs up the saves before `ota.apply`: errors `saves_no_space` (`052-0942`) and `saves_backup_failed` (`052-0943`).
 
+## Music (bridge request `music.status`, `music/`, design in `docs/music.md`)
+Not a sysbridge socket command: a USB bridge request, verb `0x19`-style JSON, **`MUSIC` = 0x1A**, payload `{"cmd":"music.status"}`; INFO has `music: true` when the device has a library, else the verb is `UNSUPPORTED`. Files go through the bridge files root **`music`**.
+Reply (read-only):
+```json
+{"tracks": 12, "bytes": 52428800, "free_bytes": 3000000000,
+ "per_app": {"3ds": {"visible": 12, "skipped": []},
+             "dsi":  {"visible": 10, "pending": false, "skipped": [{"path": "Album/x.mp3", "reason": "mp3_not_supported"}]}}}
+```
+`tracks`/`bytes` = playable files in the library; `visible` = copies currently in that app's folder; `skipped[].reason` = `mp3_not_supported` (DSi), `folder_limit` (over 100 in a folder), `total_limit` (over 3,000); `dsi.pending` = true while the DSi copy differs from the library (melonDS is running, or the next DSi start will apply it). Put refusals: GAME_REFUSED with `unknown_format`, `mismatch`, `bad_name`, `too_deep`, `no_space`.
+
 ## app.beat (liveness)
 
 `{"cmd":"app.beat"}` — the emulator sends this every ~3 s from its emulation thread. sysbridge's supervisor arms on the first beat

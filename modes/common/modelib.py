@@ -155,7 +155,14 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
         c["DSi.ExternalBIOSEnable"] = True
         c["DSi.BIOS9Path"], c["DSi.BIOS7Path"] = f("bios9i"), f("bios7i")
         c["DSi.FirmwarePath"], c["DSi.NANDPath"] = f("firmware"), f("nand")
-        c["DSi.SD.Enable"] = False
+        # DSi Sound reads the card: a FAT image, filled from a folder when melonDS starts (and written back when it stops). The music
+        # library is copied into that folder only while melonDS is stopped (music/sync.py, docs/music.md)
+        c["DSi.SD.Enable"] = True
+        c["DSi.SD.ImagePath"] = f"{storage}/eternalos/dsi-sd.bin"
+        c["DSi.SD.ImageSize"] = 0
+        c["DSi.SD.ReadOnly"] = False
+        c["DSi.SD.FolderSync"] = True
+        c["DSi.SD.FolderPath"] = f"{storage}/eternalos/dsi-sd"
     else:
         c["DS.FirmwarePath"] = f("firmware")
         c["DLDI.Enable"] = False
@@ -261,7 +268,9 @@ def switch(mode, modes, ctl, game=None, missing=None):
     if m["emulator"] != "melonds": ctl.agent(False)
     run = ctl.current_running()
     if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")
-    if m["emulator"] == "melonds": ctl.write_config(mode, game)
+    if m["emulator"] == "melonds":
+        if mode == "dsi": getattr(ctl, "music_sync", lambda: None)()  # melonDS is stopped: the only moment the DSi SD folder may change
+        ctl.write_config(mode, game)
     ctl.start(mode, game)
     ctl.set_mode(mode)
     if m["emulator"] == "melonds": ctl.agent(True)

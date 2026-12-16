@@ -12,7 +12,7 @@ REPLY_ERR = 0xFF
 
 CMD = {"HELLO": 1, "BEGIN": 2, "CHUNK": 3, "END_ENTRY": 4, "DONE": 5, "ABORT": 6,
        "INFO": 0x10, "LIST": 0x11, "STAT": 0x12, "GET": 0x13, "PUT_BEGIN": 0x14, "PUT_CHUNK": 0x15, "PUT_END": 0x16,
-       "DELETE": 0x17, "FREE": 0x18, "SAVES": 0x19}
+       "DELETE": 0x17, "FREE": 0x18, "SAVES": 0x19, "MUSIC": 0x1A}
 ERR = {"BAD_MAGIC": 1, "BAD_CRC": 2, "BAD_STATE": 3, "TOO_BIG": 4, "IO": 5, "BAD_PATH": 6, "GAP": 7, "VERIFY": 8,
        "UNSUPPORTED": 9, "NOT_FOUND": 10, "EXISTS": 11, "IS_DIR": 12, "BAD_ROOT": 13, "READONLY": 14,
        "NO_SPACE": 15, "BAD_REQUEST": 16, "GAME_REFUSED": 17}

@@ -4,7 +4,9 @@
     "model": "Anbernic RG DS",
     "roots": {
       "games": {"path": "/storage/roms/3ds"},
-      "saves": {"path": "/storage/roms/3ds/azahar/sdmc"},
+      "music": {"path": "/storage/eternalos/music"},
+      "music": {"azahar": "/storage/roms/3ds/azahar", "dsi_sd": "/storage/eternalos/dsi-sd", "state": "/storage/eternalos/state"},
+  "saves": {"path": "/storage/roms/3ds/azahar/sdmc"},
       "states": {"path": "/storage/roms/3ds/azahar/states"},
       "screenshots": {"path": "/storage/eternalos/screenshots"},
       "reports": {"path": "/storage/eternalos/reports"},

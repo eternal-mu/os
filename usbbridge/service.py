@@ -35,8 +35,8 @@ def _int(o, k, default=None, lo=0):
 
 
 class Bridge:
-    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None):
-        self.files, self.info_fn, self.max_chunk, self.saves = files, info_fn, max_chunk, saves
+    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, music=None):
+        self.files, self.info_fn, self.max_chunk, self.saves, self.music = files, info_fn, max_chunk, saves, music
 
     def hello(self):
         free = UNKNOWN
@@ -48,7 +48,7 @@ class Bridge:
             return self.hello()
         if cmd == CMD["INFO"]:
             info = dict(self.info_fn())
-            info.update(proto=VERSION, max_chunk=self.max_chunk, saves=self.saves is not None,
+            info.update(proto=VERSION, max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None,
                         roots=[{"name": n, "readonly": r["readonly"]} for n, r in f.roots.items()])
             return _jr(info)
         if cmd == CMD["LIST"]:
@@ -83,6 +83,12 @@ class Bridge:
             return struct.pack("<Q", f.put_end(struct.unpack("<I", p)[0])["size"])
         if cmd == CMD["SAVES"]:
             return self.saves_cmd(p)
+        if cmd == CMD["MUSIC"]:
+            if self.music is None:
+                raise ProtocolError(ERR["UNSUPPORTED"], "no music library on this device")
+            if _json(p).get("cmd") != "music.status":
+                raise ProtocolError(ERR["BAD_REQUEST"], "not a music command")
+            return _jr(self.music.status())
         if cmd in (CMD["BEGIN"], CMD["CHUNK"], CMD["END_ENTRY"], CMD["DONE"], CMD["ABORT"]):
             raise ProtocolError(ERR["UNSUPPORTED"], "install commands are only served by the installer loader")
         raise ProtocolError(ERR["UNSUPPORTED"], "unknown command")

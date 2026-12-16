@@ -109,13 +109,20 @@ class Real(modelib.Controller):
         p = path
         while p.startswith(top) and len(p) >= len(top): self._own(p); p = os.path.dirname(p)
 
+    def music_sync(self):
+        """Copy the music library into the DSi SD folder now that melonDS is stopped (music/, docs/music.md). Never fatal: no music, no problem."""
+        try:
+            subprocess.run(["python3", "-m", "music", "sync", "--force-dsi"], cwd="/opt/eternalos", timeout=120, capture_output=True,
+                           env={**os.environ, "PYTHONPATH": "/opt/eternalos"})
+        except (OSError, subprocess.SubprocessError): pass
+
     def write_config(self, mode, game):
         settings = sbclient.settings()
         dual = outputs() >= 2
         text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual,
                                         profile=modelib.load_profile())
         d = f"{env['XDG_CONFIG_HOME']}/melonDS"
-        for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log"): self._mkdir(p)
+        for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log", *([f"{self.storage}/eternalos/dsi-sd"] if mode == "dsi" else [])): self._mkdir(p)
         with open(f"{d}/melonDS.toml", "w") as f: f.write(text)
         self._own(f"{d}/melonDS.toml")
         self.env = env
