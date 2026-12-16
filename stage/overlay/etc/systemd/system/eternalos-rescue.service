@@ -1,0 +1,20 @@
+[Unit]
+Description=eternalos rescue: status, logs and reboot over the USB cable only (forced-command dropbear, no sysbridge, no data partition)
+# sysbridge/rescue.py. Up before the session and independent of it: if sysbridge, the kiosk or eternalos-ssh never come up, this still answers.
+DefaultDependencies=no
+After=sysinit.target
+Before=sysbridge.service kiosk.service multi-user.target
+Conflicts=shutdown.target
+Before=shutdown.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/opt/eternalos/sysbridge/rescue.py serve
+Restart=always
+RestartSec=1
+# a reboot verb's detached forced-reboot timer must outlive this unit's stop job
+KillMode=process
+OOMScoreAdjust=-900
+
+[Install]
+WantedBy=multi-user.target

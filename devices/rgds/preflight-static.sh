@@ -67,7 +67,7 @@ chk "panfrost is blacklisted in the devpack (libmali needs mali_kbase alone)" ba
 if ! cfg USER_NS; then chk "no uid-mapped mounts in the devpack scripts (kernel has no USER_NS)" bash -c "! unsquashfs -cat '$F/devpack.sqfs' etc/eternalos/state.sh etc/eternalos/selftest.sh 2>/dev/null | grep -q idmap"; fi
 chk "devpack never chowns ROCKNIX's /storage tree" bash -c "! unsquashfs -cat '$F/devpack.sqfs' etc/eternalos/state.sh etc/eternalos/usbnet.sh 2>/dev/null | grep -E 'chown' | grep -qE '/storage/(\\.config|games-internal|roms)'"
 chk "libmali can open /dev/dma_heap/system as the kiosk user (tmpfiles rule in the devpack)" bash -c "unsquashfs -cat '$F/devpack.sqfs' etc/tmpfiles.d/eternalos-dmaheap.conf 2>/dev/null | grep -q 'dma_heap/system 0660 root video'"
-chk "sway.conf backgrounds (if it still has any) exist in the devpack (the devpack overlays only /etc)" bash -c "c=\$(unsquashfs -cat '$F/devpack.sqfs' etc/eternalos/sway.conf); l=\$(unsquashfs -ll '$F/devpack.sqfs' 2>/dev/null); for n in top bottom; do ! echo \"\$c\" | grep -q \" bg /etc/eternalos/splash-\$n.png\" || echo \"\$l\" | grep -q etc/eternalos/splash-\$n.png || exit 1; done"
+chk "sway.conf backgrounds (if any) exist in the devpack (the devpack overlays only /etc; main's sway.conf has none since the KMS splash)" bash -c "c=\$(unsquashfs -cat '$F/devpack.sqfs' etc/eternalos/sway.conf); l=\$(unsquashfs -ll '$F/devpack.sqfs' 2>/dev/null); for b in \$(echo \"\$c\" | sed -n 's/^output .* bg \\(\\/[^ ]*\\).*/\\1/p'); do echo \"\$l\" | grep -q \"\${b#/}\" || exit 1; done"
 chk "Mali Wayland WSI layer (VK_KHR_wayland_surface) is in the devpack and resolves" bash -c "unsquashfs -ll '$F/devpack.sqfs' 2>/dev/null | grep -q etc/vulkan/implicit_layer.d/VkLayer_window_system_integration.json && unsquashfs -ll '$F/devpack.sqfs' 2>/dev/null | grep -q usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so"
 # --- watchdog (in-guest hang/panic must end in a reset): driver built in, device node in the dtb, initramfs arms it, boot.scr asks for it, systemd takes it over
 cat_dp() { unsquashfs -cat "$F/devpack.sqfs" "$@" 2>/dev/null; }
@@ -133,5 +133,7 @@ for n in sorted(enabled):
 print('UNITS-OK' if not bad else 'UNITS-BAD')
 PY
 grep -E '^FAIL' "$W/units.out"; if grep -q UNITS-OK "$W/units.out"; then ok "every ExecStart of an enabled unit exists (masked units skipped)"; else fail=1; fi
+# the rescue listener (USB port 2222, status/logs/reboot) is in the devpack and enabled: it must exist in every mode, independent of sysbridge/kiosk/eternalos-ssh
+if grep -qx '/etc/eternalos/rescue/rescue.py' "$W/devfiles" && grep -qx '/etc/eternalos/rescue/report.py' "$W/devfiles" && [ -e "$W/devx/etc/systemd/system/multi-user.target.wants/eternalos-rescue.service" ] && grep -q '^ExecStart=/etc/eternalos/rescue/rescue.py serve' "$W/devx/etc/systemd/system/eternalos-rescue.service"; then ok "rescue listener (eternalos-rescue.service, rescue.py + scrubber) is in the devpack and enabled"; else bad "rescue listener missing from the devpack (eternalos-rescue.service / rescue.py / report.py)"; fi
 find "${W:?}" -mindepth 1 -delete; rmdir "$W"
 [ $fail = 0 ] && echo "STATIC: PASS" || echo "STATIC: FAIL"; exit $fail
