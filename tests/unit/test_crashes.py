@@ -95,6 +95,21 @@ class Spool(unittest.TestCase):
             W.record_error("sysbridge", "step", "io", spool=self.sp)
         self.assertEqual(len(os.listdir(self.sp)), W.SPOOL_MAX)
 
+    def test_unreadable_spool_still_takes_events(self):
+        """The spool is write-only for the kiosk user (drwx-wx-wt): listing it fails, the event must still land."""
+        real = os.listdir
+        def deny(path="."):
+            if os.fspath(path) == self.sp:
+                raise PermissionError(13, "denied")
+            return real(path)
+        os.listdir = deny
+        try:
+            p = W.write_event({"process": "azahar", "signal": "SIGABRT"}, spool=self.sp)
+        finally:
+            os.listdir = real
+        self.assertIsNotNone(p)
+        self.assertEqual(len(self.events()), 1)
+
     def test_error_fields_are_trimmed(self):
         W.record_error("x" * 100, "s" * 100, "c" * 100, "d" * 500, spool=self.sp)
         ev, = self.events()

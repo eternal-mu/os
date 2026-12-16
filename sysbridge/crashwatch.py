@@ -88,7 +88,11 @@ def write_event(event, spool=None, now=None):
     spool = spool or SPOOL
     try:
         os.makedirs(spool, exist_ok=True)
-        if sum(1 for n in os.listdir(spool) if n.startswith("ev-") and n.endswith(".json")) >= SPOOL_MAX:
+        try:
+            full = sum(1 for n in os.listdir(spool) if n.startswith("ev-") and n.endswith(".json")) >= SPOOL_MAX
+        except OSError:
+            full = False    # the spool is write-only for the kiosk user; the ingest side bounds it
+        if full:
             return None
         t = int(now if now is not None else time.time())
         ev = dict(event, v=1, time=t, uptime_s=_uptime(), mode=event.get("mode") or _mode())
