@@ -1,6 +1,8 @@
 """Hardware backends driven by the device profile (profiles/*.json). Real* touch the system, Fake* are for tests/host."""
 import os
+import struct
 import subprocess
+import time
 
 PROFILE_PATHS = ("/etc/eternalos/device.json",)
 
@@ -140,3 +142,66 @@ class PowerCtl:
         if what not in ("poweroff", "reboot", "suspend"):
             raise ValueError("bad_value")
         self.run(["systemctl", what, "--no-block"], capture_output=True)
+
+
+def shutter_wav(rate=22050):
+    """Our own camera-shutter cue (two short filtered noise clicks, 30 ms and 90 ms long): a mono 16-bit WAV as bytes."""
+    import io, random, struct, wave
+    rnd, pcm = random.Random(7), []
+    for gap, n, amp in ((0, 0.030, 0.8), (0.040, 0.090, 0.55)):
+        pcm += [0] * int(rate * gap)
+        lp = 0.0
+        for i in range(int(rate * n)):
+            lp += (rnd.uniform(-1, 1) - lp) * (0.55 if amp > 0.6 else 0.25)  # second click is duller
+            pcm.append(int(32767 * amp * lp * (1 - i / (rate * n)) ** 2))
+    b = io.BytesIO()
+    with wave.open(b, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+        w.writeframes(struct.pack("<%dh" % len(pcm), *pcm))
+    return b.getvalue()
+
+
+class Screenshot:
+    """Both 3DS screens (the whole compositor layout: one window in the VM, two outputs on a dual-screen device) as a PNG in
+    `dir` through grim, run as the kiosk user against its Wayland session, plus a shutter cue through the first player found."""
+
+    def __init__(self, dir="/storage/screenshots", runner=None, user="kiosk", player=None, now=None, cue_path="/run/eternalos/shutter.wav"):
+        self.dir, self.run, self.user = dir, runner or subprocess.run, user
+        self.now, self.cue_path, self.player = now or time.time, cue_path, player
+
+    def _png_size(self, path):
+        with open(path, "rb") as f:
+            h = f.read(24)
+        return struct.unpack(">II", h[16:24]) if h[:8] == b"\x89PNG\r\n\x1a\n" else (0, 0)
+
+    def cue(self):
+        import shutil
+        try:
+            os.makedirs(os.path.dirname(self.cue_path), exist_ok=True)
+            if not os.path.exists(self.cue_path):
+                with open(self.cue_path, "wb") as f:
+                    f.write(shutter_wav())
+            for p in ([self.player] if self.player else [["pw-play"], ["paplay"], ["aplay", "-q"]]):
+                if shutil.which(p[0]):
+                    subprocess.Popen(p + [self.cue_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return True
+        except OSError:
+            pass
+        return False
+
+    def take(self):
+        os.makedirs(self.dir, exist_ok=True)
+        self.run(["chown", self.user, self.dir], capture_output=True, text=True)  # grim runs as `user`, the dir was made by root
+        t = time.localtime(self.now())
+        path = os.path.join(self.dir, time.strftime("HNI_%Y%m%d_%H%M%S", t) + ".png")
+        n = 1
+        while os.path.exists(path):  # two shots in one second
+            path = os.path.join(self.dir, time.strftime("HNI_%Y%m%d_%H%M%S", t) + "_%d.png" % n)
+            n += 1
+        uid = self.run(["id", "-u", self.user], capture_output=True, text=True).stdout.strip() or "1000"
+        r = self.run(["runuser", "-u", self.user, "--", "env", "XDG_RUNTIME_DIR=/run/user/" + uid, "WAYLAND_DISPLAY=wayland-0",
+                      "grim", "-t", "png", path], capture_output=True, text=True, timeout=30)
+        if r.returncode != 0 or not os.path.exists(path):
+            raise RuntimeError("screenshot_failed")
+        w, h = self._png_size(path)
+        return {"path": path, "width": w, "height": h, "cue": self.cue()}

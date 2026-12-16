@@ -1,0 +1,28 @@
+# Retroid Pocket Duo. UNVERIFIED: written from docs/os-base.md (RSInput gamepad driven by an MCU, serial-geni) and Retroid's
+# usual layout (HOME, BACK, power and volume side keys, a dedicated "turbo"/function key). No Linux evdev dump exists yet:
+# run evtest on the device and correct names and keys. Android reports these as KEY_HOMEPAGE / KEY_BACK / KEY_POWER / KEY_VOLUME*.
+name = "Retroid Pocket Duo"
+verified = false
+
+[[input]]
+names = ["RSInput", "Retroid", "gamepad"]
+grab = true
+
+[[input]]
+names = ["gpio-keys", "pwrkey", "qpnp_pon", "pmic_pwrkey", "pm8941_pwrkey"]
+grab = false
+
+[keys]
+home = ["KEY_HOMEPAGE", "BTN_MODE"]
+power = "KEY_POWER"
+volume_up = "KEY_VOLUMEUP"
+volume_down = "KEY_VOLUMEDOWN"
+screenshot = "KEY_SYSRQ"
+
+# HOME held 1 s = overlay; screenshot has a dedicated key (KEY_SYSRQ above), so there is no HOME + R.
+[home]
+hold = "overlay"
+hold_ms = 1000
+
+[timing]
+power_long_ms = 1000

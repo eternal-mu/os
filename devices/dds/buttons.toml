@@ -1,0 +1,28 @@
+# Anbernic RG DDS (SM7675; ROCKNIX PR 3755 uses an InputPlumber gamepad). STUB, UNVERIFIED: nothing here was read from a device.
+name = "Anbernic RG DDS"
+verified = false
+
+[[input]]
+names = ["Anbernic", "gamepad"]   # also an InputPlumber DualSense like the RG DS: set "buttons" in device.json, names cannot tell them apart
+grab = true
+
+[[input]]
+names = ["gpio-keys", "pwrkey"]
+grab = false
+
+[keys]
+home = "BTN_MODE"
+power = "KEY_POWER"
+volume_up = "KEY_VOLUMEUP"
+volume_down = "KEY_VOLUMEDOWN"
+
+# Nothing here is a game button the 3DS game sees: HOME tap = HOME Menu, HOME held 1 s = overlay, HOME + R = screenshot
+# (R is swallowed while HOME is down). Volume stays on its own keys.
+[home]
+hold = "overlay"
+hold_ms = 1000
+[home.with]
+BTN_TR = "screenshot"
+
+[timing]
+power_long_ms = 1000

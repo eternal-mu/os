@@ -1,0 +1,29 @@
+# AYN Thor (SM8550, ROCKNIX-style layout: Azahar hotkeys = HOME + L2/R2). STUB, UNVERIFIED: nothing here was read from a device.
+# Fill in from `evtest` on the Thor; the keys below are the common AYN defaults (HOME button reports BTN_MODE).
+name = "AYN Thor"
+verified = false
+
+[[input]]
+names = ["AYN", "Thor", "gamepad"]
+grab = true
+
+[[input]]
+names = ["gpio-keys", "pwrkey"]
+grab = false
+
+[keys]
+home = "BTN_MODE"
+power = "KEY_POWER"
+volume_up = "KEY_VOLUMEUP"
+volume_down = "KEY_VOLUMEDOWN"
+
+# Nothing here is a game button the 3DS game sees: HOME tap = HOME Menu, HOME held 1 s = overlay, HOME + R = screenshot
+# (R is swallowed while HOME is down). Volume stays on its own keys.
+[home]
+hold = "overlay"
+hold_ms = 1000
+[home.with]
+BTN_TR = "screenshot"
+
+[timing]
+power_long_ms = 1000

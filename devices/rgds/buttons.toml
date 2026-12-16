@@ -1,0 +1,32 @@
+# Anbernic RG DS. Names read from the device (`cat /proc/bus/input/devices`, ROCKNIX, 2026-12); keys not physically pressed
+# (verified = "names"). InputPlumber (01-rg-ds.yaml) owns gpio-keys-control (face/shoulder/dpad), adc-joystick and adc-keys-home
+# (HOME, KEY 278) and republishes them as one DualSense pad (BTN_MODE = HOME via capability map anbernic_rgds, BTN_TR = R).
+# Power and volume are not InputPlumber sources, so they are read directly: rk805 pwrkey (KEY_POWER), gpio-keys-volume (114/115).
+name = "Anbernic RG DS"
+verified = "names"
+
+[[input]]                       # the pad. grab: HOME's BTN_MODE and the R that goes with it must not reach the game.
+names = ["DualSense Wireless Controller"]
+exclude = ["motion", "touchpad", "headset"]
+grab = true
+
+[[input]]                       # power (PMIC pwrkey), volume (gpio-keys-volume)
+names = ["rk805 pwrkey", "gpio-keys-volume"]
+grab = false
+
+[keys]
+home = "BTN_MODE"
+power = "KEY_POWER"
+volume_up = "KEY_VOLUMEUP"
+volume_down = "KEY_VOLUMEDOWN"
+
+# Nothing here is a game button the 3DS game sees: HOME tap = HOME Menu, HOME held 1 s = overlay, HOME + R = screenshot
+# (R is swallowed while HOME is down). Volume stays on its own keys.
+[home]
+hold = "overlay"
+hold_ms = 1000
+[home.with]
+BTN_TR = "screenshot"
+
+[timing]
+power_long_ms = 1000

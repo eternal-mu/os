@@ -1,6 +1,7 @@
 {
   "profile": 1,
   "name": "qemu-vm",
+  "buttons": "qemu",
   "screens": [
     {
       "id": "main",

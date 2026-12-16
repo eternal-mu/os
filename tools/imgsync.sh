@@ -29,8 +29,10 @@ sudo chown 0:0 $MNT/etc $MNT/home; sudo chmod 755 $MNT/etc $MNT/home
 sudo mkdir -p $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests $MNT/opt/eternalos/usbbridge
 sudo find $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests $MNT/opt/eternalos/usbbridge -mindepth 1 -delete
 sudo cp -a $HERE/sysbridge/. $MNT/opt/eternalos/sysbridge/ && sudo cp -a $HERE/tests/guest/. $MNT/opt/eternalos/tests/ && sudo cp -a $HERE/ota/. $MNT/opt/eternalos/ota/ && sudo cp -a $HERE/usbbridge/. $MNT/opt/eternalos/usbbridge/
-sudo chmod +x $MNT/opt/eternalos/sysbridge/sysbridge.py; sudo chmod +x $MNT/opt/eternalos/tests/*.sh 2>/dev/null || true
-sudo chroot $MNT systemctl enable sysbridge.service eternalos-usbd.service >/dev/null 2>&1 || true
+sudo mkdir -p $MNT/opt/eternalos/devices && sudo find $MNT/opt/eternalos/devices -mindepth 1 -delete
+(cd $HERE/devices && for f in */buttons.toml; do sudo install -D -m644 "$f" "$MNT/opt/eternalos/devices/$f"; done)
+sudo chmod +x $MNT/opt/eternalos/sysbridge/sysbridge.py $MNT/opt/eternalos/sysbridge/buttons.py; sudo chmod +x $MNT/opt/eternalos/tests/*.sh 2>/dev/null || true
+sudo chroot $MNT systemctl enable sysbridge.service eternalos-usbd.service buttons.service >/dev/null 2>&1 || true
 [ -z "$AZ" ] || { sudo install -m755 "$AZ" $MNT/opt/azahar/usr/bin/azahar; }
 [ -z "$EW" ] || sudo $HERE/third_party/ewdb/install.sh $MNT "$EW"   # third_party/ewdb/build.sh OUT arm64|amd64 builds it
 sync; echo imgsync done; df -h $MNT | tail -1
