@@ -42,6 +42,7 @@ ZONES = [{"zone": z, "city": c, "label": l} for z, c, l in [
     ("Asia/Tokyo", "Tokyo", "UTC+9 · Japan"), ("Asia/Seoul", "Seoul", "UTC+9 · Korea"), ("Australia/Sydney", "Sydney", "UTC+10 · Eastern Australia"),
     ("Pacific/Auckland", "Auckland", "UTC+12 · New Zealand")]]
 
+HOME_IDS = ("00008202", "00008f02", "00009802", "0000a102", "0000a902", "0000b102")  # HOME Menu per region (JPN USA EUR CHN KOR TWN)
 TREE = ["system/3ds", "system/ds", "system/dsi", "games/3ds", "games/ds", "games/dsi", "saves", "updates", "screenshots", "reports"]
 ZONE_URLS = ["https://ipapi.co/timezone", "https://worldtimeapi.org/api/ip"]
 _ZONE_RE = re.compile(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,2}$")
@@ -168,6 +169,8 @@ def home_app(nand):
             if not os.path.isdir(t):
                 continue
             for tid in sorted(os.listdir(t)):
+                if tid.lower() not in HOME_IDS:
+                    continue
                 c = os.path.join(t, tid, "content")
                 for n in sorted(os.listdir(c)) if os.path.isdir(c) else []:
                     if n.endswith(".app") and os.path.isfile(os.path.join(c, n)):

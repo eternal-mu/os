@@ -78,6 +78,15 @@ Device files: `/etc/eternalos/ota.json` `{base_url, pubkeys, release, state_dir?
 and restarts `kiosk.service` after `--watchdog` seconds (default 45) of silence, so a hung emulator is recovered while a crashed one
 is restarted by systemd (`Restart=always`). Beats from a client that never sent one do not arm anything.
 
+## First boot (`firstboot.*`, `sysbridge/firstboot.py`, design in `docs/firstboot.md`)
+`hello` reports `"firstboot": true`. Without `/etc/eternalos/firstboot.json` the defaults apply (`/storage/eternalos`, `need_mount` true).
+`firstboot.status` -> `{phase: wizard|install|missing|home, done, installed, home_app, ready, storage, language_pending, progress, install}` ·
+`firstboot.files` -> `{ready, storage, items:[{id, mode, label, required, found}], modes}` (ids `3ds.home 3ds.keys ds.files dsi.files dsi.nand`;
+also creates the card folder tree when the volume is mounted) · `firstboot.options` -> `{languages, zones}` · `firstboot.detect_zone` -> `{zone}`
+(one HTTP request to a public IP service; empty when offline) · `firstboot.complete {language, zone}` (`bad_value`) · `firstboot.language_take`
+-> `{language}` once, then `null` (Azahar, patch 0005) · `firstboot.install` (background; poll `firstboot.status`; `files_missing`) ·
+`firstboot.reset`. Errors: `firstboot_unavailable`, `bad_value`, `files_missing`.
+
 ## Audio routing and microphone (`sysbridge/audio.py`)
 
 | cmd | args | result |

@@ -142,6 +142,17 @@ class Home(T):
         os.makedirs(self.tmp + "/n/0/title/00040030/00008F02/content"); open(self.tmp + "/n/0/title/00040030/00008F02/content/a.app", "w").close()
         self.assertIsNotNone(fb.home_app(self.tmp + "/n"))
 
+    def test_only_a_home_menu_title_counts_not_the_other_system_applets(self):
+        # 00040030 also holds Settings, the other applets, ...: sorted first they would be launched instead of HOME (seen in the VM)
+        base = self.tmp + "/n2/0/title/00040030/"
+        for tid in ("00008A02", "00008b02", "00009002"):
+            os.makedirs(base + tid + "/content"); open(base + tid + "/content/a.app", "w").close()
+        self.assertIsNone(fb.home_app(self.tmp + "/n2"))
+        for tid, region in (("00009802", "eur"), ("00008202", "jpn")):
+            os.makedirs(base + tid + "/content"); open(base + tid + "/content/home.app", "w").close()
+            self.assertTrue(fb.home_app(self.tmp + "/n2").endswith("home.app"), region)
+        self.assertIn("00008202", fb.home_app(self.tmp + "/n2"))  # first region wins deterministically
+
 
 class Storage(T):
     """The card's exFAT volume (/storage/eternalos): its folder tree is the contract with the Connect site (docs/firstboot.md)."""
