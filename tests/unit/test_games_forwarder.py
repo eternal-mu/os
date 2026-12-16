@@ -101,7 +101,7 @@ class Build(unittest.TestCase):
     def build(self, tmpl=None, **kw):
         a = dict(tid="0004000000D5C123", gid=GID, mode="dsi", title="Tiny", icon_png=None)
         a.update(kw)
-        return F.build(tmpl or T.template(), a["tid"], a["gid"], a["mode"], a["title"], a["icon_png"])
+        return F.build(T.template() if tmpl is None else tmpl, a["tid"], a["gid"], a["mode"], a["title"], a["icon_png"])
 
     def test_title_ids_and_the_exheader_follow_the_new_id(self):
         out = self.build()
@@ -188,7 +188,7 @@ class Wanted(Base):
             "a": entry("a", "ds"), "b": entry("b", "dsi"),
             "c": entry("c", "3ds", path="3ds/x.3dsx"),
             "d": dict(entry("d", "3ds", path="3ds/y.3ds"), install={"state": "installed", "title_id": "0004000000DD0001"}),
-            "e": entry("e", "ds", path=None),                                   # no file: nothing to run
+            "e": dict(entry("e", "ds"), path=None),                                # no file: nothing to run
         }
         w = F.wanted(games)
         self.assertEqual({k: (v["mode"], v["folder"]) for k, v in w.items()}, {"a": ("ds", "DS"), "b": ("dsi", "DS"), "c": ("3ds", "Homebrew")})

@@ -13,18 +13,20 @@ import time
 
 from . import index as X
 from . import install as I
+from . import forwarder as F
 
 PERMANENT = {"encrypted", "bad_file", "unsupported_title", "conflict"}   # retried only when the file changes
 
 
 class Library:
-    def __init__(self, storage, azahar_user, now=time.time, settle=2.0, log=None):
+    def __init__(self, storage, azahar_user, now=time.time, settle=2.0, log=None, forwarder_template=F.DEFAULT_TEMPLATE):
         self.storage, self.now, self.settle = storage, now, settle
         self.log = log or (lambda m: print("eternalos-games: " + m, flush=True))
         self.games_root = os.path.join(storage, "games")
         self.state = os.path.join(storage, "state")
         self.path = os.path.join(self.state, "games.json")
         self.az = I.Azahar(azahar_user)
+        self.fw = F.Forwarders(storage, self.az, forwarder_template, log=self.log)
 
     def games(self):
         return X.load(self.path)
@@ -68,7 +70,17 @@ class Library:
         d = X.diff(old, new)
         d.update(report)
         X.save(self.path, new)
+        d["forwarders"] = self._forwarders(new)
         return d
+
+    def _forwarders(self, games):
+        """DS, DSi and .3dsx games get a tile on 3DS HOME (games/forwarder.py). A failure here never fails the sync."""
+        roots_ok = all(os.path.isdir(os.path.join(self.games_root, s)) for s in X.SYSTEMS)
+        try:
+            return self.fw.sync(games, roots_ok)
+        except Exception as e:          # noqa: BLE001 - the games sync must finish whatever the forwarders do
+            self.log("forwarders: %s" % e)
+            return {"added": [], "updated": [], "removed": [], "over_limit": [], "errors": {}}
 
     def _install_one(self, games, gid, report):
         e = games[gid]
