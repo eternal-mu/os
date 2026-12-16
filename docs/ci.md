@@ -84,5 +84,14 @@ Move to `eternal-mu/os` on release day:
    environments and `.github/workflows/release.yml`, and the test releases (`ch-citest`, `v0.0.0-citest.*`).
 6. Cut the first real tag (`v0.1.0-beta.1`), approve, and check the `verify` step in the summary.
 
-## What was proven (staging, 2026-12-16)
-See the report in the commit log of `eternalos-release-ci`; the numbers and run URLs are in the section below once the runs finished.
+## What was proven (staging `eternal-mu/docs`, 2026-12-16)
+- **Pipeline, test tag `v0.0.0-citest.3`** ([run 49922380398](https://github.com/eternal-mu/docs/actions/runs/49922380398), 6m38s, all six jobs green, environment `release-test`, test key):
+  the release held the OTA system and boot blobs named by sha256, the card image and its `.sha256`, and the 636 MB source bundle with its `.sha256`; `ch-citest` held `manifest.json` + `.sig`.
+  Checked from outside the workflow: the manifest parses with the device's own parser (`ota.manifest.parse`, test public key, channel `beta`, device `rgds`), both blobs match
+  size and sha256, the card checksum passes, the source bundle's tarball checksum and its own `sha256sums` pass. Earlier runs (`citest.1`, `.2`) found and fixed two bugs: the
+  `verify` step's failure was hidden by `| tee` (now `defaults.run.shell: bash` = pipefail, and a unit test drives `verify` against a fake `gh`) and a wrong manifest key in it.
+- **Approval gate, `v0.0.0-gatetest.2`** ([run 49920896964](https://github.com/eternal-mu/docs/actions/runs/49920896964)): `plan`, `build` and `source` green, then `sign` sat in status
+  `waiting` on environment `release` (pending deployment, reviewer `likeich`, zero steps run so the key was never loaded). Cancelled by the test, never approved.
+- Not proven: the real arm64 image build on a runner (`rc-build.sh build --release --native`, runner disk and the 6 h job limit are the open risks), a `--strict` source bundle
+  from a real image's dpkg status, and a real-key signing (never done in a test).
+- Cleanup: test releases, tags and artifacts were deleted after each run (assets in a public repo are public: the test source bundle holds our `ours/` files, kept up for minutes only).
