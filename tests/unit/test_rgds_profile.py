@@ -82,22 +82,14 @@ class DevpackWiring(unittest.TestCase):
     def setUp(self):
         self.build = (ROOT / "devices/rgds/boot/build.sh").read_text()
 
-    def test_build_installs_the_profile_and_both_key_profiles(self):
+    def test_build_installs_the_profile(self):
         self.assertIn("devices/rgds/device.json", self.build.replace("$HERE/", ""))
         self.assertRegex(self.build, r"etc/eternalos/device\.json")
-        self.assertRegex(self.build, r"etc/eternalos/devices")
-        self.assertRegex(self.build, r"for d in qemu rgds")       # buttons.py refuses to start without its fallback (qemu) profile
 
-    def test_buttons_service_is_pointed_at_the_devpack_profiles_and_enabled(self):
-        self.assertRegex(self.build, r"buttons\.service\.d/")
-        self.assertRegex(self.build, r"--devices /etc/eternalos/devices")
-        self.assertRegex(self.build, r"multi-user\.target\.wants/buttons\.service")
-
-    def test_logind_leaves_the_power_key_to_buttons_daemon(self):
-        # logind's default HandlePowerKey=poweroff turned a short press into a shutdown (device check 2): our daemon does sleep / the menu
-        self.assertRegex(self.build, r"logind\.conf\.d/")
-        self.assertRegex(self.build, r"HandlePowerKey=ignore")
-        self.assertRegex(self.build, r"HandlePowerKeyLongPress=ignore")
+    def test_system_keys_are_not_a_devpack_special_case(self):
+        # shared image owns them for every device (tests/unit/test_image_buttons.py)
+        self.assertNotIn("buttons.service", self.build)
+        self.assertNotIn("HandlePowerKey", self.build)
 
 
 class BacklightPair(unittest.TestCase):

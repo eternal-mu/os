@@ -99,16 +99,9 @@ cat > "$L/etc/eternalos/pre-azahar" <<'PRE'
 exit 0
 PRE
 chmod 755 "$L/etc/eternalos/pre-azahar"
-# Device profile and system keys. The shared image ships the generic profile as /etc/eternalos/device.json (About said "Device: qemu-vm", fake battery, mixer card "Intel") and
-# leaves buttons.service disabled with no /opt/eternalos/devices, so HOME, volume and power keys did nothing (device check 2, 2026-12-16). The devpack's /etc overlays both:
-# the RG DS profile, the key profiles (qemu is the fallback buttons.py insists on), buttons.service pointed at them and enabled.
+# Device profile: the shared image ships the generic one as /etc/eternalos/device.json (About said "Device: qemu-vm", fake battery, mixer card "Intel"); the devpack's /etc
+# overlays it with the RG DS profile. The system keys (daemon, key profiles, logind power key) ride in the shared image (image/build-system.sh).
 cp "$HERE/devices/rgds/device.json" "$L/etc/eternalos/device.json"
-for d in qemu rgds; do mkdir -p "$L/etc/eternalos/devices/$d"; cp "$HERE/devices/$d/buttons.toml" "$L/etc/eternalos/devices/$d/buttons.toml"; done
-mkdir -p "$L/etc/systemd/system/buttons.service.d"
-printf '[Service]\nExecStart=\nExecStart=/opt/eternalos/sysbridge/buttons.py --devices /etc/eternalos/devices\n' > "$L/etc/systemd/system/buttons.service.d/rgds.conf"
-ln -sf /etc/systemd/system/buttons.service "$L/etc/systemd/system/multi-user.target.wants/buttons.service"
-mkdir -p "$L/etc/systemd/logind.conf.d"
-printf '[Login]\nHandlePowerKey=ignore\nHandlePowerKeyLongPress=ignore\n' > "$L/etc/systemd/logind.conf.d/rgds.conf"  # buttons.py owns the power key
 # bench tries: /flash/eternalos/bench-mute (a flag file tryboot.sh creates, never built into the card) mutes every playback control before the session and for 2 minutes after
 cp "$D/eternalos-bench-mute.sh" "$L/etc/eternalos/bench-mute.sh"; chmod 755 "$L/etc/eternalos/bench-mute.sh"
 printf '[Unit]\nDescription=EternalOS: bench tries mute every playback control (flag /flash/eternalos/bench-mute)\nAfter=local-fs.target\nBefore=sysbridge.service kiosk.service\nConditionPathExists=/run/eternalos/boot/eternalos/bench-mute\n[Service]\nType=simple\nExecStart=/etc/eternalos/bench-mute.sh\nKillMode=process\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-bench-mute.service"
