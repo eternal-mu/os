@@ -1,17 +1,20 @@
-"""Bug reports: one tap in the settings app collects a scrubbed bundle and sends it to the hosted `diag-report` function, or queues it
-until Wi-Fi is up. The contract (anonymous prepare / upload / finish, report code, limits) is Console Launcher's
-docs/dev/problem-reports.md; nothing hosted is EternalOS-specific, the app is named in `app_version` ("eternalos <version>") and the manifest.
+"""Bug reports: one tap in the settings app collects a scrubbed bundle and sends it to our hosted `diag-report` function (the REP9
+chunked protocol: `begin`, signed PUT per part, `finish`), or queues it until Wi-Fi is up. The format is our report v2 (`kdreport`
+version 2, CE `docs/dev/problem-reports.md`): one manifest line first, stored ZIP entries, sections `logs`, `crash`, `system`, `settings`,
+`note`, `moment`; the app and frontend are `eternalos`. Nothing hosted is EternalOS-specific: the function takes `frontend` as free text.
 
 Flow: `begin()` when the Report page opens (screenshots of both screens, before the form), `send(category, note, shots)` builds
 `<code>.zip` (manifest.json first), tries the upload, and on any network or 5xx failure keeps it in `<dir>/queue/` for `flush()`.
 
-A bundle holds (all text scrubbed on the device, see `scrub`): logs/journal-<unit>.txt (last `tail` lines), logs/<our service and
-emulator logs>, device.json (EternalOS version, build, channel, device model, mode), settings.json (key names; numbers and switches
-only), note.txt (<= 500 chars), screenshots/top.jpg + bottom.jpg when the user leaves them on. No file listings, game titles, title ids,
-Wi-Fi names, IP/MAC addresses or e-mail addresses. The install id is a random UUID in `<dir>/install-id`, never derived from hardware.
+A bundle holds (text scrubbed on the device, see `scrub`; JSON passed through the guard, see `guard`): logs/journal-<unit>.txt (last `tail`
+lines), logs/<our service and emulator logs>, system/system.json (EternalOS version, build, channel, device model, mode), settings/settings.json
+(key names; values of switches and numbers only), note.txt (<= 500 chars), moment/top.jpg + bottom.jpg when the user leaves them on, and for
+an automatic report crash/summary.txt, crash/backtrace.txt, crash/record.json. No file listings, game titles, title ids, Wi-Fi names,
+IP/MAC addresses or e-mail addresses, and no `game` section. The install id is 16 random bytes (standard base64), never derived from hardware.
 
 `http` is any object with post_json(url, headers, body) -> (status, dict) and put(url, headers, bytes) -> status, raising OSError when
 the network is down; tests pass a fake server."""
+import base64
 import hashlib
 import io
 import json
@@ -22,6 +25,7 @@ import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import zipfile
@@ -31,7 +35,14 @@ AUTO_CATEGORIES = ["crash", "error"]    # the automatic reports (crashes.py); th
 KINDS = ["user", "crash", "error", "boot"]
 MODES = ["3ds", "ds", "dsi", "hb"]
 NOTE_MAX = 500
-MAX_BYTES = 24 * 1024 * 1024        # the function refuses over 25 MiB
+MAX_BYTES = 64 * 1024 * 1024        # the function refuses over 64 MiB (our ReportCaps total)
+PART_BYTES, MAX_PARTS = 8 * 1024 * 1024, 64
+# bytes in the file per section (our ReportCaps); logs are cut to their newest end, pictures go whole, the rest never drop (too_big)
+CAPS = {"logs": 8 << 20, "crash": 2 << 20, "moment": 2 << 20, "system": 256 << 10, "settings": 256 << 10, "note": 64 << 10}
+# the text version of what the user agreed to: 1 = the Report a Problem page (tapping Send), 2 = the crash-report choice (`reports.auto`, first-boot
+# question and the Crash reports page). Bump when that text changes; the function stores it with the report.
+CONSENT_TEXT_VERSION, CONSENT_TEXT_VERSION_AUTO = 1, 2
+WIRE_CATEGORY = {"error": "other"}  # the function's list (CL diagv2 CATEGORIES) has no `error`; the rest of ours are in it
 QUEUE_MAX_ITEMS, QUEUE_MAX_BYTES, QUEUE_MAX_AGE = 5, 60 * 1024 * 1024, 30 * 86400
 DEFAULT_URL = "https://jewbwfjewwftjospntfy.supabase.co"
 _ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -124,6 +135,62 @@ def tail_lines(text, n):
     return "\n".join(text.splitlines()[-n:]) + "\n" if text else ""
 
 
+# ---- the guard (system.json and settings.json) ----------------------------------------------------------------------------------
+# our ReportGuard: a string of a denylist shape is written as <removed>. Free text goes through `scrub`; these two files are data,
+# so what is not plainly a name, a number or a version is dropped.
+REMOVED = "<removed>"
+_G_PATH = re.compile(r"(^|\s)(/[^\s/]|~/|\\\\[^\s\\])|^[A-Za-z]:[\\/]|\.\./")
+_G_URI = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://")
+_G_MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
+_G_UUID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+_G_TOKEN = re.compile(r"[A-Za-z0-9_+/=\-]{32,}")
+_G_KEY = re.compile(r"serial|imei|ssid|passw|token|secret|nickname|birthday|bssid|\bmac\b|email|account", re.I)
+
+
+def guard_value(s):
+    """A string of a denylist shape (path, URI, e-mail, MAC, IP address, UUID, long token) -> "<removed>"; anything else unchanged."""
+    if not isinstance(s, str):
+        return s
+    for rx in (_G_PATH, _G_URI, _EMAIL, _G_MAC, _IPV4, _G_UUID, _G_TOKEN):
+        if rx.search(s):
+            return REMOVED
+    return s
+
+
+def guard(obj, key=""):
+    """The JSON value with every denylist string removed, and every value under a key that names a secret (serial, ssid, token...)."""
+    if isinstance(obj, dict):
+        return {(REMOVED if guard_value(k) != k else k): guard(v, k) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [guard(v, key) for v in obj]
+    if _G_KEY.search(str(key)) and obj not in (None, True, False):
+        return REMOVED
+    return guard_value(obj)
+
+
+def guard_findings(obj, path=""):
+    """Paths in `obj` that the guard would still change (empty when the value is clean): what every producer's test scans."""
+    out = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            out += guard_findings(v, (path + "." if path else "") + str(k)) + ([path + "." + str(k)] if guard_value(k) != k else [])
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            out += guard_findings(v, "%s[%d]" % (path, i))
+    elif guard(obj, path.rsplit(".", 1)[-1].split("[")[0]) != obj:
+        out.append(path)
+    return out
+
+
+def _cut_tail(data, limit):
+    """The newest `limit` bytes of a text file, starting at a line start when there is one."""
+    if len(data) <= limit:
+        return data
+    cut = data[len(data) - limit:] if limit > 0 else b""
+    nl = cut.find(b"\n")
+    return cut[nl + 1:] if 0 <= nl < len(cut) - 1 else cut
+
+
 # ---- the queue (destructive: only well-formed report files in the queue dir, never anything else) -----------------------------------
 def prune_queue(qdir, now, max_items=QUEUE_MAX_ITEMS, max_bytes=QUEUE_MAX_BYTES, max_age=QUEUE_MAX_AGE):
     """Deletes queued reports that are too old, beyond the newest `max_items` or over `max_bytes` total, dead `.part` files and orphan
@@ -166,14 +233,53 @@ def prune_queue(qdir, now, max_items=QUEUE_MAX_ITEMS, max_bytes=QUEUE_MAX_BYTES,
 
 
 # ---- transport -------------------------------------------------------------------------------------------------------------------
+def check_base(url, allow_http=False):
+    """The base URL without a trailing slash, or None when it is not https (or http to this machine, the local stack; any http when `allow_http`,
+    which only a test image's report.json sets)."""
+    try:
+        s = urllib.parse.urlsplit(url.strip())
+        host = (s.hostname or "").lower()
+    except ValueError:
+        return None
+    if not host or not (s.scheme == "https" or (s.scheme == "http" and (allow_http or host in ("localhost", "127.0.0.1", "::1")))):
+        return None
+    return url.strip().rstrip("/")
+
+
+def valid_install_id(v):
+    """16 bytes in standard padded base64 (24 characters): what the function takes in `x-install-id`."""
+    try:
+        return bool(re.match(r"^[A-Za-z0-9+/]{22}==$", v)) and len(base64.b64decode(v)) == 16 and base64.b64encode(base64.b64decode(v)).decode() == v
+    except (ValueError, TypeError):
+        return False
+
+
+def plan_parts(data, part=PART_BYTES, max_parts=MAX_PARTS):
+    """[{n, offset, bytes, sha256, trim}]: the file cut into byte ranges of at most `part`. `trim` is always false: the hosted 30-day trim may
+    delete only parts made wholly of logs, and a EternalOS report is a few hundred KB, so nothing is flagged and nothing is trimmed by mistake."""
+    if not data:
+        raise ValueError("empty")
+    out = [{"n": i // part + 1, "offset": i, "bytes": len(data[i:i + part]), "sha256": hashlib.sha256(data[i:i + part]).hexdigest(), "trim": False}
+           for i in range(0, len(data), part)]
+    if len(out) > max_parts:
+        raise ValueError("too_big")
+    return out
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
 class UrlHttp:
-    """The real transport (urllib). Raises OSError for anything but an HTTP answer."""
+    """The real transport (urllib). Raises OSError for anything but an HTTP answer. Redirects are not followed."""
     def __init__(self, timeout=30):
         self.timeout = timeout
+        self.opener = urllib.request.build_opener(_NoRedirect)
 
     def _do(self, req):
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with self.opener.open(req, timeout=self.timeout) as r:
                 return r.status, r.read()
         except urllib.error.HTTPError as e:
             return e.code, e.read()
@@ -252,9 +358,9 @@ def read_config(path="/etc/eternalos/report.json"):
     try:
         with open(path) as f:
             d = json.load(f)
-        return {"url": str(d.get("url") or DEFAULT_URL), "key": str(d.get("key") or "")}
+        return {"url": str(d.get("url") or DEFAULT_URL), "key": str(d.get("key") or ""), "allow_http": d.get("allow_http") is True}
     except (OSError, ValueError):
-        return {"url": DEFAULT_URL, "key": ""}
+        return {"url": DEFAULT_URL, "key": "", "allow_http": False}
 
 
 def read_mode(path="/run/eternalos/mode"):
@@ -270,7 +376,7 @@ def read_mode(path="/run/eternalos/mode"):
 # ---- the reporter ----------------------------------------------------------------------------------------------------------------
 class Reports:
     def __init__(self, store, profile, release, dir, units=(), files=(), journal=None, grab=None, outputs=(), http=None, now=time.time,
-                 names=None, ssids=None, deny=None, channel=None, mode=None, url=DEFAULT_URL, key="", tail=500, max_bytes=MAX_BYTES):
+                 names=None, ssids=None, deny=None, channel=None, mode=None, url=DEFAULT_URL, key="", tail=500, max_bytes=MAX_BYTES, allow_http=False):
         self.store, self.profile, self.release, self.dir = store, profile or {}, release or {}, dir
         self.units, self.files = list(units), list(files)
         self.journal = journal or (lambda u, n: "")
@@ -280,7 +386,9 @@ class Reports:
         self.deny = deny or ra_secrets
         self.channel, self.mode = channel or (lambda: ""), mode or (lambda: "3ds")
         self.url, self.key, self.tail, self.max_bytes = url.rstrip("/"), key, tail, max_bytes
+        self.allow_http = allow_http
         self.category, self.screenshots = "bug", True
+        self.caps = dict(CAPS)
         self.lock = threading.Lock()
         self.shots = {}
 
@@ -289,20 +397,22 @@ class Reports:
         return os.path.join(self.dir, "queue")
 
     def install_id(self):
+        """16 random bytes in standard base64, kept in <dir>/install-id (mode 0600). An id an older image made (a UUID) becomes the same bytes in this format."""
         p = os.path.join(self.dir, "install-id")
         try:
-            v = open(p).read().strip()
-            if _UUID.match(v):
-                return v
+            with open(p) as f:
+                v = f.read().strip()
         except OSError:
-            pass
+            v = ""
+        if valid_install_id(v):
+            return v
+        new = base64.b64encode(uuid.UUID(v).bytes).decode() if _UUID.match(v) else base64.b64encode(secrets.token_bytes(16)).decode()
         os.makedirs(self.dir, exist_ok=True)
-        v = str(uuid.uuid4())
         fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
-            f.write(v)
+            f.write(new)
         os.chmod(p, 0o600)
-        return v
+        return new
 
     def status(self):
         q = self.queue_dir()
@@ -356,15 +466,16 @@ class Reports:
         return lambda s: scrub(s, games, ssids, deny)
 
     def build(self, category, note, shots=True, mode=None, auto=None):
-        """(zip bytes, meta). Screenshots are left out when `shots` is false, none were taken, or the bundle would pass the size cap.
+        """(zip bytes, meta). The picture section is left out when `shots` is false, none were taken, or it is over its cap or the report's.
         `auto` (crashes.py) makes it an automatic report: {kind: crash|error|boot, signature, count, summary, backtrace?, logs: {name: scrubbed text},
-        record: {...}}; its text is already scrubbed, it has no screenshots and no note, and the manifest, `device.json` and the upload say so."""
+        record: {...}}; its text is already scrubbed, it has no pictures and no note, and the manifest (`crash`) and the upload (`note` auto:<kind>) say so."""
         if category not in CATEGORIES and not (auto and category in AUTO_CATEGORIES):
             raise ValueError("bad_category")
+        category = WIRE_CATEGORY.get(category, category)
         games, ssids, deny = self.names(), self.ssids(), self.deny()
         sc = lambda s: scrub(s, games, ssids, deny)  # noqa: E731
         code = new_code()
-        entries = {}  # section -> {name: bytes}
+        caps = dict(CAPS, **self.caps)
         logs = {}
         if auto:
             shots = False
@@ -377,81 +488,181 @@ class Reports:
                 t = self._read_tail(src)
                 if t is not None:
                     logs["logs/" + arc] = sc(t).encode()
-        entries["logs"] = logs
-        dev = {"name": "eternalos", "version": str(self.release.get("version", "dev")), "build": self.release.get("build", 0),
-               "channel": self.channel() or "", "model": str(self.profile.get("name") or ""), "mode": mode if mode in MODES else self.mode()}
-        entries["device"] = {"device.json": json.dumps(dev, indent=1).encode()}
-        vals = {k: v for k, v in self.store.values.items() if isinstance(v, (bool, int))}
-        entries["settings"] = {"settings.json": json.dumps({"keys": sorted(self.store.values), "values": vals}, indent=1).encode()}
+        mode = mode if mode in MODES else self.mode()
+        dev = {"version": str(self.release.get("version", "dev")), "build": self.release.get("build", 0), "channel": self.channel() or "",
+               "model": str(self.profile.get("name") or ""), "mode": mode}
+        system = guard({"schema": "system.v1", "eternalos": dev})
+        # settings: key names of the settings schema, values of switches and numbers only; nothing that is about the person (user.*)
+        names = sorted(k for k in self.store.values if not k.startswith("user."))
+        vals = {k: self.store.values[k] for k in names if isinstance(self.store.values[k], (bool, int))}
+        settings = guard({"schema": "settings.v1", "eternalos": vals, "keys": names})
         clean = scrub_note(note, games, ssids, deny)
-        entries["note"] = {"note.txt": clean.encode()} if clean else {}
+        sections = {"logs": logs, "system": {"system/system.json": json.dumps(system, indent=1).encode()},
+                    "settings": {"settings/settings.json": json.dumps(settings, indent=1).encode()}, "note": {"note.txt": clean.encode()} if clean else {}}
+        omitted = []
         extra = {"kind": "user", "source": "device", "auto": False, "signature": "", "count": 1}
+        crash = None
         if auto:
             extra = {"kind": auto["kind"], "source": "device", "auto": True, "signature": str(auto["signature"])[:160], "count": int(auto.get("count", 1))}
-            crash = {"crash/summary.txt": sc(auto.get("summary", "")).encode()}
+            files = {"crash/summary.txt": sc(auto.get("summary", "")).encode()}
             if auto.get("backtrace"):
-                crash["crash/backtrace.txt"] = sc(auto["backtrace"]).encode()
+                files["crash/backtrace.txt"] = sc(auto["backtrace"]).encode()
             if auto.get("record"):
-                crash["crash/record.json"] = json.dumps(auto["record"], indent=1).encode()
-            entries["crash"] = crash
-        pics = {"screenshots/%s.jpg" % k: v for k, v in sorted(self.shots.items())} if shots else {}
-        entries["screenshots"] = pics
-        data = self._zip(code, category, dev, entries, extra)
-        if len(data) > self.max_bytes and pics:
-            entries["screenshots"] = {}
-            data = self._zip(code, category, dev, entries, extra)
-        sections = [s for s, files in entries.items() if files]
-        return data, {"code": code, "category": category, "sections": sections, "note": clean, "mode": dev["mode"],
-                      "app_version": "eternalos " + dev["version"], "device_model": dev["model"], "build_type": dev["channel"], **extra}
+                files["crash/record.json"] = json.dumps(auto["record"], indent=1).encode()
+            sections["crash"] = files
+            rec = auto.get("record") or {}
+            crash = {"kind": extra["kind"], "process": str(rec.get("process") or ""), "signal": str(rec.get("signal") or ""),
+                     "signature": extra["signature"], "count": extra["count"]}
+        pics = {"moment/%s.jpg" % k: v for k, v in sorted(self.shots.items())} if shots else {}
+        if not auto and not shots:
+            omitted.append({"name": "moment", "reason": "user_off"})
+        elif not auto and not pics:
+            omitted.append({"name": "moment", "reason": "unsupported"})
+        elif pics and sum(map(len, pics.values())) > caps["moment"]:
+            pics = {}
+            omitted.append({"name": "moment", "reason": "too_big"})
+        sections["moment"] = pics
+        for s in ("system", "settings", "note"):
+            if sum(map(len, sections[s].values())) > caps[s]:
+                raise ValueError("too_big")       # these never drop: a report without them says nothing
+        if "crash" in sections and sum(map(len, sections["crash"].values())) > caps["crash"]:
+            raise ValueError("too_big")
+        self._fit_logs(sections, caps["logs"], omitted)
+        order = ("logs", "crash", "system", "settings", "note", "moment")
+        data = self._zip(code, category, dev, sections, order, omitted, extra, crash)
+        if len(data) > self.max_bytes and sections["moment"]:
+            sections["moment"] = {}
+            omitted.append({"name": "moment", "reason": "too_big"})
+            data = self._zip(code, category, dev, sections, order, omitted, extra, crash)
+        limit = max((len(b) for b in sections["logs"].values()), default=0)
+        while len(data) > self.max_bytes and sections["logs"]:
+            limit //= 2                                  # the oldest lines go first, the newest end stays
+            sections["logs"] = {n: _cut_tail(b, limit) for n, b in sections["logs"].items() if limit > 0}
+            if not any(o["name"] == "logs" for o in omitted):
+                omitted.append({"name": "logs", "reason": "too_big"})
+            data = self._zip(code, category, dev, sections, order, omitted, extra, crash)
+        if len(data) > self.max_bytes:
+            raise ValueError("too_big")
+        present = [s for s in order if sections.get(s)]
+        return data, {"code": code, "category": category, "sections": present, "note": "", "mode": mode,
+                      "app_version": "eternalos " + dev["version"], "device_model": dev["model"], "build_type": dev["channel"],
+                      "consent_version": CONSENT_TEXT_VERSION_AUTO if auto else CONSENT_TEXT_VERSION, **extra}
 
-    def _zip(self, code, category, dev, entries, extra=None):
-        kept = {s: f for s, f in entries.items() if f}
-        manifest = {"format": "kdreport", "version": 1, "code": code, "created": int(self.now() * 1000), "category": category,
-                    "app": {"name": "eternalos", "version": dev["version"], "build": str(dev["build"]), "channel": dev["channel"]},
-                    "device": {"model": dev["model"], "mode": dev["mode"]},
-                    "sections": [{"id": s, "files": [{"name": n, "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()} for n, b in f.items()]}
-                                 for s, f in kept.items()],
-                    "redaction": {"rules": "v1"}, "consent": {"sections": list(kept)}}
-        if extra:
-            manifest.update({k: extra[k] for k in ("kind", "source", "auto", "signature", "count")})
+    @staticmethod
+    def _fit_logs(sections, cap, omitted):
+        """Logs over their cap are cut to the newest end of each file (an equal share each)."""
+        logs = sections["logs"]
+        if logs and sum(map(len, logs.values())) > cap:
+            share = cap // len(logs)
+            sections["logs"] = {n: _cut_tail(b, share) for n, b in logs.items()}
+            omitted.append({"name": "logs", "reason": "too_big"})
+
+    def _zip(self, code, category, dev, sections, order, omitted, extra=None, crash=None):
+        """The stored ZIP: manifest.json first (one line, our key order), then every entry of every section, each with size and CRC in its header."""
+        rows = []
+        for s in order:
+            files = sections.get(s)
+            if not files:
+                continue
+            sha = hashlib.sha256()
+            for n, b in files.items():
+                sha.update(n.encode())
+                sha.update(b)
+            size = sum(map(len, files.values()))
+            rows.append({"name": s, "entries": list(files), "bytes": size, "stored": size, "sha256": sha.hexdigest(), "codec": "none", "on": True})
+        manifest = {"format": "kdreport", "version": 2, "code": code, "created": int(self.now() * 1000), "category": category,
+                    "app": {"name": "eternalos", "version": dev["version"], "build": str(dev["build"]), "flavour": dev["channel"], "debug": False},
+                    "frontend": {"id": "eternalos", "version": dev["version"]}, "device": {"model": dev["model"], "mode": dev["mode"]},
+                    "sections": rows, "omitted": list(omitted),
+                    "repro": {"ready": False, "mode": "none", "reasons": ["states_missing", "session_missing", "repro_missing"], "firstFrame": 0, "markFrame": 0}}
+        if crash:
+            manifest["crash"] = crash
+        manifest["redaction"] = {"salted": False, "rules": "eternalos-1"}
+        manifest["consent"] = {"sections": [r["name"] for r in rows], "textVersion": CONSENT_TEXT_VERSION_AUTO if (extra or {}).get("auto") else CONSENT_TEXT_VERSION,
+                               "upload": True}
         buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr("manifest.json", json.dumps(manifest))
-            for f in kept.values():
-                for n, b in f.items():
-                    z.writestr(n, b)
+        stamp = time.gmtime(max(self.now(), 315532800))[:6]
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+            for n, b in [("manifest.json", json.dumps(manifest, separators=(",", ":")).encode())] + [(n, b) for r in rows for n, b in sections[r["name"]].items()]:
+                z.writestr(zipfile.ZipInfo(n, stamp), b, zipfile.ZIP_STORED)
         return buf.getvalue()
 
     # -- upload
-    def _headers(self):
-        return {"apikey": self.key} if self.key else {}
+    def _headers(self, call=True):
+        """The generic client headers: the product and version as User-Agent, the anon key, and (for a call, not a signed PUT) the install id."""
+        v = re.sub(r"[^\w.+\-]", "", str(self.release.get("version", "dev"))) or "dev"
+        h = {"user-agent": "eternalos-reporter/" + v}
+        if self.key:
+            h["apikey"] = self.key
+            if call:
+                h["authorization"] = "Bearer " + self.key
+        if call:
+            h["x-install-id"] = self.install_id()
+        return h
+
+    def _call(self, base, action, body):
+        return self.http.post_json(base + "/functions/v1/diag-report", self._headers(), dict({"action": action}, **body))
 
     def upload(self, data, meta):
-        """prepare -> PUT -> finish. Returns the stored code. Raises OSError (try again later) or Refused (never will work)."""
-        install = self.install_id()
-        st, r = self.http.post_json(self.url + "/functions/v1/diag-report", self._headers(), {
-            "action": "prepare", "install_id": install, "category": meta["category"], "size": len(data),
-            "sha256": hashlib.sha256(data).hexdigest(), "app_version": meta["app_version"], "device_model": meta["device_model"],
-            "build_type": meta["build_type"], "note": meta["note"], "sections": meta["sections"], "code": meta["code"],
-            "kind": meta.get("kind", "user"), "source": meta.get("source", "device"), "auto": bool(meta.get("auto", False)),
-            "signature": meta.get("signature", ""), "count": int(meta.get("count", 1))})
+        """begin -> PUT each part -> finish. Returns the stored code. Raises OSError (try again later) or Refused (never will work)."""
+        base = check_base(self.url, self.allow_http)
+        if not base:
+            raise Refused("bad_url")
+        try:
+            plan = plan_parts(data)
+        except ValueError:
+            raise Refused("too_big")
+        body = {"code": meta["code"], "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                "category": WIRE_CATEGORY.get(meta["category"], meta["category"]), "sections": list(meta["sections"]),
+                "app": {"version": meta["app_version"].split(" ", 1)[-1], "build_type": meta["build_type"], "frontend": "eternalos", "core": "",
+                        "device_model": meta["device_model"], "state_core": "", "repro_ready": False},
+                "parts": [{k: p[k] for k in ("n", "bytes", "sha256", "trim")} for p in plan],
+                "consent": {"textVersion": int(meta.get("consent_version", CONSENT_TEXT_VERSION))}}
+        if meta.get("auto"):
+            body["note"] = "auto:%s" % meta.get("kind", "crash")
+        st, r = self._call(base, "begin", body)
+        if st == 409 and (r or {}).get("error") == "pending_exists":      # one open upload per caller: an earlier one of ours that was never finished goes
+            other = (r or {}).get("code")
+            if other != meta["code"] and isinstance(other, str) and CODE.match(other):
+                self._call(base, "delete", {"code": other})
+                st, r = self._call(base, "begin", body)
         self._check(st, r)
-        code, path, token = r.get("code"), r.get("path"), r.get("token")
-        if not (code and path and token):
-            raise OSError("prepare: bad reply")
-        h = dict(self._headers(), **{"x-upsert": "true", "content-type": "application/zip"})
-        st = self.http.put("%s/storage/v1/object/upload/sign/diag-reports/%s?token=%s" % (self.url, path, token), h, data)
-        if st < 200 or st > 299:
-            raise OSError("upload %d" % st)
-        st, r = self.http.post_json(self.url + "/functions/v1/diag-report", self._headers(), {"action": "finish", "install_id": install, "code": code})
-        self._check(st, r)
-        return code
+        code = r.get("code") if isinstance(r.get("code"), str) and CODE.match(r["code"]) else meta["code"]
+        targets = {p.get("n"): p for p in (r.get("parts") or []) if isinstance(p, dict)}
+        have = set()
+        for rounds in range(4):
+            for n, tg in sorted(targets.items(), key=lambda kv: kv[0]):
+                if n in have or not isinstance(n, int) or not 1 <= n <= len(plan):
+                    continue
+                path, token = str(tg.get("path", "")), str(tg.get("token", ""))
+                if not path or not re.match(r"^[A-Za-z0-9_./\-]+$", path) or ".." in path or not token:
+                    raise OSError("begin: bad reply")
+                pl = plan[n - 1]
+                st = self.http.put("%s/storage/v1/object/upload/sign/diag-reports/%s?token=%s" % (base, path, urllib.parse.quote(token, safe=".-*_")),
+                                   dict(self._headers(False), **{"content-type": "application/octet-stream"}), data[pl["offset"]:pl["offset"] + pl["bytes"]])
+                if st < 200 or st > 299:
+                    raise OSError("upload %d" % st)
+                have.add(n)
+            st, r = self._call(base, "finish", {"code": code})
+            if st == 200 and (r or {}).get("status") == "stored":
+                return code
+            if st != 422 or rounds == 3:
+                self._check(st, r)
+                raise OSError("finish: %d" % st)
+            have -= {x for x in (r or {}).get("parts", []) if isinstance(x, int)}   # a part whose hash did not match was removed: send it again
+            st, r = self._call(base, "status", {"code": code})
+            self._check(st, r)
+            if r.get("status") == "stored":
+                return code
+            targets = {p.get("n"): p for p in (r.get("upload") or []) if isinstance(p, dict)}
+        raise OSError("finish: parts")
 
     @staticmethod
     def _check(st, r):
+        """2xx passes. Busy, over today's limit, a burst, a late upload (5xx, 408, 413, 422, 429): the queue tries again. Anything else is refused for good."""
         if 200 <= st < 300:
             return
-        if st >= 500 or st in (408, 422, 429):   # busy, over today's limit, a late upload: the queue tries again
+        if st >= 500 or st in (408, 413, 422, 429):
             raise OSError("%d %s" % (st, (r or {}).get("error", "")))
         raise Refused((r or {}).get("error", "http_%d" % st))
 

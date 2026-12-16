@@ -566,7 +566,7 @@ def main():
         journal=lambda u, n: extras.journal(u, lines=n), grab=report.grim_grab,
         outputs=report.load_screens((prof.get("dev") or {}).get("devices_dir", "/opt/eternalos/devices"), prof),
         names=lambda: report.games_names(games), ssids=report.wifi_names, mode=report.read_mode,
-        channel=lambda: (extras.read_version(a.ota).get("channel") or ""), url=cfg["url"], key=cfg["key"])
+        channel=lambda: (extras.read_version(a.ota).get("channel") or ""), url=cfg["url"], key=cfg["key"], allow_http=cfg["allow_http"])
     threading.Thread(target=reports.loop, daemon=True).start()
     try:  # the kiosk user and root write events here (the tmpfiles entry makes it at boot; this covers a dev VM)
         os.makedirs(crashwatch.SPOOL, exist_ok=True)
