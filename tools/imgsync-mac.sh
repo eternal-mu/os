@@ -18,8 +18,13 @@ mkdir -p $S/usr/local/bin; cp $HERE/stage/overlay/usr/local/bin/eternalos-azahar
 [ -z "$AZ" ] || { mkdir -p $S/opt/azahar/usr/bin; cp "$AZ" $S/opt/azahar/usr/bin/azahar; }
 # The kernel's ext4 does the writing (privileged container, loop mount at the partition offset). The earlier debugfs version passed e2fsck but left an
 # image whose guest, after a write-heavy session and a reboot, hit "freeing already freed block" and dropped to emergency mode.
+# The image is built without a journal (flash wear, build.sh). In the VM that breaks System Update's reboots: a reboot within ~30 s of boot
+# (the broken-slot loop, an error screen's restart) left block bitmaps stale, fsck at the next boot failed and the guest dropped to emergency mode
+# (pristine image too: 2 reboots were enough; with a 32 MiB journal 6 of 6 were clean). So this test image gets a journal. Idempotent.
 docker run --rm --privileged -v $W:/w eternalos-tools sh -c '
-  set -e; mkdir -p /m; mount -o loop,offset='$OFF' "/w/'"${IMG#$W/}"'" /m
+  set -e; mkdir -p /m
+  L=$(losetup -f --show -o '$OFF' "/w/'"${IMG#$W/}"'"); dumpe2fs -h $L 2>/dev/null | grep -q "^Filesystem features:.*has_journal" || tune2fs -O has_journal -J size=32 $L >/dev/null; losetup -d $L
+  mount -o loop,offset='$OFF' "/w/'"${IMG#$W/}"'" /m
   tar -C /w/imgsync-stage --owner=0 --group=0 -cf - . | tar -C /m -xpf - --no-overwrite-dir
   sync; umount /m; echo "imgsync-mac: copied"'
 find "${S:?}" -mindepth 1 -delete

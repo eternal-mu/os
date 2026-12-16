@@ -103,7 +103,7 @@ not start another: it answers `running:true` with the owner and the same status,
 
 | cmd | args | result |
 |---|---|---|
-| `update.status` | | `{phase, owner, seq, version, build, channel, update, progress, error, reboot_required}`. `phase`: `idle`, `checking`, `downloading`, `available`, `up_to_date`, `reboot_required`, `error`. `owner`: `"nim"`, `"app"` or null. `progress`: `{done,total,pct}` of the real `ota.stage` download or null. `error`: `{ota, code, result, text}` (see the error table in `docs/system-update.md`). `seq` increases on every phase change |
+| `update.status` | | `{phase, owner, seq, version, build, channel, update, progress, error, last_result, reboot_required}`. `phase`: `idle`, `checking`, `downloading`, `available`, `up_to_date`, `reboot_required`, `error`. `owner`: `"nim"`, `"app"` or null. `progress`: `{done,total,pct}` of the real `ota.stage` download or null. `error`: `{ota, code, result, text}` (see the error table in `docs/system-update.md`). `seq` increases on every phase change |
 | `update.check` | `owner?` | Runs `ota.check` in the background; poll `update.status` for `up_to_date` / `available` |
 | `update.start` | `owner?` (`nim`/`app`) | Check, then (if an update exists and the battery and free space allow) download, verify and mark the new slot. `{started:true,owner,status}` or `{started:false,running:true,owner,status}` when one is already running |
 | `update.cancel` | | Stops a running update (`ota.cancel`) |

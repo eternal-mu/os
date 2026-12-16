@@ -27,6 +27,8 @@ detect_layout() { local i; NATIVE=; rm -f $S/lay.png
   for i in 1 2 3 4 5 6; do tp lay 2>/dev/null; [ -s $S/lay.png ] && break; sleep 5; done
   [ "$(python3 -W ignore -c "from PIL import Image; print(Image.open('$S/lay.png').size[0])" 2>/dev/null)" = 640 ] && NATIVE=1
   [ -n "$NATIVE" ] || { echo "FAIL: this test needs the native 640x480 layout (no screenshot, or another size)"; exit 1; }; }
+# the serial shell answers again: after Settings quits to HOME the guest is busy (HOME loads on llvmpipe) and a gx can sit unanswered for over a minute
+guest_ready() { local i; for i in $(seq 30); do timeout 60 python3 $T/gx.py -t 40 true >/dev/null 2>&1 && return 0; sleep 3; done; return 1; }
 wait_for() { local n=$1 i; shift; for i in $(seq $n); do eval "$*" >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
 
 # ---- guest services: release server, fake bootloader (before sysbridge), boot-health step (after the frontend) -------------------------------
@@ -58,7 +60,9 @@ ExecStart=/bin/sh -c 'sleep 20; /usr/bin/python3 $F health'
 WantedBy=multi-user.target
 U
 systemctl daemon-reload; systemctl enable ota-vm-server ota-fakeboot ota-health >/dev/null 2>&1
-systemctl restart ota-vm-server sysbridge; sleep 3; echo ready" | tail -1
+systemctl restart ota-vm-server sysbridge; sleep 3
+${TRACE:+printf '[Service]\\nExecStart=/bin/sh /opt/eternalos/tests/console-trace.sh\\n[Install]\\nWantedBy=multi-user.target\\n' > /etc/systemd/system/ctrace.service; systemctl daemon-reload; systemctl enable --now ctrace >/dev/null 2>&1}
+echo ready" | tail -1
 }
 battery() { gx "mkdir -p /var/lib/fakebat; echo $1 > /var/lib/fakebat/capacity; echo $2 > /var/lib/fakebat/status; sleep 1" >/dev/null; }   # percent Charging|Discharging
 
@@ -111,15 +115,15 @@ echo "== 1. up to date"
 open_system_update su-01-prompt
 accept_prompts; must_start 'up to date'; wait_for 20 '[ "$(phase)" = up_to_date ]'; sleep 3; tp su-02-uptodate
 check "1. up to date: sysbridge phase up_to_date, owner nim" '[ "$(phase)" = up_to_date ]'
-W=4 tp ok1 tap 640 740
+NOSHOT=1 W=4 tp ok1 tap 640 740; guest_ready
 
 # 2. error: no network (server stopped) ------------------------------------------------------------------------------------------------------
 echo "== 2. no network"
-gx 'systemctl stop ota-vm-server' >/dev/null
+gx 'systemctl stop ota-vm-server' >/dev/null; wait_for 5 'gx "systemctl is-active ota-vm-server" | grep -q inactive'
 undone; open_system_update su-03-start; accept_prompts; must_start 'no network'; wait_for 30 '[ "$(phase)" = error ]'; sleep 3; tp su-04-error-network
 check "2. no network: error 052-0901 (network)" 'upd | grep -q "052-0901"'
 check "2. no network: phase error (the applet error dialog is in su-04)" '[ "$(phase)" = error ]'
-W=4 tp ok2 tap 640 740                                  # "The system will now be restarted": real reboot
+NOSHOT=1 W=4 tp ok2 tap 640 740                                  # "The system will now be restarted": real reboot
 wait_guest; check "2. guest rebooted after the error screen" 'gx "uptime -s" >/dev/null'
 fx slots
 
@@ -145,7 +149,7 @@ echo "== 5. complete, reboot, boot_ok"
 wait_for 80 '[ "$(phase)" = reboot_required ]'; sleep 5; tp su-09-complete
 check "5. update installed: sysbridge reboot_required" '[ "$(phase)" = reboot_required ]'
 check "5. install marked the staged slot (active=b, a still booted)" 'fx slots | grep -q "booted=a active=b"'
-W=4 tp ok4 tap 640 740                                    # "The system will now be restarted" -> NS RebootSystem -> power.reboot
+NOSHOT=1 W=4 tp ok4 tap 640 740                                    # "The system will now be restarted" -> NS RebootSystem -> power.reboot
 wait_guest
 check "5. reboot was a real one (new slot booted: b)" 'fx slots | grep -q "booted=b"'
 check "5. running the new version, unconfirmed until healthy" 'bridge "{\"id\":5,\"cmd\":\"ota.status\"}" | grep -q "\"version\": \"0.2.0\""'
@@ -154,31 +158,41 @@ check "5. boot_ok: the new slot is marked successful by the health step" 'fx slo
 check "5. ota.status: confirmed, can roll back to 0.1.0" 'bridge "{\"id\":6,\"cmd\":\"ota.status\"}" | grep -q "\"can_rollback\": true"'
 undone; open_system_update su-10-prompt; accept_prompts; must_start 'new version'; wait_for 20 '[ "$(phase)" = up_to_date ]'; sleep 3; tp su-11-uptodate-new
 check "5. up to date again on 0.2.0" '[ "$(phase)" = up_to_date ]'
-W=4 tp ok5 tap 640 740
+NOSHOT=1 W=4 tp ok5 tap 640 740; guest_ready
 
 # 6. rollback: a release whose slot never gets healthy ------------------------------------------------------------------------------------------
 echo "== 6. rollback"
 fx publish 0.3.0 30 --sys-mib 24 --broken --notes "Broken on purpose." >/dev/null; gx 'systemctl restart ota-vm-server' >/dev/null
 undone; open_system_update su-12-start; accept_prompts; must_start 'broken release'
 wait_for 80 '[ "$(phase)" = reboot_required ]'; sleep 4; tp su-13-complete-broken
-W=4 tp ok6 tap 640 740
+NOSHOT=1 W=4 tp ok6 tap 640 740
 wait_guest
 for i in $(seq 60); do timeout 30 python3 $T/gx.py -t 15 "python3 $F slots" 2>/dev/null | grep -q "booted=b.*a_bad=True" && break; sleep 10; done
 wait_guest
 check "6. automatic rollback: bootloader fell back to slot b, a marked bad" 'fx slots | grep -q "booted=b.*a_bad=True"'
 wait_for 60 'bridge "{\"id\":7,\"cmd\":\"ota.status\"}" | grep -q rolled_back'
 check "6. ota.status reports rolled_back (0.3.0 refused)" 'bridge "{\"id\":7,\"cmd\":\"ota.status\"}" | grep -q rolled_back'
+check "6. update.status (both menus) reports the rollback: last_result rolled_back, 0.3.0" 'upd | grep -q "\"kind\": \"rolled_back\"" && upd | grep -q "\"version\": \"0.3.0\""'
 check "6. back on 0.2.0" 'bridge "{\"id\":8,\"cmd\":\"ota.status\"}" | grep -q "\"version\": \"0.2.0\""'
 tp su-14-after-rollback
 
-# 7. low battery refuses the update, through the UI ----------------------------------------------------------------------------------------------
+# 7. low battery refuses the update --------------------------------------------------------------------------------------------------------------
+# Two layers, and Nintendo's is the stricter. Its applet checks the battery before it calls the NIM service: on battery it needs level 3 (Azahar maps
+# the percentage linearly, level = pct*4+1, so 50 % and up; probed: 55 % goes on, 40 % and 30 % stop). Below that it shows "Battery power is running low
+# ... the update will begin automatically" and never starts anything, so sysbridge sees nothing (7a, through the UI). sysbridge's own pre-check (below 30 %
+# and not charging: error 052-0930) is the backstop for every other caller, e.g. the ds-os settings app, which has no such gate (7b, over the bridge).
 echo "== 7. low battery"
 fx publish 0.4.0 40 --sys-mib 24 --notes "Next." >/dev/null; gx 'systemctl restart ota-vm-server sysbridge' >/dev/null; battery 12 Discharging; sleep 3
 S0=$(fx slots)
-open_system_update su-15-prompt; accept_prompts; must_start 'low battery'; wait_for 30 '[ "$(phase)" = error ]'; sleep 3; tp su-16-error-battery
-check "7. low battery: error 052-0930 (low_battery) from the UI route" 'upd | grep -q "052-0930"'
-check "7. low battery: nothing written (slots unchanged, still 0.2.0)" '[ "$(fx slots)" = "$S0" ] && bridge "{\"id\":8,\"cmd\":\"ota.status\"}" | grep -q "\"version\": \"0.2.0\""'
-W=4 tp ok7 tap 640 740; wait_guest; battery 100 Discharging
+undone; open_system_update su-15-prompt; accept_prompts; sleep 8; tp su-16-applet-battery
+check "7a. 12 % on battery: Nintendo's applet holds the update itself (sysbridge never asked: idle)" '[ "$(phase)" = idle ]'
+check "7a. nothing written (slots unchanged)" '[ "$(fx slots)" = "$S0" ]'
+battery 25 Discharging; sleep 3; undone
+bridge '{"id":10,"cmd":"update.start","source":"app"}' >/dev/null
+wait_for 30 '[ "$(phase)" = error ]'
+check "7b. 25 % on battery, a client without the applet gate (ds-os app): sysbridge refuses with 052-0930 (low_battery)" 'upd | grep -q "052-0930"'
+check "7b. nothing written (slots unchanged, still 0.2.0)" '[ "$(fx slots)" = "$S0" ] && bridge "{\"id\":8,\"cmd\":\"ota.status\"}" | grep -q "\"version\": \"0.2.0\""'
+battery 100 Discharging; undone
 
 echo "shots: $S/su-*.png"
 [ $FAILED = 0 ] && echo "system-update: ALL PASS" || { echo "system-update: FAILURES"; exit 1; }
