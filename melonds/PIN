@@ -1,3 +1,8 @@
 # melonDS pin: repo and commit (master, 2026-12-10). Same scheme as Azahar's tag pin in host/mac/build.sh.
 repo=https://github.com/melonDS-emu/melonDS
 commit=068ef39083b4983819ee4ee25c748ff4be59f049
+# rcheevos (RetroAchievements client library, MIT): release tag, its commit, and the sha256 of GitHub's tag tarball. Fetched at build time by
+# melonds/fetch-rcheevos.sh (cached under ~/.cache/eternalos/rcheevos), never committed. Bumping: change all three together.
+rcheevos_tag=v12.5.0
+rcheevos_commit=1433173220a7eaede6a9ed7a18e94117be1821e0
+rcheevos_sha256=e6df83de4e18f0a19206e711e1e589624dcfcf6bf529c14f6dd2bb2d1ced983f
