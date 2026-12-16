@@ -68,8 +68,8 @@ static void shot(UI *u, const char *name)
     fclose(f);
 }
 
-static const int page_item[] = {0, 1, 2, 3, 4, 5, 7, 8, 9};
-static const char *const page_name[] = {"display", "audio", "controls", "achievements", "updates", "saves", "report", "developer", "about"};
+static const int page_item[] = {0, 1, 2, 3, 4, 5, 7, -1, 8, 9};   /* home row per sb_pages entry; crashes has no DS row */
+static const char *const page_name[] = {"display", "audio", "controls", "achievements", "updates", "saves", "report", "crashes", "developer", "about"};
 
 static void press(UI *u, UiKey k, int n) { while (n-- > 0) ui_key(u, k, 0, 0); }
 
@@ -95,6 +95,7 @@ static void theme_shots(UI *u)
     shot(u, "home-hero");
     for (i = 0; i < 10; i++) { ui_goto(u, i, -1); u->st[0].moved = 1; snprintf(nm, sizeof nm, "home-%d", i); shot(u, nm); }
     for (p = 0; p < sb_npages; p++) {
+        if (page_item[p] < 0) continue;
         ui_goto(u, page_item[p], 0);
         snprintf(nm, sizeof nm, "page-%s", page_name[p]);
         shot(u, nm);
@@ -111,6 +112,7 @@ static void roundtrips(UI *u)
     char before[64], after[64], expect[64];
     for (p = 0; p < sb_npages; p++) {
         const sb_page *pg = &sb_pages[p];
+        if (page_item[p] < 0) continue;
         for (r = 0; r < pg->nrows; r++) {
             const sb_row *row = &pg->rows[r];
             int n, idx;
@@ -138,7 +140,7 @@ int main(int argc, char **argv)
     static UI ui;
     struct sockaddr_un a;
     char v[64], rep[1024];
-    int theme;
+    int theme, i;
     if (argc < 4) { fprintf(stderr, "usage: host SOCKET ds|dsi OUTDIR\n"); return 2; }
     outdir = argv[3], modename = argv[2];
     fd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -146,6 +148,10 @@ int main(int argc, char **argv)
     a.sun_family = AF_UNIX;
     snprintf(a.sun_path, sizeof a.sun_path, "%s", argv[1]);
     if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) { perror("connect"); return 2; }
+    /* ui.c's home rows and PG_ABOUT index sb_pages: a page inserted in the generated table (crash reports did) must move them */
+    if (sb_npages != (int)(sizeof page_name / sizeof *page_name)) { fprintf(stderr, "FAIL sb_pages has %d pages, the test knows %d\n", sb_npages, (int)(sizeof page_name / sizeof *page_name)); return 1; }
+    for (i = 0; i < sb_npages; i++) if (strcmp(sb_pages[i].id, page_name[i])) { fprintf(stderr, "FAIL sb_pages[%d] is %s, expected %s\n", i, sb_pages[i].id, page_name[i]); return 1; }
+
 
     CHECK(ui_init(&ui, tr, strcmp(modename, "dsi") == 0) == 0, "connects to sysbridge");
     CHECK(strcmp(ui.cur, modename) == 0, "mode.current = %s (got %s)", modename, ui.cur);

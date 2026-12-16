@@ -8,7 +8,7 @@
 #include "theme.h"
 #include "widgets.h"
 
-enum { PG_HOME = -1, PG_SWITCH = -2, PG_ABOUT = 8 };
+enum { PG_HOME = -1, PG_SWITCH = -2, PG_ABOUT = 9 };   /* indices into sb_pages (generated, tools/gen-pages.py): crashes (7) has no DS row yet, so Developer is 8 and About 9; tests/settings-app/nds/host.c checks the order */
 enum { M_INFO, M_ACTION, M_CLOSE, M_SWITCH };
 enum { FR_HOME, FR_MENU, FR_CHOICE };
 #define NHOME 10
@@ -24,10 +24,10 @@ static const Home home_items[NHOME] = {
     {"Saves", "updates", "Backups of your saves, made before every update. Restore, export or import them.", 5},
     {"Switch System", "swap", "Restart as another system.\nYour games and saves stay where they are.", PG_SWITCH},
     {"Report a Problem", "report", "Collect the logs into one file for a bug report.", 6},
-    {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 7},
+    {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 8},
     {"About", "about", "Version, system files and licences.", PG_ABOUT},
 };
-static const char *const page_icon[] = {"screen", "volume", "games", "games", "updates", "updates", "report", "developer", "about"};  /* Achievements borrows Games, Saves the Updates icon */
+static const char *const page_icon[] = {"screen", "volume", "games", "games", "updates", "updates", "report", "report", "developer", "about"};  /* Achievements borrows Games, Saves the Updates icon */
 
 #define TH(u) ((u)->light ? &theme_light : &theme_dark)
 
