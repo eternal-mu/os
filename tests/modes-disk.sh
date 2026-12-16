@@ -13,6 +13,9 @@ if [ -d "$DS_FILES" ]; then   # role names the installer will use; the sources a
   cp "$DS_FILES/biosdsi9.bin" $T/system/dsi/bios9i.bin; cp "$DS_FILES/biosdsi7.bin" $T/system/dsi/bios7i.bin
   cp "$DS_FILES/dsifirmware.bin" $T/system/dsi/firmware.bin; cp "$DS_FILES/dsinand.bin" $T/system/dsi/nand.bin
 fi
-mkdir -p $T/tests-guest; cp $HERE/tests/guest/panelstat.py $HERE/tests/guest/swayfs.py $T/tests-guest/; cp $HERE/tests/guest/modes-files.sh $T/; python3 $HERE/tests/guest/mkhomebrew.py $T/games/loop.nds
+mkdir -p $T/tests-guest; cp $HERE/tests/guest/panelstat.py $HERE/tests/guest/swayfs.py $HERE/tests/guest/logostat.py $HERE/tests/guest/switchwatch.sh $T/tests-guest/; cp $HERE/tests/guest/modes-files.sh $T/; python3 $HERE/tests/guest/mkhomebrew.py $T/games/loop.nds
+# the working tree's modes/ and (when TRANSITION_BIN is set or built) the transition overlay: tests/mode-transition.sh installs them over the image's copy
+mkdir -p $T/payload; cp -R $HERE/modes $T/payload/modes; find $T/payload -name __pycache__ -type d -prune -exec find {} -delete \;
+TB=${TRANSITION_BIN:-$ETERNALOS_WORK/trans-out/usr/local/bin/eternalos-transition}; [ -f "$TB" ] && cp "$TB" $T/payload/
 rm -f $V/data.img
 docker run --rm -v $V:/d eternalos-tools bash -c 'mke2fs -q -t ext4 -d /d/data-tree -L dsdata /d/data.img 700M && echo disk ok'

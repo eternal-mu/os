@@ -175,13 +175,19 @@ def check_game(mode, modes, game):
     if not any(game.lower().endswith(e) for e in m["games"]): raise SwitchError(f"{mode} mode runs {'/'.join(m['games'])} files")
 
 
-def switch(mode, modes, ctl, game=None, missing=None):
+def validate(mode, modes, game=None, missing=None):
+    """Everything that can refuse a switch before anything is stopped (the transition starts only after this passes)."""
     if mode not in modes["modes"]: raise SwitchError(f"unknown mode {mode!r} (have {', '.join(modes['modes'])})")
     m = modes["modes"][mode]
     check_game(mode, modes, game)
     if m["emulator"] == "melonds":
         miss = (missing or (lambda mo: []))(mode)
         if miss: raise SwitchError(f"{mode} mode needs your own files first: {', '.join(miss)}")
+
+
+def switch(mode, modes, ctl, game=None, missing=None):
+    validate(mode, modes, game, missing)
+    m = modes["modes"][mode]
     if m["emulator"] != "melonds": ctl.agent(False)
     run = ctl.current_running()
     if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")

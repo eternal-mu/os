@@ -19,7 +19,7 @@ class DsKeys(unittest.TestCase):
         self.store = Store(self.d + "/st.json")
         self.files = "yours"
         self.srv = make_server(self.d + "/s", Bridge(
-            FakeWifi({}), store=self.store, mode_file=self.mf, mode_runner=lambda m, game=None: self.ran.append((m, game)),
+            FakeWifi({}), store=self.store, mode_file=self.mf, mode_runner=lambda m, game=None, origin=None: self.ran.append((m, game) if origin is None else (m, game, origin)),
             applet_dir=self.d + "/applets", files_probe=lambda: self.files, report={"dir": self.d + "/reports", "units": [], "files": []},
             profile={"name": "t", "reserved_keys": ["select+r", "select+l", "start+select"]}))
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
@@ -77,6 +77,12 @@ class DsKeys(unittest.TestCase):
         open(self.mf, "w").write("ds\n")
         self.assertTrue(self.call("mode.switch", mode="ds")["ok"])
         self.assertEqual(self.ran, [("ds", None)])   # no game: the firmware menu comes back
+
+    def test_switch_carries_an_origin_for_the_homes_return_logic(self):
+        self.assertTrue(self.call("mode.switch", mode="dsi", origin="home:ds")["ok"])
+        self.assertEqual(self.ran, [("dsi", None, "home:ds")])
+        self.assertFalse(self.call("mode.switch", mode="dsi", origin="a b; rm")["ok"])   # a bad origin is refused, nothing started
+        self.assertEqual(len(self.ran), 1)
 
     def test_report_last(self):
         self.assertEqual(self.call("report.last")["result"], {"path": ""})

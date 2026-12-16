@@ -7,6 +7,7 @@ power.status, power.off/reboot/sleep (hybrid: sleep.*, app.poll/ack, docs/sleep.
 import argparse
 import json
 import os
+import re
 import socketserver
 import subprocess
 import sys
@@ -33,10 +34,11 @@ import update_bridge  # noqa: E402
 API = 1  # socket protocol version; bump only on breaking changes. Additive commands/fields do not bump it.
 
 
-def run_mode_switch(mode, game=None):
-    """Start `eternalos-mode <mode> [--game FILE]` detached (a switch takes seconds and stops the app that asked for it)."""
+def run_mode_switch(mode, game=None, origin=None):
+    """Start `eternalos-mode <mode> [--game FILE] [--origin HOME]` detached (a switch takes seconds and stops the app that asked for it).
+    origin = the home the game was launched from; carried and recorded only, the return-to-origin logic is the homes work (docs, D5)."""
     import subprocess
-    argv = ["eternalos-mode", mode] + (["--game", game] if game else [])
+    argv = ["eternalos-mode", mode] + (["--game", game] if game else []) + (["--origin", origin] if origin else [])
     if os.geteuid() == 0:   # the session user owns the mode state (/run/eternalos, /storage/eternalos), the same as at session start
         argv = ["runuser", "-u", "kiosk", "--"] + argv
     subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -274,11 +276,14 @@ class Bridge:
                 d = self.report["dir"]
                 names = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else []) if n.startswith("eternalos-report-") and n.endswith(".tar.gz"))
                 return {"path": os.path.join(d, names[-1]) if names else ""}
-            if cmd == "mode.switch":  # {mode}: the session stops the running emulator, writes the next config and starts the new one
+            if cmd == "mode.switch":  # {mode, origin?}: the session stops the running emulator, writes the next config and starts the new one
                 if req.get("mode") not in MODES:
                     raise ValueError("bad_value")
+                extra = {"origin": req["origin"]} if isinstance(req.get("origin"), str) and req["origin"] else {}
+                if "origin" in extra and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", extra["origin"]):
+                    raise ValueError("bad_value")
                 self.store.set("session.mode", req["mode"])
-                self.mode_runner(req["mode"])
+                self.mode_runner(req["mode"], **extra)
                 return {}
             if cmd == "settings.set":
                 self._check_user(req["key"], req["value"])
