@@ -1,6 +1,6 @@
 /* Shared look for the eternalos-os settings applet and quick overlay mockups, in the brand.
    Structure follows the conventions of a handheld system-settings applet (two screens, title row over a
-   description panel, menu grid, option pages, Cancel/OK tabs); every glyph and shape is our own CSS/SVG.
+   description panel, menu grid, option pages, Cancel/OK tabs); Lucide icons (see lucide-LICENSE) and the mark.
    Palette "Cosmic Titanium": Void #0C0C12, Graphite #1A1B23, Violet #8B5CF6, Lilac #B9A4F5, Starlight #F4F4F8.
    Fonts (SIL Open Font License 1.1, Latin subsets embedded as WOFF2):
      Outfit for headings  github.com/google/fonts/tree/main/ofl/outfit
@@ -33,11 +33,8 @@ svg { color: var(--icon); }
 
 /* ---------- upper screen ---------- */
 .status { position: absolute; left: 0; right: 0; top: 0; height: 20px; display: flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 12.5px; font-weight: 500; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.status .sig { display: flex; align-items: flex-end; gap: 1.5px; height: 11px; }
-.status .sig i { width: 3px; border-radius: 1px; background: var(--lilac); }
 .status .time { margin-left: auto; }
-.status .bat { width: 22px; height: 11px; border: 1.5px solid var(--ink-soft); border-radius: 3px; position: relative; background: linear-gradient(90deg, var(--lilac) 78%, transparent 78%) content-box; padding: 1px; }
-.status .bat::after { content: ""; position: absolute; right: -4px; top: 2px; width: 2px; height: 4px; border-radius: 1px; background: var(--ink-soft); }
+.status svg { width: 20px; height: 20px; color: var(--lilac); }
 .title { position: absolute; top: 24px; left: 0; right: 0; height: 28px; line-height: 28px; display: flex; justify-content: center; align-items: center; gap: 7px;
   font-family: "Outfit", sans-serif; font-size: 20px; font-weight: 600; letter-spacing: .1px; color: var(--ink); white-space: nowrap; }
 .title svg { width: 20px; height: 20px; }

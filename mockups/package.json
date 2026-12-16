@@ -2,6 +2,11 @@
   "name": "eternalos-mockups",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node settings/test.mjs" },
-  "devDependencies": { "playwright-core": "^1.50.0" }
+  "scripts": {
+    "test": "node settings/test.mjs"
+  },
+  "devDependencies": {
+    "lucide-static": "1.92.0",
+    "playwright-core": "^1.50.0"
+  }
 }
