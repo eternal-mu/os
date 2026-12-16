@@ -50,6 +50,10 @@ class DsConfig(unittest.TestCase):
         self.assertEqual(i["Window0"]["ScreenSizing"], 4); self.assertEqual(i["Window1"]["ScreenSizing"], 5)
         self.assertTrue(i["Window1"]["Enabled"])
 
+    def test_single_output_session_gets_one_window(self):
+        c, _ = cfg("ds", dual=False); i = c["Instance0"]
+        self.assertFalse(i["Window1"]["Enabled"]); self.assertEqual(i["Window0"]["ScreenSizing"], 0)
+
     def test_states_per_mode(self):
         a, _ = cfg("ds"); b, _ = cfg("dsi")
         self.assertEqual(a["Instance0"]["SavestatePath"], "/storage/eternalos/states/ds")

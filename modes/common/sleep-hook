@@ -1,0 +1,12 @@
+#!/bin/sh
+# systemd sleep hook (install as /usr/lib/systemd/system-sleep/eternalos-modes). Around every suspend, pause melonDS cleanly and resume it:
+#   pre  -> SIGSTOP  (nothing emulates, no audio underrun noise, no wall-clock catch-up from a half-running frame loop)
+#   post -> SIGCONT
+# SIGSTOP/SIGCONT rather than melonDS's pause hotkey: the hotkey is a toggle with no readable state, and it needs input synthesis
+# while the session is going down. Deep sleep (save a state, power off, load on boot) is the keeper's job (common/agent.py), not this hook's.
+# The 3DS mode is untouched: Azahar is frozen by the kernel like everything else (docs/sleep.md on branch eternalos-sys-sleep).
+case "$1" in
+  pre)  pkill -STOP -x melonDS 2>/dev/null; touch /run/eternalos-paused 2>/dev/null ;;
+  post) pkill -CONT -x melonDS 2>/dev/null; rm -f /run/eternalos-paused ;;
+esac
+exit 0

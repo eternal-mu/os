@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Per-session keeper for the melonDS modes. One small process, three jobs, all through public interfaces (no melonDS patch):
+  1. liveness: `app.beat` to sysbridge every 3 s while melonDS runs (the supervisor restarts the session when beats stop;
+     Azahar sends them from its emulation loop, melonDS has no such call until the D4 patch, so process-alive stands in).
+  2. HOME: the system-key daemon taps KEY_B for HOME in every mode. DSi: melonDS maps B to its DSi power button (generated
+     config), a tap resets the guest to the DSi Menu, nothing to do here. DS: relaunch the DS firmware menu (`eternalos-mode ds`).
+  3. hybrid sleep (sysbridge/sleep.py, branch eternalos-sys-sleep): poll `app.poll`, answer `save`/`load` of the reserved slot
+     with melonDS's own state shortcuts (Shift+F8 / F8) and ack. Without sleep.py `app.poll` is `unknown_cmd` and we back off.
+Exits when melonDS is gone for 10 s (the session supervisor takes over)."""
+import json, os, select, struct, subprocess, sys, time, uuid
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import modelib, runtime, sbclient
+
+MODES = modelib.load_modes()
+MEL = MODES["melonds"]
+SLOT = MEL["state_slot"]
+KEY_B = 48
+
+
+def launch_info():
+    try: return json.load(open(f"{runtime.RUN}/launch.json"))
+    except (OSError, ValueError): return {"mode": "ds", "game": None, "title_id": "ds"}
+
+
+def state_file(info, storage):
+    base = os.path.splitext(os.path.basename(info["game"]))[0] if info.get("game") else "firmware"
+    return f"{modelib.state_dir(storage, info['mode'])}/{base}.ml{SLOT}"
+
+
+def focus_window():
+    runtime.swaymsg(f'[app_id="{MEL["app_id"]}" title="{MEL["title_top"]}"] focus')
+    runtime.swaymsg(f'[app_id="{MEL["app_id"]}" title="^melonDS"] focus')
+
+
+class Agent:
+    def __init__(self, storage=None):
+        self.storage = storage or MODES.get("storage", "/storage")
+        self.session = uuid.uuid4().hex[:8]
+        self.kbd = None
+        self.poll_ok = True
+        self.next_poll = 0
+        self.gone_since = None
+        self.last_home = 0
+        self.last_beat = 0
+
+    def kb(self):
+        if not self.kbd:
+            import uikbd
+            self.kbd = uikbd.Keyboard()
+        return self.kbd
+
+    # ---- state save / load through melonDS's own shortcuts
+    def save_state(self, timeout=30):
+        f = state_file(launch_info(), self.storage)
+        before = os.path.getmtime(f) if os.path.exists(f) else 0
+        focus_window(); self.kb().tap("shift", f"f{SLOT}")
+        t = time.time() + timeout
+        while time.time() < t:
+            if os.path.exists(f) and os.path.getmtime(f) > before:
+                time.sleep(0.5)
+                return f
+            time.sleep(0.2)
+        return None
+
+    def load_state(self):
+        f = state_file(launch_info(), self.storage)
+        if not os.path.exists(f): return "state_missing"
+        focus_window(); self.kb().tap(f"f{SLOT}")
+        return None
+
+    # ---- jobs
+    def beat(self):
+        ps = runtime.pids(MEL["process"])
+        if any(runtime.alive(p) for p in ps):
+            self.gone_since = None
+            if time.time() - self.last_beat >= 3: self.last_beat = time.time(); sbclient.call("app.beat")
+            return True
+        self.gone_since = self.gone_since or time.time()
+        return time.time() - self.gone_since < 10
+
+    def sleep_poll(self):
+        if not self.poll_ok and time.time() < self.next_poll: return
+        info = launch_info()
+        r = sbclient.call("app.poll", session=self.session, title_id=info["title_id"], boot_file=info.get("game") or "")
+        if r is None or not r.get("ok"):
+            self.poll_ok, self.next_poll = False, time.time() + 10; return
+        self.poll_ok = True
+        want = (r.get("result") or {}).get("want")
+        if not want: return
+        if want["op"] == "save":
+            f = self.save_state()
+            sbclient.call("app.ack", seq=want["seq"], ok=bool(f), title_id=info["title_id"], boot_file=info.get("game") or "",
+                          state=f or "", error="" if f else "save_timeout")
+        elif want["op"] == "load":
+            err = self.load_state()
+            if not err:
+                time.sleep(2); err = None if any(runtime.alive(p) for p in runtime.pids(MEL["process"])) else "emulator_exited"
+            sbclient.call("app.ack", seq=want["seq"], ok=not err, title_id=info["title_id"], error=err or "")
+
+    # ---- HOME (DS mode): raw evdev, KEY_B press on any keyboard
+    def home_fds(self):
+        fds = {}
+        for n in sorted(os.listdir("/dev/input")):
+            if n.startswith("event"):
+                try: fds[os.open(f"/dev/input/{n}", os.O_RDONLY | os.O_NONBLOCK)] = n
+                except OSError: pass
+        return fds
+
+    def home_pressed(self, fds, timeout):
+        if not fds: time.sleep(timeout); return False
+        r, _, _ = select.select(list(fds), [], [], timeout)
+        hit = False
+        for fd in r:
+            try: data = os.read(fd, 24 * 64)
+            except OSError: continue
+            for i in range(0, len(data) - 23, 24):
+                _, _, t, c, v = struct.unpack("llHHi", data[i:i + 24])
+                if t == 1 and c == KEY_B and v == 1: hit = True
+        return hit
+
+    def run(self):
+        fds, rescan = {}, 0
+        while True:
+            if time.time() > rescan:
+                for fd in fds: os.close(fd)
+                fds, rescan = self.home_fds(), time.time() + 5
+            if not self.beat(): return
+            info = launch_info()
+            if MODES["modes"][info["mode"]]["home"] == "relaunch":
+                if self.home_pressed(fds, 0.5) and time.time() - self.last_home > 3:
+                    self.last_home = time.time()
+                    subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "eternalos-mode"), info["mode"]],
+                                     start_new_session=True)
+            else:
+                time.sleep(0.5)
+            self.sleep_poll()
+
+
+if __name__ == "__main__":
+    Agent().run()

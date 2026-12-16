@@ -73,7 +73,7 @@ def _user_overrides(settings):
     return o
 
 
-def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None):
+def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True):
     """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values."""
     storage = storage or modes.get("storage", "/storage")
     m, mel = modes["modes"][mode], modes["melonds"]
@@ -116,11 +116,11 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     c[I + "SavestatePath"] = state_dir(storage, mode)
     c[I + "SaveFilePath"] = f"{storage}/eternalos/saves/{mode}"
     # two windows: Window0 = top screen, Window1 = bottom screen (sway rules route them to the panels)
-    for w, sz in (("Window0", SIZING["top"]), ("Window1", SIZING["bottom"])):
+    for w, sz in (("Window0", SIZING["top"] if dual else 0), ("Window1", SIZING["bottom"])):
         c[f"{I}{w}.ScreenSizing"] = sz
         c[f"{I}{w}.ScreenLayout"] = 0
         c[f"{I}{w}.ShowOSD"] = True
-    c[I + "Window0.Enabled"], c[I + "Window1.Enabled"] = True, True
+    c[I + "Window0.Enabled"], c[I + "Window1.Enabled"] = True, dual  # single output: one window with both screens
     # input from the device profile
     for k, v in modes["input"]["keyboard"].items(): c[f"{I}Keyboard.{k}"] = v
     if mode in modes["input"]["hotkeys"]:

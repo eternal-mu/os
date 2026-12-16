@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""eternalos-mode <3ds|ds|dsi> [--game FILE]   stop the running emulator cleanly, write the next mode's config, start it.
+   eternalos-mode status                       JSON: last mode, what runs, missing user files per mode
+   eternalos-mode config <ds|dsi> [--out DIR]  print (or write) the generated melonDS.toml and environment, start nothing
+   eternalos-mode state save|load              the reserved sleep slot of the running melonDS mode (same path the sleep hook uses)
+   eternalos-mode --boot                       session start: the last mode (default 3ds); a melonDS mode whose files are gone falls back to 3ds
+Only the settings store survives a switch (docs/ds-dsi-integration.md, 5). Config: modes/modes.json. Files: <storage>/eternalos/files/."""
+import argparse, json, os, sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "common"))
+import modelib, runtime, sbclient
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="eternalos-mode", add_help=True)
+    ap.add_argument("mode"); ap.add_argument("arg", nargs="?")
+    ap.add_argument("--game"); ap.add_argument("--out"); ap.add_argument("--storage")
+    ap.add_argument("--boot", action="store_true")
+    a = ap.parse_args(argv)
+    modes = modelib.load_modes(); storage = a.storage or os.environ.get("ETERNALOS_STORAGE") or modes.get("storage", "/storage")
+    missing = lambda m: modelib.missing_files(m, modes, storage)
+    if a.mode == "status":
+        last = ""
+        try: last = open(f"{storage}/eternalos/mode").read().strip()
+        except OSError: pass
+        print(json.dumps({"mode": last or modes["default"], "running": runtime.Real(modes, storage).current_running(),
+                          "missing": {m: missing(m) for m in modes["modes"]}})); return 0
+    if a.mode == "config":
+        mode = a.arg or "ds"
+        text, env = modelib.build_config(mode, modes, sbclient.settings(), storage=storage, game=a.game)
+        if a.out:
+            d = os.path.join(a.out, "melonDS"); os.makedirs(d, exist_ok=True); open(os.path.join(d, "melonDS.toml"), "w").write(text)
+            print(json.dumps(env))
+        else: print(text); print("# env:", json.dumps(env))
+        return 0
+    if a.mode == "state":
+        import agent
+        ag = agent.Agent(storage)
+        if a.arg == "save": f = ag.save_state(); print(f or "save failed"); return 0 if f else 1
+        if a.arg == "load": e = ag.load_state(); print(e or "ok"); return 1 if e else 0
+        ap.error("state save|load")
+    mode = a.mode
+    if a.boot:
+        try: mode = open(f"{storage}/eternalos/mode").read().strip() or modes["default"]
+        except OSError: mode = modes["default"]
+        if mode not in modes["modes"] or missing(mode): mode = modes["default"]
+    try:
+        modelib.switch(mode, modes, runtime.Real(modes, storage), game=a.game, missing=missing)
+    except modelib.SwitchError as e:
+        print(f"eternalos-mode: {e}", file=sys.stderr); return 2
+    print(f"mode: {mode}"); return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
