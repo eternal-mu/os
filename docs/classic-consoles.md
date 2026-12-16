@@ -17,7 +17,7 @@ forwarder system (`docs/forwarders.md`), so there is nothing to launch by hand. 
 
 | Row | Values | RetroArch config |
 |---|---|---|
-| Screen (`classic.screen.mode`) | Fit / Fill | `aspect_ratio_index` (21 core-provided for Fit, 23 Full for Fill; **not yet checked in a VM**, `modes.json` `retroarch.aspect`) |
+| Screen (`classic.screen.mode`) | Fit / Fill | `aspect_ratio_index` (22 core-provided for Fit, 24 Full for Fill: positions in the pinned RetroArch's `enum aspect_ratio`, `modes.json` `retroarch.aspect`; they were 21/23 (Square pixel, Custom) until the arm64 VM run, 2026-12-16) |
 | Integer scale (`classic.screen.integer`, default on) | Off / On; works with Fit, not with Fill (greyed in the 3DS app, which says "Not with Fill."; the DS/DSi apps show it and the launch ignores it with Fill) | `video_scale_integer` |
 | Smoothing | Off / On | `video_smooth` |
 | Handheld LCD look | Off / On (GB, GBC, GBA only) | `video_shader_enable` with `retroarch/shaders/eternalos-lcd.glslp`, our own shader |

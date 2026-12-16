@@ -69,7 +69,7 @@
     "_note": "RetroArch for the older consoles (retroarch/, docs/classic-consoles.md): one core per console, the same set on every device. aspect = RetroArch aspect_ratio_index for the core-provided and the Full choice (verify in the arm64 VM).",
     "binary": "/opt/retroarch/retroarch", "cores_dir": "/opt/retroarch/cores", "process": "retroarch", "app_id": "retroarch",
     "shader": "/opt/retroarch/shaders/eternalos-lcd.glslp", "audio_driver": "sdl2",
-    "aspect": {"fit": 21, "fill": 23},
+    "aspect": {"fit": 22, "fill": 24},
     "cores": {"nes": "fceumm_libretro.so", "snes": "bsnes_mercury_performance_libretro.so", "gb": "gambatte_libretro.so", "gbc": "gambatte_libretro.so",
               "gba": "mgba_libretro.so", "md": "clownmdemu_libretro.so", "pce": "mednafen_pce_fast_libretro.so", "n64": "mupen64plus_next_libretro.so",
               "ps1": "pcsx_rearmed_libretro.so", "psp": "ppsspp_libretro.so", "saturn": "mednafen_saturn_libretro.so", "dc": "flycast_libretro.so"}

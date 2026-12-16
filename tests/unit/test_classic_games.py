@@ -62,6 +62,13 @@ class Detect(unittest.TestCase):
         # found in the arm64 VM: mGBA's loader refuses a file whose first word is not the ARM entry branch (the header fields alone are not enough)
         self.assertEqual(M.gba()[:4], bytes([0x2E, 0, 0, 0xEA]))
 
+    def test_the_dummy_gb_shows_a_picture(self):
+        # the VM check measures the viewport (Fit / Fill / Integer scale) from a screenshot: the dummy must draw something. Program at 0x150:
+        # BGP = 0 (every shade white), LCDC = 0x91 (LCD and background on), then jr -2.
+        b = M.gb()
+        self.assertEqual(b[0x100:0x104], bytes([0x00, 0xC3, 0x50, 0x01]))
+        self.assertEqual(b[0x150:0x15A], bytes([0x3E, 0x00, 0xE0, 0x47, 0x3E, 0x91, 0xE0, 0x40, 0x18, 0xFE]))
+
     def test_unknown_extension_and_missing_file(self):
         self.assertIsNone(self.det("a.txt", M.nes()))
         self.assertIsNone(C.detect(os.path.join(self.d, "nope.nes")))
