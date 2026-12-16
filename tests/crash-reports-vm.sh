@@ -22,7 +22,7 @@ trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null; kill
 gx -t 60 'python3 -c "import sys,json; sys.path.insert(0,\"/opt/eternalos/sysbridge\"); import firstboot as f; json.dump({\"schema\": f.STATE_SCHEMA, \"done\": True, \"language_pending\": None}, open(f.DEFAULT_STATE, \"w\"))" && systemctl restart kiosk && echo marked' | tail -1
 for _ in $(seq 60); do [ "$(gx 'pgrep -u kiosk -x azahar | head -1' | tr -d '\r\n')" != "" ] && break; sleep 3; done; sleep 30
 # the guest reaches the host as 10.0.2.2 (QEMU user networking)
-gx -t 30 "printf '{\"url\": \"http://10.0.2.2:$PORT\", \"key\": \"\", \"allow_http\": true}' > /etc/eternalos/report.json"
+gx -t 30 "printf '{\"url\": \"http://10.0.2.2:$PORT\", \"key\": \"\", \"allow_http\": true}' > /etc/eternalos/report.json && systemctl restart sysbridge && sleep 8"   # sysbridge reads report.json once, at start
 crash_azahar() { gx -t 60 'kill -ABRT $(pidof azahar); sleep 15; ls /var/lib/eternalos/crash-spool | wc -l'; }
 run_case() { # $1 = automatic|ask
   sb "{'id':1,'cmd':'settings.set','key':'reports.auto','value':'$1'}" >/dev/null
