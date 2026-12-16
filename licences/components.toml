@@ -199,6 +199,28 @@ texts = ["gpl-3.0.txt"]
 note = "Source, including our patches, is offered with each release"
 
 [[component]]
+id = "twilight"
+label = "TWiLight Menu++"
+tag = "GPL-3.0"
+name = "TWiLight Menu++ (DS/DSi menu, unmodified release pack TWiLightMenu-DSi.7z, which also carries GBARunner2 and other GPL tools built from the same repository)"
+version = "v27.25.1"
+licence = "GPL-3.0-only"
+source = "https://github.com/DS-Homebrew/TWiLightMenu (tag v27.25.1)"
+texts = ["gpl-3.0.txt"]
+note = "Shipped unmodified from the upstream release; source for the shipped version is offered with each release"
+
+[[component]]
+id = "nds-bootstrap"
+label = "nds-bootstrap"
+tag = "GPL-3.0"
+name = "nds-bootstrap (game loader inside the TWiLight Menu++ pack)"
+version = "v2.17.0"
+licence = "GPL-3.0-only"
+source = "https://github.com/DS-Homebrew/nds-bootstrap (tag v2.17.0)"
+texts = ["gpl-3.0.txt"]
+note = "Shipped unmodified as part of the TWiLight Menu++ release pack; source is offered with each release"
+
+[[component]]
 id = "rcheevos"
 label = "rcheevos"
 tag = "MIT"
