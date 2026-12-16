@@ -22,7 +22,7 @@ Status: `todo` / `doing (<agent or branch>)` / `done (<sha>)`.
 | 7 | Updates end to end: stable + beta channels on GitHub releases (test repo `eternal-mu/docs`; production host decided later), a signed update installed on the RG DS, a failed update rolls back by itself, saves never touched; release key has an offline backup | todo |
 | 8 | GPL source release per version (kernel, U-Boot, Azahar + our patches, melonDS + patches, ewdb) published where users can get it | tooling done (`tools/source-release.py`, docs/source-release.md), publish pending (where it goes is Kyle's call) |
 | 9 | Connect site and /eternalos page with the RG DS card install guide, reviewed by Kyle, then deployed | doing (32a7944d) |
-| 10 | Rename finished: no ds-os / eternalos in anything users see | todo |
+| 10 | Rename finished: no ds-os / eternalos in anything users see | todo | done (rename e34706e; tools/check_user_strings.py 0 hits on main) 
 
 ## Should have
 
@@ -30,7 +30,7 @@ Status: `todo` / `doing (<agent or branch>)` / `done (<sha>)`.
 |---|---|---|
 | 11 | Recovery doc: pull the card to return to the stock system; nothing internal is written | done (docs/user/recovery.md; not yet on the Connect site) |
 | 12 | Known issues + FAQ page | done (docs/user/faq.md, known-issues.md; not yet on the Connect site) |
-| 13 | Save backup before every update; save export through Connect | todo |
+| 13 | Save backup before every update; save export through Connect | todo | done (save backup before updates + Saves page + Connect save export landed 12-16) 
 | 14 | Repo history audit before `eternal-mu/os` goes public: no private files, keys, Nintendo material or game names in any commit; rewrite or squash if needed (Kyle 12-16: before release, not now) | todo |
 
 ## Later
