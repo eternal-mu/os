@@ -54,7 +54,7 @@ def render():
         out.append("")
     out.append("const sb_page sb_pages[] = {")
     for pi, p in enumerate(PAGES):
-        out.append("    {%s, %s, rows_%d, %d}," % (q(p["id"]), q(p["title"]), pi, len(p["rows"])))
+        out.append("    {%s, %s, rows_%d, %d, %s}," % (q(p["id"]), q(p["title"]), pi, len(p["rows"]), q(p.get("open"))))
     out.append("};")
     out.append("const int sb_npages = %d;" % len(PAGES))
     return "\n".join(out) + "\n"

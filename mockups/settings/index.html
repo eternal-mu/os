@@ -24,8 +24,7 @@ document.getElementById("homeicon").src = ICON;
 // ---- state ----
 const S = { get appearance() { return document.documentElement.dataset.theme === "light" ? "Light" : "Dark"; },
   set appearance(value) { setTheme(value.toLowerCase(), true); }, version: "0.4.2", channel: "Stable", autoUpdate: "ON", overlay: "ON", hotkey: "Select + R",
-  scrTop: "Original", scrBot: "Original", res: "Auto", lastBundle: "", sshUsb: "ON", sshWifi: "OFF", adb: "OFF", password: "k7m3q9xt4pwd" };
-const BUNDLE = "/sdcard/eternalos/reports/report-2026-12-15-1042.zip";
+  scrTop: "Original", scrBot: "Original", res: "Auto", repCat: "Bug", repShots: "ON", queued: 0, online: true, sshUsb: "ON", sshWifi: "OFF", adb: "OFF", password: "k7m3q9xt4pwd" };
 
 // ---- pages ----
 // menu: { kind:"menu", title, icon, desc, items:[{id,l,d,go|act,v?,primary?}] }
@@ -37,7 +36,7 @@ const P = {
     { id: "overlay", l: "Overlay", d: "Save states, screenshots and quick options during a game.", go: "overlay" },
     { id: "screen", l: "Screen", d: "How each screen's picture fits the panel.", go: "screen" },
     { id: "res", l: "Internal\nResolution", d: "Render 3D games at a higher resolution than the original hardware.", go: "res" },
-    { id: "report", l: "Report a\nProblem", d: "Collect the system logs into one file for a bug report.", go: "report" },
+    { id: "report", l: "Report a\nProblem", d: "Send the developers a report with logs and screenshots. No game data or account details.", go: "report" },
     { id: "developer", l: "Developer", d: "SSH access over USB or Wi-Fi, with a password made for this device.", go: "developer" },
     { id: "about", l: "About", d: "Version, device and software licences.", go: "about" },
   ]},
@@ -76,11 +75,17 @@ const P = {
     { l: "3x", d: "1200x720. Some games may slow down." },
     { l: "4x", d: "1600x960. For light games only." } ] },
   report: { kind: "menu", title: "Report a Problem", icon: "report", items: [
-    { id: "collect", l: "Collect Logs", primary: true, d: "Gather the system and emulator logs into one file.\nNo game data or account details are included.",
-      act() { msg("Collect the logs now?", { cancel: true, ok() { S.lastBundle = BUNDLE; msg("The logs were saved to\n" + BUNDLE, { path: true }); } }); } },
-    { id: "where", l: "Where Is My Report?", d: () => S.lastBundle ? "Your latest report:\n" + S.lastBundle : "No report collected yet. Choose Collect Logs first.",
-      act() { msg(S.lastBundle ? "Your latest report is at\n" + S.lastBundle + "\n\nAttach it to an issue or send it to support." : "No report collected yet.", { path: !!S.lastBundle }); } },
+    { id: "send", l: "Send Report", primary: true, d: "Type what went wrong, then send the logs and screenshots.\nGame names, Wi-Fi names and addresses are removed first.",
+      act() { msg("Note: \"The top screen went black\"\n\nSend this report?", { cancel: true, ok() {
+        if (S.online) msg("Sent.\nYour report code is\nKR-7QMC-2XHD", { top: true });
+        else { S.queued = 1; msg("Saved. It will be sent when Wi-Fi is on.\nCode KR-7QMC-2XHD", { top: true }); } } }); } },
+    { id: "cat", l: "Category", v: () => S.repCat, d: "What kind of problem this is.", go: "repcat" },
+    { id: "shots", l: "Include Screenshots", v: () => S.repShots, d: "Attach a picture of both screens from when this page opened.", go: "repshots" },
+    { id: "queued", l: "Waiting to Send", v: () => S.queued ? "1" : "None", d: "Reports saved until Wi-Fi is on.",
+      act() { msg(S.queued ? "1 report is waiting for Wi-Fi." : "Nothing is waiting.", { top: true }); } },
   ]},
+  repcat: { kind: "choice", title: "Category", icon: "report", key: "repCat", label: "Category", opts: ["Bug", "Screens or picture", "Controller", "Game won't start", "Crash", "Something else"].map(l => ({ l })) },
+  repshots: { kind: "choice", title: "Include Screenshots", icon: "report", key: "repShots", label: "Include screenshots", desc: "A picture of both screens from when this page opened.", opts: [{ l: "ON" }, { l: "OFF" }] },
   developer: { kind: "menu", title: "Developer", icon: "developer", items: [
     { id: "sshusb", l: "SSH over USB", v: () => S.sshUsb, d: "Allow SSH on the USB cable's network.\nNeeds the cable, so it is on by default.", go: "sshusb" },
     { id: "sshwifi", l: "SSH over Wi-Fi", v: () => S.sshWifi, d: "Also allow SSH on the Wi-Fi network.\nOff by default.", go: "sshwifi" },

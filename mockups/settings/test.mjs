@@ -170,15 +170,13 @@ export async function walkSettings(page, url) {
 
   // Report a problem
   await h.tap("Report");
-  await h.tap("Where Is My Report?");
-  await h.check("report: none yet", async () => h.has(await h.bot(), "No report collected yet"));
+  await h.check("report: category and screenshots default", async () => { h.eq(await h.pill("Category"), "Bug"); h.eq(await h.pill("Include Screenshots"), "ON"); h.eq(await h.pill("Waiting to Send"), "None"); });
+  await h.tap("Category"); await h.tap("Crash"); await h.tab("OK");
+  await h.check("report: category saved", async () => h.eq((await h.S()).repCat, "Crash"));
+  await h.tap("Send Report"); await h.tab("OK");
+  await h.check("report: sent shows the code", async () => h.has(await h.top(), "KR-7QMC-2XHD"));
   await h.tab("OK");
-  await h.tap("Collect Logs"); await h.tab("OK");
-  await h.check("report: bundle path shown", async () => h.has(await h.bot(), "/sdcard/eternalos/reports/"));
-  await h.tab("OK");
-  await h.tap("Where Is My Report?");
-  await h.check("report: where shows the bundle", async () => h.has(await h.bot(), "report-2026-12-15"));
-  await h.tab("OK"); await h.tab("Back");
+  await h.tab("Back");
 
   // About
   await h.tap("About");

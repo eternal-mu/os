@@ -37,8 +37,13 @@ static const sb_row rows_3[] = {
     {SB_ROW_SETTING, "Internal resolution", "gfx.resolution", SB_V_STR, 0, 0, 1, ch_3_0, cl_3_0, 5, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
 };
 
+static const char *const ch_4_1[] = {"bug", "display", "controller", "wont_start", "crash", "other"};
+static const char *const cl_4_1[] = {"Bug", "Screens or picture", "Controller", "Game won't start", "Crash", "Something else"};
 static const sb_row rows_4[] = {
-    {SB_ROW_ACTION, "Collect logs", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.collect", NULL, "path", NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_ACTION, "Send report", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.send", NULL, "message", NULL, NULL, 0, 0, {"note"}, 1},
+    {SB_ROW_CHOICE, "Category", NULL, SB_V_BOOL, 0, 0, 1, ch_4_1, cl_4_1, 6, 0, "report.category", "category", NULL, "report.status", "category", 0, 0, {NULL}, 0},
+    {SB_ROW_TOGGLE, "Include screenshots", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.screenshots", "enabled", NULL, "report.status", "screenshots", 0, 0, {NULL}, 0},
+    {SB_ROW_INFO, "Waiting to send", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "report.status", NULL, "queued_text", NULL, NULL, 0, 0, {NULL}, 0}
 };
 
 static const sb_row rows_5[] = {
@@ -59,12 +64,12 @@ static const sb_row rows_6[] = {
 };
 
 const sb_page sb_pages[] = {
-    {"updates", "Updates", rows_0, 8},
-    {"overlay", "Overlay", rows_1, 2},
-    {"screen", "Screen", rows_2, 3},
-    {"resolution", "Internal resolution", rows_3, 1},
-    {"report", "Report a problem", rows_4, 1},
-    {"developer", "Developer", rows_5, 8},
-    {"about", "About", rows_6, 3},
+    {"updates", "Updates", rows_0, 8, NULL},
+    {"overlay", "Overlay", rows_1, 2, NULL},
+    {"screen", "Screen", rows_2, 3, NULL},
+    {"resolution", "Internal resolution", rows_3, 1, NULL},
+    {"report", "Report a problem", rows_4, 4, "report.begin"},
+    {"developer", "Developer", rows_5, 8, NULL},
+    {"about", "About", rows_6, 3, NULL},
 };
 const int sb_npages = 7;

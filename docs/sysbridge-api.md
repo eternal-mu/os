@@ -19,6 +19,7 @@ Clients call `hello` first and check `api`.
 | `overlay.rows` | | `rows` (the quick overlay's rows in order, built from the schema's `quick` flags and actions: `sysbridge/overlay.py`), `reserved_keys` |
 | `profile.reserved_keys` | | `keys`: `["default", <the profile's reserved keys>]` (choices for `overlay.hotkey`) |
 | `report.collect` | | `path`, `bytes`, `files`: a tar.gz of the sysbridge/kiosk journals, Azahar log, settings, profile, version. Never NAND, keys or games |
+| `report.begin` / `report.status` / `report.category{category}` / `report.screenshots{enabled}` / `report.send{note?, mode?}` / `report.flush` | | Bug reports (docs/bug-reports.md): `begin` captures both screens, `send` -> `state` (`sent`/`queued`/`refused`), `code`, `message` |
 | `about.get` / `about.licences` | | `version`,`build`,`device`,`api` / `licences`,`text` |
 | `dev.status` | | developer access (`docs/dev.md`): `running`, `usb` / `wifi` (`enabled`, `address`, `listening`), `addresses` (comma list, USB first), `port`, `user` (`root`), `fingerprint` (host key, `SHA256:...`). Never the password |
 | `dev.adb` | | USB debugging (`docs/dev.md`): `enabled`, `running`, `state`, `auth` (`none`: ewdbd has no adb AUTH), `warning`, `gadget` |

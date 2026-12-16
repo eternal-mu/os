@@ -167,6 +167,7 @@ void sbm_open_page(sb_model *m, int p)
     m->page = p;
     m->status[0] = 0;
     m->detail[0] = 0;
+    if (sb_pages[p].open_cmd) { char r[SBM_REPLY]; simple(m, sb_pages[p].open_cmd, r, sizeof r); m->failed = 0; m->status[0] = 0; }
     load_page(m, 0);
     /* an INFO row filled by a previous check is meaningless on a fresh page */
 }
