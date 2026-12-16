@@ -30,9 +30,12 @@ static const char *const ch_3_0[] = {"original", "fill", "integer"};
 static const char *const cl_3_0[] = {"Original", "Fill", "Integer"};
 static const char *const ch_3_1[] = {"original", "fill", "integer"};
 static const char *const cl_3_1[] = {"Original", "Fill", "Integer"};
+static const char *const ch_3_2[] = {"dark", "light"};
+static const char *const cl_3_2[] = {"Dark", "Light"};
 static const sb_row rows_3[] = {
     {SB_ROW_SETTING, "Top screen", "screen.top.mode", SB_V_STR, 0, 0, 1, ch_3_0, cl_3_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_SETTING, "Bottom screen", "screen.bottom.mode", SB_V_STR, 0, 0, 1, ch_3_1, cl_3_1, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
+    {SB_ROW_SETTING, "Bottom screen", "screen.bottom.mode", SB_V_STR, 0, 0, 1, ch_3_1, cl_3_1, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_SETTING, "Appearance", "ui.appearance", SB_V_STR, 0, 0, 1, ch_3_2, cl_3_2, 2, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0}
 };
 
 static const char *const ch_4_0[] = {"auto", "1x", "2x", "3x", "4x"};
@@ -55,7 +58,7 @@ const sb_page sb_pages[] = {
     {"updates", "Updates", rows_0, 8},
     {"overlay", "Overlay", rows_1, 2},
     {"ra", "RetroAchievements", rows_2, 4},
-    {"screen", "Screen", rows_3, 2},
+    {"screen", "Screen", rows_3, 3},
     {"resolution", "Internal resolution", rows_4, 1},
     {"report", "Report a problem", rows_5, 1},
     {"about", "About", rows_6, 3},

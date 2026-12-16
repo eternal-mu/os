@@ -18,6 +18,7 @@ KEYS = {
     # overlay (read by the quick overlay, written by the settings app)
     "overlay.enabled": (bool, None, None, False),
     "overlay.hotkey": (str, None, None, "default"),  # "default" = the device profile's first reserved key
+    "ui.appearance": (str, None, None, "dark"),
     # screen layout and render resolution, applied live by the emulator
     "screen.top.mode": (str, None, None, "original"),
     "screen.bottom.mode": (str, None, None, "original"),
@@ -38,6 +39,7 @@ META = {
     "screen.top.mode": {"label": "Top screen", "page": "screen", "choices": SCREEN_MODES,
                         "help": "Original keeps the 3DS aspect (letterboxed), Fill stretches, Integer uses whole-number scaling."},
     "screen.bottom.mode": {"label": "Bottom screen", "page": "screen", "choices": SCREEN_MODES},
+    "ui.appearance": {"label": "Appearance", "page": "screen", "choices": ["dark", "light"]},
     "screen.swap": {"label": "Swap screens", "page": None, "quick": True},
     "gfx.resolution": {"label": "Internal resolution", "page": "resolution", "choices": RESOLUTIONS,
                        "help": "Auto picks 1x-4x from live frame times."},
@@ -74,6 +76,7 @@ PAGES = [
     {"id": "screen", "title": "Screen", "rows": [
         {"kind": "setting", "key": "screen.top.mode"},
         {"kind": "setting", "key": "screen.bottom.mode"},
+        {"kind": "setting", "key": "ui.appearance"},
     ]},
     {"id": "resolution", "title": "Internal resolution", "rows": [
         {"kind": "setting", "key": "gfx.resolution"},

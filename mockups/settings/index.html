@@ -22,7 +22,8 @@
 document.getElementById("homeicon").src = ICON;
 
 // ---- state ----
-const S = { version: "0.4.2", channel: "Stable", autoUpdate: "ON", overlay: "ON", hotkey: "Select + R",
+const S = { get appearance() { return document.documentElement.dataset.theme === "light" ? "Light" : "Dark"; },
+  set appearance(value) { if (value !== this.appearance) document.getElementById("theme").click(); }, version: "0.4.2", channel: "Stable", autoUpdate: "ON", overlay: "ON", hotkey: "Select + R",
   raUser: "", hardcore: "OFF", scrTop: "Original", scrBot: "Original", res: "Auto", lastBundle: "" };
 const BUNDLE = "/sdcard/eternalos/reports/report-2026-12-15-1042.zip";
 
@@ -71,7 +72,9 @@ const P = {
   screen: { kind: "menu", title: "Screen", icon: "screen", items: [
     { id: "top", l: "Upper Screen", v: () => S.scrTop, d: "How the upper screen's picture fits the panel.", go: "scrTop" },
     { id: "bot", l: "Lower Screen", v: () => S.scrBot, d: "How the lower screen's picture fits the panel.", go: "scrBot" },
+    { id: "appearance", l: "Appearance", v: () => S.appearance, d: "Choose a colour theme for Settings and the overlay.", go: "appearance" },
   ]},
+  appearance: { kind: "choice", title: "Appearance", icon: "screen", key: "appearance", label: "Appearance", desc: "Choose a colour theme for Settings and the overlay.", opts: [{ l: "Dark" }, { l: "Light" }] },
   scrTop: { kind: "choice", title: "Upper Screen", icon: "screen", key: "scrTop", label: "Upper Screen", opts: modes() },
   scrBot: { kind: "choice", title: "Lower Screen", icon: "screen", key: "scrBot", label: "Lower Screen", opts: modes() },
   res: { kind: "choice", title: "Internal Resolution", icon: "res", key: "res", label: "Internal Resolution", opts: [
@@ -216,6 +219,7 @@ function move(dx, dy) {
   render();
 }
 bindInput({ A, B, move });
+document.getElementById("theme").addEventListener("click", () => render());
 // screenshot hook: ?go=page,sel[,A] opens a page with an item focused, optionally pressing A once
 const q = new URLSearchParams(location.search).get("go");
 if (q) { const [id, sel, a] = q.split(","); if (id !== "home") go(id); cur().sel = +sel || 0; cur().moved = id !== "home" || +sel > 0;

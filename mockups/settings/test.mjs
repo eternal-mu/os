@@ -64,7 +64,7 @@ export async function overflowAt(page) {
   });
 }
 export const SETTINGS_STATES = ["home,0", "home,1", "home,2", "home,4", "home,5", "updates,0", "updates,0,a", "updates,3,a", "updates,4,a", "channel,1", "auto,0",
-  "overlay,0", "overlay,1", "ovl,0", "hotkey,2", "ra,0", "ra,1", "ra,1,a", "hardcore,0", "screen,0", "scrTop,1", "scrBot,2", "res,0", "res,4",
+  "overlay,0", "overlay,1", "ovl,0", "hotkey,2", "ra,0", "ra,1", "ra,1,a", "hardcore,0", "screen,0", "screen,2", "appearance,0", "appearance,1", "scrTop,1", "scrBot,2", "res,0", "res,4",
   "report,0", "report,0,a", "report,1", "report,1,a", "about,0", "about,1", "about,2", "about,2,a"];
 export const OVERLAY_STATES = ["0,0", "0,1", "0,2", "0,3", "1,0", "1,1", "1,2", "1,3", "1,4", "1,0,a", "1,1,a", "1,2,a", "1,4,a", "closed"];
 export async function sweepOverflow(page, url, states, h, label) {
@@ -149,6 +149,16 @@ export async function walkSettings(page, url) {
 
   // Screen
   await h.tap("Screen");
+  await h.check("appearance defaults to Dark", async () => h.eq(await h.pill("Appearance"), "Dark"));
+  await h.tap("Appearance"); await h.tap("Light"); await h.tab("Cancel");
+  await h.check("cancel keeps Dark", async () => h.eq(await h.pill("Appearance"), "Dark"));
+  for (const theme of ["Light", "Dark"]) {
+    await h.tap("Appearance"); await h.tap(theme); await h.tab("OK");
+    await h.check("appearance applies " + theme, async () => {
+      h.eq(await h.pill("Appearance"), theme);
+      h.eq(await page.evaluate(() => document.documentElement.dataset.theme), theme.toLowerCase());
+    });
+  }
   await h.tap("Upper Screen"); await h.tap("Fill"); await h.tab("OK");
   await h.tap("Lower Screen"); await h.tap("Integer"); await h.tab("OK");
   await h.check("screen: upper Fill, lower Integer", async () => { h.eq(await h.pill("Upper Screen"), "Fill"); h.eq(await h.pill("Lower Screen"), "Integer"); });

@@ -36,6 +36,12 @@ class SettingsKeys(unittest.TestCase):
         self.assertEqual((v["overlay.enabled"], v["overlay.hotkey"], v["screen.top.mode"], v["screen.bottom.mode"], v["gfx.resolution"],
                           v["ra.hardcore"]), (False, "default", "original", "original", "auto", False))
 
+    def test_appearance(self):
+        self.assertEqual(self.call("settings.all")["result"]["values"]["ui.appearance"], "dark")
+        self.assertTrue(self.call("settings.set", key="ui.appearance", value="light")["ok"])
+        self.assertEqual(self.call("settings.set", key="ui.appearance", value="other")["error"], "bad_value")
+        self.assertEqual(self.call("settings.get", key="ui.appearance")["result"]["value"], "light")
+
     def test_enum_validation(self):
         self.assertTrue(self.call("settings.set", key="screen.top.mode", value="fill")["ok"])
         self.assertEqual(self.call("settings.set", key="screen.top.mode", value="stretch")["error"], "bad_value")
