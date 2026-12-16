@@ -235,7 +235,7 @@ class Real(modelib.Controller):
             args = shlex.quote(game) if game else "-b always"   # no game: boot the firmware (DS menu / DSi Menu) straight away
             run = " ".join(shlex.quote(x) for x in watched("melonDS", ["env"] + [f"{k}={v}" for k, v in self.env.items()] + ([f"LD_LIBRARY_PATH={lib}"] if lib else []) + [self.mel["binary"]]))
             cmd = f"{run} {args} >> {shlex.quote(log)} 2>&1" if run.startswith("python3") else f"env {e} {shlex.quote(self.mel['binary'])} {args} >> {shlex.quote(log)} 2>&1"
-            with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": game, "title_id": os.path.basename(game or mode)}, f)
+            with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": game, "title_id": os.path.basename(game or mode), "game_id": modelib.game_id_of(f"{self.storage}/eternalos", game)}, f)
         r = swaymsg("exec", cmd)
         if r.returncode: raise modelib.SwitchError(f"could not start {mode}: {r.stderr.strip() or r.stdout.strip()}")
 

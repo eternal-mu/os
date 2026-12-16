@@ -29,9 +29,15 @@ class Rows(unittest.TestCase):
         return [r["id"] for r in overlay.rows(s)]
 
     def test_approved_order(self):
-        self.assertEqual(self.ids(schema()), ["resume", "state.save", "state.load", "fast.forward", "screenshot", "display.brightness",
+        self.assertEqual(self.ids(schema()), ["resume", "state.save", "state.load", "state.delete", "cheats", "fast.forward", "screenshot", "display.brightness",
                                               "audio.volume", "screen.mode", "gfx.resolution", "screen.swap", "wifi.enable",
                                               "power.sleep", "home.return"])
+
+    def test_states_and_cheats_rows(self):
+        r = {x["id"]: x for x in overlay.rows(schema())}
+        self.assertEqual((r["state.delete"]["kind"], r["state.delete"]["src"]), ("slots", "native"))
+        self.assertEqual((r["cheats"]["kind"], r["cheats"]["src"]), ("cheats", "native"))
+        self.assertNotIn("confirm", r["state.delete"])   # the model asks per slot, the row has no single question
 
     def test_not_quick_is_not_shown(self):
         ids = self.ids(schema(quick=("display.brightness",)))

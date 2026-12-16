@@ -335,6 +335,10 @@ bool RaHooks::Allow(Ra::Feature f) {
     return false;
 }
 
+bool RaHooks::Permits(Ra::Feature f) const {
+    return !d->c || d->c->Allow(f);
+}
+
 void RaHooks::OnReset() {
     if (d->c) d->c->Reset();
 }
