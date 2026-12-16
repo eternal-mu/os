@@ -9,6 +9,7 @@
 #include "network/network.h"
 #include "network/room.h"
 #include "network/room_member.h"
+#include "network/verify_user.h"
 
 namespace Service::AC {
 
@@ -46,17 +47,22 @@ std::string LocalPlayRoomOp(Core::System& sys, const std::string& op, const std:
     case Op::None:
         return "bad_request";
     case Op::Leave:
-        member->Leave();
-        room->Destroy();
+        // Leave() and Destroy() join threads that only exist after a successful join / Create (a null deref otherwise): guard both
+        if (member->IsConnected())
+            member->Leave();
+        if (room->GetState() == Network::Room::State::Open)
+            room->Destroy();
         return {};
     case Op::Host: {
         if (member->IsConnected() || room->GetState() == Network::Room::State::Open)
             return "busy";
-        if (!room->Create("EternalOS", "", "", static_cast<u16>(cmd.port), cmd.password, static_cast<u32>(cmd.max), cmd.nick))
+        if (!room->Create("EternalOS", "", "", static_cast<u16>(cmd.port), cmd.password, static_cast<u32>(cmd.max), cmd.nick,
+                          "", 0, std::make_unique<Network::VerifyUser::NullBackend>())) // the Qt dialog always passes a backend; Room dereferences it on every join
             return "create_failed";
         member->Join(cmd.nick, hash, "127.0.0.1", static_cast<u16>(cmd.port), 0, Service::CFG::GetConsoleMacAddress(sys), cmd.password);
         if (!WaitJoined(member, 5000)) {
-            member->Leave();
+            if (member->IsConnected())
+                member->Leave();
             room->Destroy();
             return "join_failed";
         }
@@ -67,7 +73,9 @@ std::string LocalPlayRoomOp(Core::System& sys, const std::string& op, const std:
             return "busy";
         member->Join(cmd.nick, hash, cmd.addr.c_str(), static_cast<u16>(cmd.port), 0, Service::CFG::GetConsoleMacAddress(sys), cmd.password);
         if (!WaitJoined(member, 8000)) {
-            member->Leave();
+            // Join() is synchronous up to its connect timeout and starts the loop thread only on success: a refused join has no thread to Leave()
+            if (member->IsConnected())
+                member->Leave();
             return "join_failed";
         }
         return {};

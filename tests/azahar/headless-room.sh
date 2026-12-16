@@ -2,6 +2,7 @@
 # Local play (docs/local-play.md), loopback proof for 3DS: two patched Azahar processes on one host (Xvfb + llvmpipe, scratch user dirs, no 3DS system files)
 # each run our own homebrew (tests/homebrew/lptest) against a stand-in sysbridge that speaks app.poll / app.ack through sysbridge's real EmuLink. sysbridge's
 # own lpemu.AzaharLink asks A to host a room and B to join 127.0.0.1; both must report two members in the emulator's own room. No game, no Nintendo file.
+# AZAHAR_GDB=1 runs the emulators under gdb (batch: every SIGSEGV, the JIT's fastmem faults too, logs a short backtrace; the last one is the crash).
 # usage: tests/azahar/headless-room.sh [AZAHAR_BIN=$R/azahar-build/bin/Release/azahar]      (R defaults to /mnt/build/eternalos; the 3DS SDK image builds the homebrew)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,16 +12,18 @@ IMG=eternalos-azahar-room-run
 docker image inspect "$IMG" >/dev/null 2>&1 || docker build -q -t "$IMG" -f "$HERE/azahar/Dockerfile.room-run" "$HERE/azahar" >/dev/null || exit 2
 W="$(mktemp -d)"; N="eternalos-room-$$"
 cleanup() {
-    docker rm -f "$N-a" "$N-b" >/dev/null 2>&1
+    [ -n "${KEEP_LOGS:-}" ] && for i in a b; do cp "$W/$i/log" "$KEEP_LOGS/$i.log" 2>/dev/null; done   # the emulators' own logs, for a failing run
+    docker kill "$N-a" "$N-b" >/dev/null 2>&1; docker rm -f "$N-a" "$N-b" >/dev/null 2>&1
     docker run --rm -v "$W:/w" "$IMG" find /w -mindepth 1 -delete 2>/dev/null   # files made in the container are root's
     rmdir "$W" 2>/dev/null
 }
 trap cleanup EXIT
 "$HERE/homebrew/hbtest/build.sh" "$W/lp.3dsx" "$HERE/homebrew/lptest" || exit 2
 cp "$BIN" "$W/azahar"
+printf 'handle SIGUSR1 nostop noprint pass\ncatch signal SIGSEGV\ncommands\nsilent\nbt 10\ncontinue\nend\nrun\n' > "$W/gdbcmds"
 for i in a b; do mkdir -p "$W/$i/cfg" "$W/$i/home" "$W/$i/data"; done
 chmod -R a+rwX "$W"
-python3 -I - "$HERE/../sysbridge" "$W" "$IMG" "$N" <<'PY'
+python3 -u -I - "$HERE/../sysbridge" "$W" "$IMG" "$N" <<'PY'
 import json, os, socketserver, subprocess, sys, threading, time
 sys.path.insert(0, sys.argv[1])
 W, IMG, N = sys.argv[2:5]
@@ -65,11 +68,12 @@ for i in "ab":
     emus[i] = EmuLink()
     servers[i] = Stand(sock, emus[i]); os.chmod(sock, 0o777)
     threading.Thread(target=servers[i].serve_forever, daemon=True).start()
-    subprocess.run(["docker", "run", "-d", "--name", f"{N}-{i}", "--network", "host", "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{W}:/w", "-e", f"I={i}",
+    subprocess.run(["docker", "run", "-d", "--name", f"{N}-{i}", "--network", "host", "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{W}:/w", "-e", f"I={i}", "-e", "PRE=" + ("gdb -batch -x /w/gdbcmds --args" if os.environ.get("AZAHAR_GDB") else ""), "-e", f"D={9 if i == 'a' else 10}",   # --network host shares the abstract X socket, so each Xvfb needs its own display
+                    
                     "-e", f"ETERNALOS_SYSBRIDGE=/w/{i}/sb.sock", "--entrypoint", "bash", IMG, "-c",
-                    'Xvfb :9 -screen 0 800x900x24 >/dev/null 2>&1 & sleep 2; export DISPLAY=:9 XDG_CONFIG_HOME=/w/$I/cfg XDG_DATA_HOME=/w/$I/data HOME=/w/$I/home '
+                    'Xvfb :$D -screen 0 800x900x24 >/dev/null 2>&1 & sleep 2; export DISPLAY=:$D XDG_CONFIG_HOME=/w/$I/cfg XDG_DATA_HOME=/w/$I/data HOME=/w/$I/home '
                     'QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 LC_ALL=C.UTF-8 MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLSL_VERSION_OVERRIDE=460; '
-                    'cp /w/lp.3dsx /tmp/game.3dsx; exec /w/azahar /tmp/game.3dsx >/w/$I/log 2>&1'], check=True, capture_output=True)
+                    'cp /w/lp.3dsx /tmp/game.3dsx; exec $PRE /w/azahar /tmp/game.3dsx >/w/$I/log 2>&1'], check=True, capture_output=True)
 
 check("both emulators boot the homebrew and start polling sysbridge", until(lambda: emus["a"].alive() and emus["b"].alive(), 120),
       [open(f"{W}/{i}/log").read()[-300:] if os.path.exists(f"{W}/{i}/log") else "no log" for i in "ab"])
@@ -95,5 +99,5 @@ print("headless-room:", "FAILED" if fail else "ALL PASS")
 sys.exit(1 if fail else 0)
 PY
 rc=$?
-[ $rc -ne 0 ] && for i in a b; do echo "--- azahar $i log (tail)"; tail -12 "$W/$i/log" 2>/dev/null | cut -c1-200; done
+[ $rc -ne 0 ] && for i in a b; do echo "--- azahar $i log (tail)"; tail -${LOGLINES:-12} "$W/$i/log" 2>/dev/null | cut -c1-200; done
 exit $rc

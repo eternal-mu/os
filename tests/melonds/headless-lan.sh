@@ -27,7 +27,7 @@ for i in a b; do
       -e ETERNALOS_RUN=/w/$i/run -e ETERNALOS_SHOT_DIR=/w/$i/shots "$IMG" /out/melonDS /w/hb.nds >/dev/null
 done
 for i in a b; do for _ in $(seq 1 120); do [ -S "$W/$i/run/ctl.sock" ] && break; sleep 0.5; done; done
-python3 -I - "$HERE/../sysbridge" "$W/a/run/ctl.sock" "$W/b/run/ctl.sock" <<'PY'
+python3 -u -I - "$HERE/../sysbridge" "$W/a/run/ctl.sock" "$W/b/run/ctl.sock" <<'PY'
 import sys, time
 sys.path.insert(0, sys.argv[1])
 import lpemu
