@@ -16,6 +16,7 @@ Clients call `hello` first and check `api`.
 | `power.status` | | `present`, `percent`, `charging`, `level` (0..5, 3DS scale) |
 | `power.off` / `power.reboot` / `power.sleep` | | `{}`; runs `systemctl poweroff/reboot/suspend --no-block` |
 | `settings.schema` | | `keys` (`key,type,min?,max?,default,label,page,quick,choices?,help?`), `pages` (the settings app's page model), `actions` (quick-overlay commands), `choice_labels`. Same source as the store (`sysbridge/schema.py`) |
+| `overlay.rows` | | `rows` (the quick overlay's rows in order, built from the schema's `quick` flags and actions: `sysbridge/overlay.py`), `reserved_keys` |
 | `profile.reserved_keys` | | `keys`: `["default", <the profile's reserved keys>]` (choices for `overlay.hotkey`) |
 | `report.collect` | | `path`, `bytes`, `files`: a tar.gz of the sysbridge/kiosk journals, Azahar log, settings, profile, version. Never NAND, keys or games |
 | `about.get` / `about.licences` | | `version`,`build`,`device`,`api` / `licences`,`text` |

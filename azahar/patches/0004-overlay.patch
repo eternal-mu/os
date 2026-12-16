@@ -1,0 +1,153 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 5d20265..fe49b79 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -418,7 +418,7 @@ if (ENABLE_QT)
+         download_qt(6.10.3)
+     endif()
+ 
+-    find_package(Qt6 REQUIRED COMPONENTS Widgets Multimedia Concurrent)
++    find_package(Qt6 REQUIRED COMPONENTS Widgets Multimedia Concurrent Svg)
+ 
+     if (UNIX AND NOT APPLE)
+         find_package(Qt6 REQUIRED COMPONENTS DBus)
+diff --git a/src/citra_qt/CMakeLists.txt b/src/citra_qt/CMakeLists.txt
+index 8723f05..1358eb6 100644
+--- a/src/citra_qt/CMakeLists.txt
++++ b/src/citra_qt/CMakeLists.txt
+@@ -16,6 +16,9 @@ add_library(citra_qt STATIC EXCLUDE_FROM_ALL
+     applets/swkbd.cpp
+     applets/swkbd.h
+     bootmanager.cpp
++    eternalos_overlay.cpp
++    eternalos_overlay.h
++    eternalos_overlay_icons.h
+     bootmanager.h
+     compatibility_list.cpp
+     compatibility_list.h
+@@ -303,7 +306,7 @@ create_target_directory_groups(citra_qt)
+ 
+ target_link_libraries(citra_qt PRIVATE audio_core citra_common citra_core input_common network video_core)
+ target_link_libraries(citra_qt PUBLIC Boost::boost Qt6::Widgets)
+-target_link_libraries(citra_qt PRIVATE nihstro-headers Qt6::Multimedia Qt6::Concurrent)
++target_link_libraries(citra_qt PRIVATE nihstro-headers Qt6::Multimedia Qt6::Concurrent Qt6::Svg)
+ target_link_libraries(citra_qt PRIVATE ${PLATFORM_LIBRARIES} Threads::Threads)
+ 
+ if (MINGW)
+diff --git a/src/citra_qt/citra_qt.cpp b/src/citra_qt/citra_qt.cpp
+index f60a108..9dfd1c8 100644
+--- a/src/citra_qt/citra_qt.cpp
++++ b/src/citra_qt/citra_qt.cpp
+@@ -44,6 +44,7 @@
+ #include "citra_qt/applets/swkbd.h"
+ #include "citra_qt/bootmanager.h"
+ #include "citra_qt/camera/qt_multimedia_camera.h"
++#include "citra_qt/eternalos_overlay.h"
+ #include "citra_qt/camera/still_image_camera.h"
+ #include "citra_qt/citra_qt.h"
+ #include "citra_qt/compatibility_list.h"
+@@ -114,6 +115,7 @@
+ #include "core/hle/service/nfc/nfc.h"
+ #include "core/loader/loader.h"
+ #include "core/movie.h"
++#include "core/hle/service/hid/hid.h"
+ #include "core/savestate.h"
+ #include "core/system_titles.h"
+ #include "input_common/main.h"
+@@ -555,6 +557,8 @@ GMainWindow::GMainWindow(Core::System& system_)
+     physical_devices = GetVulkanPhysicalDevices();
+ #endif
+ 
++    InstallEternalOSOverlay();
++
+     if (!game_path.isEmpty()) {
+         BootGame(game_path);
+     }
+@@ -2744,6 +2748,75 @@ void GMainWindow::OnMenuRecentFile() {
+     }
+ }
+ 
++// ds-os: the quick overlay (hotkey, pause, quick settings). The logic and drawing live in eternalos_overlay.cpp; this hands it the few
++// emulator actions it needs, so it never touches Azahar internals itself.
++void GMainWindow::InstallEternalOSOverlay() {
++    EternalOS::OverlayHost host;
++    host.game_running = [this] { return emulation_running && emu_thread && system.IsPoweredOn(); };
++    host.pause = [this](bool paused) {
++        static float saved_volume = 1.f;
++        if (paused) {
++            saved_volume = Settings::values.volume.GetValue();
++            Settings::values.volume.SetValue(0.f); // muted while paused
++            OnPauseGame();
++        } else {
++            Settings::values.volume.SetValue(saved_volume);
++            OnResumeGame(false);
++        }
++    };
++    host.list_states = [this] {
++        std::vector<EternalOS::Slot> out(static_cast<size_t>(EternalOS::OverlayModel::kSlots));
++        u64 title_id;
++        if (system.GetAppLoader().ReadProgramId(title_id) != Loader::ResultStatus::Success) {
++            return out;
++        }
++        for (const auto& s : Core::ListSaveStates(title_id, movie.GetCurrentMovieID())) {
++            if (s.slot >= 1 && s.slot <= out.size()) {
++                const QDateTime t = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(s.time));
++                out[s.slot - 1].used = true;
++                out[s.slot - 1].when = (t.date() == QDate::currentDate() ? tr("Today %1").arg(t.toString(QStringLiteral("HH:mm")))
++                                                                           : t.toString(QStringLiteral("d MMM HH:mm")))
++                                             .toStdString();
++            }
++        }
++        return out;
++    };
++    host.save_state = [this](int slot) {
++        system.SendSignal(Core::System::Signal::Save, static_cast<u32>(slot));
++        system.frame_limiter.AdvanceFrame();
++        newest_slot = static_cast<u32>(slot);
++    };
++    host.load_state = [this](int slot) {
++        system.SendSignal(Core::System::Signal::Load, static_cast<u32>(slot));
++        system.frame_limiter.AdvanceFrame();
++    };
++    host.fast_forward = [this](bool on) { SetTurboEnabled(on); };
++    host.screenshot = [this] {
++        std::string path = UISettings::values.screenshot_path.GetValue();
++        if (!FileUtil::IsDirectory(path) && !FileUtil::CreateFullPath(path)) {
++            return;
++        }
++        static QRegularExpression expr(QStringLiteral("[\\/:?\"<>|]"));
++        const std::string name = QString(game_title).remove(expr).toStdString();
++        path += fmt::format("/{}_{}.png", name,
++                            QDateTime::currentDateTime().toString(QStringLiteral("dd.MM.yy_hh.mm.ss.z")).toStdString());
++        render_window->CaptureScreenshot(UISettings::values.screenshot_resolution_factor.GetValue(), QString::fromStdString(path));
++        system.frame_limiter.AdvanceFrame(); // the capture is taken from the next frame
++    };
++    host.return_home = [this] {
++        // press HOME for the game: the same path as the HOME button binding (the applet manager sees the override)
++        if (auto hid = Service::HID::GetModule(system)) {
++            Service::HID::Module::InputOverride in{};
++            in.home = true;
++            hid->SetInputOverride(in);
++            QTimer::singleShot(300, this, [hid] { hid->SetInputOverride({}); });
++        }
++    };
++    host.top_window = [this] { return static_cast<QWidget*>(render_window); };
++    host.bottom_window = [this] { return secondary_window->isVisible() ? static_cast<QWidget*>(secondary_window) : nullptr; };
++    EternalOS::InstallQuickOverlay(std::move(host));
++}
++
+ void GMainWindow::OnResumeGame(bool first_start) {
+     qt_cameras->ResumeCameras();
+ 
+diff --git a/src/citra_qt/citra_qt.h b/src/citra_qt/citra_qt.h
+index de46eef..938808b 100644
+--- a/src/citra_qt/citra_qt.h
++++ b/src/citra_qt/citra_qt.h
+@@ -259,6 +259,7 @@ private slots:
+     void OnResumeGame(bool first_start);
+     void OnRestartGame();
+     void OnPauseGame();
++    void InstallEternalOSOverlay();
+     void OnPauseContinueGame();
+     void OnStopGame();
+     void OnSaveState();
