@@ -32,21 +32,25 @@ settings file with a newer `schema`; before switching, the engine copies `settin
 ## Boot families
 | | Android-style A/B (Qualcomm: Retroid Pocket Duo, AYN Thor) | U-Boot (Rockchip: RG DS, Anbernic DDS) |
 |---|---|---|
-| Slot flag | GPT slot attributes via the boot-control HAL / `abctl` / `fastboot set_active`: per slot `active`, `successful`, `unbootable`, `retry_count` | U-Boot env: `boot_slot` (a/b), `boot_try` (tries left), `boot_ok` |
-| Switch | `set_active(slot)`: sets priority, `successful=0`, `retry_count=3` | `boot_slot=<new> boot_try=3 boot_ok=0`, saved to the env |
-| Boot-success mark | `mark_boot_successful` | `boot_ok=1 boot_try=3` |
-| Automatic rollback | **bootloader**: each boot of an unverified slot decrements `retry_count`; at 0 the slot is `unbootable` and the other slot boots. Nothing of ours needs to run | **boot script**: if `boot_ok=0` then `boot_try=$((boot_try-1))`; at 0 swap `boot_slot`, set `boot_ok=1`, mark the old slot bad (`bootcount`/`altbootcmd` pattern) |
-| System slot | `system_a/b` partitions on UFS | `system_a/b` partitions on the microSD |
-| Boot slot | `boot_a/b` (+ `dtbo`, `vendor_boot` as needed), raw image | `boot_a/b` partitions holding a boot image, raw |
-| Backend class | `AndroidAB` | `UBootEnv` |
-| Status | slot layout on the Duo is unconfirmed (installer.md: "unproven") | **open:** the locked stock U-Boot may not read our env/script. If the SD carries our own U-Boot (idblock/u-boot at fixed LBAs, as ROCKNIX does) this is the standard bootcount path. If it must be the stock one, the single-copy boot piece is an initramfs that reads a slot byte from a small block on the SD and mounts `system_<slot>`; the engine's `BootControl` interface does not change |
+| Slot flag | GPT slot attributes via the boot-control HAL / `abctl` / `fastboot set_active`: per slot `active`, `successful`, `unbootable`, `retry_count` | one text file on the esp, `eternalos/env.txt`, read and written by our `boot.scr` (the card has no saved U-Boot env): `boot_slot` (a/b), `boot_try` (tries left), `boot_ok`, per slot `ok_<s>`, `bad_<s>` |
+| Switch | `set_active(slot)`: sets priority, `successful=0`, `retry_count=3` | `boot_slot=<new> boot_try=3 boot_ok=0 ok_<new>=0 bad_<new>=0`, one atomic rewrite of the file (temp + fsync + rename) |
+| Boot-success mark | `mark_boot_successful` | `boot_ok=1 boot_try=3 ok_<s>=1` (sysbridge `BootHealth` calls `ota mark_good` once HOME draws) |
+| Automatic rollback | **bootloader**: each boot of an unverified slot decrements `retry_count`; at 0 the slot is `unbootable` and the other slot boots. Nothing of ours needs to run | **boot script** (`devices/rgds/boot/boot.cmd`): `boot_ok=0` costs a try per boot (`boot_try` 3 to 0); at 0 the slot gets `bad_<s>=1` and the other slot, unless it is bad too, becomes `boot_slot` with `boot_ok=1`. The new slot therefore boots 3 times and the 4th boot is the old slot. A slot whose boot piece will not load (empty, half written) is marked bad at once and the other one boots in the same power-on. State is saved *before* the kernel starts. A missing or corrupt env boots a |
+| System slot | `system_a/b` partitions on UFS | `system_a/b` partitions on the microSD (GPT names; the standalone card, `devices/rgds/card`) |
+| Boot slot | `boot_a/b` (+ `dtbo`, `vendor_boot` as needed), raw image | `boot_a/b` FAT partitions (`Image`, `initrd.img`, `dtb/`, `devpack.sqfs`): boot.scr loads them itself and passes `eternalos.slot=<s>` |
+| Backend class | `AndroidAB` | `UBootEnv` (file backend; `ota.json` `bootctl` block `devices/rgds/card/bootctl.json`) |
+| Status | slot layout on the Duo is unconfirmed (installer.md: "unproven") | Host-tested end to end against the real `boot.cmd` (`tests/unit/test_rgds_ab_update.py`); **not run on the device** (list: `devices/rgds.md` "A/B update: what the device must confirm"). The one-shot try next to ROCKNIX (`devices/rgds/boot/build.sh`) has no slots: bootctl `none` |
 
 `BootControl` (see `ota/bootctl.py`) is the only thing the engine knows about boot: `booted()`, `active()`,
 `set_active(slot)` (unverified, N tries), `mark_successful(slot)`, `is_successful(slot)`, `mark_unbootable(slot)`,
 `tries_left(slot)`, and `target(kind, slot)` (the block device or file to write). `FakeBootControl` is a file-backed
 simulation of the bootloader, including the retry countdown, so the whole lifecycle runs in tests. `AndroidAB` and
-`UBootEnv` run external tools through an injectable runner and are tested against a fake runner; they are **not yet run
-on hardware**.
+`UBootEnv` is not an external tool: it mounts the esp (`esp` in the config, read-only for a read, `rw,sync` for a write) for the one
+operation, rewrites `eternalos/env.txt` whole (temp file in the same directory, fsync, rename, directory fsync; flock against our own other
+processes), unmounts. It refuses to write where there is no `eternalos/` directory (not our esp), never marks the running slot unbootable,
+confirms only the running slot and only while U-Boot's `boot_slot` is that slot, and keeps unknown keys. `booted()` is `/run/eternalos/slot`
+(written by the initramfs) or `eternalos.slot=` on the kernel line. `AndroidAB` runs `qbootctl` through an injectable runner and is tested
+against a fake runner; neither has run on hardware.
 
 ## Manifest (one signed `manifest.json` per channel)
 ```json

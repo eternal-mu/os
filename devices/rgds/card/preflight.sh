@@ -59,6 +59,9 @@ if want esp; then
   e=$(FAT esp); chk "esp: FAT, label ETERNALESP" bash -c "mlabel -s -i '$e' :: | grep -q ETERNALESP"
   mcopy -i "$e" ::boot.scr "$W/boot.scr" 2>/dev/null || bad "esp: boot.scr missing"; mkimage -l "$W/boot.scr" > "$W/mk" 2>&1; grep -q 'Script' "$W/mk" && grep -q 'eternalos-boot' "$W/mk" && ok "esp: boot.scr is a U-Boot script named eternalos-boot" || bad "esp: boot.scr is not a script named eternalos-boot"
   mcopy -i "$e" ::eternalos/env.txt "$W/env" 2>/dev/null || bad "esp: eternalos/env.txt missing"; grep -q '^boot_slot=a' "$W/env" && grep -q '^boot_try=' "$W/env" && grep -q '^boot_ok=' "$W/env" && ok "esp: eternalos/env.txt has boot_slot=a boot_try boot_ok" || bad "esp: eternalos/env.txt lacks boot_slot=a/boot_try/boot_ok"
+  [ "$(tr -d '\r' < "$W/env" | sort | tr '\n' ' ')" = "boot_ok=1 boot_slot=a boot_try=3 " ] && ok "esp: eternalos/env.txt is exactly the fresh state (slot a, 3 tries, confirmed)" || bad "esp: eternalos/env.txt is not the fresh a/3/confirmed state"
+  chk "esp: the built boot.scr passes the slot-logic scenarios (fresh, update + fallback, confirm, corrupt env, empty slot b; host U-Boot interpreter)" python3 -I "$REPO/devices/rgds/card/check-bootscr.py" "$W/boot.scr"
+  grep -aq 'eternalos.slot=${boot_slot}' "$W/boot.scr" && ! grep -aqE '(^|;) *sysboot ' "$W/boot.scr" && ok "esp: boot.scr boots straight from boot_<slot> and names eternalos.slot (no extlinux expansion needed)" || bad "esp: boot.scr uses sysboot or lacks eternalos.slot=\${boot_slot}"
   mdir -b -i "$e" ::licences 2>/dev/null | grep -qi README && ok "esp: licences/ folder (readable in a card reader)" || bad "esp: no licences/ folder"
   mdir -b -i "$e" :: > "$W/esp.ls" 2>/dev/null; if grep -q -E '::/(KERNEL|SYSTEM|device_trees)$' "$W/esp.ls"; then bad "esp: holds ROCKNIX image files"; fi
 fi
@@ -111,6 +114,12 @@ if want devpack; then
   has usr/lib/firmware/rtw88/rtw8821c_fw.bin && has usr/lib/firmware/rtl_bt/rtl8821cs_fw.bin && ok "devpack: Realtek Wi-Fi and BT firmware" || bad "devpack: Realtek firmware missing"
   has usr/lib/firmware/LICENCE.rtlwifi-firmware.txt && ok "devpack: Realtek licence next to the firmware" || bad "devpack: Realtek licence text missing next to the firmware"
   has etc/eternalos/licences/README.txt && ok "devpack: etc/eternalos/licences/ index" || bad "devpack: etc/eternalos/licences/README.txt missing"
+  unsquashfs -cat "$W/devpack.sqfs" etc/eternalos/ota.json > "$W/ota.json" 2>/dev/null; unsquashfs -cat "$W/devpack.sqfs" etc/eternalos/ota-release.json > "$W/ota-release.json" 2>/dev/null
+  chk "devpack: ota.json has the A/B boot control (uboot: system_a/b + boot_a/b by GPT name, esp) and a release file" python3 -I -c "
+import json,sys
+c=json.load(open(sys.argv[1])); b=c['bootctl']; t=b['targets']
+assert b['type']=='uboot' and sorted(t)==['boot_a','boot_b','system_a','system_b'] and all(v=='/dev/disk/by-partlabel/'+k for k,v in t.items())
+assert b['esp']=='/dev/disk/by-partlabel/esp' and c['channel_default']=='beta' and json.load(open(sys.argv[2]))['build']>=1" "$W/ota.json" "$W/ota-release.json"
   has etc/eternalos/screens.json && ok "devpack: screens map" || bad "devpack: screens map missing"
   if [ "$NONFREE" = 1 ]; then
     has usr/lib/eternalos-gpu/libMaliVulkan.so.1 && has usr/lib/eternalos-gpu/libmali.so.1 && ok "devpack: libmali (libMaliVulkan.so.1, libmali.so.1)" || bad "devpack: libmali missing"
@@ -124,10 +133,12 @@ if want system; then
   [ "$(rd "$(pbyte system_a)" 4)" = hsqs ] && ok "system_a: squashfs magic" || bad "system_a: no squashfs at the start of the partition"
   extract system_a "$W/sys.sqfs"; unsquashfs -s "$W/sys.sqfs" > "$W/sys.s" 2>&1 || bad "system_a: unsquashfs cannot read it"; ok "system_a: readable ($(sed -n 's/^Compression //p' "$W/sys.s"))"
   unsquashfs -ll "$W/sys.sqfs" 2>/dev/null | sed 's/ -> .*//' | awk '{print $NF}' > "$W/sys.ls"; grep -q 'opt/azahar/usr/bin/azahar$' "$W/sys.ls" && ok "system_a: Azahar present" || bad "system_a: no Azahar binary"
+  grep -q 'etc/eternalos/ota-pubkeys$' "$W/sys.ls" && ok "system_a: OTA public key file present (updates are refused without it)" || bad "system_a: no etc/eternalos/ota-pubkeys"
   # our own settings-app CIA is accepted only by the manifest of the build that made this system image (image/build-system.sh writes it beside the image as system-arm64.img.applets.json; the card build keeps it in input/ next to the system image); without one a .cia is refused
   AM=${APPLETS_MANIFEST:-$(dirname "$IMG")/input/system-arm64.img.applets.json}; MANIFEST_ARGS=(); [ -f "$AM" ] && MANIFEST_ARGS=(--manifest "$AM")
   if python3 -I "$REPO/tools/release" check "${MANIFEST_ARGS[@]}" "$W/sys.sqfs" > "$W/rel" 2>&1; then ok "system_a: no forbidden files (tools/release check: Nintendo data, keys)"; else head -5 "$W/rel"; bad "system_a: forbidden files (tools/release check)"; fi
   [ "$(unsquashfs -ll "$W/sys.sqfs" 2>/dev/null | grep -c -i -E 'ROCKNIX|rocknix')" = 0 ] && ok "system_a: no ROCKNIX files" || bad "system_a: contains ROCKNIX files"
+  [ "$(rd "$(pbyte boot_b)" 16 | tr -d '\0' | wc -c)" = 0 ] && ok "boot_b: empty (the first update fills it; boot.scr treats an empty slot as unbootable)" || bad "boot_b: not empty"
   [ "$(rd "$(pbyte system_b)" 16 | tr -d '\0' | wc -c)" = 0 ] && ok "system_b: empty (the OTA streams into it)" || bad "system_b: not empty"
 fi
 # ---- data (ext4) and games (exFAT)

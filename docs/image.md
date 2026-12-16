@@ -85,8 +85,8 @@ its kernel exactly (libmali's out-of-tree `mali_kbase.ko` makes that matter in p
 1. The boot loader chose the slot and passes `eternalos.slot=a|b` (qemu: `grub.cfg` reads `boot_slot` from `eternalos/grubenv`; RG DS:
    `boot.scr` reads `eternalos/env.txt`; both keep `boot_slot`, `boot_try`, `boot_ok` exactly as `docs/ota.md` "UBootEnv").
    Retry logic is in the loader script: `boot_ok=0` costs a try, at 0 tries the other slot is taken. Marking a boot good
-   (`boot_ok=1`) is the OTA engine's `BootControl` job; **not implemented here** (it needs a writer for the env file in the
-   system, grubenv or env.txt).
+   (`boot_ok=1`) is the OTA engine's `BootControl` job: RG DS `ota/bootctl.py` `UBootEnv` writes `eternalos/env.txt` (docs/ota.md); the qemu
+   test disk's grubenv writer is still not implemented.
 2. It loads the modules in `/etc/modules.load`, finds partitions by GPT name from `/sys/class/block/*/uevent` (`PARTNAME=`),
    mounts `system_<slot>` (squashfs, ro) as root, `boot_<slot>` ro at `/run/eternalos/boot`, `devpack.sqfs` ro at `/run/eternalos/devpack`,
    `data` at `/data`, binds `/data/var` and `/data/home`, binds the devpack's `modules`, `firmware`, `eternalos-gpu`, overlays
@@ -97,8 +97,8 @@ its kernel exactly (libmali's out-of-tree `mali_kbase.ko` makes that matter in p
 - Slots are `system_a/b` plus `boot_a/b`; the engine writes the inactive pair and flips one flag. A device whose boot
   piece did not change gets the active `boot_x` copied locally (the engine already does this).
 - `ota` needs `target(kind, slot)` = `/dev/disk/by-partlabel/{system,boot}_<slot>`; `kind: raw` fits both (squashfs and FAT image).
-- Open: the engine reads `booted()` from `/run/eternalos/slot` (written by the initramfs); `mark_successful` must write the
-  flag in the ESP (qemu grubenv: 1 KiB text block, `grub-editenv` format; RG DS: `eternalos/env.txt` plain `key=value`). Both files
+- The engine reads `booted()` from `/run/eternalos/slot` (written by the initramfs); `mark_successful` writes the flag in the ESP (RG DS:
+  `eternalos/env.txt` plain `key=value`, done in `UBootEnv`; qemu grubenv, 1 KiB text block, `grub-editenv` format: not implemented). Both files
   live on the shared `esp`, which the OTA never overwrites. The ESP itself (boot loader) is updated only by the installer or a
   separate, rare "boot loader" update.
 - Slot B is empty on the test disk (`SLOT_B=copy image/assemble-disk.sh` fills it with a copy to test a flip; flip not run).

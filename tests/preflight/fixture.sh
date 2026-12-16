@@ -1,13 +1,13 @@
 #!/bin/bash
-# Tiny fixture card image for devices/rgds/card/preflight.sh: fixture.sh <out.img> (variants by env: MODVER LOADER FIT SCR DATA_LABEL GAMES_LABEL GAMES_FS KCFG_DROP)
+# Tiny fixture card image for devices/rgds/card/preflight.sh: fixture.sh <out.img> (variants by env: OTABC SCR=0|1|bad MODVER LOADER FIT SCR DATA_LABEL GAMES_LABEL GAMES_FS KCFG_DROP)
 # Built with sfdisk/mkfs/mtools only (no root). Sparse: the 2 GiB data partition costs nothing.
 set -euo pipefail; export PATH=$PATH:/usr/sbin:/sbin
-OUTIMG=${1:?out.img}; MODVER=${MODVER:-7.3.5}; LOADER=${LOADER:-rkns}; FIT=${FIT:-1}; SCR=${SCR:-1}; DATA_LABEL=${DATA_LABEL:-eternalos-data}
+REPO=$(cd "$(dirname "$0")/../.." && pwd); OUTIMG=${1:?out.img}; OTABC=${OTABC:-uboot}; MODVER=${MODVER:-7.3.5}; LOADER=${LOADER:-rkns}; FIT=${FIT:-1}; SCR=${SCR:-1}; DATA_LABEL=${DATA_LABEL:-eternalos-data}
 GAMES_LABEL=${GAMES_LABEL:-ETERNALOS}; GAMES_FS=${GAMES_FS:-exfat}; KCFG_DROP=${KCFG_DROP:-}; KVER=7.3.5
 T=$(mktemp -d); trap 'find "${T:?}" -mindepth 1 -delete; rmdir "$T"' EXIT; cd "$T"
 mib() { echo $(( $1 * 2048 )); }
 # boot.scr, env, licences
-mkdir -p esp/eternalos esp/licences; echo 'echo hi' > cmd; [ "$SCR" = 1 ] && mkimage -A arm64 -O linux -T script -C none -n eternalos-boot -d cmd esp/boot.scr >/dev/null
+mkdir -p esp/eternalos esp/licences; cp "$REPO/devices/rgds/boot/boot.cmd" cmd; [ "$SCR" = bad ] && sed -i 's/setexpr boot_try ${boot_try} - 1/setexpr boot_try ${boot_try} - 0/' cmd; [ "$SCR" != 0 ] && mkimage -A arm64 -O linux -T script -C none -n eternalos-boot -d cmd esp/boot.scr >/dev/null
 printf 'boot_slot=a\nboot_try=3\nboot_ok=1\n' > esp/eternalos/env.txt; echo licences > esp/licences/README.txt
 truncate -s 40M esp.img; mkfs.vfat -F 32 -n ETERNALESP esp.img >/dev/null; mcopy -i esp.img -s esp/* ::/
 # kernel Image: ARM64 magic + embedded gzip config
@@ -28,13 +28,14 @@ printf 'DEFAULT eternalos\nLABEL eternalos\n  LINUX /Image\n  INITRD /initrd.img
 echo 'static int x;' > m.c; gcc -c -o m.o m.c
 mkdir -p dp/usr/lib/modules/$KVER/extra dp/etc/eternalos/licences dp/etc/systemd/system dp/etc/eternalos dp/usr/lib/firmware/rtw88 dp/usr/lib/firmware/rtl_bt dp/usr/lib/eternalos-gpu
 printf "vermagic=$MODVER SMP preempt mod_unload aarch64\0name=mali_kbase\0" > mi.bin; objcopy --add-section .modinfo=mi.bin --set-section-flags .modinfo=alloc,readonly m.o dp/usr/lib/modules/$KVER/extra/mali_kbase.ko
+python3 "$REPO/devices/rgds/card/ota-config.py" "$REPO/devices/rgds/ota.json" "$REPO/devices/rgds/card/bootctl.json" dp/etc/eternalos/ota.json; [ "$OTABC" = none ] && sed -i 's/"type": "uboot"/"type": "none"/' dp/etc/eternalos/ota.json; echo '{"version":"0.1.0","build":1}' > dp/etc/eternalos/ota-release.json
 touch dp/usr/lib/modules/$KVER/modules.dep dp/etc/eternalos/storage.sh dp/etc/systemd/system/eternalos-storage.service dp/etc/eternalos/screens.json dp/usr/lib/firmware/rtw88/rtw8821c_fw.bin dp/usr/lib/firmware/rtl_bt/rtl8821cs_fw.bin dp/usr/lib/firmware/LICENCE.rtlwifi-firmware.txt dp/usr/lib/eternalos-gpu/libMaliVulkan.so.1 dp/usr/lib/eternalos-gpu/libmali.so.1 dp/usr/lib/eternalos-gpu/LES-PRE-20769.txt
 echo rgds > dp/etc/eternalos/device; for f in README.txt Arm-Mali-EULA-LES-PRE-20769.txt Rockchip-DDR-blob.txt U-Boot-GPL-2.0.txt TF-A-BSD-3-Clause.rst Linux-COPYING.txt Realtek-firmware-LICENCE.rtlwifi-firmware.txt; do echo x > dp/etc/eternalos/licences/$f; done
 mksquashfs dp devpack.sqfs -noappend -quiet -all-root >/dev/null
 mkdir -p boot/dtb boot/extlinux boot/licences; cp Image initrd.img devpack.sqfs boot/; cp rg.dtb boot/dtb/rk3568-anbernic-rg-ds.dtb; cp extlinux.conf boot/extlinux/; echo $KVER > boot/kver; echo l > boot/licences/README.txt
 truncate -s 40M boot.img; mkfs.vfat -F 32 -n ETERNALBOOT boot.img >/dev/null; mcopy -i boot.img -s boot/* ::/
 # system, data, games
-mkdir -p sys/opt/azahar/usr/bin; echo x > sys/opt/azahar/usr/bin/azahar; mksquashfs sys system.sqfs -noappend -quiet >/dev/null
+mkdir -p sys/opt/azahar/usr/bin sys/etc/eternalos; echo x > sys/opt/azahar/usr/bin/azahar; echo 00 > sys/etc/eternalos/ota-pubkeys; mksquashfs sys system.sqfs -noappend -quiet >/dev/null
 truncate -s 4M data.img; mkfs.ext4 -q -F -L "$DATA_LABEL" data.img
 truncate -s 16M games.img; if [ "$GAMES_FS" = exfat ]; then mkfs.exfat -L "$GAMES_LABEL" games.img >/dev/null; else mkfs.vfat -n "$GAMES_LABEL" games.img >/dev/null; fi
 # disk: esp 40M, boot_a 40M, boot_b 1M, system_a 4M, system_b 1M, data 2 GiB, games 16M
