@@ -142,7 +142,7 @@ index 2a762dd..7f0f14c 100644
      SharedPageDef shared_page;
  
 diff --git a/src/core/hle/service/ac/ac.cpp b/src/core/hle/service/ac/ac.cpp
-index 6a12090..c273953 100644
+index 6a12090..da91643 100644
 --- a/src/core/hle/service/ac/ac.cpp
 +++ b/src/core/hle/service/ac/ac.cpp
 @@ -2,6 +2,17 @@
@@ -418,7 +418,7 @@ index 6a12090..c273953 100644
  Module::Interface::Interface(std::shared_ptr<Module> ac, const char* name, u32 max_session)
      : ServiceFramework(name, max_session), ac(std::move(ac)) {}
  
-@@ -231,7 +412,75 @@ void InstallInterfaces(Core::System& system) {
+@@ -231,7 +412,77 @@ void InstallInterfaces(Core::System& system) {
      std::make_shared<AC_U>(ac)->InstallAsService(service_manager);
  }
  
@@ -458,10 +458,12 @@ index 6a12090..c273953 100644
 +        static int polls = 0;
 +        if (++polls % 4 == 0) // 1 s: follow the host wall clock (Linux-side time / zone changes)
 +            system.Kernel().GetSharedPageHandler().ResyncToHost();
-+        if (snap.available && snap.volume >= 0) { // the Linux volume (and mute) drive the 3DS volume slider / audio gain
++        if (snap.volume >= 0) { // the Linux volume (and mute) drive the 3DS volume slider / audio gain
 +            const float want = snap.mute ? 0.f : static_cast<float>(snap.volume) / 100.f;
-+            if (Settings::values.volume.GetValue() != want)
++            if (Settings::values.volume.GetValue() != want) {
 +                Settings::values.volume.SetValue(want);
++                LOG_INFO(Service_AC, "3DS volume follows Linux: {:.0f}%{}", want * 100.f, snap.mute ? " (muted)" : "");
++            }
 +        }
 +    }
 +    if (snap.available) {
@@ -615,10 +617,10 @@ index dd252e4..23f6092 100644
  } // namespace Service::AC
 diff --git a/src/core/hle/service/ac/ac_net.cpp b/src/core/hle/service/ac/ac_net.cpp
 new file mode 100644
-index 0000000..efe1bcc
+index 0000000..1eb0e43
 --- /dev/null
 +++ b/src/core/hle/service/ac/ac_net.cpp
-@@ -0,0 +1,577 @@
+@@ -0,0 +1,578 @@
 +// eternalos: bridge between the 3DS AC (Internet) HLE services and the Linux system (sysbridge daemon).
 +// Licensed under GPLv2 or any later version
 +
@@ -936,13 +938,14 @@ index 0000000..efe1bcc
 +            s.level = static_cast<int>(res->Number("level"));
 +            s.slot = static_cast<int>(res->Number("slot"));
 +        }
-+        if (s.available) {
-+            if (auto all = Ok(Request("{\"cmd\":\"settings.all\"}", 1500))) {
-+                if (const J* v = all->Get("values")) {
-+                    s.volume = static_cast<int>(v->Number("audio.volume", 50));
-+                    s.mute = v->Flag("audio.mute");
-+                    g_brightness = static_cast<int>(v->Number("display.brightness", 100));
-+                }
++        // volume / brightness do not depend on a Wi-Fi device existing (the radio can be absent or rfkilled)
++        if (auto all = Ok(Request("{\"cmd\":\"settings.all\"}", 1500))) {
++            if (const J* v = all->Get("values")) {
++                s.volume = static_cast<int>(v->Number("audio.volume", 50));
++                s.mute = v->Flag("audio.mute");
++                const int b = static_cast<int>(v->Number("display.brightness", 100));
++                if (b != g_brightness.exchange(b))
++                    LOG_INFO(Service_AC, "3DS brightness follows Linux: {}%", b);
 +            }
 +        }
 +        lock.lock();
@@ -1461,19 +1464,20 @@ index 8bec1c7..bfb0ab5 100644
          {0x002F, nullptr, "AllowHalfAwake"},
          {0x0030, nullptr, "GetServerTypes"},
 diff --git a/src/core/hle/service/gsp/gsp_lcd.cpp b/src/core/hle/service/gsp/gsp_lcd.cpp
-index e9bfff8..d2672ca 100644
+index e9bfff8..ec50b39 100644
 --- a/src/core/hle/service/gsp/gsp_lcd.cpp
 +++ b/src/core/hle/service/gsp/gsp_lcd.cpp
-@@ -4,6 +4,8 @@
+@@ -4,6 +4,9 @@
  
  #include "common/archives.h"
  #include "core/hle/ipc_helpers.h"
 +#include <algorithm>
++#include "common/logging/log.h"
 +#include "core/hle/service/ac/ac_net.h"
  #include "core/hle/service/gsp/gsp_lcd.h"
  
  SERIALIZE_EXPORT_IMPL(Service::GSP::GSP_LCD)
-@@ -13,18 +15,56 @@ namespace Service::GSP {
+@@ -13,18 +16,57 @@ namespace Service::GSP {
  GSP_LCD::GSP_LCD() : ServiceFramework("gsp::Lcd") {
      static const FunctionInfo functions[] = {
          // clang-format off
@@ -1500,6 +1504,7 @@ index e9bfff8..d2672ca 100644
 +
 +void StoreBrightness(int percent) {
 +    percent = std::clamp(percent, 1, 100);
++    LOG_INFO(Service_GSP, "3DS sets brightness -> Linux: {}%", percent);
 +    AC::SysbridgeCommand("{\"cmd\":\"settings.set\",\"key\":\"display.brightness\",\"value\":" +
 +                         std::to_string(percent) + "}");
 +}
