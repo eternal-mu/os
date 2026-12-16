@@ -6,7 +6,7 @@
 #   3. arm64 Debian rootfs (stage/Dockerfile with arm64 kernel/grub + sysbridge + Wi-Fi bits) -> $ETERNALOS_WORK/out/eternalos.img
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd); source "$HERE/env.sh"
-JOBS=$(sysctl -n hw.performancecpu 2>/dev/null || sysctl -n hw.ncpu); ONLY=0
+JOBS=$(sysctl -n hw.performancecpu 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || nproc); ONLY=0
 while [ $# -gt 0 ]; do case $1 in --azahar-only) ONLY=1;; --jobs) JOBS=$2; shift;; esac; shift; done
 W=$ETERNALOS_WORK; mkdir -p $W/out $W/azahar-out $W/userdata $W/primed $W/shots
 
@@ -16,11 +16,11 @@ cp -R $REPO/devices $S/devices; cp -R $REPO/stage $S/stage
 cp -R $REPO/tools $S/tools; cp -R $REPO/azahar/patches $S/patches; cp -R $REPO/azahar/overlay $S/overlay; cp -R $HERE $S/host
 
 # 0. container runtime
-if ! colima status >/dev/null 2>&1; then
+if command -v colima >/dev/null && ! colima status >/dev/null 2>&1; then   # no colima (an arm64 Linux CI runner): docker is already the native engine
   colima start --vm-type vz --arch aarch64 --cpu "${COLIMA_CPU:-8}" --memory "${COLIMA_MEM:-12}" --disk "${COLIMA_DISK:-60}" \
     --mount "$W:w" --mount "$ETERNALOS_PRIVATE:ro"
 fi
-docker context use colima >/dev/null
+command -v colima >/dev/null && docker context use colima >/dev/null || true
 docker build -q -t eternalos-tools -f $HERE/Dockerfile.tools $HERE >/dev/null
 docker build -q -t eternalos-azahar-builder -f $HERE/Dockerfile.azahar $HERE >/dev/null
 

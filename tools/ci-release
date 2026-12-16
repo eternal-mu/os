@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""ci-release: the steps of ci/github/release.yml that are code, not shell (docs/ci.md). Each prints plain key=value or a short status.
+
+  ci-release plan --tag vX.Y.Z[-beta.N] [--allow-citest]       key=value lines for $GITHUB_OUTPUT (kind=ignore for any other tag)
+  ci-release fixture --out DIR --version V                     a tiny stage dir (test releases only): system, boot piece, card, applet manifest, checksums
+  ci-release prepare --stage DIR --out DIR --repo O/N --tag T --version V --build N --channel C --channel-tag CT [--extra FILE]...
+                                                               OTA dir from the stage's pieces; writes the UNSIGNED github/manifest.json (no key involved)
+  ci-release sign --manifest FILE --kind K --repo O/N --tag T --version V --build N --channel C       key from $OTA_SIGNING_KEY (hex seed); writes FILE.sig
+  ci-release publish --out DIR --channel C --repo O/N --tag T --channel-tag CT --signed FILE [--extra FILE]... [--prerelease] [--title T] [--dry-run]
+                                                               prepares again, requires the signed manifest to be byte-identical, then uploads (gh)
+The key is read from the environment only (never argv, never printed)."""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, REPO)
+from ota import ci, github, release  # noqa: E402
+from ota.errors import OtaError  # noqa: E402
+from ota.testkey import TEST_SEED  # noqa: E402
+
+
+def fixture(out, version):
+    """Same file names and shapes tools/rc-build.sh stage writes, tiny (tests/rc-build.sh builds the same ones)."""
+    os.makedirs(out, exist_ok=True)
+    card = f"rgds-card-{version}.img.xz"
+    sq = os.path.join(out, "sq")
+    os.makedirs(sq)
+    with open(os.path.join(sq, "os-release"), "w") as f:
+        f.write(f"ID=pipeline-test\nVERSION={version}\n")
+    subprocess.run(["mksquashfs", sq, os.path.join(out, "system-arm64.img"), "-noappend", "-quiet", "-no-progress"], check=True, stdout=subprocess.DEVNULL)
+    shutil.rmtree(sq)
+    subprocess.run(["mkfs.vfat", "-C", os.path.join(out, "boot-rgds.img"), "64"], check=True, stdout=subprocess.DEVNULL)
+    with open(os.path.join(out, "eternalos-settings.manifest.json"), "w") as f:
+        f.write('{"files":[]}\n')
+    with open(os.path.join(out, "card.raw"), "wb") as f:
+        f.write(os.urandom(300_000))
+    with open(os.path.join(out, card), "wb") as f:
+        subprocess.run(["xz", "-c", os.path.join(out, "card.raw")], check=True, stdout=f)
+    os.unlink(os.path.join(out, "card.raw"))
+    for names, dest in (([card], f"{card}.sha256"), (["system-arm64.img", "boot-rgds.img"], "pieces.sha256")):
+        with open(os.path.join(out, dest), "w") as f:
+            subprocess.run(["sha256sum", *names], check=True, stdout=f, cwd=out)
+    print(f"fixture stage: {out}")
+
+
+def prepare(a):
+    sysimg, boot = os.path.join(a.stage, "system-arm64.img"), os.path.join(a.stage, "boot-rgds.img")
+    # the intermediate manifest is signed with the public TEST key and never published: CI signs the real one in the gated job
+    release.build_release(a.out, a.channel, a.version, a.build, sysimg, {"rgds": (boot, "raw", 1)}, TEST_SEED, 0, a.notes,
+                          time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+    plan = github.prepare(a.out, a.channel, a.repo, tag=a.tag, channel_tag=a.channel_tag, extra_assets=a.extra)
+    print(f"unsigned manifest: {plan['manifest']}")
+    with open(plan["manifest"]) as f:
+        import json
+        m = json.load(f)
+    for k, p in [("system", m["system"]), *m["boot"].items()]:
+        print(f"  {k}: {p['size']} B sha256 {p['sha256']}")
+
+
+def sign(a):
+    key = os.environ.get("OTA_SIGNING_KEY", "").strip()
+    if len(key) != 64:
+        sys.exit("error: OTA_SIGNING_KEY is not set (64 hex digits)")
+    want = {"channel": a.channel, "version": a.version, "build": a.build}
+    with open(a.manifest, "rb") as f:
+        ci.check_manifest(f.read(), a.repo, a.tag, want)
+    pub = ci.sign(a.manifest, bytes.fromhex(key), a.kind, REPO)
+    print(f"signed {a.manifest} with key {pub}")
+
+
+def publish(a):
+    plan = github.prepare(a.out, a.channel, a.repo, tag=a.tag, channel_tag=a.channel_tag, extra_assets=a.extra)
+    with open(plan["manifest"], "rb") as f, open(a.signed, "rb") as g:
+        if f.read() != g.read():
+            sys.exit("error: the signed manifest is not the manifest this job prepared")
+    shutil.copy(a.signed + ".sig", plan["manifest"] + ".sig")
+    r = github.upload(plan, a.repo, dry_run=a.dry_run, prerelease=a.prerelease, title=a.title, notes=a.title)
+    print(("dry run: nothing uploaded; " if a.dry_run else "") + f"manifest {r['url']}  assets in release {r['tag']}: {', '.join(r['assets'])}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="c", required=True)
+    p = sub.add_parser("plan"); p.add_argument("--tag", required=True); p.add_argument("--allow-citest", action="store_true")
+    p = sub.add_parser("fixture"); p.add_argument("--out", required=True); p.add_argument("--version", required=True)
+    common = lambda p: [p.add_argument("--repo", required=True), p.add_argument("--tag", required=True), p.add_argument("--channel", required=True)]  # noqa: E731
+    p = sub.add_parser("prepare"); common(p)
+    p.add_argument("--stage", required=True); p.add_argument("--out", required=True); p.add_argument("--version", required=True)
+    p.add_argument("--build", type=int, required=True); p.add_argument("--channel-tag", required=True); p.add_argument("--notes", default="")
+    p.add_argument("--extra", action="append", default=[])
+    p = sub.add_parser("sign"); common(p)
+    p.add_argument("--manifest", required=True); p.add_argument("--kind", required=True, choices=["stable", "beta", "citest"])
+    p.add_argument("--version", required=True); p.add_argument("--build", type=int, required=True)
+    p = sub.add_parser("publish"); common(p)
+    p.add_argument("--out", required=True); p.add_argument("--channel-tag", required=True); p.add_argument("--signed", required=True)
+    p.add_argument("--extra", action="append", default=[]); p.add_argument("--prerelease", action="store_true"); p.add_argument("--title", default="")
+    p.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    try:
+        if a.c == "plan":
+            for k, v in ci.plan(a.tag, a.allow_citest).items():
+                print(f"{k}={v}")
+        elif a.c == "fixture":
+            fixture(a.out, a.version)
+        elif a.c == "prepare":
+            prepare(a)
+        elif a.c == "sign":
+            sign(a)
+        else:
+            publish(a)
+    except (OtaError, subprocess.CalledProcessError) as e:
+        sys.exit(f"error: {getattr(e, 'code', e)}: {getattr(e, 'detail', '')}")
+
+
+if __name__ == "__main__":
+    main()

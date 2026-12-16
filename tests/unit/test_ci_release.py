@@ -1,0 +1,135 @@
+"""CI release pipeline pieces (docs/ci.md): tag -> plan, the approval-gated signing step and its key/kind guards, and the prepare -> sign ->
+publish chain through a fake `gh`. No network, no real key: the keys here are the public TEST seed and a throwaway one."""
+import json, os, re, shutil, subprocess, sys, tempfile, unittest
+sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
+from ota import ci, ed25519, github, manifest as mf  # noqa: E402
+from ota.errors import OtaError  # noqa: E402
+from ota.testkey import OTHER_SEED, TEST_PUBLIC, TEST_SEED  # noqa: E402
+
+REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
+TOOL = os.path.join(REPO, "tools", "ci-release")
+
+
+class PlanTest(unittest.TestCase):
+    def test_beta_and_stable(self):
+        b = ci.plan("v0.1.0-beta.2")
+        self.assertEqual((b["kind"], b["channel"], b["channel_tag"], b["prerelease"], b["environment"], b["strict"], b["mode"]),
+                         ("beta", "beta", "ch-beta", "true", "release", "1", "full"))
+        s = ci.plan("v1.2.3")
+        self.assertEqual((s["kind"], s["channel"], s["prerelease"], s["version"], s["environment"]), ("stable", "stable", "false", "1.2.3", "release"))
+
+    def test_anything_else_is_ignored(self):
+        for t in ("v1", "v1.2", "v1.2.3.4", "1.2.3", "v1.2.3-rc.1", "v1.2.3-beta", "v1.2.3-beta.x", "vx.y.z", "release-1", "v1.2.3-beta.1+x", "v0.1.0-citest.1", ""):
+            self.assertEqual(ci.plan(t), {"kind": "ignore"}, t)
+
+    def test_citest_only_when_allowed_and_only_the_test_environment(self):
+        self.assertEqual(ci.plan("v0.0.0-citest.1"), {"kind": "ignore"})
+        c = ci.plan("v0.0.0-citest.3", allow_citest=True)
+        self.assertEqual((c["environment"], c["strict"], c["mode"], c["channel_tag"]), ("release-test", "0", "fixture", "ch-citest"))
+        self.assertNotIn(ci.plan("v0.0.0-citest.3", True)["channel_tag"], ("ch-stable", "ch-beta"))
+        for kind in ("v0.1.0-beta.1", "v0.1.0"):   # the non-strict switch exists for the test environment only
+            self.assertEqual(ci.plan(kind, allow_citest=True)["strict"], "1")
+
+    def test_build_numbers_order_like_versions(self):
+        order = ["v0.1.0-beta.1", "v0.1.0-beta.9", "v0.1.0", "v0.1.1-beta.1", "v0.1.1", "v0.2.0-beta.1", "v1.0.0-beta.1", "v1.0.0"]
+        b = [ci.plan(t)["build"] for t in order]
+        self.assertEqual(b, sorted(set(b)))
+        self.assertGreater(b[0], 105)   # above the rc builds (100 + n) the beta channel serves
+
+    def test_out_of_range_refused(self):
+        for t in ("v0.100.0", "v0.1.100", "v0.1.0-beta.999", "v0.1.0-beta.0"):
+            with self.assertRaises(OtaError, msg=t):
+                ci.plan(t)
+
+
+class Chain(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(self.tmp))
+        self.stage, self.out = f"{self.tmp}/stage", f"{self.tmp}/out"
+        self.run_tool("fixture", "--out", self.stage, "--version", "0.0.0-citest.1")
+        self.root = f"{self.tmp}/src"   # a stand-in repo checkout with its trust file
+        os.makedirs(os.path.join(self.root, os.path.dirname(ci.REPO_TRUST)))
+        self.real = ed25519.public_key(OTHER_SEED)
+        with open(os.path.join(self.root, ci.REPO_TRUST), "w") as f:
+            f.write(self.real.hex() + "\n")
+        self.card = f"{self.stage}/rgds-card-0.0.0-citest.1.img.xz"
+
+    def run_tool(self, *a, key=None, ok=True):
+        env = {k: v for k, v in os.environ.items() if k != "OTA_SIGNING_KEY"}
+        if key:
+            env["OTA_SIGNING_KEY"] = key
+        p = subprocess.run([sys.executable, TOOL, *a], capture_output=True, text=True, env=env)
+        if ok:
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        return p
+
+    def prepare(self, tag="v0.0.0-citest.1", channel_tag="ch-citest", version="0.0.0-citest.1", build=1):
+        self.run_tool("prepare", "--stage", self.stage, "--out", self.out, "--repo", "o/r", "--tag", tag, "--version", version, "--build", str(build),
+                      "--channel", "beta", "--channel-tag", channel_tag, "--extra", self.card)
+        return os.path.join(self.out, "beta", "github", "manifest.json")
+
+    def test_prepare_writes_an_unsigned_manifest_with_absolute_urls(self):
+        m = self.prepare()
+        self.assertFalse(os.path.exists(m + ".sig"))
+        d = json.load(open(m))
+        self.assertTrue(d["system"]["url"].startswith("https://github.com/o/r/releases/download/v0.0.0-citest.1/"))
+        self.assertEqual((d["channel"], d["version"], d["build"]), ("beta", "0.0.0-citest.1", 1))
+
+    def sign_args(self, m, kind="citest", **kw):
+        a = dict(repo="o/r", tag="v0.0.0-citest.1", version="0.0.0-citest.1", build="1", channel="beta"); a.update(kw)
+        return ["sign", "--manifest", m, "--kind", kind, "--repo", a["repo"], "--tag", a["tag"], "--version", a["version"], "--build", a["build"], "--channel", a["channel"]]
+
+    def test_test_run_signs_with_the_test_key_and_verifies(self):
+        m = self.prepare()
+        p = self.run_tool(*self.sign_args(m), key=TEST_SEED.hex())
+        self.assertIn(TEST_PUBLIC.hex(), p.stdout); self.assertNotIn(TEST_SEED.hex(), p.stdout + p.stderr)
+        mf.parse(open(m, "rb").read(), open(m + ".sig").read(), [TEST_PUBLIC], "beta", "rgds")
+
+    def test_a_test_run_refuses_the_real_key_and_a_real_run_refuses_the_test_key(self):
+        m = self.prepare()
+        p = self.run_tool(*self.sign_args(m), key=OTHER_SEED.hex(), ok=False)
+        self.assertNotEqual(p.returncode, 0); self.assertIn("wrong_key", p.stderr); self.assertFalse(os.path.exists(m + ".sig"))
+        # the real kind needs a key in the repo's trust file: the test key is not
+        with self.assertRaises(OtaError) as c:
+            ci.sign(m, TEST_SEED, "beta", self.root)
+        self.assertEqual(c.exception.code, "wrong_key")
+        self.assertEqual(ci.sign(m, OTHER_SEED, "beta", self.root), self.real.hex())   # a trusted key signs a real run
+        mf.verify_signature(open(m, "rb").read(), open(m + ".sig").read(), [self.real])
+
+    def test_sign_refuses_a_manifest_that_does_not_match_the_plan(self):
+        m = self.prepare()
+        for kw in ({"version": "0.0.0-citest.2"}, {"build": "2"}, {"channel": "stable"}, {"repo": "o/other"}, {"tag": "v0.0.0-citest.9"}):
+            p = self.run_tool(*self.sign_args(m, **kw), key=TEST_SEED.hex(), ok=False)
+            self.assertNotEqual(p.returncode, 0, kw); self.assertFalse(os.path.exists(m + ".sig"), kw)
+
+    def test_sign_needs_the_key_in_the_environment_only(self):
+        m = self.prepare()
+        p = self.run_tool(*self.sign_args(m), ok=False)
+        self.assertNotEqual(p.returncode, 0); self.assertIn("OTA_SIGNING_KEY", p.stderr)
+
+    def test_publish_uploads_in_order_and_only_the_exact_signed_manifest(self):
+        m = self.prepare()
+        self.run_tool(*self.sign_args(m), key=TEST_SEED.hex())
+        signed = f"{self.tmp}/signed"; os.makedirs(signed)   # the sign job's output, a different directory from the publish job's
+        shutil.copy(m, signed); shutil.copy(m + ".sig", signed)
+        calls = []
+        plan = github.prepare(self.out, "beta", "o/r", tag="v0.0.0-citest.1", channel_tag="ch-citest", extra_assets=[self.card])
+        shutil.copy(f"{signed}/manifest.json.sig", plan["manifest"] + ".sig")
+        github.upload(plan, "o/r", runner=lambda argv: calls.append(argv) and 0, prerelease=True)
+        self.assertEqual([c[2] for c in calls], ["create", "view", "upload"])
+        self.assertIn("--prerelease", calls[0]); self.assertEqual(calls[2][4:6], [plan["manifest"], plan["manifest"] + ".sig"])
+        # through the CLI: a manifest that differs from the one this job prepared is refused, before any gh call
+        with open(f"{signed}/manifest.json", "a") as f:
+            f.write(" ")
+        p = self.run_tool("publish", "--out", self.out, "--channel", "beta", "--repo", "o/r", "--tag", "v0.0.0-citest.1", "--channel-tag", "ch-citest",
+                          "--signed", f"{signed}/manifest.json", "--extra", self.card, "--dry-run", ok=False)
+        self.assertNotEqual(p.returncode, 0); self.assertIn("not the manifest this job prepared", p.stderr)
+        shutil.copy(m, signed)
+        p = self.run_tool("publish", "--out", self.out, "--channel", "beta", "--repo", "o/r", "--tag", "v0.0.0-citest.1", "--channel-tag", "ch-citest",
+                          "--signed", f"{signed}/manifest.json", "--extra", self.card, "--dry-run")
+        self.assertIn("dry run: nothing uploaded", p.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
