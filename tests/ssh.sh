@@ -55,7 +55,7 @@ gx -t 30 "ip link show usb0 >/dev/null 2>&1 || { ip link add usb0 type dummy; ip
 waitbind usb true
 FP2=$(bridge '{"id":10,"cmd":"dev.status"}' | field '["fingerprint"]')
 check "host key fingerprint is the same after the reboot" '[ -n "$FP2" ] && [ "$FP2" = "$FP" ]'
-O=$(sshc $USB "$NEW" 'echo ssh-ok')
+for _ in 1 2 3 4 5 6; do gx -t 30 "ip link show usb0 >/dev/null 2>&1 || { ip link add usb0 type dummy; ip addr add $USB/16 dev usb0; ip link set usb0 up; }" >/dev/null 2>&1; O=$(sshc $USB "$NEW" 'echo ssh-ok'); echo "$O" | grep -q "^ssh-ok" && break; sleep 5; done  # the first gx after a reboot can time out on a loaded host, so the dummy link is (re)made inside the retry
 check "the (rotated) password and the server's key both survive the reboot" 'echo "$O" | grep -q "^ssh-ok" && echo "$O" | grep -q "$FP"'
 vm_down
 [ $FAILED = 0 ] && echo "ssh: ALL PASS" || { echo "ssh: FAILURES"; exit 1; }
