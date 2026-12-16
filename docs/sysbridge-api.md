@@ -82,6 +82,23 @@ Device files: `/etc/eternalos/ota.json` `{base_url, pubkeys, release, state_dir?
 `screenshot.take` -> `{path,width,height,cue}`: grim PNG of the whole layout (both 3DS screens) in `screenshots.dir` (device profile, default `/storage/screenshots`), shutter cue played if a player exists; error `screenshot_failed`.
 `overlay.toggle` -> `{toggles}` and `overlay.state` -> `{toggles}`: the overlay key bumps a counter; the overlay UI watches it. Device profile `buttons` names the `devices/<id>/buttons.toml` the key daemon uses.
 
+## System update glue (`update.*`, `sysbridge/update_bridge.py`, design in `docs/system-update.md`)
+Present whenever `ota.*` is (`hello` `ota: true`); otherwise every `update.*` answers `ota_unavailable`. One update runs at a time, whichever
+menu starts it (Nintendo's System Update through the NIM HLE, or the ds-os settings app). A second `update.start` while one runs does
+not start another: it answers `running:true` with the owner and the same status, so the second menu shows the first one's progress.
+
+| cmd | args | result |
+|---|---|---|
+| `update.status` | | `{phase, owner, seq, version, build, channel, update, progress, error, reboot_required}`. `phase`: `idle`, `checking`, `downloading`, `available`, `up_to_date`, `reboot_required`, `error`. `owner`: `"nim"`, `"app"` or null. `progress`: `{done,total,pct}` of the real `ota.stage` download or null. `error`: `{ota, code, result, text}` (see the error table in `docs/system-update.md`). `seq` increases on every phase change |
+| `update.check` | `owner?` | Runs `ota.check` in the background; poll `update.status` for `up_to_date` / `available` |
+| `update.start` | `owner?` (`nim`/`app`) | Check, then (if an update exists and the battery and free space allow) download, verify and mark the new slot. `{started:true,owner,status}` or `{started:false,running:true,owner,status}` when one is already running |
+| `update.cancel` | | Stops a running update (`ota.cancel`) |
+| `update.dismiss` | | Clears a shown `error` or `up_to_date` back to `idle` |
+| `update.reboot` | | Only in `reboot_required` (else `nothing_staged`): real system reboot through `power.reboot` |
+
+Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outside `reboot_required`. Failures during an update are reported in
+`status.error`, not as command errors.
+
 ## app.beat (liveness)
 
 `{"cmd":"app.beat"}` — the emulator sends this every ~3 s from its emulation thread. sysbridge's supervisor arms on the first beat

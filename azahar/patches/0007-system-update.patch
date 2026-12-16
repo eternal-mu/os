@@ -1,0 +1,428 @@
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index ea8cc13..d2b9200 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -395,6 +395,8 @@ add_library(citra_core STATIC EXCLUDE_FROM_ALL
+     hle/service/nim/nim_s.cpp
+     hle/service/nim/nim_s.h
+     hle/service/nim/nim_u.cpp
++    hle/service/nim/nim_update_bridge.cpp
++    hle/service/nim/nim_update_bridge.h
+     hle/service/nim/nim_u.h
+     hle/service/nwm/nwm.cpp
+     hle/service/nwm/nwm.h
+diff --git a/src/core/hle/service/apt/apt.cpp b/src/core/hle/service/apt/apt.cpp
+index bf7dd7c..fd4f467 100644
+--- a/src/core/hle/service/apt/apt.cpp
++++ b/src/core/hle/service/apt/apt.cpp
+@@ -19,6 +19,7 @@
+ #include "core/hle/service/am/am.h"
+ #include "core/hle/service/apt/applet_manager.h"
+ #include "core/hle/service/ac/ac_net.h"
++#include "core/hle/service/nim/nim_update_bridge.h"
+ #include "core/hle/service/apt/apt.h"
+ #include "core/hle/service/apt/apt_a.h"
+ #include "core/hle/service/apt/apt_s.h"
+@@ -117,7 +118,11 @@ void Module::NSInterface::RebootSystem(Kernel::HLERequestContext& ctx) {
+                 "called launch_title={}, title_id={:016X}, media_type={:02X}, mem_type={:02X}",
+                 launch_title, title_id, media_type, mem_type);
+ 
+-    if (launch_title) {
++    if (Service::NIM::SystemUpdate::Get().RebootPending()) {
++        // eternalos: an installed system update asked for the reboot: a real reboot into the new slot
++        AC::SysbridgeCommand("{\"cmd\":\"power.reboot\"}");
++        apt->system.RequestReset();
++    } else if (launch_title) {
+         NS::RebootToTitle(apt->system, media_type, title_id,
+                           static_cast<Kernel::MemoryMode>(mem_type));
+     } else {
+@@ -134,6 +139,8 @@ void Module::NSInterface::RebootSystemClean(Kernel::HLERequestContext& ctx) {
+ 
+     LOG_INFO(Service_APT, "called");
+ 
++    if (Service::NIM::SystemUpdate::Get().RebootPending()) // eternalos: reboot after a system update
++        AC::SysbridgeCommand("{\"cmd\":\"power.reboot\"}");
+     apt->system.RequestReset();
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
+diff --git a/src/core/hle/service/nim/nim_u.cpp b/src/core/hle/service/nim/nim_u.cpp
+index e64b148..d565163 100644
+--- a/src/core/hle/service/nim/nim_u.cpp
++++ b/src/core/hle/service/nim/nim_u.cpp
+@@ -8,6 +8,7 @@
+ #include "core/hle/ipc_helpers.h"
+ #include "core/hle/kernel/event.h"
+ #include "core/hle/service/nim/nim_u.h"
++#include "core/hle/service/nim/nim_update_bridge.h"
+ 
+ SERVICE_CONSTRUCT_IMPL(Service::NIM::NIM_U)
+ SERIALIZE_EXPORT_IMPL(Service::NIM::NIM_U)
+@@ -189,17 +190,28 @@ NIM_U::~NIM_U() = default;
+ void NIM_U::StartNetworkUpdate(Kernel::HLERequestContext& ctx) {
+     IPC::RequestParser rp(ctx);
+ 
++    // eternalos: System Update runs the ds-os OTA engine through sysbridge (docs/system-update.md)
++    SystemUpdate::Get().Start();
++
+     IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
+     rb.Push(ResultSuccess);
+ 
+-    LOG_WARNING(Service_NIM, "(STUBBED) called");
++    LOG_INFO(Service_NIM, "eternalos: StartNetworkUpdate -> sysbridge update.start");
+ }
+ 
+ void NIM_U::GetProgress(Kernel::HLERequestContext& ctx) {
+     IPC::RequestParser rp(ctx);
+ 
++    // eternalos: the real progress of the OTA engine (cached by the sysbridge worker thread)
++    const UpdateProgress up = SystemUpdate::Get().Progress();
+     SystemUpdateProgress progress{};
+     std::memset(&progress, 0, sizeof(progress));
++    progress.state = static_cast<SystemUpdateState>(up.state);
++    progress.last_operation_result = up.result;
++    progress.current_title_downloaded_bytes = up.cur_done;
++    progress.current_title_total_bytes = up.cur_total;
++    progress.titles_downloaded = up.titles_done;
++    progress.titles_total = up.titles_total;
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(13, 0);
+     rb.Push(ResultSuccess);
+@@ -207,16 +219,19 @@ void NIM_U::GetProgress(Kernel::HLERequestContext& ctx) {
+     rb.Push(0);
+     rb.Push(0);
+ 
+-    LOG_WARNING(Service_NIM, "(STUBBED) called");
++    LOG_DEBUG(Service_NIM, "eternalos: GetProgress state={} result={:#010X} {}/{}", up.state, up.result,
++              up.cur_done, up.cur_total);
+ }
+ 
+ void NIM_U::Cancel(Kernel::HLERequestContext& ctx) {
+     IPC::RequestParser rp(ctx);
+ 
++    SystemUpdate::Get().Cancel(); // eternalos
++
+     IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
+     rb.Push(ResultSuccess);
+ 
+-    LOG_WARNING(Service_NIM, "(STUBBED) called");
++    LOG_INFO(Service_NIM, "eternalos: Cancel -> sysbridge update.cancel");
+ }
+ 
+ void NIM_U::CommitSystemTitles(Kernel::HLERequestContext& ctx) {
+@@ -693,9 +708,9 @@ void NIM_U::IsSystemUpdateAvailable(Kernel::HLERequestContext& ctx) {
+     rb.Push(ResultSuccess);
+     rb.Push(ResultSuccess);
+     rb.Push(0);
+-    rb.Push(false);
++    rb.Push(SystemUpdate::Get().Available()); // eternalos: cached sysbridge update.check
+ 
+-    LOG_WARNING(Service_NIM, "(STUBBED) called");
++    LOG_DEBUG(Service_NIM, "eternalos: IsSystemUpdateAvailable");
+ }
+ 
+ void NIM_U::Unknown2B(Kernel::HLERequestContext& ctx) {
+diff --git a/src/core/hle/service/nim/nim_update_bridge.cpp b/src/core/hle/service/nim/nim_update_bridge.cpp
+new file mode 100644
+index 0000000..05cab03
+--- /dev/null
++++ b/src/core/hle/service/nim/nim_update_bridge.cpp
+@@ -0,0 +1,236 @@
++// eternalos: System Settings > System Update runs the ds-os OTA engine (sysbridge update.* / ota.*), see docs/system-update.md.
++// Licensed under GPLv2 or any later version
++
++#include "core/hle/service/nim/nim_update_bridge.h"
++
++#include <chrono>
++#include <cstdlib>
++#include <cstring>
++#include <string_view>
++#include "common/logging/log.h"
++#include "core/hle/service/nim/nim_u.h"
++
++#ifdef __linux__
++#include <sys/socket.h>
++#include <sys/time.h>
++#include <sys/un.h>
++#include <unistd.h>
++#endif
++
++namespace Service::NIM {
++
++namespace {
++
++constexpr u32 kStateStarting = 1, kStateFetching = 2, kStateInstalling = 4, kStateComplete = 5,
++          kStateUpToDate = 6; // SystemUpdateState::SystemUpdatesDisabled in nim_u.cpp, which is what the applet maps to "up to date"
++// ds-os result for "sysbridge is not there": same shape as update_bridge.py's error_info() (module NIM 52, description 902)
++constexpr u32 kResultNoBridge = (902u) | (52u << 10) | (4u << 21) | (27u << 27);
++
++/// One request/response on a fresh connection to sysbridge's line-JSON socket. Empty string if sysbridge is not there.
++std::string Request(const std::string& line, int timeout_ms) {
++#ifdef __linux__
++    const char* path = std::getenv("ETERNALOS_SYSBRIDGE");
++    sockaddr_un addr{};
++    addr.sun_family = AF_UNIX;
++    std::snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path ? path : "/run/sysbridge.sock");
++    int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++    if (fd < 0)
++        return {};
++    timeval tv{timeout_ms / 1000, (timeout_ms % 1000) * 1000};
++    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
++    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
++    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
++        ::close(fd);
++        return {};
++    }
++    const std::string out = line + "\n";
++    if (::send(fd, out.data(), out.size(), MSG_NOSIGNAL) != static_cast<ssize_t>(out.size())) {
++        ::close(fd);
++        return {};
++    }
++    std::string in;
++    char buf[4096];
++    while (in.find('\n') == std::string::npos && in.size() < (1u << 20)) {
++        const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
++        if (n <= 0)
++            break;
++        in.append(buf, static_cast<size_t>(n));
++    }
++    ::close(fd);
++    if (in.find('\n') == std::string::npos)
++        return {};
++    // drop whitespace outside strings so the field pickers below can match `"key":value`
++    std::string flat;
++    bool quoted = false, esc = false;
++    for (const char c : in) {
++        if (quoted) {
++            flat += c;
++            quoted = esc ? true : c != '"';
++            esc = !esc && c == '\\';
++        } else if (c == '"') {
++            flat += c;
++            quoted = true;
++        } else if (c != ' ' && c != '\n' && c != '\r' && c != '\t') {
++            flat += c;
++        }
++    }
++    return flat;
++#else
++    return {};
++#endif
++}
++
++// sysbridge replies are flat enough to pick fields by name; `from` skips to a sub-object ("progress", "error").
++size_t Sub(const std::string& j, std::string_view key) {
++    const auto p = j.find("\"" + std::string(key) + "\":{");
++    return p == std::string::npos ? std::string::npos : p;
++}
++
++u64 Num(const std::string& j, std::string_view key, size_t from = 0, u64 def = 0) {
++    if (from == std::string::npos)
++        return def;
++    const auto p = j.find("\"" + std::string(key) + "\":", from);
++    if (p == std::string::npos)
++        return def;
++    return std::strtoull(j.c_str() + p + key.size() + 3, nullptr, 10);
++}
++
++std::string Str(const std::string& j, std::string_view key) {
++    const auto p = j.find("\"" + std::string(key) + "\":\"");
++    if (p == std::string::npos)
++        return {};
++    const auto b = p + key.size() + 4;
++    return j.substr(b, j.find('"', b) - b);
++}
++
++bool Ok(const std::string& j) {
++    return j.find("\"ok\":true") != std::string::npos;
++}
++
++s64 NowSec() {
++    return std::chrono::duration_cast<std::chrono::seconds>(
++               std::chrono::steady_clock::now().time_since_epoch())
++        .count();
++}
++
++} // namespace
++
++SystemUpdate& SystemUpdate::Get() {
++    static SystemUpdate instance;
++    return instance;
++}
++
++SystemUpdate::~SystemUpdate() {
++    stop = true;
++    if (worker.joinable())
++        worker.join();
++    if (checker.joinable())
++        checker.join();
++}
++
++void SystemUpdate::Start() {
++    std::lock_guard lock(mutex);
++    if (active.load()) // the 3DS applet came back to the screen while we are already running: just keep reporting
++        return;
++    if (worker.joinable())
++        worker.join();
++    progress = UpdateProgress{};
++    progress.state = kStateStarting;
++    active = true;
++    worker = std::thread([this] { Run(); });
++}
++
++void SystemUpdate::Cancel() {
++    Request("{\"cmd\":\"update.cancel\"}", 2000);
++}
++
++UpdateProgress SystemUpdate::Progress() {
++    std::lock_guard lock(mutex);
++    return progress;
++}
++
++void SystemUpdate::Run() {
++    // "update.start" joins an update the other menu already started (started:false, running:true), so both show one progress.
++    const std::string started = Request("{\"cmd\":\"update.start\",\"source\":\"nim\"}", 5000);
++    if (!Ok(started)) {
++        std::lock_guard lock(mutex);
++        progress.state = kStateComplete;
++        progress.result = kResultNoBridge;
++        active = false;
++        LOG_WARNING(Service_NIM, "eternalos: sysbridge update.start failed: {}", started);
++        return;
++    }
++    std::string last_phase;
++    u32 last_state = 0;
++    while (!stop.load()) {
++        const std::string r = Request("{\"cmd\":\"update.status\"}", 3000);
++        UpdateProgress p{};
++        std::string phase = Str(r, "phase");
++        if (!Ok(r)) {
++            p.state = kStateComplete;
++            p.result = kResultNoBridge;
++            phase = "error";
++        } else if (phase == "checking") {
++            p.state = kStateFetching;
++        } else if (phase == "downloading") {
++            const size_t pr = Sub(r, "progress");
++            p.state = kStateInstalling;
++            p.cur_done = Num(r, "done", pr);
++            p.cur_total = Num(r, "total", pr);
++            p.titles_total = 1;
++        } else if (phase == "reboot_required") {
++            p.state = kStateComplete;
++            p.titles_done = p.titles_total = 1;
++            p.cur_done = p.cur_total = Num(r, "total", Sub(r, "progress"));
++        } else if (phase == "up_to_date" || phase == "idle" || phase == "available") {
++            p.state = kStateUpToDate; // System Settings shows "This system is up to date." (found by trying the states)
++        } else if (phase == "error") {
++            p.state = last_state ? last_state : kStateFetching; // fail in the step that was running, as nim does
++
++            p.result = static_cast<u32>(Num(r, "result", Sub(r, "error")));
++        }
++        if (phase != "error" && p.state >= kStateFetching && p.state <= kStateInstalling)
++            last_state = p.state;
++        {
++            std::lock_guard lock(mutex);
++            progress = p;
++        }
++        if (phase != last_phase) {
++            LOG_WARNING(Service_NIM, "eternalos: system update phase {} (state {}, result {:#010X})", phase,
++                     p.state, p.result);
++            last_phase = phase;
++        }
++        if (phase == "reboot_required")
++            reboot_pending = true;
++        if (phase == "reboot_required" || phase == "up_to_date" || phase == "error" ||
++            phase == "idle" || phase == "available") {
++            active = false;
++            return;
++        }
++        std::this_thread::sleep_for(std::chrono::milliseconds(250));
++    }
++    active = false;
++}
++
++bool SystemUpdate::Available() {
++    {
++        std::lock_guard lock(mutex);
++        if (!checking.load() && NowSec() - checked_at > 60) {
++            checking = true;
++            if (checker.joinable())
++                checker.join();
++            checker = std::thread([this] { Check(); });
++        }
++        return available;
++    }
++}
++
++void SystemUpdate::Check() {
++    const std::string r = Request("{\"cmd\":\"update.check\",\"source\":\"nim\"}", 30000);
++    std::lock_guard lock(mutex);
++    available = Ok(r) && Str(r, "result") == "available";
++    checked_at = NowSec();
++    checking = false;
++}
++
++} // namespace Service::NIM
+diff --git a/src/core/hle/service/nim/nim_update_bridge.h b/src/core/hle/service/nim/nim_update_bridge.h
+new file mode 100644
+index 0000000..54d667c
+--- /dev/null
++++ b/src/core/hle/service/nim/nim_update_bridge.h
+@@ -0,0 +1,57 @@
++// eternalos: System Settings > System Update runs the ds-os OTA engine (sysbridge update.* / ota.*), see docs/system-update.md.
++// Licensed under GPLv2 or any later version
++
++#pragma once
++
++#include <atomic>
++#include <mutex>
++#include <string>
++#include <thread>
++#include "common/common_types.h"
++
++namespace Service::NIM {
++
++/// What nim:u GetProgress reports (same layout as SystemUpdateProgress in nim_u.cpp).
++struct UpdateProgress {
++    u32 state = 0; ///< SystemUpdateState
++    u32 result = 0;
++    u64 cur_done = 0;
++    u64 cur_total = 0;
++    u64 titles_done = 0;
++    u64 titles_total = 0;
++};
++
++/// Singleton. One worker thread talks to sysbridge; the HLE calls only read the cached progress (they run on the emulation thread).
++class SystemUpdate {
++public:
++    static SystemUpdate& Get();
++    ~SystemUpdate();
++
++    /// nim:u StartNetworkUpdate. Joins an update that is already running (started from the other menu).
++    void Start();
++    /// nim:u Cancel.
++    void Cancel();
++    UpdateProgress Progress();
++    /// Cached answer of a background `update.check`; kicks a new one when the last is older than a minute.
++    bool Available();
++    /// True once sysbridge says the staged slot is switched and a reboot is due.
++    bool RebootPending() const { return reboot_pending.load(); }
++
++private:
++    SystemUpdate() = default;
++    void Run();
++    void Check();
++
++    std::mutex mutex;
++    UpdateProgress progress;
++    std::thread worker;
++    std::thread checker;
++    std::atomic<bool> active{false};
++    std::atomic<bool> stop{false};
++    std::atomic<bool> reboot_pending{false};
++    std::atomic<bool> checking{false};
++    bool available = false;
++    s64 checked_at = 0;
++};
++
++} // namespace Service::NIM

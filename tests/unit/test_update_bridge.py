@@ -171,7 +171,7 @@ class ErrorTest(Base):
         s = self.run_start()
         self.assertEqual(s["phase"], "error")
         self.assertEqual(s["error"]["ota"], "bad_signature")
-        self.assertEqual(s["error"]["code"], "052-2010")
+        self.assertEqual(s["error"]["code"], "052-0910")
 
     def test_low_battery(self):
         self.env.publish("0.2.0", 20); self.env.serve(); self.glue()
@@ -217,8 +217,8 @@ class ErrorTest(Base):
 
 class TableTest(unittest.TestCase):
     def test_result_code_layout(self):
-        r = ub.result_code(2001, ub.SUMMARY_NOT_FOUND)
-        self.assertEqual((r & 0x3FF, (r >> 10) & 0xFF, (r >> 21) & 0x3F, r >> 27), (2001 & 0x3FF, 52, 4, 27))
+        r = ub.result_code(901, ub.SUMMARY_NOT_FOUND)
+        self.assertEqual((r & 0x3FF, (r >> 10) & 0xFF, (r >> 21) & 0x3F, r >> 27), (901, 52, 4, 27))
 
     def test_descriptions_fit_the_10_bit_field_and_are_unique(self):
         descs = [d for d, _, _ in ub.ERRORS.values()]
@@ -236,11 +236,11 @@ class TableTest(unittest.TestCase):
         self.assertEqual(missing, [])
 
     def test_unknown_error_maps_to_internal(self):
-        self.assertEqual(ub.error_info("zzz")["code"], "052-2099")
+        self.assertEqual(ub.error_info("zzz")["code"], "052-0999")
 
     def test_code_string_is_module_dash_description(self):
         e = ub.error_info("network")
-        self.assertEqual(e["code"], "052-2001")
+        self.assertEqual(e["code"], "052-0901")
         self.assertEqual(e["text"], ub.ERRORS["network"][2])
 
 
