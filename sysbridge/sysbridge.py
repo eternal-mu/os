@@ -20,6 +20,7 @@ from hw import PowerCtl, Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
 import extras  # noqa: E402
+import overlay  # noqa: E402
 from schema import ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
 
 API = 1  # socket protocol version; bump only on breaking changes. Additive commands/fields do not bump it.
@@ -121,6 +122,8 @@ class Bridge:
                 return {"keys": ["default"] + self.reserved_keys()}
             if cmd == "settings.schema":
                 return self.schema()
+            if cmd == "overlay.rows":  # the quick overlay's rows, built from the schema (sysbridge/overlay.py)
+                return {"rows": overlay.rows(self.schema()), "reserved_keys": self.reserved_keys()}
             if cmd == "report.collect":
                 return self.collect_report()
             if cmd == "about.get":
