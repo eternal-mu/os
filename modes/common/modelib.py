@@ -240,7 +240,11 @@ def return_plan(origin, mode, modes, applets_dir=None, exists=os.path.exists):
     overlay row's text (None = keep the system's own default); native = the emulator's own shortcut already does it (the DS firmware relaunch,
     the DSi power button), so no switch is needed. An unknown, absent or invalid origin plans today's behaviour: this system's own menu."""
     o = (modes.get("origins") or {}).get(origin) if valid_origin(origin) else None
-    if not isinstance(o, dict): return {"origin": None, "mode": mode, "game": None, "label": None, "native": True}
+    if not isinstance(o, dict):   # also the "_note" key
+        # no origin: this system's own home. DS mode's home is the Games cart when installed (cart_path), else the firmware menu
+        cart = cart_path(modes, mode, applets_dir)
+        if cart and exists(cart): return {"origin": None, "mode": mode, "game": cart, "label": "Return to Games", "native": False}
+        return {"origin": None, "mode": mode, "game": None, "label": None, "native": True}
     game = None
     if o.get("cart"):
         p = f"{applets_dir or modes.get('applets', '/usr/share/eternalos/applets')}/{o['cart']}"
@@ -283,6 +287,13 @@ def applet_path(modes, mode, applets_dir=None):
     """The settings applet's .nds for a melonDS mode: read-only in the image, built by settings-app/nds/build.sh."""
     if modes["modes"].get(mode, {}).get("emulator") != "melonds": raise SwitchError(f"{mode} has no settings applet of its own")
     return f"{applets_dir or modes.get('applets', '/usr/share/eternalos/applets')}/eternalos-settings-{mode}.nds"
+
+
+def cart_path(modes, mode, applets_dir=None):
+    """The EternalOS Games cart of a mode that has one (modes.json "cart": DS mode, whose firmware shows a single cart tile), or None.
+    `eternalos-mode ds` with no game direct-boots it, so that one tile is the list of the card's games (gamescart/, docs/games.md)."""
+    name = modes["modes"].get(mode, {}).get("cart")
+    return f"{applets_dir or modes.get('applets', '/usr/share/eternalos/applets')}/{name}" if name else None
 
 
 def check_game(mode, modes, game):

@@ -84,13 +84,7 @@ class DsKeys(unittest.TestCase):
         self.assertFalse(self.call("mode.switch", mode="dsi", origin="a b; rm")["ok"])   # a bad origin is refused, nothing started
         self.assertEqual(len(self.ran), 1)
 
-    def test_switch_passes_a_game_and_its_origin_to_the_switcher(self):
-        g = self.d + "/g.nds"; open(g, "w").close()
-        self.assertTrue(self.call("mode.switch", mode="ds", game=g, origin="3ds")["ok"])
-        self.assertTrue(self.call("mode.switch", mode="dsi", game=g)["ok"])
-        self.assertEqual(self.ran, [("ds", g, "3ds"), ("dsi", g)])
-
-    def test_switch_refuses_a_bad_game_or_origin_and_starts_nothing(self):
+    def test_switch_refuses_a_raw_path_or_a_bad_origin_and_starts_nothing(self):  # a game is an index id (tests/unit/test_games_cart.py), never a path
         g = self.d + "/g.nds"; open(g, "w").close()
         for bad in ({"mode": "3ds", "game": g}, {"mode": "ds", "game": self.d + "/missing.nds"}, {"mode": "ds", "game": "g.nds"},
                     {"mode": "ds", "game": 5}, {"mode": "ds", "game": g + "\n"}, {"mode": "ds", "game": self.d}, {"mode": "ds", "origin": 5},

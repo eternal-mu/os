@@ -53,8 +53,9 @@ class Bridge:
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, screenshot=None, firstboot=None, sleeper=None,
-                 mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None,
+                 mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, games=None,
                  licences_dir="/usr/share/eternalos/licences"):
+        self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
         self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
         self.licences_dir = licences_dir
@@ -128,6 +129,13 @@ class Bridge:
             fb.reset()
             return {}
         raise ValueError("unknown_cmd")
+
+    def _games(self):
+        if self.games_view is None:
+            import gameslist
+            g = self.profile.get("games") or {}
+            self.games_view = gameslist.GamesView(g.get("storage") or "/storage/eternalos", g.get("azahar") or "/home/kiosk/.local/share/azahar-emu")
+        return self.games_view
 
     def _running_mode(self):
         try:
@@ -302,19 +310,23 @@ class Bridge:
                 d = self.report["dir"]
                 names = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else []) if n.startswith("eternalos-report-") and n.endswith(".tar.gz"))
                 return {"path": os.path.join(d, names[-1]) if names else ""}
-            if cmd == "mode.switch":  # {mode, game?, origin?}: the session stops the running emulator, writes the next config and starts the new one
+            if cmd == "games.list":  # {systems: ["ds","dsi"] | "ds,dsi", offset?, limit?, icons?}: the card's games a home can run, sorted for a list (docs/games.md)
+                return self._games().list(req.get("systems"), req.get("offset", 0), req.get("limit", 8), bool(req.get("icons")))
+            if cmd == "games.icon":  # {game: id}: one game's icon scaled to the DS banner size ("" when it has none)
+                return {"icon": self._games().icon(req.get("game"))}
+            if cmd == "mode.switch":  # {mode, origin?, game?}: the session stops the running emulator, writes the next config and starts the new one
                 if req.get("mode") not in MODES:
                     raise ValueError("bad_value")
                 extra = {}
-                if req.get("origin") not in (None, ""):
+                if req.get("origin") not in (None, ""):  # the home the game was launched from (3ds, dsimenu, dscart, dsicart): `mode.return` goes back to it
                     if not isinstance(req["origin"], str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", req["origin"]):
                         raise ValueError("bad_value")
                     extra["origin"] = req["origin"]
-                if "game" in req:  # a DS/DSi game to start straight away (a forwarder, the Games cart); eternalos-mode checks the extension again
-                    g = req["game"]
-                    if req["mode"] == "3ds" or not isinstance(g, str) or not os.path.isabs(g) or "\n" in g or not os.path.isfile(g):
-                        raise ValueError("bad_value")
-                    extra["game"] = g
+                played = None
+                if req.get("game") not in (None, ""):  # a game id from the index: boot that file (checked against what this mode can run), no raw paths
+                    extra["game"] = self._games().launch_path(req["game"], req["mode"])
+                    played = req["game"]
+                if played is not None: self._games().mark_played(played)
                 self.store.set("session.mode", req["mode"])
                 self.mode_runner(req["mode"], **extra)
                 return {}

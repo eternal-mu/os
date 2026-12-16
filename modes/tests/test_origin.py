@@ -36,16 +36,19 @@ class OriginTable(unittest.TestCase):
         p = plan("dscart", "ds", NONE)
         self.assertEqual((p["mode"], p["game"], p["label"], p["native"]), ("ds", None, None, True))
 
-    def test_no_origin_is_todays_behaviour(self):
+    def test_no_origin_is_the_systems_own_home(self):
         for o in (None, "", "home:ds", "gba", "x" * 64, "_note"):
-            for cur in ("ds", "dsi"):
-                p = plan(o, cur)
-                self.assertEqual((p["mode"], p["game"], p["label"], p["native"]), (cur, None, None, True), o)
+            p = plan(o, "dsi")                                                      # DSi: its menu, the power button
+            self.assertEqual((p["mode"], p["game"], p["label"], p["native"]), ("dsi", None, None, True), o)
+            p = plan(o, "ds", NONE)                                                 # DS without the Games cart: the firmware menu
+            self.assertEqual((p["mode"], p["game"], p["label"], p["native"]), ("ds", None, None, True), o)
+            p = plan(o, "ds")                                                       # DS with the cart installed: its home is the cart
+            self.assertEqual((p["mode"], p["game"], p["label"], p["native"]), ("ds", CART["dscart"], "Return to Games", False), o)
 
     def test_bad_origins_are_invalid_and_plan_as_none(self):
         for o in ("", "a b", "a;b", "../x", "x" * 65, "ü", "a\nb", None, 3, ["3ds"]):
             self.assertFalse(ml.valid_origin(o), repr(o))
-            self.assertEqual((plan(o, "ds")["mode"], plan(o, "ds")["native"]), ("ds", True))
+            self.assertEqual((plan(o, "dsi")["mode"], plan(o, "dsi")["native"]), ("dsi", True))
         for o in ("3ds", "dsimenu", "dscart", "dsicart", "home:ds", "a.b-c_d:1"):
             self.assertTrue(ml.valid_origin(o), o)
 
@@ -67,7 +70,8 @@ class Resolve(unittest.TestCase):
 
     def test_return_without_an_origin_is_the_running_systems_own_menu(self):
         self.assertEqual(self.go("return", cur="dsi"), ("dsi", None, None))
-        self.assertEqual(self.go("return", persisted="gba", cur="ds"), ("ds", None, None))
+        self.assertEqual(self.go("return", persisted="gba", cur="ds"), ("ds", CART["dscart"], None))   # DS home = the Games cart
+        self.assertEqual(self.go("return", persisted="gba", cur="ds", exists=NONE), ("ds", None, None))
 
     def test_a_launch_records_its_origin_and_a_plain_switch_clears_a_stale_one(self):
         self.assertEqual(self.go("ds", "/g/a.nds", origin="3ds"), ("ds", "/g/a.nds", "3ds"))
@@ -129,11 +133,14 @@ class State(unittest.TestCase):
         self.assertIsNone(runtime.read_origin(self.st)); self.assertFalse(os.path.exists(self.run + "/origin"))
 
     def test_no_label_means_no_home_json_row_override(self):
-        runtime.write_origin(self.st, "home:ds", plan("home:ds", "ds"))
+        runtime.write_origin(self.st, "home:ds", plan("home:ds", "dsi"))
         self.assertIsNone(json.load(open(self.run + "/home.json"))["label"])
 
 
 class HomeKey(unittest.TestCase):
+    def test_ds_home_is_the_cart_so_the_agent_always_handles_the_key(self):
+        self.assertTrue(ml.agent_handles_home("ds", MODES, plan(None, "ds", NONE)))
+
     def test_the_agent_handles_the_home_key_for_ds_always_and_for_dsi_only_when_leaving(self):
         self.assertTrue(ml.agent_handles_home("ds", MODES, plan(None, "ds")))
         self.assertFalse(ml.agent_handles_home("dsi", MODES, plan(None, "dsi")))
@@ -197,6 +204,16 @@ class Script(unittest.TestCase):
     def test_return_without_an_origin_restarts_the_systems_own_menu(self):
         self.run_dm("dsi"); self.assertEqual(self.run_dm("return")[0], 0)
         self.assertEqual(self.starts(), [("dsi", None), ("dsi", None)])
+
+    def test_ds_home_is_the_games_cart_and_the_overlay_plan_says_so(self):
+        cart = self.d + "/eternalos-games-ds.nds"; open(cart, "w").close()
+        self.dm.modelib.load_modes = lambda path=None: dict(MODES, applets=self.d)
+        self.run_dm("ds"); self.assertEqual(self.starts()[-1], ("ds", cart))
+        j = json.load(open(runtime.RUN + "/home.json")); self.assertEqual((j["label"], j["native"], j["origin"]), ("Return to Games", False, None))
+        self.assertIsNone(runtime.read_origin(self.st))
+        self.run_dm("return"); self.assertEqual(self.starts()[-1], ("ds", cart))
+        self.run_dm("ds", "--no-cart"); self.assertEqual(self.starts()[-1], ("ds", None))
+        self.run_dm("dsi"); self.assertFalse(os.path.exists(runtime.RUN + "/home.json"))          # DSi: the power button, no plan to read
 
     def test_dsimenu_origin_keeps_the_power_button_in_dsi_mode(self):
         g = self.d + "/g.dsi"; open(g, "w").close()

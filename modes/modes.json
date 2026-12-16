@@ -11,7 +11,7 @@
     "ds": {
       "label": "DS", "emulator": "melonds", "console_type": 0, "menu": "DS firmware menu",
       "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "firmware": "ds/firmware.bin"},
-      "home": "relaunch", "games": [".nds", ".srl"]
+      "home": "relaunch", "games": [".nds", ".srl"], "cart": "eternalos-games-ds.nds"
     },
     "dsi": {
       "label": "DSi", "emulator": "melonds", "console_type": 1, "menu": "DSi Menu",

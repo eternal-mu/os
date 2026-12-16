@@ -41,6 +41,14 @@ def write_origin(storage, origin, plan):
     try:
         os.makedirs(f"{storage}/eternalos", exist_ok=True); _atomic(f"{storage}/eternalos/origin", origin + "\n")
         os.makedirs(RUN, exist_ok=True); _atomic(f"{RUN}/origin", origin + "\n")
+    except OSError: pass
+    write_plan(plan)
+
+
+def write_plan(plan):
+    """/run/eternalos/home.json alone: no origin on record but HOME still leaves the menu (DS mode's home is the Games cart)."""
+    try:
+        os.makedirs(RUN, exist_ok=True)
         _atomic(f"{RUN}/home.json", json.dumps({k: plan[k] for k in ("origin", "mode", "label", "native")}) + "\n")
     except OSError: pass
 
