@@ -46,12 +46,13 @@ echo "-- D/E: the hardware watchdog resets a hung userspace and a dead kernel"
 wdt_case() { # name mode panic-arg marker
   runvm "$1" "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage.img "eternalos.selftest=$2 $3" 240
   has "$1" "ETERNALOS-WDT-TEST systemd-holds-watchdog" && ok "$1 systemd holds the watchdog (RuntimeWatchdogSec) after the initramfs hand-over" || bad "$1 systemd does not hold the watchdog (see $PF/$1.serial)"
+  case $3 in *systemd.mask=kiosk.service*) has "$1" "ETERNALOS-WDT-TEST kiosk-load=masked" && ok "$1 kiosk.service is masked by the command line (mode wdt: no GPU stack in the hang test)" || bad "$1 kiosk.service not masked";; esac
   has "$1" "ETERNALOS-WDT-TEST $4" || { bad "$1 never reached the $4 step"; return; }
   local th; th=$(t_of "$1" "ETERNALOS-WDT-TEST $4")
   if [ $ALIVE = 0 ] && ! has "$1" "reboot: Restarting system" && ! has "$1" "Rebooting."; then ok "$1 machine reset by the watchdog about $(( T_EXIT - ${th%.*} - 2 )) s after the $4 (total ${T_EXIT} s, no clean reboot message)"
   else bad "$1 no watchdog reset after the $4 (alive at limit: $ALIVE)"; fi
 }
-wdt_case D wdt-hang "" hang-now
+wdt_case D wdt-hang "systemd.mask=kiosk.service" hang-now   # D uses the command line of one-shot mode "wdt" (kiosk masked)
 wdt_case E wdt-panic "panic=0" panic-now
 echo "-- B: a failing init logs to the FAT and reboots"
 runvm B "$PF/vm/vmlinuz" "$PF/vm/initrd-test.img" storage-nosys.img "" 90

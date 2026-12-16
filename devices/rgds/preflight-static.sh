@@ -52,6 +52,7 @@ tail -c +73 "$F/boot.scr" | strings -n 4 > "$W/body"; grep 'setenv bootargs' "$W
 chk "boot.scr command line has rdinit=/init" grep -q 'rdinit=/init' "$W/bargs"
 chk "boot.scr command line has console=tty0" grep -q 'console=tty0' "$W/bargs"
 chk "boot.scr restores extlinux.conf (fatwrite) before arming the watchdog (mw.l) and booting" bash -c "grep -n fatwrite '$W/body' | head -1 | cut -d: -f1 > '$W/a'; grep -n 'mw.l 0xfe600000' '$W/body' | head -1 | cut -d: -f1 > '$W/b'; grep -n '^ *booti' '$W/body' | tail -1 | cut -d: -f1 > '$W/c'; [ -s '$W/a' ] && [ -s '$W/b' ] && [ \$(cat '$W/a') -lt \$(cat '$W/b') ] && [ \$(cat '$W/b') -lt \$(cat '$W/c') ]"
+chk "boot.scr has the wdt mode (systemd.mask=kiosk.service) for the first, GPU-free hang test" bash -c "grep -q 'mode}\" = wdt' '$W/body' && grep -q 'systemd.mask=kiosk.service' '$W/body'"
 chk "boot.scr matches devices/rgds/boot/boot-rocknix.cmd" bash -c "cmp -s <(tail -c +73 '$F/boot.scr' | head -c \$(stat -c %s '$HERE/devices/rgds/boot/boot-rocknix.cmd')) '$HERE/devices/rgds/boot/boot-rocknix.cmd'"
 # --- libmali: every NEEDED of the Vulkan driver resolves inside the devpack's eternalos-gpu dir or the system image (the 2026-12-15 failure: libmali-hook.so.1 missing)
 mkdir -p "$W/gpu"; unsquashfs -q -f -d "$W/gpu" "$F/devpack.sqfs" usr/lib/eternalos-gpu >/dev/null 2>&1

@@ -4,7 +4,7 @@
 # Order matters for the fallback:
 #   1. consume the flag: write the backup back as extlinux/extlinux.conf (fatwrite), so ANY later reset, hang or power cycle boots ROCKNIX;
 #   2. arm the RK3568 DW watchdog (fe600000) by hand: this U-Boot has no `wdt` command and does not autostart it. TORR 0xf = 2^31 cycles;
-#   3. boot ours (mode=real) or one of the two fallback tests (mode=badkernel: booti fails then `reset`; mode=hang: watchdog alone must reset).
+#   3. boot ours (mode=real; mode=wdt = the same without the kiosk/GPU stack, for the in-guest watchdog hang test) or one of the two fallback tests (mode=badkernel: booti fails then `reset`; mode=hang: watchdog alone must reset).
 # Variables from bootmeth_script: devtype, devnum, distro_bootpart (defaults below if a build leaves them out).
 if test -z "${devtype}"; then setenv devtype mmc; fi
 if test -z "${devnum}"; then setenv devnum 1; fi
@@ -27,6 +27,7 @@ if load ${d} ${kernel_addr_r} eternalos/Image && load ${d} ${ramdisk_addr_r} ete
   setenv rdsize ${filesize}
   if load ${d} ${fdt_addr_r} eternalos/dtb/rk3568-anbernic-rg-ds.dtb; then
     setenv bootargs rdinit=/init eternalos.file=eternalos/system-arm64.img eternalos.dir=eternalos eternalos.slot=a eternalos.wdt=1 console=ttyS2,1500000 console=tty0 loglevel=4 panic=5 fsck.mode=skip
+    if test "${mode}" = wdt; then setenv bootargs ${bootargs} systemd.mask=kiosk.service; fi
     booti ${kernel_addr_r} ${ramdisk_addr_r}:${rdsize} ${fdt_addr_r}
   fi
 fi
