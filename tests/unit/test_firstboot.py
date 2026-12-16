@@ -214,7 +214,7 @@ class Storage(T):
     def test_ensure_tree_creates_the_user_folders_and_is_idempotent(self):
         st = self.tmp + "/st"; os.makedirs(st)
         self.assertTrue(fb.ensure_tree(st, False)); self.assertTrue(fb.ensure_tree(st, False))
-        for d in ("system/3ds", "system/ds", "system/dsi", "games/3ds", "games/ds", "games/dsi", "saves", "updates", "screenshots", "reports"):
+        for d in ("system/3ds", "system/ds", "system/dsi", "games/3ds", "games/ds", "games/dsi", "saves", "updates", "screenshots", "reports", "music"):
             self.assertTrue(os.path.isdir(st + "/" + d), d)
 
     def test_ensure_tree_never_creates_the_storage_dir_itself(self):
