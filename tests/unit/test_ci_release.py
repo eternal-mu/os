@@ -3,7 +3,7 @@ publish chain through a fake `gh`. No network, no real key: the keys here are th
 import json, os, re, shutil, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 from ota import ci, ed25519, github, manifest as mf  # noqa: E402
-from ota.errors import OtaError  # noqa: E402
+from ota.ci import CiError  # noqa: E402
 from ota.testkey import OTHER_SEED, TEST_PUBLIC, TEST_SEED  # noqa: E402
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -38,7 +38,7 @@ class PlanTest(unittest.TestCase):
 
     def test_out_of_range_refused(self):
         for t in ("v0.100.0", "v0.1.100", "v0.1.0-beta.999", "v0.1.0-beta.0"):
-            with self.assertRaises(OtaError, msg=t):
+            with self.assertRaises(CiError, msg=t):
                 ci.plan(t)
 
 
@@ -91,7 +91,7 @@ class Chain(unittest.TestCase):
         p = self.run_tool(*self.sign_args(m), key=OTHER_SEED.hex(), ok=False)
         self.assertNotEqual(p.returncode, 0); self.assertIn("wrong_key", p.stderr); self.assertFalse(os.path.exists(m + ".sig"))
         # the real kind needs a key in the repo's trust file: the test key is not
-        with self.assertRaises(OtaError) as c:
+        with self.assertRaises(CiError) as c:
             ci.sign(m, TEST_SEED, "beta", self.root)
         self.assertEqual(c.exception.code, "wrong_key")
         self.assertEqual(ci.sign(m, OTHER_SEED, "beta", self.root), self.real.hex())   # a trusted key signs a real run

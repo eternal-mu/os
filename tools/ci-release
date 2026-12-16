@@ -6,6 +6,7 @@
   ci-release prepare --stage DIR --out DIR --repo O/N --tag T --version V --build N --channel C --channel-tag CT [--extra FILE]...
                                                                OTA dir from the stage's pieces; writes the UNSIGNED github/manifest.json (no key involved)
   ci-release sign --manifest FILE --kind K --repo O/N --tag T --version V --build N --channel C       key from $OTA_SIGNING_KEY (hex seed); writes FILE.sig
+  ci-release verify --repo O/N --tag T --channel-tag CT --channel C --kind K --version V --build N     download the release back and check it as a device would
   ci-release publish --out DIR --channel C --repo O/N --tag T --channel-tag CT --signed FILE [--extra FILE]... [--prerelease] [--title T] [--dry-run]
                                                                prepares again, requires the signed manifest to be byte-identical, then uploads (gh)
 The key is read from the environment only (never argv, never printed)."""
@@ -82,6 +83,41 @@ def publish(a):
     print(("dry run: nothing uploaded; " if a.dry_run else "") + f"manifest {r['url']}  assets in release {r['tag']}: {', '.join(r['assets'])}")
 
 
+def verify(a):
+    """Download the published release back and check it the way a device would: the channel manifest through the device's own parser (signature with the
+    image's trust file, or the test key for a test run), every blob's size and sha256, and every *.sha256 file next to its asset."""
+    import hashlib
+    import tempfile
+    from ota import manifest as mf
+    from ota.testkey import TEST_PUBLIC
+    keys = [TEST_PUBLIC] if a.kind == "citest" else ci.trusted_keys(REPO)
+    with tempfile.TemporaryDirectory() as d:
+        for tag in (a.channel_tag, a.tag):
+            sub = os.path.join(d, tag)
+            os.makedirs(sub)
+            subprocess.run(["gh", "release", "download", tag, "-R", a.repo, "-D", sub], check=True, stdout=subprocess.DEVNULL)
+        cd, vd = os.path.join(d, a.channel_tag), os.path.join(d, a.tag)
+        with open(f"{cd}/manifest.json", "rb") as f, open(f"{cd}/manifest.json.sig") as g:
+            m = mf.parse(f.read(), g.read(), keys, a.channel, "rgds")
+        assert m["version"] == a.version and m["build"] == a.build, "the channel serves another version than this tag"
+        for k, p in [("system", m["system"]), ("boot rgds", m["boot"]["rgds"])]:
+            name = os.path.basename(p["url"])
+            assert p["url"] == f"https://github.com/{a.repo}/releases/download/{a.tag}/{name}", p["url"]
+            h = hashlib.sha256()
+            with open(f"{vd}/{name}", "rb") as f:
+                for blk in iter(lambda: f.read(1 << 22), b""):
+                    h.update(blk)
+            assert os.path.getsize(f"{vd}/{name}") == p["size"] and h.hexdigest() == p["sha256"], name
+            print(f"  {k}: {name}  {p['size']} B ok")
+        sums = [n for n in os.listdir(vd) if n.endswith(".sha256")]
+        assert len(sums) >= 2, "expected the card and the source bundle checksums"
+        for n in sorted(sums):
+            subprocess.run(["sha256sum", "-c", "--quiet", n], check=True, cwd=vd)
+            print(f"  {n} ok")
+        print("manifest verified with " + ("the TEST key" if a.kind == "citest" else "the image's trust file") + f": https://github.com/{a.repo}/releases/download/{a.channel_tag}/manifest.json")
+        print("assets: " + ", ".join(sorted(os.listdir(vd))))
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="c", required=True)
@@ -99,6 +135,9 @@ def main():
     p.add_argument("--out", required=True); p.add_argument("--channel-tag", required=True); p.add_argument("--signed", required=True)
     p.add_argument("--extra", action="append", default=[]); p.add_argument("--prerelease", action="store_true"); p.add_argument("--title", default="")
     p.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("verify"); common(p)
+    p.add_argument("--channel-tag", required=True); p.add_argument("--kind", required=True, choices=["stable", "beta", "citest"])
+    p.add_argument("--version", required=True); p.add_argument("--build", type=int, required=True)
     a = ap.parse_args()
     try:
         if a.c == "plan":
@@ -106,13 +145,15 @@ def main():
                 print(f"{k}={v}")
         elif a.c == "fixture":
             fixture(a.out, a.version)
+        elif a.c == "verify":
+            verify(a)
         elif a.c == "prepare":
             prepare(a)
         elif a.c == "sign":
             sign(a)
         else:
             publish(a)
-    except (OtaError, subprocess.CalledProcessError) as e:
+    except (AssertionError, OtaError, ci.CiError, subprocess.CalledProcessError) as e:
         sys.exit(f"error: {getattr(e, 'code', e)}: {getattr(e, 'detail', '')}")
 
 

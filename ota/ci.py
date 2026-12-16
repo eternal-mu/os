@@ -5,12 +5,19 @@ import os
 import re
 
 from . import ed25519, manifest as mf
-from .errors import OtaError
 from .testkey import TEST_PUBLIC
 
 STABLE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 BETA = re.compile(r"^v(\d+)\.(\d+)\.(\d+)-beta\.(\d+)$")
 CITEST = re.compile(r"^v0\.0\.0-citest\.(\d+)$")   # pipeline test: only when the repo allows it (allow_citest), only the release-test environment
+class CiError(Exception):
+    """A CI-side refusal (not a device error: not in the 3DS error table)."""
+
+    def __init__(self, code, detail=""):
+        super().__init__(f"{code}: {detail}")
+        self.code, self.detail = code, detail
+
+
 REPO_TRUST = os.path.join("stage", "overlay", "etc", "eternalos", "ota-pubkeys")
 
 
@@ -18,7 +25,7 @@ def build_number(major, minor, patch, beta=None):
     """Monotonic OTA `build` from a version: a beta of X.Y.Z is below its stable, and every X.Y.Z is below the next patch.
     0.1.0-beta.1 = 100001, 0.1.0 = 100999. Above the rc builds (100 + n) the beta channel serves today."""
     if minor > 99 or patch > 99 or (beta is not None and not 1 <= beta <= 998):
-        raise OtaError("bad_tag", "minor and patch must be below 100 and a beta number 1..998")
+        raise CiError("bad_tag", "minor and patch must be below 100 and a beta number 1..998")
     return major * 10_000_000 + minor * 100_000 + patch * 1000 + (999 if beta is None else beta)
 
 
@@ -48,13 +55,13 @@ def check_manifest(raw, repo, tag, want):
     m = json.loads(raw)
     for k in ("channel", "version", "build"):
         if m.get(k) != want[k]:
-            raise OtaError("manifest_mismatch", f"{k}: {m.get(k)!r} != {want[k]!r}")
+            raise CiError("manifest_mismatch", f"{k}: {m.get(k)!r} != {want[k]!r}")
     prefix = f"https://github.com/{repo}/releases/download/{tag}/"
     pieces = [m["system"], *m["boot"].values()]
     for p in pieces:
         name = p["url"][len(prefix):] if p["url"].startswith(prefix) else None
         if not name or "/" in name or name.split(".")[0] != p["sha256"] or not re.match(r"^[0-9a-f]{64}$", p["sha256"]):
-            raise OtaError("manifest_mismatch", f"url {p['url']}")
+            raise CiError("manifest_mismatch", f"url {p['url']}")
     return m
 
 
@@ -66,9 +73,9 @@ def sign(manifest_path, seed, kind, repo_root):
     real = trusted_keys(repo_root)
     if kind == "citest":
         if pub != TEST_PUBLIC:
-            raise OtaError("wrong_key", "a test run signs with the test key only")
+            raise CiError("wrong_key", "a test run signs with the test key only")
     elif pub not in real or pub == TEST_PUBLIC:
-        raise OtaError("wrong_key", "the signing key is not in the image's trust file (stage/overlay/etc/eternalos/ota-pubkeys)")
+        raise CiError("wrong_key", "the signing key is not in the image's trust file (stage/overlay/etc/eternalos/ota-pubkeys)")
     from . import github
     github.sign_manifest(manifest_path, seed)
     with open(manifest_path, "rb") as f, open(manifest_path + ".sig") as g:
