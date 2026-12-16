@@ -25,8 +25,8 @@ Replies echo `seq`; reply cmd is `request | 0x80`, or `0xFF` for an error: `code
 | 6 ABORT | none | none |
 
 Entries: **raw** = write `size` bytes at byte `offset` of the target block device (the OS image, offset 0). **file** =
-create `path` (relative, no `..`) under the files root (the OS data partition, mounted by the loader once the raw
-entries are written), exactly `size` bytes.
+create `path` (relative, no `..`) under the files root (the loader's data partition, mounted once the raw
+entries are written). The installer's plan paths are paths on the ETERNALOS volume (`system/3ds/...`, `lib/cardpath.mjs`; docs/firstboot.md "The card"), exactly `size` bytes.
 
 Rules the loader enforces: payload CRC checked before anything is written (`BAD_CRC`: the host just resends); raw
 extents must fit the target (`TOO_BIG`, before any write); paths are validated (`BAD_PATH`); a chunk may start only at

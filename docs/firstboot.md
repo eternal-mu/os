@@ -20,7 +20,11 @@ Mockups: `mockups/firstboot/` (`node mockups/firstboot/shots.mjs` regenerates `s
 ## The card
 
 The card has a seventh partition, `games` (exFAT, label `ETERNALOS`, last, grown to fill the card on first boot), mounted at
-`/storage/eternalos`. A Windows or macOS computer reads it with a card reader. The folder names are a contract with the Connect site:
+`/storage/eternalos`. A Windows or macOS computer reads it with a card reader. The folder names are a contract with the Connect site. **A plan path is a path on this volume**
+(`installer/site/lib/cardpath.mjs`: `system/3ds/sysdata/aes_keys.txt`, `system/ds/bios9.bin`, `system/setup.json`); Connect's `system` root
+is the volume's `system/` folder, so it PUTs the same entry as `3ds/sysdata/aes_keys.txt`. On a card reader the volume is the drive named
+`ETERNALOS`, and the user's folders go in its `system` folder (there is no `eternalos` folder on it). `tests/unit/test_install_card.py` writes the
+installer's real plan through the bridge's file service and reads it back with this module's `scan` and `read_setup`:
 
 ```
 system/3ds   system/ds   system/dsi      the user's own system files (3DS: sysdata/aes_keys.txt, firmware/*.cia, optional nand/, sdmc/;
