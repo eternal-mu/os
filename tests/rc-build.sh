@@ -80,7 +80,7 @@ M=$W/nin; rm -rf "$M" "$W/sq2"; cp -r "$S" "$M"; mkdir -p "$W/sq2/sysdata"; echo
 (cd "$M" && sha256sum system-arm64.img boot-rgds.img > pieces.sha256); refuse "$M" "system image holding a key file"
 
 # --- CI mode (docs/ci.md): --release names a release version, --native builds on this host; check runs the publish checks alone
-for v in 0.1.0 0.1.0-beta.2 0.1.0-citest.1; do
+for v in 0.1.0 0.1.0-beta.2 0.1.0-citest.1 0.0.0-gatetest.1; do
   RC_WORK=$W/work/r RC_STAGE=$W/out/r "$RC" build "$v" --release --native --dry-run >/dev/null 2>&1 && ok "--release accepts '$v'" || bad "--release refused '$v'"; done
 for v in 0.1.0-rc0 0.1 v0.1.0 "0.1.0; ls" 0.1.0-beta; do
   RC_WORK=$W/work/r RC_STAGE=$W/out/r "$RC" build "$v" --release --dry-run >/dev/null 2>&1 && bad "--release accepted '$v'" || ok "--release refused '$v'"; done

@@ -19,7 +19,7 @@ say() { echo "== $*"; }
 
 REL=0   # --release: <rc> is a release version (0.1.0, 0.1.0-beta.2) and not an rc name; CI (ci/github, docs/ci.md) uses it for build and check
 valid_rc() {
-  if [ "$REL" = 1 ]; then [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(beta|citest)\.[0-9]+)?$ ]] || die "version must look like 0.1.0 or 0.1.0-beta.2, got '${1:-}'"
+  if [ "$REL" = 1 ]; then [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(beta|citest|gatetest)\.[0-9]+)?$ ]] || die "version must look like 0.1.0 or 0.1.0-beta.2, got '${1:-}'"
   else [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]] || die "rc must look like 0.1.0-rc0, got '${1:-}'"; fi
 }
 # safe_dir <dir>: an absolute path at least 3 levels deep and not the home dir itself; guards every find -delete
