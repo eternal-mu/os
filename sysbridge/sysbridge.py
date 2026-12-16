@@ -3,7 +3,7 @@
   -> {"id":1,"cmd":"wifi.scan"}      <- {"id":1,"ok":true,"result":{...}}   (or {"ok":false,"error":"code"})
 Commands: ping, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
 wifi.slot_delete{slot}, wifi.connect{slot}, wifi.disconnect, wifi.enable{enabled}; hello, settings.all/get/set,
-power.status, power.off/reboot/sleep, app.beat, time.get/set, screenshot.take, overlay.toggle/state, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
+power.status, power.off/reboot/sleep (hybrid: sleep.*, app.poll/ack, docs/sleep.md), app.beat, time.get/set, screenshot.take, overlay.toggle/state, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
 import argparse
 import json
 import os
@@ -20,6 +20,7 @@ from audio import Audio  # noqa: E402
 from dev import Dev  # noqa: E402
 from adb import Adb  # noqa: E402
 from hw import PowerCtl, Clock, FakeBattery, Mixer, Screenshot, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
+from sleep import EmuLink, Marker, Sleeper  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
 import extras  # noqa: E402
@@ -35,7 +36,7 @@ class Bridge:
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
-                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, screenshot=None):
+                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, screenshot=None, sleeper=None):
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
@@ -49,6 +50,7 @@ class Bridge:
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self.adb = adb or Adb(self.store, self.profile)  # no state_dir: in-memory, no configfs or systemd (docs/dev.md, adb)
+        self.sleeper = sleeper  # sleep.Sleeper or None: without it power.sleep is a plain suspend (docs/sleep.md)
         self._apply_all()
         if scan_every:
             threading.Thread(target=self._scan_loop, args=(scan_every,), daemon=True).start()
@@ -196,6 +198,12 @@ class Bridge:
                 self.supervisor.beat()
                 return {}
             if cmd in ("power.off", "power.reboot", "power.sleep"):
+                if cmd == "power.sleep" and self.sleeper:
+                    das = req.get("deep_after_s")  # diagnostic override of sleep.deep_after_h (tests, device measurements)
+                    if das is not None and (not isinstance(das, int) or isinstance(das, bool) or das < 0):
+                        raise ValueError("bad_value")
+                    self.sleeper.sleep(das)
+                    return {}
                 self.power.act({"power.off": "poweroff", "power.reboot": "reboot", "power.sleep": "suspend"}[cmd])
                 return {}
             if cmd == "screenshot.take":  # button daemon (sysbridge/buttons.py) or any app: {"path","width","height","cue"}
@@ -208,6 +216,16 @@ class Bridge:
                 return {"toggles": self.overlay_toggles}
             if cmd == "overlay.state":
                 return {"toggles": self.overlay_toggles}
+            if cmd in ("app.poll", "app.ack", "sleep.status", "sleep.deep_now"):
+                if not self.sleeper:
+                    raise ValueError("unknown_cmd")
+                if cmd == "app.poll":  # emulator -> sysbridge every ~0.5 s: what it runs; reply carries any request for it
+                    return self.sleeper.emu.poll(req)
+                if cmd == "app.ack":
+                    return {"matched": self.sleeper.emu.ack(int(req["seq"]), bool(req["ok"]), **{k: req[k] for k in ("title_id", "boot_file", "state", "error") if k in req})}
+                if cmd == "sleep.deep_now":
+                    return {"powering_off": self.sleeper.deep_now()}
+                return self.sleeper.status()
             if cmd == "time.get":
                 return {"epoch": self.clock.get(), "zone": self.store.get("time.zone")}
             if cmd == "time.set":
@@ -279,6 +297,7 @@ def main():
     ap.add_argument("--socket", default="/run/sysbridge.sock")
     ap.add_argument("--profile", help="device profile JSON (default /etc/eternalos/device.json)")
     ap.add_argument("--state", default="/var/lib/eternalos/settings.json", help="settings store file")
+    ap.add_argument("--resume-marker", default="/var/lib/eternalos/resume-pending", help="hybrid-sleep marker file (docs/sleep.md)")
     ap.add_argument("--ota", default="/etc/eternalos/ota.json", help="OTA config (absent file = no OTA)")
     ap.add_argument("--dev-dir", help="developer-access state (password, host key, authorized_keys); default <state dir>/dev")
     ap.add_argument("--watchdog", type=int, default=45, help="seconds without app.beat before the frontend is restarted")
@@ -313,12 +332,18 @@ def main():
     threading.Thread(target=adb.loop, daemon=True).start()
     threading.Thread(target=audio.loop, daemon=True).start()
     threading.Thread(target=sup.loop, daemon=True).start()
-    make_server(a.socket, Bridge(wifi, scan_every=6, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
-                                 mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, reports=reports,
+    battery, backlight, ota = SysfsBattery(bat.get("path")), SysfsBacklight(bl.get("path")), ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA)
+    sleeper = Sleeper(store, battery, PowerCtl(), EmuLink(), Marker(a.resume_marker), backlight=backlight)
+    if ota is not None:
+        ota.e.guard = sleeper.ota_guard  # no switch/rollback while a saved game is waiting to resume
+    sleeper.on_boot()
+    threading.Thread(target=sleeper.monitor_loop, daemon=True).start()
+    make_server(a.socket, Bridge(wifi, scan_every=6, battery=battery, backlight=backlight,
+                                 mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, reports=reports, sleeper=sleeper,
                                  profile=prof, report=report,
                                  screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", "/storage/screenshots")),
                                  release=release, supervisor=sup,
-                                 ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))).serve_forever()
+                                 ota=ota)).serve_forever()
 
 
 if __name__ == "__main__":

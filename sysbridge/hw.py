@@ -66,6 +66,15 @@ class SysfsBacklight:
         mx = int(open(os.path.join(self.path, "max_brightness")).read())
         open(os.path.join(self.path, "brightness"), "w").write(str(max(1, round(mx * percent / 100))))
 
+    def panel(self, on):
+        """Panel power through bl_power (FB_BLANK: 0 on, 4 off) so a quiet wake keeps the screen dark. No-op without the file."""
+        self.panel_on = bool(on)
+        if self.path and os.path.exists(os.path.join(self.path, "bl_power")):
+            try:
+                open(os.path.join(self.path, "bl_power"), "w").write("0" if on else "4")
+            except OSError:
+                pass
+
 
 class Mixer:
     """Volume 0..100. Backends: 'wpctl' (PipeWire default sink), 'alsa' (amixer: card + control from the profile), 'none' (remember only).
