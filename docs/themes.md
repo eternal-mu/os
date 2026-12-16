@@ -104,6 +104,8 @@ Errors (USB: `BAD_REQUEST`/`NOT_FOUND`/`NO_SPACE`/`BAD_STATE`/`IO` with message 
 
 ## 5. Connect screens (for the teammate)
 
+**Built** (Connect `src/scripts/os/themes.ts`, `src/lib/os/themes.ts`; the same page over WebUSB and in `connect/`, served by the device): the five screens below, shown only when INFO says `themes: true`. A package whose folder or `.zip` name has characters outside `[A-Za-z0-9._ -]` is staged under a cleaned name. Shuffle needs 2 to 10 ticked themes; a `ready:false` reason is a notice, the Use, shuffle and default actions are off, add and remove still work. Preview pages: `?fake=usb&themes=busy|no_home|no_theme_extdata`.
+
 1. **Themes** list: rows from `themes.list` (name, author, size, a tick on `active`); header shows `active.mode`; if `ready:false` a notice with `reason`
    (`busy`: "close the 3DS system first"; `no_home`: "start 3DS HOME once").
 2. **Add theme**: pick a folder or `.zip` -> PUT into `transfer` (`themes-in/<name>/<file>` or `<name>.zip`) -> `themes.install {path, activate:false}` -> DELETE the staged

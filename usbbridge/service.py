@@ -48,10 +48,11 @@ def _int(o, k, default=None, lo=0):
 
 
 class Bridge:
-    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None, transport="usb", manage_fn=None, themes=None):
+    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None, transport="usb", manage_fn=None, themes=None, storage=None):
         self.files, self.info_fn, self.max_chunk, self.saves, self.homes_fn, self.music = files, info_fn, max_chunk, saves, homes_fn, music
         self.manage_fn = manage_fn
         self.transport = transport  # "usb" (the FunctionFS daemon) or "wifi" (usbbridge/wifi.py): HELLO caps and INFO say which; install verbs are refused on Wi-Fi
+        self.storage = storage  # storage.StorageReport or None (STORAGE, read-only sizes)
         self.themes = themes  # themes.api.ThemesApi or None (docs/themes.md)
         self.crash_fn = crash_fn  # callable(sysbridge cmd) -> dict: crashes.list / logs.bundle over sysbridge's socket (usbd.py), None = not offered
 
@@ -75,7 +76,7 @@ class Bridge:
             return self.hello()
         if cmd == CMD["INFO"]:
             info = dict(self.info_fn())
-            info.update(proto=VERSION, transport=self.transport, manage_urls=self.manage_urls(), max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None, themes=self.themes is not None,
+            info.update(proto=VERSION, transport=self.transport, manage_urls=self.manage_urls(), max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None, storage=self.storage is not None, themes=self.themes is not None,
                         roots=[{"name": n, "readonly": r["readonly"]} for n, r in f.roots.items()])
             return _jr(info)
         if cmd == CMD["LIST"]:
@@ -120,6 +121,14 @@ class Bridge:
             if _json(p).get("cmd") != "music.status":
                 raise ProtocolError(ERR["BAD_REQUEST"], "not a music command")
             return _jr(self.music.status())
+        if cmd == CMD["STORAGE"]:  # read-only: sizes by category, never file contents (usbbridge/storage.py)
+            if self.storage is None:
+                raise ProtocolError(ERR["UNSUPPORTED"], "no storage report on this device")
+            o = _json(p) if p else {}
+            top = _int(o, "top", 10, 1)
+            if top > 20:
+                raise ProtocolError(ERR["BAD_REQUEST"], "bad field top")
+            return _jr(self.storage.report(top))
         if cmd == CMD["THEMES"]:
             return self.themes_cmd(p)
         if cmd in (CMD["CRASHES"], CMD["LOGS"]):  # read-only; LOGS is only ever sent by Connect after the user said yes
