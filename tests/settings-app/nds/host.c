@@ -178,7 +178,7 @@ int main(int argc, char **argv)
     CHECK(strcmp(sbm_row_value(&ui.model, 2), "built-in") == 0, "About System files row (%s)", sbm_row_value(&ui.model, 2));
     shot(&ui, "about-values");
     /* Saves is the last five rows of About (after the licences row) (no home tile of its own); the d-pad reaches the last one, which asks before importing */
-    CHECK(sb_npages == 9, "9 pages: no Saves, Achievements, Crash reports or Connect tile (%d)", sb_npages);
+    CHECK(sb_npages == 10, "10 pages: no Saves, Achievements, Crash reports or Connect tile (%d)", sb_npages);
     CHECK(strcmp(sb_pages[6].rows[4].label, "Backups") == 0 && strcmp(sb_pages[6].rows[8].label, "Import from card") == 0, "About ends with the Saves rows");
     press(&ui, K_DOWN, 8); CHECK(ui.st[ui.sp].sel == 8, "d-pad reaches the last Saves row (%d)", ui.st[ui.sp].sel);
     press(&ui, K_A, 1); CHECK(ui.modal.on && ui.modal.cancel, "Import from card asks first"); press(&ui, K_B, 1);

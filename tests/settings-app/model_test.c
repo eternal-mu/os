@@ -82,6 +82,8 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     }
     else if (!strcmp(cmd, "saves.export")) { saves_cmds++; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"message\": \"Saved 6 files to transfer/saves-export.zip on the card.\"}}"); }
     else if (!strcmp(cmd, "saves.import")) { saves_cmds++; snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"not_found\"}"); }
+    else if (!strcmp(cmd, "classic.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"found\": \"NES 2\", \"bios\": \"None\", \"consoles\": []}}");
     else if (!strcmp(cmd, "ra.status"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"%s\", \"text\": \"%s\"}}", *ra_user ? "signed_in" : "signed_out", *ra_user ? ra_user : "Not signed in");
     else if (!strcmp(cmd, "ra.login") && ra_fail) { ra_logins++; snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"bad_credentials\", \"message\": \"Wrong user name or password.\"}"); }
@@ -211,16 +213,19 @@ static void walk(void)
     tap(0,OPEN); press(UP,MOVE); press(ACCEPT,ON);
     choices(1);
     /* RetroAchievements rows end the Overlay page (the 3DS counterpart of the DS applets' Controls page): reachable by d-pad and by touch */
-    CHECK(app.page==OVERLAY && app_count(&app)==6);
-    app.row=0; for (int k=0;k<5;k++) press(DOWN,MOVE);
-    CHECK(app.row==5);
+    CHECK(app.page==OVERLAY && app_count(&app)==8);
+    app.row=0; for (int k=0;k<7;k++) press(DOWN,MOVE);
+    CHECK(app.row==7);
     press(DOWN,ERROR_CUE);
     tap(2,OK); press(ACCEPT,OK);                          /* Account: the status line */
     tap(5,OPEN); CHECK(app.choice); press(CANCEL,BACK);   /* Achievements on/off: a choice list */
     CHECK(!ra_logins && !ra_logouts);                     /* no keyboard in the walk: Sign in cancels */
     tap(3,BACK); CHECK(!ra_logins);
     tap(4,OPEN); press(ACCEPT,OK); CHECK(ra_logouts==1);  /* Sign out asks first */
-    press(ACCEPT,OK); press(CANCEL,BACK);
+    press(ACCEPT,OK);
+    tap(7,OPEN); CHECK(app.page==CLASSIC && app_count(&app)==6);   /* Overlay > Classic Consoles: a sub-page, no home tile */
+    press(CANCEL,BACK); CHECK(app.page==OVERLAY);                    /* B returns to Overlay, not Home */
+    press(CANCEL,BACK);
     CHECK(app.page==HOME);
     choices(RESOLUTION);
     tap(REPORT,OPEN); tap(0,BACK);   /* no keyboard in the walk: the note prompt cancels */
@@ -262,7 +267,7 @@ static void walk(void)
     press(DOWN,MOVE); CHECK(app.row==8); press(ACCEPT,OPEN); CHECK(app.page==CRASHES);   /* About > Crash Reports: a sub-page, no home tile */
     press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* B returns to About, not Home */
     tap(8,OPEN); CHECK(app.page==CRASHES); press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* and by touch */
-    CHECK(app_count(&app)==10 && sb_npages==10);
+    CHECK(app_count(&app)==10 && sb_npages==11);
     press(CANCEL,BACK);
     /* Switch System: the last About row opens a page of the other homes (the current one is left out); a home without its files is greyed and
        says so; a switch asks first, then sends mode.switch and closes Settings */
@@ -308,7 +313,7 @@ int main(void)
     sbm_init(&m, tr, ui);
     CHECK(sbm_connect(&m) == 0 && !strcmp(m.device, "qemu-vm"));
 
-    CHECK(sb_npages == 10);   /* no Saves, Crash Reports or Switch System home tile: About links to the Crash Reports and Switch System pages */
+    CHECK(sb_npages == 11);   /* no Saves, Crash Reports or Switch System home tile: About links to the Crash Reports and Switch System pages */
     /* Saves: the list (info), back up, restore asks for a number, export, import (a missing file is an error shown as such) */
     CHECK(page_index("saves") < 0); p = page_index("about"); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 3), "No backups yet."));
@@ -378,10 +383,10 @@ int main(void)
     { sb_ui none = { NULL, confirm, NULL }; sbm_init(&m, tr, none); sbm_connect(&m); sbm_open_page(&m, p);
       sbm_activate(&m, row_index(p, "Send report")); CHECK(!strcmp(sbm_status(&m), "Cancelled")); } /* cancelling the keyboard sends nothing */
 
-    /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, after the overlay rows on the Overlay page (then Microphone and Motion controls); no hardcore row anywhere */
+    /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, after the overlay rows on the Overlay page (then Microphone and Motion controls); the classic Hardcore row is a separate key from ra.hardcore */
     sbm_init(&m, tr, ui); sbm_connect(&m);
     p = page_index("overlay"); sbm_open_page(&m, p);
-    CHECK(sb_pages[p].nrows == 8);
+    CHECK(sb_pages[p].nrows == 10);
     { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements" }; int k;
       for (k = 0; k < 4; k++) CHECK(row_index(p, want[k]) == 2 + k); }
     for (r = 0; r < sb_npages; r++) { int q; for (q = 0; q < sb_pages[r].nrows; q++) CHECK(!sb_pages[r].rows[q].key || strcmp(sb_pages[r].rows[q].key, "ra.hardcore")); }

@@ -29,7 +29,9 @@ static const Item menus[][10] = {
         {"Account","Your RetroAchievements account and progress in the running game.",2},
         {"Sign In","Sign in once with your RetroAchievements username and password.\nOnly a login token is kept, never the password.",3},
         {"Sign Out","Forget this account on this card.",4},
-        {"Achievements","Track RetroAchievements in DS and DSi games.\nTakes effect when the game starts.",5}},
+        {"Achievements","Track RetroAchievements in DS, DSi and classic console games.\nTakes effect when the game starts.",5},
+        {"Hardcore","For classic console games: no loading saved states, cheats, rewind or slow motion.\nTurning it on restarts the game.",6},
+        {"Classic Consoles","Settings for older console games: screen, smoothing and saving.",9}},
     [SCREEN] = {
         {"Upper Screen","How the upper screen's picture fits the panel.",0},
         {"Lower Screen","How the lower screen's picture fits the panel.",1},
@@ -71,6 +73,13 @@ static const Item menus[][10] = {
         {"Delete It","Delete the next report without sending it.",5},
         {"Send All","Send every waiting report.",6},
         {"Delete All","Delete every waiting report.",7}},
+    [CLASSIC] = {
+        {"Screen","Original keeps the console's shape with black bars. Fill stretches the picture.",0},
+        {"Smoothing","Soften the picture when it is scaled up.",1},
+        {"Handheld LCD Look","A faint pixel grid for Game Boy and Game Boy Advance games.",2},
+        {"Save on Exit","Keep your place when you leave a game.",3},
+        {"Games Found","How many games each older console has on the card.",4},
+        {"Needs BIOS","Consoles whose games need a BIOS file. Add it with EternalOS Connect.",5}},
     [CONNECT] = {
         {"Connect over Wi-Fi","Open the address below in a browser on the same Wi-Fi and enter the password.\nNot encrypted: use it only on a network you trust. Off by default.",0},
         {"Address","Open this in a browser on the same Wi-Fi.",1},
@@ -130,7 +139,7 @@ int app_count(const Applet *a)
             if (!a->model.home_cur[0] || !sb_pages[SWITCH].rows[r].val || strcmp(sb_pages[SWITCH].rows[r].val,a->model.home_cur)) n++;
         return n;
     }
-    if (!a->choice) return (int[]){7,6,3,1,4,10,10,8,0,5}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
+    if (!a->choice) return (int[]){7,8,3,1,4,10,10,8,0,5,6}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -167,7 +176,7 @@ Box app_box(const Applet *a, int i)
         return (Box){32,86+(i-1)*30,256,25};
     }
     if (a->page == ABOUT || a->page == DEVELOPER) return (Box){32,6+i*21,256,19};   /* 10 rows: Saves rows, the Crash Reports and Switch System links; Developer has 9 */
-    if (a->page == CRASHES || a->page == CONNECT || a->page == OVERLAY) return (Box){32,10+i*26,256,23};
+    if (a->page == CRASHES || a->page == CONNECT || a->page == OVERLAY || a->page == CLASSIC) return (Box){32,10+i*26,256,23};
     return (Box){30,46+i*40,260,30};
 }
 
@@ -282,7 +291,7 @@ static void activate(Applet *a, int confirmed)
     if (r->cmd && !strcmp(r->cmd,"@page")) {   /* About > Crash Reports: a page that is not a home tile; B returns to About */
         a->page = sbm_page_index(r->arg); a->row = 0; a->moved = 1;
         sbm_open_page(m,a->page);
-        if (*m->status) { a->page = r->arg && !strcmp(r->arg,"connect") ? DEVELOPER : ABOUT; message(a,m->status,0,ERROR_CUE); } else a->play(OPEN);
+        if (*m->status) { a->page = r->arg && !strcmp(r->arg,"connect") ? DEVELOPER : r->arg && !strcmp(r->arg,"classic") ? OVERLAY : ABOUT; message(a,m->status,0,ERROR_CUE); } else a->play(OPEN);
         return;
     }
     if (r->kind == SB_ROW_SETTING && r->vtype == SB_V_INT) {
@@ -387,7 +396,7 @@ void app_input(Applet *a, Input key, int x, int y)
     if (key == ACCEPT) { activate(a,0); return; }
     if (key == CANCEL) {
         if (a->page == HOME) { message(a,"Close Settings and return\nto the HOME Menu?",1,BACK); return; }
-        if (!a->choice || a->page == RESOLUTION) a->page = !a->choice && (a->page == CRASHES || a->page == SWITCH) ? ABOUT : !a->choice && a->page == CONNECT ? DEVELOPER : HOME;
+        if (!a->choice || a->page == RESOLUTION) a->page = !a->choice && (a->page == CRASHES || a->page == SWITCH) ? ABOUT : !a->choice && a->page == CONNECT ? DEVELOPER : !a->choice && a->page == CLASSIC ? OVERLAY : HOME;
         a->choice = 0;
         a->play(BACK);
         return;
