@@ -16,6 +16,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from saves.api import from_profile as saves_from_profile  # noqa: E402
+from themes.api import from_profile as themes_from_profile  # noqa: E402
 from usbbridge import gadget as G  # noqa: E402
 from usbbridge.files import FileService  # noqa: E402
 from usbbridge.gamecheck import GAME_CHECKS  # noqa: E402
@@ -145,7 +146,7 @@ def make_bridge(profile, ota_path="/etc/eternalos/ota.json", transport="usb", ma
     hook = chain(hook, MusicSync(music, lambda m: print("eternalos-usbd: " + m, flush=True)) if music else None)
     saves = saves_from_profile(profile, lambda: device_info(profile, ota_path)["os_version"])
     return Bridge(FileService(roots, checks=dict(GAME_CHECKS, **MUSIC_CHECKS), on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK, saves=saves,
-                  homes_fn=homes_from_profile(roots), crash_fn=sysbridge_call, music=music, transport=transport, manage_fn=manage_fn)
+                  homes_fn=homes_from_profile(roots), crash_fn=sysbridge_call, music=music, transport=transport, manage_fn=manage_fn, themes=themes_from_profile(profile))
 
 
 def sysbridge_call(cmd, args=None, path="/run/sysbridge.sock", timeout=15):

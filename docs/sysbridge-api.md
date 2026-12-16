@@ -123,6 +123,18 @@ Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outsi
 | `saves.import` | `path?` (default `saves-import.zip`) | `{imported, safety, message}` |
 Errors: `no_space`, `damaged`, `bad_archive`, `not_found`, `busy`, `bad_request`, `saves_unavailable` (no `saves` block in the profile). The update glue backs up the saves before `ota.apply`: errors `saves_no_space` (`052-0942`) and `saves_backup_failed` (`052-0943`).
 
+## Themes (`themes.*`, `themes/`, design in `docs/themes.md`)
+Custom 3DS HOME themes. The same commands are the USB bridge's THEMES verb (0x1F); a package arrives in the `transfer` dir first.
+| cmd | args | reply |
+|---|---|---|
+| `themes.list` | | `{ready, reason?, themes:[{id, name, author, description, body_size, bgm_size, has_bgm, has_preview, added, active}], active:{mode:"default"\|"single"\|"shuffle"\|"other", ids}, limits, free_bytes}`; `ready:false` + `reason` (`busy`, `no_home`, `no_theme_extdata`) = activate and reset will fail |
+| `themes.install` | `path` (in the transfer dir), `activate?` | `{id, name, already, warnings, activated, activate_error?}` |
+| `themes.activate` | `ids` (1 = single, 2..10 = shuffle) | `{mode, ids}`; Azahar must be stopped |
+| `themes.reset` | | `{mode:"default"}`; Azahar must be stopped |
+| `themes.remove` | `id` | `{removed, was_active}`: the library copy only |
+| `themes.preview` | `id` | `{root:"transfer", path:"theme-preview.png", size}` |
+Errors: `bad_request`, `not_found`, `bad_package` (detail `missing_body`, `bad_body`, `body_too_big`, `bad_bgm`, `bgm_too_big`, `bad_archive`), `library_full`, `no_space`, `busy`, `no_home`, `no_theme_extdata`, `io`, `themes_unavailable` (no `themes` block in the profile). Profile block `themes`: `{azahar, library_dir, transfer_dir?, process?}` (`azahar` and `transfer_dir` default to the `saves` block's).
+
 ## Music (bridge request `music.status`, `music/`, design in `docs/music.md`)
 Not a sysbridge socket command: a USB bridge request, verb **`MUSIC` = 0x1B**, payload `{"cmd":"music.status"}`; INFO has `music: true` when the device has a library, else the verb is `UNSUPPORTED`. Files go through the bridge files root **`music`**.
 Reply (read-only):
