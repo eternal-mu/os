@@ -60,6 +60,22 @@ echo "== ds -> dsi";  switch ds-dsi dsi;  after ds-dsi melonDS
 echo "== dsi -> 3ds"; switch dsi-3ds 3ds; after dsi-3ds azahar
 check "sysbridge's mode file says 3ds" '[ "$(gx "cat /run/eternalos/mode" | tail -1 | tr -d "\r")" = 3ds ]'
 
+echo "== origin (homes D5): a homebrew .nds launched from 3DS HOME (origin 3ds) goes back to 3DS HOME on HOME, from DS and from DSi"
+bridge() { gx "printf '%s\\n' '$1' | python3 -c \"import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect('/run/sysbridge.sock'); s.send(sys.stdin.read().encode()); print(s.makefile().readline().strip())\""; }
+GAME=/storage/games/loop.nds
+for m in ds dsi; do
+  gx "rm -f $LOG"; bridge "{\"id\":20,\"cmd\":\"mode.switch\",\"mode\":\"$m\",\"game\":\"$GAME\",\"origin\":\"3ds\"}" | tail -1 | grep -q '"ok": true' || { echo "FAIL  mode.switch $m with a game and origin refused"; FAILED=1; }
+  for i in $(seq $MENU_WAIT); do gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q '^[0-9]' && break; sleep 1; done; sleep 8
+  check "$m: the game runs with origin 3ds recorded (storage copy, /run copy, overlay plan)" 'gx "cat /storage/eternalos/origin /run/eternalos/origin; cat /run/eternalos/home.json" | tr -d "\r" | tr "\n" " " | grep -q "^3ds 3ds .*Return to HOME Menu"'
+  [ $m = dsi ] && check "dsi: the power-button hotkey is not bound while HOME leaves for 3DS" '! gx "grep -c HK_PowerButton /storage/eternalos/run/dsi/xdg/melonDS/melonDS.toml" | tail -1 | grep -qv "^0"'
+  python3 tools/qmp.py $R/qmp.sock key b 150; seen=0
+  for i in $(seq 120); do logo Virtual-1 | grep -q " logo " && seen=1; gx "pgrep -u kiosk -x azahar; echo --; pgrep -u kiosk -x melonDS" | tr -d '\r' | tr '\n' ' ' | grep -Eq '^[0-9]+ -- $' && break; sleep 0.5; done
+  sleep 10; A=$(panel Virtual-1); shotpair origin-$m
+  check "$m: HOME went to 3DS HOME (Azahar up, melonDS gone, top panel lit, mode file 3ds)" 'nonblack "$A" && [ "$(gx "cat /run/eternalos/mode" | tail -1 | tr -d "\r")" = 3ds ]'
+  check "$m: the transition ran (logo seen, logged ok, no fallback)" '[ $seen = 1 ] && gx "tail -1 $LOG" | tail -1 | python3 -c "import json,sys; d=json.loads(sys.stdin.read()); sys.exit(0 if d[\"mode\"]==\"3ds\" and d[\"ok\"] and not d[\"fell_back\"] else 1)"'
+  check "$m: the origin is spent (no stale record for the next session)" '! gx "ls /storage/eternalos/origin /run/eternalos/origin /run/eternalos/home.json 2>&1" | grep -vq "No such file"'
+done
+
 echo "== failure: a system that does not come up in time falls back to 3DS under the logo"
 # a DSi emulator that exits at once: nothing ever draws, so the 4 s first-frame timeout runs out under the logo (arrange waits its 20 s for windows first)
 gx "sed -i -e 's/\"timeout_s\": 60/\"timeout_s\": 4/' -e 's#\"binary\": \"/opt/melonds/melonDS\"#\"binary\": \"/bin/true\"#' /opt/eternalos/modes/modes.json && grep -c '/bin/true' /opt/eternalos/modes/modes.json" | tail -1 | grep -q 1 || { echo "FAIL  could not break the emulator"; FAILED=1; }
