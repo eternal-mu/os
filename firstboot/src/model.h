@@ -12,7 +12,8 @@ namespace Fb {
 
 struct Net { std::string ssid, security; int signal = 0; };
 struct FileItem { std::string id, mode, label; bool required = false, found = false; };
-struct Files { bool ready = false, storage = true, three = true; std::vector<FileItem> items; std::vector<std::string> off; };  // ready: at least one home is complete; three: the 3DS files are; off: labels of the homes without files  // storage: the card's ETERNALOS volume is mounted
+struct HomeOpt { std::string id, label; };  // an enabled home setup can start in
+struct Files { std::vector<HomeOpt> start; std::string startDefault; bool ready = false, storage = true, three = true; std::vector<FileItem> items; std::vector<std::string> off; };  // ready: at least one home is complete; three: the 3DS files are; off: labels of the homes without files  // storage: the card's ETERNALOS volume is mounted
 struct Lang { int id = 0; std::string name, english; };
 struct Zone { std::string zone, city, label; };
 struct InstallState { bool running = false; int pct = 0; std::string label, state, error; };  // state: "" | done | failed
@@ -31,7 +32,7 @@ struct Backend {
     virtual bool installed() = 0;                                                  ///< HOME Menu already installed
     virtual bool startInstall() = 0;
     virtual InstallState install() = 0;
-    virtual std::string complete(const std::string& language, const std::string& zone) = 0;  ///< "" = ok
+    virtual std::string complete(const std::string& language, const std::string& zone, const std::string& start) = 0;  ///< "" = ok
     virtual std::string setCrashReports(const std::string& choice) = 0;  ///< automatic | ask | never (the `reports.auto` setting); "" = ok
     virtual void powerOff() = 0;
 };
@@ -110,7 +111,7 @@ private:
     struct Modal { bool open = false, cancel = false; int top = 0; std::string text; std::function<void()> ok; } modal_;
     Backend& b_; Mode mode_;
     std::vector<Lang> langs_; std::vector<Zone> zones_; std::vector<Net> nets_; Files files_;
-    std::vector<Frame> st_; std::string lang_, zone_, pw_, reports_ = "ask"; Net net_; bool shift_ = false, autoZone_ = false, installed_ = false, finished_ = false, wifiOn_ = true, netsLoaded_ = false;
+    std::vector<Frame> st_; std::string lang_, zone_, start_, pw_, reports_ = "ask"; Net net_; bool shift_ = false, autoZone_ = false, installed_ = false, finished_ = false, wifiOn_ = true, netsLoaded_ = false;
     int pct_ = 0; std::string label_;
 
     void key_(Key k) { key(k); }
@@ -135,6 +136,7 @@ private:
         else if (id == "wifi") push("tz");
         else if (id == "tz" && !autoZone_) push("privacy");
         else if (id == "privacy") nextFromPrivacy();
+        else if (id == "start") finish();
         else if (id == "tzlist") st_.pop_back();
     }
 
@@ -154,6 +156,7 @@ private:
             static const char* L[3] = {"Yes", "Ask each time", "Never"}; static const char* V[3] = {"automatic", "ask", "never"};
             for (int k = 0; k < 3; ++k) { auto* b = B(k, Kind::Opt, 22, 34 + k * 42, 276, 36, L[k]); b->chosen = reports_ == V[k]; }
         }
+        else if (id == "start") { for (int k = 0; k < 4 && page * 4 + k < (int)files_.start.size(); ++k) { auto* b = B(page * 4 + k, Kind::Opt, 22, 34 + k * 42, 276, 36, files_.start[page * 4 + k].label); b->chosen = files_.start[page * 4 + k].id == start_; } }
         else if (id == "tz" && autoZone_) { B(0, Kind::Primary, 21, 18, 278, 58, "Use " + cityOf(zone_)); B(1, Kind::Pill, 32, 96, 256, 34, "Choose another", "", "pin"); }
         else if (id == "tz" || id == "tzlist") { for (int k = 0; k < 4 && page * 4 + k < (int)zones_.size(); ++k) { auto* b = B(page * 4 + k, Kind::Opt, 22, 34 + k * 42, 276, 36, zones_[page * 4 + k].city, offsetOf(zones_[page * 4 + k].label)); b->chosen = zones_[page * 4 + k].zone == zone_; } }
         else if (id == "files") {
@@ -190,6 +193,7 @@ private:
         else if (id == "wifipw") typeKey(b->sub[0]);
         else if (id == "tz" && autoZone_) { if (i == 0) push("privacy"); else { size_t k = 0; for (; k < zones_.size(); ++k) if (zones_[k].zone == zone_) break; autoZone_ = false; push("tzlist", (int)(k < zones_.size() ? k : 0)); } }
         else if (id == "tz" || id == "tzlist") zone_ = zones_[i].zone;
+        else if (id == "start") start_ = files_.start[i].id;
         else if (id == "privacy") { static const char* V[3] = {"automatic", "ask", "never"}; reports_ = V[i]; }
         else if (id == "files" || id == "missing") filesButton(id, i);
         else if (id == "done") { finished_ = true; }
@@ -201,13 +205,22 @@ private:
             files_ = b_.files();
             if (!files_.storage) { say("The card storage isn't ready.\nPower off, check the card,\nthen start again."); return; }
             if (!files_.ready) { say("No system files yet.\nAdd the files for any one system\n(3DS, DS or DSi), then check again."); return; }
-            const std::string err = b_.complete(lang_, zone_);
-            if (!err.empty()) { say("Couldn't save your choices.\n(" + err + ")"); return; }
-            if (b_.installed()) { installed_ = true; swapTo("done"); }
-            else if (!files_.three) swapTo("done");          // a DS or DSi only card: nothing to install, that home starts
-            else { startInstall(); push("setup"); }
+            if (files_.start.size() > 1) {   // several homes are on: ask which one starts (the first is preselected)
+                size_t k = 0; for (size_t j = 0; j < files_.start.size(); ++j) if (files_.start[j].id == files_.startDefault) k = j;
+                start_ = files_.start[k].id; push("start", (int)k); return;
+            }
+            start_ = files_.start.size() == 1 ? files_.start[0].id : "";   // one home: no question, it starts
+            finish();
         } else if (id == "missing" && i == 2) { files_ = b_.files(); if (files_.ready) say("Files found.\nStarting…", false, [this] { finished_ = true; }); }
         else if (id == "missing" && i == 3) say("Turn the system off?", true, [this] { b_.powerOff(); });
+    }
+    /// Save the language, zone and start home, then install (3DS files not installed yet) or finish.
+    void finish() {
+        const std::string err = b_.complete(lang_, zone_, start_);
+        if (!err.empty()) { say("Couldn't save your choices.\n(" + err + ")"); return; }
+        if (b_.installed()) { installed_ = true; swapTo("done"); }
+        else if (!files_.three) swapTo("done");          // a DS or DSi only card: nothing to install, that home starts
+        else { startInstall(); push("setup"); }
     }
     void typeKey(char c) {
         if (c == '^') shift_ = !shift_;
@@ -242,8 +255,8 @@ private:
         }
         const int step = dy ? dy : dx;
         if (id == "privacy") { f.sel = std::max(0, std::min(2, f.sel + step)); }
-        else if (id == "language" || id == "wifi" || id == "tzlist" || (id == "tz" && !autoZone_)) {
-            const int n = id == "language" ? (int)langs_.size() : id == "wifi" ? (int)nets_.size() : (int)zones_.size(); if (n) f.sel = (f.sel + step + n) % n;
+        else if (id == "language" || id == "start" || id == "wifi" || id == "tzlist" || (id == "tz" && !autoZone_)) {
+            const int n = id == "language" ? (int)langs_.size() : id == "start" ? (int)files_.start.size() : id == "wifi" ? (int)nets_.size() : (int)zones_.size(); if (n) f.sel = (f.sel + step + n) % n;
         } else if (id == "files" || id == "missing") {
             static const int g[3][2] = {{0, 1}, {2, -1}, {3, -1}}; int r = 0; for (int k = 0; k < 3; ++k) if (g[k][0] == f.sel || g[k][1] == f.sel) r = k;
             if (dy) { const int nr = std::max(0, std::min(2, r + dy)); const int col = g[r][1] == f.sel ? 1 : 0; f.sel = g[nr][col == 1 && g[nr][1] >= 0 ? 1 : 0]; }
@@ -251,11 +264,11 @@ private:
         } else { int idx = 0; for (size_t k = 0; k < bs.size(); ++k) if (bs[k].i == f.sel) idx = (int)k; f.sel = bs[std::max(0, std::min((int)bs.size() - 1, idx + step))].i; }
     }
 
-    int stepOf(const std::string& id) const { static const char* S[] = {"language", "wifi", "tz", "privacy", "files", "setup"}; for (int k = 0; k < 6; ++k) if (id == S[k]) return k; if (id == "wifipw") return 1; if (id == "tzlist") return 2; return -1; }
+    int stepOf(const std::string& id) const { static const char* S[] = {"language", "wifi", "tz", "privacy", "files", "setup"}; for (int k = 0; k < 6; ++k) if (id == S[k]) return k; if (id == "start") return 4; if (id == "wifipw") return 1; if (id == "tzlist") return 2; return -1; }
 
     View build() const {
         View v; const std::string id = screen(); const Frame& f = st_.back(); v.btns = buttons(); v.focus = f.sel; v.step = mode_ == Mode::Wizard ? stepOf(id) : -1;
-        const int n = id == "language" ? (int)langs_.size() : id == "wifi" ? (int)nets_.size() : (id == "tz" && !autoZone_) || id == "tzlist" ? (int)zones_.size() : 0;
+        const int n = id == "language" ? (int)langs_.size() : id == "start" ? (int)files_.start.size() : id == "wifi" ? (int)nets_.size() : (id == "tz" && !autoZone_) || id == "tzlist" ? (int)zones_.size() : 0;
         if (n > 4) { v.pages = pagesOf(n); v.page = f.sel / 4; }
         if (id == "welcome") { v.top = View::Hero; v.title = "Welcome to EternalOS"; v.body = "Let's set up your system · about two minutes"; v.tabs = {{'l', "Power Off", 'B'}}; }
         else if (id == "language") { v.icon = "globe"; v.title = "Language"; v.body = "Menus, system apps and all three modes (3DS, DS and DSi) use this language."; v.aside = "Selected: " + lang_; v.tabs = {{'l', "Back", 'B'}, {'r', "Next", 'X'}}; }
@@ -264,6 +277,7 @@ private:
         else if (id == "tz" && autoZone_) { v.icon = "clock"; v.title = "Time Zone"; v.body = "Detected from your network"; v.body2 = cityFor(zone_); v.aside = labelFor(zone_); v.tabs = {{'l', "Back", 'B'}}; }
         else if (id == "tz" || id == "tzlist") { v.icon = id == "tz" ? "clock" : "pin"; v.title = id == "tz" ? "Time Zone" : "Choose Time Zone"; const Zone& z = zones_[std::min<size_t>(f.sel, zones_.size() - 1)]; v.body = id == "tz" ? "No network time zone here. Pick the zone you are in." : z.city; v.body2 = z.city + " · " + z.label; v.aside = "Current: " + cityFor(zone_); v.tabs = id == "tz" ? std::vector<Tab>{{'l', "Back", 'B'}, {'r', "Next", 'X'}} : std::vector<Tab>{{'l', "Back", 'B'}}; }
         else if (id == "privacy") { v.icon = "lock"; v.title = "Crash Reports"; v.body = "Send crash reports automatically?"; v.body2 = "Logs only, with names and addresses removed. Never your games or saves."; v.aside = "Change it any time in Settings."; v.tabs = {{'l', "Back", 'B'}, {'r', "Next", 'X'}}; }
+        else if (id == "start") { v.icon = "power"; v.title = "Start In"; v.body = "Which system starts when you turn the device on?"; v.body2 = "Change it any time in Settings."; v.aside = "Selected: " + startLabel(); v.tabs = {{'l', "Back", 'B'}, {'r', "Next", 'X'}}; }
         else if (id == "files") { v.top = View::Files; v.icon = "load"; v.title = "Your System Files"; v.label = "Add your files"; v.rows = rows(); v.tabs = {{'l', "Back", 'B'}}; if (!files_.storage) noStorage(v); }
         else if (id == "setup") { v.icon = "clock"; v.title = "Setting Up"; v.body = "Preparing your system files…"; v.body2 = "This takes a few minutes the first time.\nKeep the system on."; v.label = label_.empty() ? "Installing 3DS system files" : label_; v.pct = pct_; }
         else if (id == "done") { v.top = View::Hero; v.title = "You're all set"; v.body = doneBody(); }
@@ -277,10 +291,12 @@ private:
     /// The ETERNALOS volume isn't mounted (new card not grown yet, or unformatted): say so instead of listing files that can't be there.
     static void noStorage(View& v) { v.top = View::Warn; v.rows.clear(); v.title = "Card storage not ready"; v.body = "The ETERNALOS storage on the card can't be used yet.\nA new card finishes preparing on its first start.\nIf this stays, check or re-flash the card."; }
     /// The summary: which homes are off, and how to turn them on.
+    std::string startLabel() const { for (auto& h : files_.start) if (h.id == start_) return h.label; return ""; }
     std::string doneBody() const {
-        if (files_.off.empty()) return "Every system is ready";
+        const std::string st = startLabel().empty() ? "" : "Starts in " + startLabel() + ".\n";
+        if (files_.off.empty()) return st + "Every system is ready";
         std::string o; for (size_t k = 0; k < files_.off.size(); ++k) o += (k ? (k + 1 == files_.off.size() ? " and " : ", ") : "") + files_.off[k];
-        return o + (files_.off.size() > 1 ? " are off." : " is off.") + "\nAdd the files from EternalOS Connect to turn them on.";
+        return st + o + (files_.off.size() > 1 ? " are off." : " is off.") + "\nAdd the files from EternalOS Connect to turn them on.";
     }
     std::vector<Row> rows() const {
         std::vector<Row> r; std::string last;

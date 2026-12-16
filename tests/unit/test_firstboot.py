@@ -300,6 +300,83 @@ class State(T):
         self.assertEqual(f.status()["phase"], "wizard")
 
 
+class StartHome(T):
+    """Setup's "Start in" step (docs/firstboot.md): which enabled home starts at power-on, saved to `session.mode`."""
+    def make(self):
+        self.store = Store(self.tmp + "/settings.json")
+        return fb.FirstBoot(self.tmp + "/fb.json", self.store, roots=[self.root], nand=self.tmp + "/nand")
+
+    def ids(self, c):
+        return [h["id"] for h in c["homes"]]
+
+    def test_lists_the_enabled_homes_in_order_and_preselects_the_first(self):
+        put_3ds(self.root); put_ds(self.root); put_dsi(self.root)
+        c = self.make().start_choices()
+        self.assertEqual(self.ids(c), ["3ds", "ds", "dsi"]); self.assertEqual(c["preselect"], "3ds"); self.assertTrue(c["ask"])
+        self.assertEqual(c["homes"][1], {"id": "ds", "label": "DS"})
+
+    def test_a_disabled_home_is_never_offered(self):
+        put_ds(self.root); put_dsi(self.root)               # no 3DS files
+        os.remove(self.root + "/dsi/nand.bin")              # DSi incomplete
+        c = self.make().start_choices()
+        self.assertEqual(self.ids(c), ["ds"]); self.assertEqual(c["preselect"], "ds")
+
+    def test_preselect_is_the_first_enabled_not_the_first_listed(self):
+        put_ds(self.root); put_dsi(self.root)               # the DSi shares the DS BIOS: no 3DS files, so the DS (not the 3DS) leads
+        c = self.make().start_choices()
+        self.assertEqual(self.ids(c), ["ds", "dsi"]); self.assertEqual(c["preselect"], "ds")
+
+    def test_one_home_enabled_skips_the_question(self):
+        put_ds(self.root)
+        c = self.make().start_choices()
+        self.assertEqual(self.ids(c), ["ds"]); self.assertFalse(c["ask"]); self.assertEqual(c["preselect"], "ds")
+
+    def test_no_home_enabled_offers_nothing(self):
+        c = self.make().start_choices()
+        self.assertEqual(c, {"homes": [], "preselect": None, "ask": False})
+
+    def test_complete_saves_the_choice_to_session_mode(self):
+        put_3ds(self.root); put_ds(self.root)
+        f = self.make(); f.complete(language="English", zone="UTC", start="ds")
+        self.assertEqual(self.store.get("session.mode"), "ds")
+        self.assertEqual(Store(self.tmp + "/settings.json").get("session.mode"), "ds")   # persisted: the same value the System row edits
+
+    def test_complete_refuses_a_home_that_is_off_or_unknown_and_writes_nothing(self):
+        put_ds(self.root)
+        f = self.make()
+        for bad in ("dsi", "3ds", "psp", "", 7):
+            with self.assertRaises(ValueError):
+                f.complete(language="Deutsch", zone="Europe/Berlin", start=bad)
+        self.assertEqual(f.status()["phase"], "wizard"); self.assertEqual(self.store.get("time.zone"), "UTC")
+        self.assertEqual(self.store.get("session.mode"), "3ds"); self.assertIsNone(f.take_language())
+
+    def test_without_start_session_mode_is_untouched(self):
+        put_ds(self.root); f = self.make(); self.store.set("session.mode", "dsi")
+        f.complete(language="English", zone="UTC")
+        self.assertEqual(self.store.get("session.mode"), "dsi")
+
+    def test_files_arriving_later_never_change_the_choice(self):
+        put_ds(self.root); f = self.make(); f.complete(language="English", zone="UTC", start="ds")
+        put_3ds(self.root); put_dsi(self.root)
+        self.assertEqual(f.start_choices()["preselect"], "3ds")
+        self.assertEqual(self.store.get("session.mode"), "ds")
+
+    def test_the_socket_carries_it(self):
+        put_ds(self.root); put_dsi(self.root)
+        store = self.store = Store(self.tmp + "/st.json")
+        f = fb.FirstBoot(self.tmp + "/fb2.json", store, roots=[self.root], nand=self.tmp + "/az/nand")
+        path = self.tmp + "/s.sock"
+        srv = make_server(path, Bridge(FakeWifi({}), store=store, firstboot=f))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        c = Client(path)
+        r = c.call(cmd="firstboot.files")["result"]
+        self.assertEqual(r["start"]["preselect"], "ds"); self.assertEqual(self.ids(r["start"]), ["ds", "dsi"])
+        bad = c.call(cmd="firstboot.complete", language="English", zone="UTC", start="3ds")
+        self.assertEqual((bad["ok"], bad["error"]), (False, "bad_value"))
+        self.assertTrue(c.call(cmd="firstboot.complete", language="English", zone="UTC", start="dsi")["ok"])
+        self.assertEqual(store.get("session.mode"), "dsi")
+
+
 class Zone(unittest.TestCase):
     def test_detect_validates_and_never_raises(self):
         self.assertEqual(fb.detect_zone(lambda u: "America/Chicago\n"), "America/Chicago")

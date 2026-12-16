@@ -131,7 +131,7 @@ class Bridge:
         if cmd == "firstboot.detect_zone":
             return {"zone": fb.detect()}
         if cmd == "firstboot.complete":
-            fb.complete(language=req.get("language"), zone=req.get("zone"))
+            fb.complete(language=req.get("language"), zone=req.get("zone"), start=req.get("start"))
             return {}
         if cmd == "firstboot.language_take":  # Azahar, once at start-up: the wizard's language as a system-language id
             return {"language": fb.take_language()}
