@@ -13,9 +13,17 @@ from .errors import OtaError
 class OtaApi:
     def __init__(self, engine):
         self.e, self.lock, self.worker = engine, threading.Lock(), None
+        self.on_failure = None  # callable(step, code): a background step failed (crash reports, docs/crash-reports.md); set by sysbridge
 
     def _busy(self):
         return self.worker is not None and self.worker.is_alive()
+
+    def _failed(self, step, code):
+        if self.on_failure:
+            try:
+                self.on_failure(step, code)
+            except Exception:  # noqa: BLE001  (reporting never breaks an update)
+                pass
 
     def _spawn(self, fn):
         with self.lock:
@@ -26,9 +34,11 @@ class OtaApi:
                     fn()
                 except OtaError as e:
                     self.e.st["last_error"] = e.code
+                    self._failed("apply", e.code)
                 except Exception as e:  # never kill the thread silently
                     self.e.st["last_error"] = "internal"
                     self.e.st["last_error_detail"] = str(e)
+                    self._failed("apply", "internal")
             self.worker = threading.Thread(target=run, daemon=True)
             self.worker.start()
 

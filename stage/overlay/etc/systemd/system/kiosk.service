@@ -23,6 +23,7 @@ RestartSec=1
 # hang detection lives in sysbridge (supervisor.py): the emulator beats over the socket; silence -> `systemctl restart kiosk`
 TimeoutStopSec=5
 # a SIGSTOPped/hung Azahar lives in the login session scope, not this cgroup: reap it explicitly
+ExecStopPost=-/usr/bin/python3 /opt/eternalos/sysbridge/crashwatch.py unit kiosk
 ExecStopPost=-/usr/bin/pkill -KILL -u kiosk -x azahar
 ExecStopPost=-/usr/bin/pkill -KILL -u kiosk -x melonDS
 

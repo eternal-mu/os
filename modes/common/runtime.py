@@ -100,6 +100,23 @@ def outputs():
     except ValueError: return 0
 
 
+CRASHWATCH = os.environ.get("ETERNALOS_CRASHWATCH", "/opt/eternalos/sysbridge/crashwatch.py")   # docs/crash-reports.md
+
+
+def watched(name, argv):
+    """argv run under the crash watcher (it passes the exit code on and writes a crash record on a signal or an unexpected code); plain argv when the image has none."""
+    return ["python3", CRASHWATCH, "run", "--name", name, "--"] + list(argv) if os.path.isfile(CRASHWATCH) else list(argv)
+
+
+def note_end(name, rc):
+    """A child this module started ended: write a crash record unless it ended normally or on a stop signal. Never raises."""
+    if rc in (None, 0) or not os.path.isfile(CRASHWATCH): return
+    try:
+        args = ["--signal", str(-rc)] if rc < 0 else ["--code", str(rc)]
+        subprocess.run(["python3", CRASHWATCH, "record", "--name", name] + args, timeout=5, capture_output=True)
+    except (OSError, subprocess.SubprocessError): pass
+
+
 def pids(name):
     r = subprocess.run(["pgrep", "-u", str(uid()), "-x", name], capture_output=True, text=True)
     return [int(x) for x in r.stdout.split()]
@@ -183,7 +200,8 @@ class Real(modelib.Controller):
             if lib: e += f" LD_LIBRARY_PATH={shlex.quote(lib)}"
             log = f"{self.storage}/eternalos/log/melonds.log"
             args = shlex.quote(game) if game else "-b always"   # no game: boot the firmware (DS menu / DSi Menu) straight away
-            cmd = f"env {e} {shlex.quote(self.mel['binary'])} {args} >> {shlex.quote(log)} 2>&1"
+            run = " ".join(shlex.quote(x) for x in watched("melonDS", ["env"] + [f"{k}={v}" for k, v in self.env.items()] + ([f"LD_LIBRARY_PATH={lib}"] if lib else []) + [self.mel["binary"]]))
+            cmd = f"{run} {args} >> {shlex.quote(log)} 2>&1" if run.startswith("python3") else f"env {e} {shlex.quote(self.mel['binary'])} {args} >> {shlex.quote(log)} 2>&1"
             with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": game, "title_id": os.path.basename(game or mode)}, f)
         r = swaymsg("exec", cmd)
         if r.returncode: raise modelib.SwitchError(f"could not start {mode}: {r.stderr.strip() or r.stdout.strip()}")
@@ -267,7 +285,9 @@ class Overlay:
         """Read client lines until one starts with prefix (returned); None on timeout, EOF or a dead client. probe lines are kept."""
         end = time.time() + timeout
         while time.time() < end:
-            if self.proc.poll() is not None: return None
+            if self.proc.poll() is not None:
+                if not getattr(self, "closing", False): note_end("transition", self.proc.returncode)   # the overlay died on its own
+                return None
             if not select.select([self.proc.stdout], [], [], 0.05)[0]: continue
             line = self.proc.stdout.readline().strip()
             if not line: return None
@@ -279,6 +299,7 @@ class Overlay:
 
     def open(self):
         if not os.path.exists(self.bin) or not sway_env().get("SWAYSOCK"): return False
+        self.closing = False
         try:
             self.proc = subprocess.Popen(user_argv([self.bin]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         except OSError: return False
@@ -296,6 +317,7 @@ class Overlay:
 
     def close(self):
         if not self.proc: return
+        self.closing = True
         self._send("quit")
         try: self.proc.wait(3)
         except subprocess.TimeoutExpired: self.proc.kill()
