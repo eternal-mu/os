@@ -13,10 +13,10 @@ mkdir -p "$W/source" "$OUT"
 cp "$HERE"/source/*.c "$HERE"/source/*.h "$W/source/"
 for f in model.c model.h pagemodel.h sbproto.c sbproto.h sbtransport.h; do cp "$REPO/settings-app/shared/$f" "$W/source/"; done
 cp "$REPO/melonds/eternalos/mailbox_guest.h" "$W/source/"
-cp "$HERE/icon.bmp" "$HERE/Makefile" "$W/"
+cp "$HERE/icon.gif" "$HERE/Makefile" "$W/"
 for v in ds dsi; do
   for st in 0 1; do
-    docker run --rm -v "$W:/work" -w /work "$IMG" sh -c "make clean >/dev/null 2>&1; make -j4 VARIANT=$v SELFTEST=$st >/work/make-$v-$st.log 2>&1 || { tail -30 /work/make-$v-$st.log; exit 1; }"
+    docker run --rm --user "$(id -u):$(id -g)" -v "$W:/work" -w /work "$IMG" sh -c "make clean >/dev/null 2>&1; make -j4 VARIANT=$v SELFTEST=$st >/work/make-$v-$st.log 2>&1 || { tail -30 /work/make-$v-$st.log; exit 1; }"
     [ "$st" = 1 ] && n=eternalos-settings-$v-selftest || n=eternalos-settings-$v
     cp "$W/$n.nds" "$OUT/"
   done

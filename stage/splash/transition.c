@@ -11,8 +11,8 @@
  *   out: ready <n>                      n surfaces mapped, fully transparent
  *        faded <0|1>                    every surface drew its final frame of that fade
  *        probe <output> <x> <y> <w> <h> the strips, in output-local logical pixels (after "peep 1")
- * The logo animation clock starts when the logo first becomes opaque (a fresh trace after the fade-out) and keeps running, so the
- * idle highlight loops for as long as the new emulator takes. stdin EOF or 150 s without a command fades out and exits: the logo
+ * The logo animation clock starts when the logo first becomes opaque (a fresh unfold after the fade-out) and keeps running, so the
+ * Fold loops for as long as the new emulator takes. stdin EOF or 150 s without a command fades out and exits: the logo
  * never stays up on its own. Exit codes: 2 usage, 3 no layer shell, 4 no panel matched, 5 no wayland. */
 #define _GNU_SOURCE
 #include "motion.h"
@@ -96,8 +96,11 @@ static int span_void(const struct surf *s, int y, int x) {
     if (y < py0 || y >= py0 + (int)p->height) return 1;
     for (int x1 = x; x1 < x + PEEP_W; x1++) {
         if (x1 < px0 || x1 >= px0 + (int)p->width) continue;
-        const uint8_t *q = p->pixels + 4 * ((size_t)(y - py0) * p->width + (x1 - px0));
-        if (q[0] != 18 || q[1] != 12 || q[2] != 12) return 0;
+        size_t offset = (size_t)(y - py0) * p->width + (x1 - px0);
+        for (int i = 0; i < (p->bottom ? 1 : FOLD_FRAMES); i++) {
+            const uint8_t *q = p->pixels + 4 * (offset + (size_t)i * p->width * p->height);
+            if (q[0] != 18 || q[1] != 12 || q[2] != 12) return 0;
+        }
     }
     return 1;
 }
@@ -122,7 +125,8 @@ static void render(struct surf *s, uint32_t *dst, double alpha, int ms) {
     if (a == 0) { memset(dst, 0, (size_t)w * h * 4); return; }
     uint32_t bg = (a * 255 >> 8) << 24 | (a * 12 >> 8) << 16 | (a * 12 >> 8) << 8 | (a * 18 >> 8);
     for (int i = 0; i < w * h; i++) dst[i] = bg;
-    draw(&s->p, s->patch, ms);
+    int phase = ms % 3400;
+    draw(&s->p, s->patch, s->p.bottom ? ms : (phase < 2200 ? phase : 3400 - phase));
     for (int y = 0; y < ph && y + py0 < h; y++) {
         if (y + py0 < 0) continue;
         for (int x = 0; x < pw; x++) {
@@ -192,7 +196,7 @@ static void command(char *line) {
     last_cmd = now;
     if (sscanf(line, "fade %d %ld", &v, &ms) == 2) {
         fade_from = cur; fade_to = v ? 1 : 0; fade_t0 = now; fade_ms = ms > 1 ? ms : 1; faded_sent = 0; announced_fade = v;
-        if (v) anim_start = 0;                        /* each fade to the logo starts a fresh trace once it is opaque */
+        if (v) anim_start = 0;                        /* each fade to the logo starts a fresh unfold once it is opaque */
         if (!v && peep_on) peep_on = 0;
     } else if (sscanf(line, "peep %d", &v) == 1) {
         peep_on = v && cur >= 1;

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+
+  <g id="fold">
+    <g transform="translate(10 -12)"><g transform="matrix(1 -.042 .49 .7 -58 39)">
+    <path fill="#f5f3ff" transform="translate(0 -4)" d="M39 116 56 48Q59 36 74 34L175 20Q193 18 189 37L171 105Q168 116 155 118L54 132Q35 134 39 116Z"/>
+    <path fill="#f5f3ff" stroke="#f5f3ff" stroke-width="1.6" transform="translate(0 -4)" d="M38 111 55 43Q58 31 73 29L174 15Q192 13 188 32L170 100Q167 111 154 113L53 127Q34 129 38 111Z"/>
+  </g><g>
+    <path fill="#f5f3ff" d="M9 166Q9 161 20 155L46 146 161 130V138Q161 143 154 148L130 167Q124 172 113 174L24 186Q9 188 9 178Z"/>
+    <path fill="#f5f3ff" stroke="#f5f3ff" stroke-width="1.6" d="M13 160 35 144Q40 140 49 139L151 125Q169 123 155 135L130 155Q124 160 113 162L24 174Q1 177 13 160Z"/>
+  </g></g>
+  </g>
+</svg>

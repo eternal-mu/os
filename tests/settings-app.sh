@@ -40,7 +40,7 @@ echo "$OUT" | cut -c1-160
 br '{"v":1,"cmd":"settings.set","key":"screen.top.mode","value":"original"}' >/dev/null
 run_app 60
 tapseq ui-pages >/dev/null
-check "app UI is up (dark background)" "[ \"\$(dark_bar ui-pages)\" = bar ]"
+check "app UI is up (Void dark background)" "[ \"\$(dark_bar ui-pages)\" = bar ]"
 W0=$(topw ui-pages)
 key g 4; key h 4; key a 6                            # Screen page
 key a 4; key g 4; key a 8                            # Upper Screen: Original -> Fill, OK
