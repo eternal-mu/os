@@ -25,11 +25,13 @@ dd if="$W/rocknix.img" of="$OUT/uboot-rgds.bin" bs=512 skip=64 count=$((P1-64)) 
 mcopy -i "$W/rocknix.img@@$O" -n ::KERNEL "$P/piece/Image"; mcopy -i "$W/rocknix.img@@$O" -n ::SYSTEM "$W/SYSTEM"
 mkdir -p "$P/piece/dtb"; mcopy -i "$W/rocknix.img@@$O" -n ::device_trees/rk3568-anbernic-rg-ds.dtb "$P/piece/dtb/rk3568-anbernic-rg-ds.dtb"
 find "$W/rocknix.img" -delete
-unsquashfs -ll "$W/SYSTEM" | awk '{print $NF}' | sed 's|^squashfs-root/||' | grep -E '^usr/lib/(libmali|libMali)|^usr/lib/kernel-overlays/base/lib/(modules|firmware)(/|$)' > "$W/want.txt"
+unsquashfs -ll "$W/SYSTEM" | awk '{print $NF}' | sed 's|^squashfs-root/||' | grep -E '^usr/lib/(libmali|libMali|libVkLayer_window_system_integration)|^usr/share/vulkan/implicit_layer.d/VkLayer_window_system_integration.json|^usr/lib/kernel-overlays/base/lib/(modules|firmware)(/|$)' > "$W/want.txt"
 unsquashfs -q -f -d "$W/sys" -e "$W/want.txt" "$W/SYSTEM" >/dev/null; find "$W/SYSTEM" -delete
 OV=$W/sys/usr/lib/kernel-overlays/base/lib; KVER=$(ls "$OV/modules")
 mkdir -p "$L/usr/lib/modules"; cp -a "$OV/modules/$KVER" "$L/usr/lib/modules/$KVER"; cp -a "$OV/firmware" "$L/usr/lib/firmware"
-cp -a "$W"/sys/usr/lib/libmali* "$W"/sys/usr/lib/libMali* "$L/usr/lib/eternalos-gpu/"
+cp -a "$W"/sys/usr/lib/libmali* "$W"/sys/usr/lib/libMali* "$W"/sys/usr/lib/libVkLayer_window_system_integration.so "$L/usr/lib/eternalos-gpu/"
+# Arm's window-system-integration layer gives the Mali Vulkan driver VK_KHR_wayland_surface (libmali itself has no Wayland WSI); ROCKNIX ships it as an implicit layer
+mkdir -p "$L/etc/vulkan/implicit_layer.d"; cp "$W/sys/usr/share/vulkan/implicit_layer.d/VkLayer_window_system_integration.json" "$L/etc/vulkan/implicit_layer.d/"
 # the extract keeps only the versioned files: make the sonames the loader asks for (libmali-hook.so.1, libmali.so.1)
 for f in "$L"/usr/lib/eternalos-gpu/*.so.*.*; do b=$(basename "$f"); so=${b%.*.*}; [ -e "$L/usr/lib/eternalos-gpu/$so" ] || ln -s "$b" "$L/usr/lib/eternalos-gpu/$so"; done
 find "${W:?}/sys" -mindepth 1 -delete; rmdir "$W/sys"
@@ -38,6 +40,20 @@ python3 "$HERE/tools/screens_conf.py" "$HERE/devices/rgds.screens.toml" "$L"
 printf '{"file_format_version":"1.0.0","ICD":{"library_path":"/usr/lib/eternalos-gpu/libMaliVulkan.so.1","api_version":"1.3.276"}}\n' > "$L/etc/vulkan/icd.d/mali.json"
 printf '[Service]\nEnvironment=LD_LIBRARY_PATH=/usr/lib/eternalos-gpu\nEnvironment=VK_ICD_FILENAMES=/etc/vulkan/icd.d/mali.json\n' > "$L/etc/systemd/system/kiosk.service.d/gpu.conf"
 echo 'L+ /dev/ttyS0 - - - - ttyS2' > "$L/etc/tmpfiles.d/eternalos-console.conf"; echo rgds > "$L/etc/eternalos/device"
+# libmali allocates from /dev/dma_heap/system, which is root-only (0600) by default: without this the kiosk user's vkCreateDevice fails (ErrorOutOfHostMemory)
+echo 'z /dev/dma_heap/system 0660 root video -' > "$L/etc/tmpfiles.d/eternalos-dmaheap.conf"
+# sway's background is /usr/share/eternalos/splash-{top,bottom}.png; the shared build only renders them on the Mac (tools/splash_render.py needs rsvg-convert + PIL, not in the builder):
+# plain #0B0814 panels (the splash colour, no mark) so sway has no config error and no swaynag bar. The devpack only overlays /etc and three /usr/lib dirs, so they live in
+# /etc/eternalos and the generated sway.conf is pointed at them
+mkdir -p "$L/etc/eternalos"; python3 - "$L/etc/eternalos" <<'PY'
+import sys, zlib, struct
+def png(w, h, rgb):
+    raw = b''.join(b'\x00' + bytes(rgb) * w for _ in range(h))
+    def ch(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    return b'\x89PNG\r\n\x1a\n' + ch(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + ch(b'IDAT', zlib.compress(raw, 9)) + ch(b'IEND', b'')
+for n in ('top', 'bottom'): open(sys.argv[1] + '/splash-' + n + '.png', 'wb').write(png(640, 480, (0x0B, 0x08, 0x14)))
+PY
+sed -i 's#/usr/share/eternalos/splash-#/etc/eternalos/splash-#' "$L/etc/eternalos/sway.conf"
 mkdir -p "$L/etc/systemd/system.conf.d"; printf '[Manager]\nRuntimeWatchdogSec=30\nRebootWatchdogSec=2min\n' > "$L/etc/systemd/system.conf.d/eternalos-watchdog.conf"   # systemd takes over the dw_wdt the initramfs armed
 # USB network + ssh + boot_ok for file mode (same gadget as ROCKNIX's /usr/bin/usbgadget: NCM, 1d6b:0104, 169.254.170.2/16 + fe80::2, udhcpd for the host),
 # so the bench lease and `ssh rgds-rocknix` reach our image the same way. Root login by key only; keys = ROCKNIX's /storage/.ssh/authorized_keys.
@@ -45,7 +61,7 @@ mkdir -p "$L/etc/eternalos" "$L/etc/systemd/system/multi-user.target.wants"
 cp "$D/eternalos-usbnet.sh" "$L/etc/eternalos/usbnet.sh"; chmod 755 "$L/etc/eternalos/usbnet.sh"
 printf '[Unit]\nDescription=eternalos USB network gadget, ssh, boot_ok mark\nAfter=local-fs.target\n[Service]\nType=simple\nExecStart=/etc/eternalos/usbnet.sh\nRestart=no\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-usbnet.service"
 cp "$D/eternalos-state.sh" "$L/etc/eternalos/state.sh"; cp "$D/eternalos-selftest.sh" "$L/etc/eternalos/selftest.sh"; chmod 755 "$L/etc/eternalos/state.sh" "$L/etc/eternalos/selftest.sh"
-printf '[Unit]\nDescription=eternalos: ROCKNIX Azahar state under the kiosk user (uid-mapped binds, nothing copied)\nAfter=local-fs.target\nBefore=kiosk.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/etc/eternalos/state.sh\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-state.service"
+printf '[Unit]\nDescription=eternalos: ROCKNIX Azahar state under the kiosk user (own writable copy, ROCKNIX tree untouched)\nAfter=local-fs.target\nBefore=kiosk.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/etc/eternalos/state.sh\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-state.service"
 ln -sf /etc/systemd/system/eternalos-state.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-state.service"
 ln -sf /dev/null "$L/etc/systemd/system/eternalos-splash.service"   # the shared image build never compiles stage/splash (only host/mac/build.sh did): no binary, no assets
 ln -sf /etc/systemd/system/eternalos-usbnet.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-usbnet.service"

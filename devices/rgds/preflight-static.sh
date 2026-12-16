@@ -63,6 +63,10 @@ if [ -f "$W/gpu/usr/lib/eternalos-gpu/libMaliVulkan.so.1" ]; then
 else bad "no libMaliVulkan.so.1 in the devpack"; fi
 chk "panfrost is blacklisted in the devpack (libmali needs mali_kbase alone)" bash -c "unsquashfs -cat '$F/devpack.sqfs' etc/modprobe.d/eternalos-gpu.conf 2>/dev/null | grep -q 'blacklist panfrost'"
 if ! cfg USER_NS; then chk "no uid-mapped mounts in the devpack scripts (kernel has no USER_NS)" bash -c "! unsquashfs -cat '$F/devpack.sqfs' etc/eternalos/state.sh etc/eternalos/selftest.sh 2>/dev/null | grep -q idmap"; fi
+chk "devpack never chowns ROCKNIX's /storage tree" bash -c "! unsquashfs -cat '$F/devpack.sqfs' etc/eternalos/state.sh etc/eternalos/usbnet.sh 2>/dev/null | grep -E 'chown' | grep -qE '/storage/(\\.config|games-internal|roms)'"
+chk "libmali can open /dev/dma_heap/system as the kiosk user (tmpfiles rule in the devpack)" bash -c "unsquashfs -cat '$F/devpack.sqfs' etc/tmpfiles.d/eternalos-dmaheap.conf 2>/dev/null | grep -q 'dma_heap/system 0660 root video'"
+chk "sway.conf backgrounds exist in the devpack (the devpack overlays only /etc)" bash -c "c=\$(unsquashfs -cat '$F/devpack.sqfs' etc/eternalos/sway.conf); echo \"\$c\" | grep -q ' bg /etc/eternalos/splash-top.png' && echo \"\$c\" | grep -q ' bg /etc/eternalos/splash-bottom.png' && unsquashfs -ll '$F/devpack.sqfs' 2>/dev/null | grep -q etc/eternalos/splash-top.png && unsquashfs -ll '$F/devpack.sqfs' 2>/dev/null | grep -q etc/eternalos/splash-bottom.png"
+chk "Mali Wayland WSI layer (VK_KHR_wayland_surface) is in the devpack and resolves" bash -c "unsquashfs -ll '$F/devpack.sqfs' 2>/dev/null | grep -q etc/vulkan/implicit_layer.d/VkLayer_window_system_integration.json && unsquashfs -ll '$F/devpack.sqfs' 2>/dev/null | grep -q usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so"
 # --- every ExecStart of an enabled unit exists in system image + devpack
 unsquashfs -ll "$S/system-arm64.img" 2>/dev/null | awk '{print "/" $NF}' | sed 's|^/squashfs-root||' > "$W/sysfiles"
 unsquashfs -ll "$F/devpack.sqfs" 2>/dev/null | awk '{print "/" $NF}' | sed 's|^/squashfs-root||' > "$W/devfiles"
