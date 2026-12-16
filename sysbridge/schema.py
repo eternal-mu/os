@@ -15,6 +15,7 @@ GFX_FILTERS = ["nearest", "smooth"]
 AUDIO_INTERPS = ["none", "linear", "cosine", "cubic"]
 MIC_INPUTS = ["device", "blow", "off"]
 FF_SPEEDS = ["2x", "3x", "unlimited"]
+ONLINE_DS = ["off", "wiimmfi", "wiilink"]   # modes/common/wfc.py SERVICES
 
 KEYS = {
     "display.brightness": (int, 1, 100, 100),
@@ -58,6 +59,10 @@ KEYS = {
     "ra.hardcore": (bool, None, None, False),
     # crash and error reports (docs/crash-reports.md): automatic = send now, ask = keep them for the Reports page, never = keep the last 5 to read
     "reports.auto": (str, None, None, "ask"),
+    # online and wireless (advanced; docs/online-play.md, docs/local-play.md). online.ds = the DS online service whose DNS goes into the guest's Wi-Fi slots
+    # (modes/common/wfc.py; choices = its SERVICES, kept equal by tests/unit/test_wfc.py); localplay.enabled = discovery and sessions between EternalOS devices
+    "online.ds": (str, None, None, "off"),
+    "localplay.enabled": (bool, None, None, False),
 }
 
 # RetroAchievements hardcore is off and hidden in this release (Kyle 2026-12-16: "Softcore only in beta"). `ra.hardcore_allowed` (this constant): while
@@ -109,6 +114,10 @@ META = {
     "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS and DSi games. Takes effect when the game starts."},
     "reports.auto": {"label": "Send crash reports automatically", "page": "crashes", "choices": REPORT_AUTO,
                      "help": "When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose."},
+    "online.ds": {"label": "Online service", "page": None, "choices": ONLINE_DS,
+                  "help": "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk."},
+    "localplay.enabled": {"label": "Local wireless", "page": None,
+                          "help": "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs."},
     "ra.hardcore": {"label": "Hardcore mode", "page": None,
                     "help": "No save-state loading, rewind, slow motion or cheats. Points count as hardcore only once RetroAchievements has approved EternalOS; until then they count as softcore. Turning it on restarts the game."},
 }
@@ -118,7 +127,7 @@ CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "C
                  "1x": "1x", "2x": "2x", "3x": "3x", "4x": "4x",
                  "nearest": "Nearest", "smooth": "Smooth", "none": "None", "linear": "Linear", "cosine": "Cosine", "cubic": "Cubic",
                  "automatic": "Automatically", "ask": "Ask each time", "never": "Never",
-                 "device": "Device mic", "blow": "Blow", "off": "Off", "unlimited": "Unlimited", "stable": "Stable", "beta": "Beta"}
+                 "device": "Device mic", "blow": "Blow", "wiimmfi": "Wiimmfi", "wiilink": "WiiLink WFC", "off": "Off", "unlimited": "Unlimited", "stable": "Stable", "beta": "Beta"}
 
 # RetroAchievements rows (docs/retroachievements.md): one definition for the DS and DSi applets' Controls page and the 3DS applet's Overlay page.
 # ra.* is answered by melonDS's mailbox in the DS applets and by sysbridge (ra.py) in the 3DS applet; the password never reaches a log either way.
@@ -181,6 +190,7 @@ PAGES = [
         {"kind": "action", "cmd": "dev.password", "label": "Show password", "show": "password"},
         {"kind": "action", "cmd": "dev.password.new", "label": "New password", "confirm": True, "show": "password"},
         {"kind": "info", "cmd": "dev.status", "field": "fingerprint", "label": "Host key"},
+        {"kind": "setting", "key": "localplay.enabled"},
         {"kind": "action", "cmd": "@page", "arg": "connect", "label": "Connect over Wi-Fi"},   # a sub-page, not a home tile
     ]},
     {"id": "about", "title": "About", "rows": [
@@ -263,6 +273,9 @@ DS_PAGES = [
         {"kind": "setting", "key": "dev.ssh.usb"},
         {"kind": "setting", "key": "dev.ssh.wifi"},
         {"kind": "setting", "key": "dev.adb.usb"},
+        {"kind": "setting", "key": "online.ds"},
+        {"kind": "setting", "key": "localplay.enabled"},
+        {"kind": "info", "cmd": "localplay.status", "field": "text", "label": "Nearby", "help": "Other EternalOS devices on this Wi-Fi that are hosting."},
         {"kind": "info", "cmd": "dev.status", "field": "addresses", "label": "Addresses", "help": "Where to connect: ssh root@<address>."},
         {"kind": "action", "cmd": "dev.password", "label": "Show password", "show": "password", "help": "Reveal this device's SSH password."},
         {"kind": "action", "cmd": "dev.password.new", "label": "New password", "confirm": True, "show": "password",

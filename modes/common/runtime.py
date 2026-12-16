@@ -2,7 +2,7 @@
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
 import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import modelib, sbclient, twilight, workcopy
+import modelib, sbclient, twilight, wfc, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -173,6 +173,22 @@ class Real(modelib.Controller):
 
     native_home = True     # eternalos-mode sets False when HOME leaves for another home (modelib.return_plan)
 
+    firmware = None        # DS: the online-service firmware copy for this launch (modes/common/wfc.py), else the user's file
+
+    def _prepare_online(self, mode, base=None):
+        """DS: online.ds picks the service whose DNS goes into a second copy, built on top of the onboarding firmware copy `base` (state/ds/firmware.bin, else the
+        user's file read-only). Never fatal: any problem runs the plain copy, offline. Skipped while this home runs its own first-run (it edits `base`)."""
+        self.firmware = None
+        m = self.modes["modes"].get(mode, {})
+        if mode != "ds" or "firmware" not in m.get("files", {}) or getattr(self, "onboarding", False): return
+        try: svc = sbclient.settings().get("online.ds", "off")
+        except Exception: svc = "off"
+        r = wfc.prepare(svc, base or modelib.file_path(self.storage, m, "firmware"), f"{self.storage}/eternalos/state/{mode}/firmware-online.bin", log=self.log)
+        if r["service"] != "off":
+            self.firmware = r["path"]
+            d = os.path.dirname(r["path"]); self._mkdir(d)           # melonDS (the session user) writes the guest's own changes back into the copy
+            for n in os.listdir(d): self._own(os.path.join(d, n))
+
     def prepare(self, mode):
         """DSi: the NAND working copy and our tiles in it (modes/common/workcopy.py); a refusal stops the switch before anything starts."""
         try:
@@ -185,6 +201,7 @@ class Real(modelib.Controller):
             d = os.path.dirname(r["path"]); self._mkdir(d)
             for root, dirs, files in os.walk(d):
                 for n in dirs + files: self._own(os.path.join(root, n))
+        self._prepare_online(mode, fw)
         if self.modes["modes"].get(mode, {}).get("twilight"):
             try: twilight.prepare(self.storage, self.modes, log=self.log)
             except twilight.TwilightError as e: raise modelib.SwitchError(str(e))
@@ -220,7 +237,7 @@ class Real(modelib.Controller):
         settings = sbclient.settings()
         dual = outputs() >= 2
         text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual,
-                                        profile=modelib.load_profile(), home_native=self.native_home, onboarding=self.onboarding)
+                                        profile=modelib.load_profile(), home_native=self.native_home, onboarding=self.onboarding, firmware=self.firmware)
         d = f"{env['XDG_CONFIG_HOME']}/melonDS"
         for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log", *([f"{self.storage}/eternalos/dsi-sd"] if mode == "dsi" else [])): self._mkdir(p)
         with open(f"{d}/melonDS.toml", "w") as f: f.write(text)
