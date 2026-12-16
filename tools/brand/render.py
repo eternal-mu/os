@@ -52,8 +52,11 @@ def nds(image):
 
 def main():
     mark = (BRAND / 'fold.svg').read_text()
-    word = (BRAND / 'wordmark.svg').read_text().split('<g ', 1)[1].split('</svg>')[0]
-    lock = mark.replace('width="200"', 'width="688"').replace('0 0 200 200', '0 0 688 200')
+    word = (BRAND / 'wordmark.svg').read_text()
+    # The wordmark sits at x 226 at 0.16 scale, with the original 2-unit right margin.
+    width = 226 + round(int(re.search(r'width="(\d+)"', word)[1]) * .16) + 2
+    word = word.split('<g ', 1)[1].split('</svg>')[0]
+    lock = mark.replace('width="200"', f'width="{width}"').replace('0 0 200 200', f'0 0 {width} 200')
     lock = lock.replace('</svg>', '<g transform="translate(226 36) scale(.16)"><g ' + word + '</g></svg>')
     (BRAND / 'lockup.svg').write_text(lock)
     for name, color in [('light', '#f5f3ff'), ('dark', '#0c0c12')]:
