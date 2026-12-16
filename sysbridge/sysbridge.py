@@ -25,6 +25,7 @@ import ota_hook  # noqa: E402
 import extras  # noqa: E402
 import report  # noqa: E402
 import overlay  # noqa: E402
+import firstboot as firstboot_mod  # noqa: E402
 from schema import ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
 
 API = 1  # socket protocol version; bump only on breaking changes. Additive commands/fields do not bump it.
@@ -35,7 +36,7 @@ class Bridge:
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
-                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, screenshot=None):
+                 report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, reports=None, screenshot=None, firstboot=None):
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
@@ -46,6 +47,9 @@ class Bridge:
         self.screenshot, self.overlay_toggles = screenshot or Screenshot(), 0  # overlay.toggle is counted until the overlay UI consumes it
         self.clock, self.store, self.profile = clock or Clock(), store or Store(), profile or {"profile": 1, "name": "none"}
         self.ota = ota  # ota.OtaApi or None (docs/ota.md)
+        self.fb = firstboot  # firstboot.FirstBoot or None (docs/firstboot.md)
+        if self.fb is not None and self.fb.on_zone is None:
+            self.fb.on_zone = lambda z: self._apply("time.zone", z)  # the wizard's zone reaches the system clock like a settings.set would
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self.adb = adb or Adb(self.store, self.profile)  # no state_dir: in-memory, no configfs or systemd (docs/dev.md, adb)
@@ -73,6 +77,33 @@ class Bridge:
             self.dev.reconcile()
         elif key == "dev.adb.usb":
             self.adb.reconcile()
+
+    def _firstboot(self, cmd, req):
+        """First-boot setup (docs/firstboot.md). The wizard, the missing-files screen and Azahar are plain clients of these."""
+        fb = self.fb
+        if fb is None:
+            raise WifiError("firstboot_unavailable")
+        if cmd == "firstboot.status":
+            return fb.status()
+        if cmd == "firstboot.files":
+            return fb.files()
+        if cmd == "firstboot.options":
+            return {"languages": firstboot_mod.LANGUAGES, "zones": firstboot_mod.ZONES}
+        if cmd == "firstboot.detect_zone":
+            return {"zone": fb.detect()}
+        if cmd == "firstboot.complete":
+            fb.complete(language=req.get("language"), zone=req.get("zone"))
+            return {}
+        if cmd == "firstboot.language_take":  # Azahar, once at start-up: the wizard's language as a system-language id
+            return {"language": fb.take_language()}
+        if cmd == "firstboot.install":
+            if not fb.files()["ready"]:
+                raise WifiError("files_missing")
+            return {"started": fb.start_install()}
+        if cmd == "firstboot.reset":
+            fb.reset()
+            return {}
+        raise ValueError("unknown_cmd")
 
     def reserved_keys(self):
         return list(self.profile.get("reserved_keys") or [])
@@ -149,9 +180,11 @@ class Bridge:
                 return {"pong": True}
             if cmd == "hello":  # capability probe: clients check "api" before using anything else
                 return {"api": API, "name": "sysbridge", "schema": 1, "device": self.profile.get("name"),
-                        "settings": sorted(KEYS), "ota": self.ota is not None}
+                        "settings": sorted(KEYS), "ota": self.ota is not None, "firstboot": self.fb is not None}
             if cmd.startswith("ota."):
                 return ota_hook.dispatch(self.ota, cmd, req)
+            if cmd.startswith("firstboot."):
+                return self._firstboot(cmd, req)
             if cmd == "settings.all":
                 return {"values": dict(self.store.values)}
             if cmd == "settings.get":
@@ -282,6 +315,7 @@ def main():
     ap.add_argument("--ota", default="/etc/eternalos/ota.json", help="OTA config (absent file = no OTA)")
     ap.add_argument("--dev-dir", help="developer-access state (password, host key, authorized_keys); default <state dir>/dev")
     ap.add_argument("--watchdog", type=int, default=45, help="seconds without app.beat before the frontend is restarted")
+    ap.add_argument("--health-timeout", type=int, default=240, help="seconds after start in which HOME's first frame must appear for the slot to be marked good")
     ap.add_argument("--fake", help="JSON file of fake networks {ssid:{security,signal,psk}} (no NetworkManager)")
     a = ap.parse_args()
     wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi()
@@ -313,12 +347,18 @@ def main():
     threading.Thread(target=adb.loop, daemon=True).start()
     threading.Thread(target=audio.loop, daemon=True).start()
     threading.Thread(target=sup.loop, daemon=True).start()
-    make_server(a.socket, Bridge(wifi, scan_every=6, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
+    fbk, _ = firstboot_mod.default(store=store)
+    fbk.prepare()  # the card's user folders (system/3ds ..., games/..., updates/) when the ETERNALOS volume is mounted
+    bridge = Bridge(wifi, scan_every=6, firstboot=fbk, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
                                  mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, reports=reports,
                                  profile=prof, report=report,
                                  screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", "/storage/screenshots")),
                                  release=release, supervisor=sup,
-                                 ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))).serve_forever()
+                                 ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))
+    if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back
+        health = firstboot_mod.BootHealth(["/run/eternalos/home-frame", "/run/eternalos/firstboot-frame"], lambda: ota_hook.dispatch(bridge.ota, "ota.mark_good", {}), timeout=a.health_timeout)
+        threading.Thread(target=firstboot_mod.run_health, args=(health,), daemon=True).start()
+    make_server(a.socket, bridge).serve_forever()
 
 
 if __name__ == "__main__":

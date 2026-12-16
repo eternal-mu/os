@@ -36,6 +36,9 @@ seat * hide_cursor 100
 for_window [app_id="org.azahar_emu.Azahar"] move container to workspace 1, fullscreen enable
 for_window [app_id="org.azahar_emu.Azahar" title="^Azahar$"] move container to workspace 2, fullscreen enable
 for_window [app_id="org.azahar_emu.Azahar" title="Secondary Window$"] move container to workspace 2, fullscreen enable
+# EternalOS first-boot setup (firstboot/): one window per panel, told apart by title ("top", "bottom")
+for_window [app_id="eternalos-firstboot" title="^top$"] move container to workspace 1, fullscreen enable
+for_window [app_id="eternalos-firstboot" title="^bottom$"] move container to workspace 2, fullscreen enable
 exec /usr/local/bin/eternalos-inputs
 exec /usr/local/bin/eternalos-azahar dual
 '''

@@ -1,0 +1,46 @@
+diff --git a/src/core/hle/service/cfg/cfg.cpp b/src/core/hle/service/cfg/cfg.cpp
+--- a/src/core/hle/service/cfg/cfg.cpp
++++ b/src/core/hle/service/cfg/cfg.cpp
+@@ -4,6 +4,8 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <cstdlib>
++#include <string>
+ #include <tuple>
+ #include <boost/serialization/array.hpp>
+ #include <boost/serialization/unique_ptr.hpp>
+@@ -12,6 +14,7 @@
+ #include <fmt/ranges.h>
+ #include "common/archives.h"
+ #include "common/file_util.h"
++#include "core/eternalos/sb_client.h"
+ #include "common/hacks/hack_manager.h"
+ #include "common/logging/log.h"
+ #include "common/settings.h"
+@@ -1147,6 +1150,25 @@
+     SetSystemLanguage(LibRetro::settings.language_value);
+ #endif
+ 
++    // EternalOS: the first-boot setup's language, handed over once by sysbridge (answers "language": <id> or null). The 3DS config block
++    // stays the only copy afterwards, so a later change in System Settings is never overridden.
++    {
++        const std::string reply = EternalOS::SbRoundTrip(R"({"v":1,"cmd":"firstboot.language_take"})", 500);
++        const auto key = reply.find("\"language\":");
++        if (key != std::string::npos) {
++            auto p = key + 11;
++            while (p < reply.size() && reply[p] == ' ')
++                ++p;
++            if (p < reply.size() && reply[p] >= '0' && reply[p] <= '9') {
++                const int id = std::atoi(reply.c_str() + p);
++                if (id >= 0 && id <= 11) {
++                    SetSystemLanguage(static_cast<SystemLanguage>(id));
++                    UpdateConfigNANDSavegame();
++                }
++            }
++        }
++    }
++
+     preferred_region_chosen = true;
+ 
+     const auto preferred_regions = system.GetAppLoader().GetPreferredRegions();

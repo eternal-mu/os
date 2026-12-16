@@ -8,7 +8,11 @@ for _ in {1..900}; do
       [ -S "$socket" ] || continue
       n=$(WAYLAND_DISPLAY=${socket##*/} grim -o "$output" -s 0.06 -t ppm - 2>/dev/null | tail -c +12 | tr -d '\0' | wc -c)
       echo "FF $(cut -d' ' -f1 /proc/uptime) $n" > /dev/ttyS0
-      if [ "${n:-0}" -gt 1500 ] && [ "$n" -lt 6500 ]; then exit 0; fi
+      if [ "${n:-0}" -gt 1500 ] && [ "$n" -lt 6500 ]; then
+        # HOME (not the setup screen: that writes its own marker) drew: sysbridge's boot health marks the slot good (OTA mark_good)
+        [ "$(cat /run/eternalos/phase 2>/dev/null)" = home ] && touch /run/eternalos/home-frame
+        exit 0
+      fi
     done
   fi
   sleep .2
