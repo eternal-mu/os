@@ -86,9 +86,23 @@ class Mixer:
 class Clock:
     """Wall clock and time zone. runner is injectable; set() needs root (sysbridge runs as root in the image)."""
 
-    def __init__(self, runner=None, now=None):
+    def __init__(self, runner=None, now=None, reset_tz=None):
         import time
         self.run, self.now = runner or subprocess.run, now or time.time
+        self.reset_tz = reset_tz or self._reset_kernel_tz
+
+    @staticmethod
+    def _reset_kernel_tz():
+        """The kernel warps the wall clock by tz_minuteswest on the first settimeofday(NULL, tz) after boot, which is what
+        systemd-timedated issues on the first zone change (the clock jumped by the zone offset). Consume that one-shot
+        with a zero offset, which warps by nothing. Harmless if init already did it."""
+        import ctypes
+        class TZ(ctypes.Structure):
+            _fields_ = [("tz_minuteswest", ctypes.c_int), ("tz_dsttime", ctypes.c_int)]
+        try:
+            ctypes.CDLL(None, use_errno=True).settimeofday(None, ctypes.byref(TZ(0, 0)))
+        except OSError:
+            pass
 
     def get(self):
         return int(self.now())
@@ -98,6 +112,7 @@ class Clock:
         self.run(["timedatectl", "set-time", "@%d" % int(epoch)], capture_output=True)
 
     def set_zone(self, zone):
+        self.reset_tz()
         self.run(["timedatectl", "set-timezone", zone], capture_output=True)
 
 

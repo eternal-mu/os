@@ -27,3 +27,7 @@ p=Image.open('$S/$1.png').convert('RGB').getpixel(($2,$3)); print('blue' if p[2]
 hue() { python3 -c "
 from PIL import Image
 r,g,b=Image.open('$S/$1.png').convert('RGB').getpixel(($2,$3)); print('blue' if b>200 and r<120 else 'orange' if r>200 and 80<g<170 and b<100 else 'other')"; }
+# Settings > Other Settings > Date & Time > Current Time (fresh HOME)
+nav_current_time() { TAPWAIT=8 tapseq nav-a tap 500 664 >/dev/null; TAPWAIT=25 tapseq nav-b tap 768 779 >/dev/null; TAPWAIT=10 tapseq nav-c tap 761 680 >/dev/null
+  TAPWAIT=12 tapseq nav-dt tap 664 599 >/dev/null; TAPWAIT=8 tapseq nav-ct tap 640 660 >/dev/null; }
+consoleclock() { gx -t 40 "grep -a 'ConsoleClock rebased' /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt | tail -1" | sed -n 's/.*host: \([0-9:]*\).*/\1/p'; }

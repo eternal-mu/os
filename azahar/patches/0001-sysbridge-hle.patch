@@ -12,8 +12,137 @@ index 814863e..7db992b 100644
      hle/service/ac/ac_i.h
      hle/service/ac/ac_u.cpp
      hle/service/ac/ac_u.h
+diff --git a/src/core/hle/kernel/shared_page.cpp b/src/core/hle/kernel/shared_page.cpp
+index c6353be..7ed4ac8 100644
+--- a/src/core/hle/kernel/shared_page.cpp
++++ b/src/core/hle/kernel/shared_page.cpp
+@@ -2,7 +2,14 @@
+ // Licensed under GPLv3 or any later version
+ // Refer to the LICENSE.txt file included.
+ 
++#include "common/logging/log.h"
+ #include <chrono>
++#include <cstdlib>
++#include <ctime>
++#include <string>
++#ifdef __linux__
++#include <unistd.h>
++#endif
+ #include <cstring>
+ #include <boost/serialization/base_object.hpp>
+ #include <boost/serialization/binary_object.hpp>
+@@ -41,6 +48,7 @@ static std::chrono::seconds GetInitTime(u64 override_init_time) {
+     case Settings::InitClock::SystemTime: {
+         auto now = std::chrono::system_clock::now();
+         // If the system time is in daylight saving, we give an additional hour to console time
++        // (eternalos note: GetSystemTimeSince2000 subtracts a *local-time* epoch, so console time = host local time)
+         std::time_t now_time_t = std::chrono::system_clock::to_time_t(now);
+         std::tm* now_tm = std::localtime(&now_time_t);
+         if (now_tm && now_tm->tm_isdst > 0)
+@@ -79,6 +87,7 @@ Handler::Handler(Core::Timing& timing, u64 override_init_time) : timing(timing)
+     shared_page.battery_state.is_charging.Assign(0);
+ 
+     init_time = GetInitTime(override_init_time);
++    follow_host = override_init_time == 0 && Settings::values.init_clock.GetValue() == Settings::InitClock::SystemTime;
+ 
+     using namespace std::placeholders;
+     update_time_event = timing.RegisterEvent("SharedPage::UpdateTimeCallback",
+@@ -125,7 +134,56 @@ u64 Handler::GetSystemTimeSince1900() const {
+     return 3155673600000ULL + GetSystemTimeSince2000();
+ }
+ 
+-void Handler::UpdateTimeCallback(std::uintptr_t user_data, int cycles_late) {
++/// glibc caches the zone for the life of the process when TZ is unset (tzset compares the *name* "/etc/localtime", not
++/// the file), so a Linux-side zone change is invisible to localtime/mktime. When the symlink target changes, force a re-read.
++static void ReloadTimeZoneIfChanged() {
++#ifdef __linux__
++    static std::string last;
++    char buf[256];
++    const ssize_t n = ::readlink("/etc/localtime", buf, sizeof(buf) - 1);
++    const std::string now = n > 0 ? std::string(buf, static_cast<size_t>(n)) : std::string();
++    if (now == last)
++        return;
++    if (!last.empty()) {
++        ::setenv("TZ", "UTC", 1);
++        ::tzset();
++        ::unsetenv("TZ");
++        ::tzset();
++    }
++    last = now;
++#endif
++}
++
++static s64 LocalEpoch2000() {
++    ReloadTimeZoneIfChanged();
++    std::tm t{};
++    t.tm_mday = 1;
++    t.tm_year = 100;
++    t.tm_isdst = 0;
++    return static_cast<s64>(std::mktime(&t));
++}
++
++void Handler::ResyncToHost(bool force) {
++    if (!follow_host)
++        return;
++    const s64 epoch0 = LocalEpoch2000(); // changes when the Linux time zone changes
++    if (epoch0 != last_epoch0) {
++        last_epoch0 = epoch0;
++        force = true;
++    }
++    const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(timing.GetGlobalTimeUs());
++    const auto wanted = GetInitTime(0) - elapsed;
++    const auto diff = wanted - init_time;
++    if (force || diff >= std::chrono::seconds(2) || diff <= -std::chrono::seconds(2)) {
++        init_time = wanted;
++        RefreshDateTime();
++        const u64 day_ms = GetSystemTimeSince2000() % 86400000ULL;
++        LOG_INFO(Kernel, "ConsoleClock rebased to host: {:02}:{:02}:{:02}", day_ms / 3600000, day_ms / 60000 % 60,
++                 day_ms / 1000 % 60);
++    }
++}
++
++void Handler::RefreshDateTime() {
+     DateTime& date_time =
+         shared_page.date_time_counter % 2 ? shared_page.date_time_0 : shared_page.date_time_1;
+ 
+@@ -135,6 +193,10 @@ void Handler::UpdateTimeCallback(std::uintptr_t user_data, int cycles_late) {
+     date_time.tick_offset = 0;
+ 
+     ++shared_page.date_time_counter;
++}
++
++void Handler::UpdateTimeCallback(std::uintptr_t user_data, int cycles_late) {
++    RefreshDateTime();
+ 
+     // system time is updated hourly
+     timing.ScheduleEvent(msToCycles(60 * 60 * 1000) - cycles_late, update_time_event);
+diff --git a/src/core/hle/kernel/shared_page.h b/src/core/hle/kernel/shared_page.h
+index 2a762dd..7f0f14c 100644
+--- a/src/core/hle/kernel/shared_page.h
++++ b/src/core/hle/kernel/shared_page.h
+@@ -107,6 +107,10 @@ public:
+ 
+     void Set3DSlider(float);
+ 
++    /// eternalos: follow the host wall clock (local time) so Linux-side clock/zone changes reach the 3DS clock.
++    /// Re-bases the console time when it differs by 2 s or more (or when `force`).
++    void ResyncToHost(bool force = false);
++
+     void SetBatteryState(const BatteryState& state);
+ 
+     const BatteryState& GetBatteryState();
+@@ -136,6 +140,9 @@ private:
+     Core::Timing& timing;
+     Core::TimingEventType* update_time_event;
+     std::chrono::seconds init_time;
++    bool follow_host = false;
++    s64 last_epoch0 = 0;
++    void RefreshDateTime();
+ 
+     SharedPageDef shared_page;
+ 
 diff --git a/src/core/hle/service/ac/ac.cpp b/src/core/hle/service/ac/ac.cpp
-index 6a12090..cafb917 100644
+index 6a12090..c273953 100644
 --- a/src/core/hle/service/ac/ac.cpp
 +++ b/src/core/hle/service/ac/ac.cpp
 @@ -2,6 +2,17 @@
@@ -289,7 +418,7 @@ index 6a12090..cafb917 100644
  Module::Interface::Interface(std::shared_ptr<Module> ac, const char* name, u32 max_session)
      : ServiceFramework(name, max_session), ac(std::move(ac)) {}
  
-@@ -231,7 +412,65 @@ void InstallInterfaces(Core::System& system) {
+@@ -231,7 +412,75 @@ void InstallInterfaces(Core::System& system) {
      std::make_shared<AC_U>(ac)->InstallAsService(service_manager);
  }
  
@@ -324,6 +453,16 @@ index 6a12090..cafb917 100644
 +        page.SetWifiState(!snap.enabled ? SharedPage::WifiState::Disabled
 +                          : snap.linked ? SharedPage::WifiState::Internet
 +                                        : SharedPage::WifiState::Enabled);
++    }
++    {
++        static int polls = 0;
++        if (++polls % 4 == 0) // 1 s: follow the host wall clock (Linux-side time / zone changes)
++            system.Kernel().GetSharedPageHandler().ResyncToHost();
++        if (snap.available && snap.volume >= 0) { // the Linux volume (and mute) drive the 3DS volume slider / audio gain
++            const float want = snap.mute ? 0.f : static_cast<float>(snap.volume) / 100.f;
++            if (Settings::values.volume.GetValue() != want)
++                Settings::values.volume.SetValue(want);
++        }
 +    }
 +    if (snap.available) {
 +        const int state = !snap.enabled ? 0 : snap.linked ? 2 : 1;
@@ -476,13 +615,14 @@ index dd252e4..23f6092 100644
  } // namespace Service::AC
 diff --git a/src/core/hle/service/ac/ac_net.cpp b/src/core/hle/service/ac/ac_net.cpp
 new file mode 100644
-index 0000000..cfad5f3
+index 0000000..efe1bcc
 --- /dev/null
 +++ b/src/core/hle/service/ac/ac_net.cpp
-@@ -0,0 +1,561 @@
+@@ -0,0 +1,577 @@
 +// eternalos: bridge between the 3DS AC (Internet) HLE services and the Linux system (sysbridge daemon).
 +// Licensed under GPLv2 or any later version
 +
++#include <atomic>
 +#include <algorithm>
 +#include <chrono>
 +#include <cstdio>
@@ -497,6 +637,8 @@ index 0000000..cfad5f3
 +#include "core/hle/service/ac/ac_net.h"
 +
 +namespace Service::AC {
++
++static std::atomic<int> g_brightness{-1};
 +
 +namespace {
 +
@@ -794,6 +936,15 @@ index 0000000..cfad5f3
 +            s.level = static_cast<int>(res->Number("level"));
 +            s.slot = static_cast<int>(res->Number("slot"));
 +        }
++        if (s.available) {
++            if (auto all = Ok(Request("{\"cmd\":\"settings.all\"}", 1500))) {
++                if (const J* v = all->Get("values")) {
++                    s.volume = static_cast<int>(v->Number("audio.volume", 50));
++                    s.mute = v->Flag("audio.mute");
++                    g_brightness = static_cast<int>(v->Number("display.brightness", 100));
++                }
++            }
++        }
 +        lock.lock();
 +        snap = s;
 +        cv.wait_for(lock, std::chrono::milliseconds(1000), [this] { return stop || pending_slot >= 0; });
@@ -1035,6 +1186,10 @@ index 0000000..cfad5f3
 +    }
 +}
 +
++int SystemBrightness() {
++    return g_brightness;
++}
++
 +bool SysbridgeCommand(const std::string& line) {
 +    auto r = Request(line, 3000);
 +    return r && r->Flag("ok");
@@ -1043,10 +1198,10 @@ index 0000000..cfad5f3
 +} // namespace Service::AC
 diff --git a/src/core/hle/service/ac/ac_net.h b/src/core/hle/service/ac/ac_net.h
 new file mode 100644
-index 0000000..bc2f863
+index 0000000..2dd005b
 --- /dev/null
 +++ b/src/core/hle/service/ac/ac_net.h
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,112 @@
 +// eternalos: bridge between the 3DS AC (Internet) HLE services and the Linux system (sysbridge daemon).
 +// Licensed under GPLv2 or any later version
 +
@@ -1066,6 +1221,8 @@ index 0000000..bc2f863
 +
 +/// eternalos: fire a one-shot sysbridge command (e.g. power.off). True if sysbridge answered ok.
 +bool SysbridgeCommand(const std::string& line);
++/// Last polled display.brightness percent (1..100), -1 if sysbridge has not answered.
++int SystemBrightness();
 +
 +struct WifiSnapshot {
 +    bool available = false; ///< sysbridge answered recently; when false the HLE keeps its stub behaviour
@@ -1073,6 +1230,8 @@ index 0000000..bc2f863
 +    bool linked = false;
 +    int level = 0;          ///< 0..3 as the shared page's wifi_link_level
 +    int slot = 0;           ///< 1..3 when the link is one of our saved connections
++    int volume = -1;        ///< system volume 0..100 from sysbridge settings (-1 unknown)
++    bool mute = false;
 +};
 +
 +struct ScanEntry {
@@ -1301,6 +1460,166 @@ index 8bec1c7..bfb0ab5 100644
          {0x002E, nullptr, "GetServerTimeInterval"},
          {0x002F, nullptr, "AllowHalfAwake"},
          {0x0030, nullptr, "GetServerTypes"},
+diff --git a/src/core/hle/service/gsp/gsp_lcd.cpp b/src/core/hle/service/gsp/gsp_lcd.cpp
+index e9bfff8..d2672ca 100644
+--- a/src/core/hle/service/gsp/gsp_lcd.cpp
++++ b/src/core/hle/service/gsp/gsp_lcd.cpp
+@@ -4,6 +4,8 @@
+ 
+ #include "common/archives.h"
+ #include "core/hle/ipc_helpers.h"
++#include <algorithm>
++#include "core/hle/service/ac/ac_net.h"
+ #include "core/hle/service/gsp/gsp_lcd.h"
+ 
+ SERIALIZE_EXPORT_IMPL(Service::GSP::GSP_LCD)
+@@ -13,18 +15,56 @@ namespace Service::GSP {
+ GSP_LCD::GSP_LCD() : ServiceFramework("gsp::Lcd") {
+     static const FunctionInfo functions[] = {
+         // clang-format off
+-        {0x000A, nullptr, "SetBrightnessRaw"},
+-        {0x000B, nullptr, "SetBrightness"},
++        {0x000A, &GSP_LCD::SetBrightnessRaw, "SetBrightnessRaw"},
++        {0x000B, &GSP_LCD::SetBrightness, "SetBrightness"},
+         {0x000F, nullptr, "PowerOnAllBacklights"},
+         {0x0010, nullptr, "PowerOffAllBacklights"},
+         {0x0011, nullptr, "PowerOnBacklight"},
+         {0x0012, nullptr, "PowerOffBacklight"},
+         {0x0013, nullptr, "SetLedForceOff"},
+         {0x0014, nullptr, "GetVendor"},
+-        {0x0015, nullptr, "GetBrightness"},
++        {0x0015, &GSP_LCD::GetBrightness, "GetBrightness"},
+         // clang-format on
+     };
+     RegisterHandlers(functions);
+ };
+ 
++// eternalos: the real backlight lives in sysbridge (display.brightness, percent). 3DS raw range is 0x10..0xAC, levels 1..5.
++namespace {
++constexpr int kRawMin = 0x10, kRawMax = 0xAC;
++
++void StoreBrightness(int percent) {
++    percent = std::clamp(percent, 1, 100);
++    AC::SysbridgeCommand("{\"cmd\":\"settings.set\",\"key\":\"display.brightness\",\"value\":" +
++                         std::to_string(percent) + "}");
++}
++} // namespace
++
++void GSP_LCD::SetBrightnessRaw(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    rp.Pop<u32>(); // screen mask
++    const u32 raw = rp.Pop<u32>();
++    StoreBrightness(static_cast<int>((std::clamp<int>(raw, kRawMin, kRawMax) - kRawMin) * 100 / (kRawMax - kRawMin)));
++    IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
++    rb.Push(ResultSuccess);
++}
++
++void GSP_LCD::SetBrightness(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    rp.Pop<u32>(); // screen mask
++    const u32 level = rp.Pop<u32>();
++    StoreBrightness(static_cast<int>(std::clamp<u32>(level, 1, 5)) * 20);
++    IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
++    rb.Push(ResultSuccess);
++}
++
++void GSP_LCD::GetBrightness(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    rp.Pop<u32>(); // screen
++    const int pct = AC::SystemBrightness();
++    IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
++    rb.Push(ResultSuccess);
++    rb.Push<u32>(static_cast<u32>(kRawMin + (pct < 0 ? 100 : pct) * (kRawMax - kRawMin) / 100));
++}
++
+ } // namespace Service::GSP
+diff --git a/src/core/hle/service/gsp/gsp_lcd.h b/src/core/hle/service/gsp/gsp_lcd.h
+index bbbbcec..bc92632 100644
+--- a/src/core/hle/service/gsp/gsp_lcd.h
++++ b/src/core/hle/service/gsp/gsp_lcd.h
+@@ -14,6 +14,9 @@ public:
+     ~GSP_LCD() = default;
+ 
+ private:
++    void SetBrightnessRaw(Kernel::HLERequestContext& ctx);
++    void SetBrightness(Kernel::HLERequestContext& ctx);
++    void GetBrightness(Kernel::HLERequestContext& ctx);
+     SERVICE_SERIALIZATION_SIMPLE
+ };
+ 
+diff --git a/src/core/hle/service/ptm/ptm.cpp b/src/core/hle/service/ptm/ptm.cpp
+index e61b74e..5e113ab 100644
+--- a/src/core/hle/service/ptm/ptm.cpp
++++ b/src/core/hle/service/ptm/ptm.cpp
+@@ -11,7 +11,10 @@
+ #include "core/file_sys/archive_extsavedata.h"
+ #include "core/file_sys/errors.h"
+ #include "core/file_sys/file_backend.h"
++#include "core/hle/kernel/kernel.h"
+ #include "core/hle/kernel/shared_page.h"
++#include <ctime>
++#include "core/hle/service/ac/ac_net.h"
+ #include "core/hle/service/mcu/mcu_rtc.h"
+ #include "core/hle/service/ptm/ptm.h"
+ #include "core/hle/service/ptm/ptm_gets.h"
+@@ -39,6 +42,30 @@ void Module::Interface::GetAdapterState(Kernel::HLERequestContext& ctx) {
+     LOG_DEBUG(Service_PTM, "(STUBBED) called");
+ }
+ 
++void Module::Interface::SetUserTime(Kernel::HLERequestContext& ctx) {
++    IPC::RequestParser rp(ctx);
++    const u64 console_ms = rp.Pop<u64>();
++
++    // Inverse of SharedPage::GetInitTime/GetSystemTimeSince2000: console time = utc (+1 h in DST) - local-midnight-2000
++    std::tm epoch_tm{};
++    epoch_tm.tm_mday = 1;
++    epoch_tm.tm_year = 100;
++    epoch_tm.tm_isdst = 0;
++    const s64 epoch0 = static_cast<s64>(std::mktime(&epoch_tm));
++    std::time_t now = std::time(nullptr);
++    const std::tm* lt = std::localtime(&now);
++    const s64 dst = (lt && lt->tm_isdst > 0) ? 3600 : 0;
++    const s64 utc = static_cast<s64>(console_ms / 1000) + epoch0 - dst;
++
++    const bool ok =
++        AC::SysbridgeCommand("{\"cmd\":\"time.set\",\"epoch\":" + std::to_string(utc) + "}");
++    LOG_INFO(Service_PTM, "SetUserTime console_ms={} -> utc {} sysbridge={}", console_ms, utc, ok);
++    ptm->system.Kernel().GetSharedPageHandler().ResyncToHost(true);
++
++    IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
++    rb.Push(ResultSuccess);
++}
++
+ void Module::Interface::GetShellState(Kernel::HLERequestContext& ctx) {
+     IPC::RequestParser rp(ctx);
+ 
+diff --git a/src/core/hle/service/ptm/ptm.h b/src/core/hle/service/ptm/ptm.h
+index 20c5406..3b79099 100644
+--- a/src/core/hle/service/ptm/ptm.h
++++ b/src/core/hle/service/ptm/ptm.h
+@@ -124,6 +124,9 @@ public:
+          */
+         void GetTotalStepCount(Kernel::HLERequestContext& ctx);
+ 
++        /// eternalos: PTM::SetUserTime (ptm:sysm 0x080C). Params: u64 console wall-clock ms since 2000. Sets the Linux clock.
++        void SetUserTime(Kernel::HLERequestContext& ctx);
++
+         /**
+          * PTM::GetSoftwareClosedFlag service function
+          *  Outputs:
+diff --git a/src/core/hle/service/ptm/ptm_sysm.cpp b/src/core/hle/service/ptm/ptm_sysm.cpp
+index 5447f54..f561831 100644
+--- a/src/core/hle/service/ptm/ptm_sysm.cpp
++++ b/src/core/hle/service/ptm/ptm_sysm.cpp
+@@ -52,7 +52,7 @@ PTM_S_Common::PTM_S_Common(std::shared_ptr<Module> ptm, const char* name)
+         {0x0809, nullptr, "GetPlayHistoryLength"},
+         {0x080A, nullptr, "ClearPlayHistory"},
+         {0x080B, nullptr, "CalcPlayHistoryStart"},
+-        {0x080C, nullptr, "SetUserTime"},
++        {0x080C, &PTM_S_Common::SetUserTime, "SetUserTime"},
+         {0x080D, nullptr, "InvalidateSystemTime"},
+         {0x080E, nullptr, "NotifyPlayEvent"},
+         {0x080F, &PTM_S_Common::GetSoftwareClosedFlag, "GetSoftwareClosedFlag"},
 diff --git a/src/input_common/main.cpp b/src/input_common/main.cpp
 index 5ac1b68..4706ba5 100644
 --- a/src/input_common/main.cpp

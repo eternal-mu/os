@@ -19,7 +19,13 @@ if [ $PKGS = 1 ]; then
   sudo chroot $MNT bash -c 'systemctl enable NetworkManager.service; systemctl mask ModemManager.service NetworkManager-wait-online.service hostapd.service'
   sudo bash -c ": > $MNT/etc/resolv.conf"
 fi
-sudo cp -a $HERE/stage/overlay/. $MNT/
+sudo cp -a --no-preserve=ownership $HERE/stage/overlay/. $MNT/
+# overlay files are owned by the build user (uid 1000 = kiosk in the guest): make system paths root-owned, 755 dirs, and
+# give home/kiosk back to kiosk. (A kiosk-owned /etc made timedated refuse zone changes.)
+(cd $HERE/stage/overlay && find . -mindepth 1 | grep -v '^./home/kiosk') | while read -r f; do
+  sudo chown -h 0:0 "$MNT/$f"; [ -d "$MNT/$f" ] && sudo chmod 755 "$MNT/$f"; done
+sudo chown -R 1000:1000 $MNT/home/kiosk
+sudo chown 0:0 $MNT/etc $MNT/home; sudo chmod 755 $MNT/etc $MNT/home
 sudo mkdir -p $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests
 sudo find $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests -mindepth 1 -delete
 sudo cp -a $HERE/sysbridge/. $MNT/opt/eternalos/sysbridge/ && sudo cp -a $HERE/tests/guest/. $MNT/opt/eternalos/tests/ && sudo cp -a $HERE/ota/. $MNT/opt/eternalos/ota/

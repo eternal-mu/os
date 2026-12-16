@@ -251,9 +251,10 @@ class HwTest(unittest.TestCase):
         self.assertEqual((r2.calls, n.get()), ([], 20))
 
     def test_clock(self):
-        r = Rec(); c = Clock(r, now=lambda: 1700000000.9)
+        r = Rec(); resets = []; c = Clock(r, now=lambda: 1700000000.9, reset_tz=lambda: resets.append(1))
         self.assertEqual(c.get(), 1700000000)
         c.set(1800000000); c.set_zone("America/Chicago")
+        self.assertEqual(resets, [1])  # kernel warp-clock one-shot is consumed before timedated changes the zone
         self.assertIn(["timedatectl", "set-time", "@1800000000"], r.calls)
         self.assertIn(["timedatectl", "set-timezone", "America/Chicago"], r.calls)
 
@@ -304,7 +305,7 @@ class ApiTest(unittest.TestCase):
         self.bat, self.bl, self.mix, self.rec = FakeBattery(80, True), SysfsBacklight(None), Mixer("none"), Rec()
         self.store = Store(d + "/st.json")
         self.srv = make_server(self.path, Bridge(FakeWifi({}), battery=self.bat, backlight=self.bl, mixer=self.mix,
-                                                 clock=Clock(self.rec, now=lambda: 5), store=self.store, profile={"name": "t"},
+                                                 clock=Clock(self.rec, now=lambda: 5, reset_tz=lambda: None), store=self.store, profile={"name": "t"},
                                                  power=PowerCtl(self.rec)))
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.c = Client(self.path)
