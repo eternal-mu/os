@@ -206,6 +206,9 @@ Clean build outputs when done (find <dir> -mindepth 1 -delete on rust/target, bu
 ```
 
 ## 5. Open questions (only those that change what gets built)
+
+**Decided by Kyle 2026-12-15:** questions 1 and 2 are yes: the public image ships the Rockchip DDR blob and libmali, each with its licence/notice text. The "fetch at install time" note in `devices/rgds.md` is superseded.
+
 1. **Rockchip DDR blob**: ship it (every RK3568 distro does, no written grant), or first test on the device whether the stock eMMC loader runs from a card, in which case the card needs only a marker idblock? Recommend ship + test; Kyle decides the risk.
 2. **libmali**: OK to ship the Arm EULA blob in the public image with notice (recommended, text read)? Reverses the "fetch at install time" note in `devices/rgds.md`.
 3. **Kernel pin**: tag `20261202` says 7.1.2, the image says 7.3.5. The builder resolves this from the image; if the RK3566 patches only apply to one, which is acceptable? (Answer by the builder's dry run; only ask if neither applies.)
