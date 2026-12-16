@@ -118,3 +118,21 @@ travelling light on the lower panel indicates activity. Boot is silent.
   and llvmpipe timing may need longer `TAPWAIT`. (The base branch already had 3 checks failing on Linux.)
 - Game launch from HOME (`tools/play.sh`) not tried: the game tile was not found on HOME's first pages.
 - Colima VM disk is capped at 60 GB (sparse); keep `$ETERNALOS_WORK` and `~/.colima` off backups.
+
+## VM on the Mac (shared harness)
+Every `tests/*.sh` VM check runs on the Mac (QEMU + HVF, arm64 guest) without you building anything. One build is **SHARED** under
+`~/eternalos/work/shared` (system image `img-out/disk-qemu-arm64.qcow2`, the monolithic `out/eternalos.img`, Azahar, melonDS, applets, forwarder template,
+the builder VM). **Never rebuild, move or delete it** (not in cleanup either): `tools/vm-ready.sh` is the only thing that touches it.
+- `tools/vm-ready.sh` prints the ref and input hash the shared build comes from and exits 0 when it is ready. It rebuilds only when the git tree
+  hashes of the build inputs on `REF` (default `origin/main`) changed since the last build (an unrelated commit does not rebuild), under a lock
+  (`mkdir` + pid: a second caller waits for the first build, ~25 min warm, 60 cold; a dead owner's lock is taken over). `--check` never builds
+  (exit 3 = stale), `--force` rebuilds, `--stamp` records a manual build of the same inputs. The build log is `shared/build.log`.
+- `tools/vm-ready.sh --private NAME` makes `~/eternalos/work/NAME` (APFS clones of the shared outputs: free until written, so every agent has its own copy)
+  and prints the exports. **One line for a spec:**
+  `cd <checkout> && eval "$(tools/vm-ready.sh --private $(basename $PWD))" && tests/<name>.sh   # ETERNALOS_WORK, DISK, SHOTS set; a VM test needs nothing else`
+  Run VM tests one at a time per agent (4 vCPU + 4 GB each; two agents at once slow each other's timing checks). Delete your private dir when done
+  (`find ~/eternalos/work/NAME -mindepth 1 -delete`); the shared one stays.
+- Needs on the Mac: `brew install qemu colima docker coreutils`, colima started (`host/mac/build.sh` does it), the user's own files under `~/eternalos/private-src`
+  (never in the repo, screenshots or logs: screenshots go to `$SHOTS`, outside the repo). Everything the tests mount must sit under `~/eternalos/work` (the colima mount).
+- Image choice per test: the **shared system image** (`DISK=...`, what the device runs; 7-partition test disk): modes (`SHARED=1`), games-vm, forwarders-vm, applets-vm,
+  storage-grow. The **monolithic image** (`$ETERNALOS_WORK/out/eternalos.img`, `host/mac/run.sh`): the rest.
