@@ -47,7 +47,7 @@ mkdir -p "$L/etc/modules-load.d"; echo mali_kbase > "$L/etc/modules-load.d/etern
 make_devpack "$P/piece/devpack.sqfs" "$L"
 # 5. initramfs (modules not built into ROCKNIX's kernel, if any; see modules.txt) and the boot files
 mkdir -p "$P/kroot/usr/lib"; cp -a "$L/usr/lib/modules" "$P/kroot/usr/lib/"
-"$HERE/image/mkinitramfs.sh" "$P/kroot" "$KVER" "$D/modules.txt" "$P/piece/initrd.img"
+INITRD_COMP=none "$HERE/image/mkinitramfs.sh" "$P/kroot" "$KVER" "$D/modules.txt" "$P/piece/initrd.img"
 mkdir -p "$P/piece/extlinux"; cp "$D/extlinux.conf" "$P/piece/extlinux/extlinux.conf"; cp "$D/eternalos-boot.conf" "$P/piece/"; echo "$KVER" > "$P/piece/kver"
 BOOT_MIB=${BOOT_MIB:-256}; make_fat "$OUT/boot-rgds.img" "$BOOT_MIB" ETERNALOSBOOT "$P/piece"
 # 6. partition 1: boot.scr (slot logic) + the slot env file

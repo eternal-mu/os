@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build the eternalos initrd: busybox + image/initramfs/init + the kernel modules a device needs to reach its disks.
 #   image/mkinitramfs.sh <kernel root (has usr/lib/modules/<ver>)> <kver> <modules.txt (module names, one per line)> <out initrd>
+# INITRD_COMP=none writes a plain cpio (kernels without RD_ZSTD: ROCKNIX's only has RD_LZO and ignores a zstd initrd, silently).
 # Needs busybox-static, kmod, cpio, zstd. Modules are written uncompressed; the order is dependency order (modprobe --show-depends).
 set -euo pipefail
 export PATH=$PATH:/usr/sbin:/sbin; HERE=$(cd "$(dirname "$0")" && pwd); K=$1; KVER=$2; LIST=$3; OUTF=$4
@@ -17,5 +18,5 @@ done | awk '!s[$0]++' | while read -r p; do
   case $p in *.xz) xz -d -f "$t/lib/modules/$(basename "$p")";; *.zst) zstd -d -q --rm -f "$t/lib/modules/$(basename "$p")";; esac
   echo "$n" >> "$t/etc/modules.load"
 done
-(cd "$t" && find . | cpio -o -H newc --quiet | zstd -q -19 -T0 > "$OUTF")
+(cd "$t" && find . | cpio -o -H newc --quiet | { case "${INITRD_COMP:-zstd}" in none) cat;; *) zstd -q -19 -T0;; esac; } > "$OUTF")
 echo "initrd $(du -h "$OUTF" | cut -f1): $(wc -l < "$t/etc/modules.load") modules"
