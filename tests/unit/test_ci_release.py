@@ -30,6 +30,19 @@ class PlanTest(unittest.TestCase):
         for kind in ("v0.1.0-beta.1", "v0.1.0"):   # the non-strict switch exists for the test environment only
             self.assertEqual(ci.plan(kind, allow_citest=True)["strict"], "1")
 
+    def test_gate_test_runs_in_the_release_environment_but_can_never_sign(self):
+        self.assertEqual(ci.plan("v0.0.0-gatetest.1"), {"kind": "ignore"})
+        g = ci.plan("v0.0.0-gatetest.1", allow_citest=True)
+        self.assertEqual((g["environment"], g["mode"]), ("release", "fixture"))
+        root = tempfile.mkdtemp(); self.addCleanup(lambda: shutil.rmtree(root))
+        os.makedirs(os.path.join(root, os.path.dirname(ci.REPO_TRUST)))
+        with open(os.path.join(root, ci.REPO_TRUST), "w") as f:
+            f.write(ed25519.public_key(OTHER_SEED).hex() + "\n")
+        for seed in (TEST_SEED, OTHER_SEED):   # not with the test key, and not with a key the image trusts
+            with self.assertRaises(CiError) as c:
+                ci.sign("/nonexistent/manifest.json", seed, "gatetest", root)
+            self.assertEqual(c.exception.code, "gate_test")
+
     def test_build_numbers_order_like_versions(self):
         order = ["v0.1.0-beta.1", "v0.1.0-beta.9", "v0.1.0", "v0.1.1-beta.1", "v0.1.1", "v0.2.0-beta.1", "v1.0.0-beta.1", "v1.0.0"]
         b = [ci.plan(t)["build"] for t in order]

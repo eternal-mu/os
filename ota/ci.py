@@ -18,6 +18,7 @@ class CiError(Exception):
         self.code, self.detail = code, detail
 
 
+GATETEST = re.compile(r"^v0\.0\.0-gatetest\.(\d+)$")   # approval-gate test: runs against the `release` environment with fixture files; its sign step refuses to sign
 REPO_TRUST = os.path.join("stage", "overlay", "etc", "eternalos", "ota-pubkeys")
 
 
@@ -42,6 +43,9 @@ def plan(tag, allow_citest=False):
     if allow_citest and (m := CITEST.match(tag)):
         return {"kind": "citest", "version": tag[1:], "build": int(m.group(1)), "channel": "beta", "channel_tag": "ch-citest", "prerelease": "true",
                 "environment": "release-test", "strict": "0", "mode": "fixture", "title": f"Test {tag[1:]}"}
+    if allow_citest and (m := GATETEST.match(tag)):
+        return {"kind": "gatetest", "version": tag[1:], "build": int(m.group(1)), "channel": "beta", "channel_tag": "ch-gatetest", "prerelease": "true",
+                "environment": "release", "strict": "0", "mode": "fixture", "title": f"Gate test {tag[1:]}"}
     return {"kind": "ignore"}
 
 
@@ -69,6 +73,8 @@ def sign(manifest_path, seed, kind, repo_root):
     """Sign the manifest in place (writes <manifest>.sig) and verify it with the repo's trust file. The key and the kind must agree: a citest
     run signs only with the TEST key and refuses any key the image trusts; every other run signs only with a key the image trusts.
     Returns the public key (hex), never the seed."""
+    if kind == "gatetest":
+        raise CiError("gate_test", "an approval-gate test run never signs, whoever approves it")
     pub = ed25519.public_key(seed)
     real = trusted_keys(repo_root)
     if kind == "citest":
