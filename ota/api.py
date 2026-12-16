@@ -5,7 +5,7 @@ import os
 import threading
 
 from . import manifest as mf
-from .bootctl import AndroidAB, FakeBootControl, UBootEnv
+from .bootctl import AndroidAB, FakeBootControl, NoSlots, UBootEnv
 from .engine import Config, Engine
 from .errors import OtaError
 
@@ -79,6 +79,8 @@ def build_bootctl(c):
     t = c.get("type")
     if t == "fake":
         return FakeBootControl(c["root"], c.get("slot_size", 1 << 20))
+    if t == "none":
+        return NoSlots()
     if t == "android_ab":
         return AndroidAB(c["targets"])
     if t == "uboot":

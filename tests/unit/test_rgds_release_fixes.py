@@ -191,13 +191,13 @@ class StrayMacFiles(unittest.TestCase):
             s = s.replace("/storage/games-internal/roms", "/nonexistent-roms").replace("/etc/eternalos/clear-shader-flag.sh", "/nonexistent-clear.sh")
             (t / "run.sh").write_text(s)
             env = dict(os.environ, PATH=str(fake) + ":" + os.environ["PATH"])
-            subprocess.run(["sh", str(t / "run.sh")], env=env, check=True, capture_output=True)
-            return sorted(str(p.relative_to(data)) for p in data.rglob("*") if p.is_file()), (src / "azahar")
+            subprocess.run(["sh", str(t / "run.sh")], env=env, capture_output=True)   # the script ends on a test that is false here
+            return sorted(str(p.relative_to(data)) for p in data.rglob("*") if p.is_file()), [str(p.relative_to(src / "azahar")) for p in (src / "azahar").rglob("*") if p.is_file()]
 
     def test_copy_has_no_appledouble_or_ds_store_and_keeps_real_files(self):
-        got, src = self.run_state(["nand/dbs/ticket.db", "nand/dbs/._ticket.db", "sdmc/Nintendo 3DS/a/._b", "sdmc/Nintendo 3DS/a/b", "sdmc/.DS_Store", "sdmc/keep._x"])
+        got, rocknix = self.run_state(["nand/dbs/ticket.db", "nand/dbs/._ticket.db", "sdmc/Nintendo 3DS/a/._b", "sdmc/Nintendo 3DS/a/b", "sdmc/.DS_Store", "sdmc/keep._x"])
         self.assertEqual(got, ["nand/dbs/ticket.db", "sdmc/Nintendo 3DS/a/b", "sdmc/keep._x"])
-        self.assertTrue((src / "nand/dbs/._ticket.db").exists())   # ROCKNIX's own tree is never touched
+        self.assertIn("nand/dbs/._ticket.db", rocknix)   # ROCKNIX's own tree is never touched
 
     def test_empty_source_copies_nothing_and_deletes_nothing(self):
         got, _ = self.run_state([])
@@ -206,7 +206,9 @@ class StrayMacFiles(unittest.TestCase):
     def test_provision_and_card_tars_do_not_emit_appledouble(self):
         p = (ROOT / "devices/rgds/provision.sh").read_text()
         self.assertIn("COPYFILE_DISABLE=1", p)
-        self.assertEqual(p.count("--exclude='._*'"), p.count("tar -C"))
+        creates = [ln for ln in p.splitlines() if " -cf - " in ln]
+        self.assertTrue(creates)
+        for ln in creates: self.assertIn("--exclude='._*'", ln)
 
 
 if __name__ == "__main__":

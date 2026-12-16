@@ -13,6 +13,8 @@ if [ ! -d "$D/nand" ] && [ -d "$SRC" ]; then
   find "$D.part" -mindepth 1 -delete 2>/dev/null
   mkdir -p "$D.part"
   for s in nand sdmc; do [ -e "$SRC/$s" ] && cp -aL "$SRC/$s" "$D.part/$s"; done
+  # the card is built on a Mac: AppleDouble ._* files and .DS_Store came along into ROCKNIX's tree; our copy never carries them (ROCKNIX's own tree stays as it is)
+  find "${D:?}.part" -type f \( -name '._*' -o -name '.DS_Store' \) -delete
   chown -R 1000:1000 "$D.part" && mv "$D.part" "$D" || echo "eternalos-state: copy failed"
   umount /storage/roms 2>/dev/null
 fi

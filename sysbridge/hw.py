@@ -210,6 +210,21 @@ def shutter_wav(rate=22050):
 SCREENSHOT_DIR = "/storage/eternalos/screenshots"  # the user-visible exFAT games volume, so a PC reader can copy them off
 
 
+def wayland_display(uid, runtime_base="/run/user/"):
+    """The user's compositor socket: the first wayland-N under its runtime dir (the RG DS kiosk's sway is wayland-1, the VM's wayland-0)."""
+    try:
+        names = sorted(n for n in os.listdir(os.path.join(runtime_base, uid)) if re.fullmatch(r"wayland-\d+", n))
+    except OSError:
+        names = []
+    return names[0] if names else "wayland-0"
+
+
+def as_kiosk(argv, run=subprocess.run, user="kiosk", runtime_base="/run/user/"):
+    """`argv` run as the kiosk user inside its Wayland session (grim talks to sway's socket, which root has no environment for)."""
+    uid = run(["id", "-u", user], capture_output=True, text=True).stdout.strip() or "1000"
+    return ["runuser", "-u", user, "--", "env", "XDG_RUNTIME_DIR=/run/user/" + uid, "WAYLAND_DISPLAY=" + wayland_display(uid, runtime_base)] + list(argv)
+
+
 class Screenshot:
     """Both 3DS screens (the whole compositor layout: one window in the VM, two outputs on a dual-screen device) as a PNG in
     `dir` through grim, run as the kiosk user against its Wayland session, plus a shutter cue through the first player found."""
@@ -238,13 +253,7 @@ class Screenshot:
             pass
         return False
 
-    def wayland_display(self, uid):
-        """The user's compositor socket: the first wayland-N under its runtime dir (the RG DS kiosk's sway is wayland-1, the VM's wayland-0)."""
-        try:
-            names = sorted(n for n in os.listdir(os.path.join(self.runtime_base, uid)) if re.fullmatch(r"wayland-\d+", n))
-        except OSError:
-            names = []
-        return names[0] if names else "wayland-0"
+    def wayland_display(self, uid): return wayland_display(uid, self.runtime_base)
 
     def take(self):
         os.makedirs(self.dir, exist_ok=True)
@@ -255,9 +264,7 @@ class Screenshot:
         while os.path.exists(path):  # two shots in one second
             path = os.path.join(self.dir, time.strftime("HNI_%Y%m%d_%H%M%S", t) + "_%d.png" % n)
             n += 1
-        uid = self.run(["id", "-u", self.user], capture_output=True, text=True).stdout.strip() or "1000"
-        r = self.run(["runuser", "-u", self.user, "--", "env", "XDG_RUNTIME_DIR=/run/user/" + uid, "WAYLAND_DISPLAY=" + self.wayland_display(uid),
-                      "grim", "-t", "png", path], capture_output=True, text=True, timeout=30)
+        r = self.run(as_kiosk(["grim", "-t", "png", path], self.run, self.user, self.runtime_base), capture_output=True, text=True, timeout=30)
         if r.returncode != 0 or not os.path.exists(path):
             raise RuntimeError("screenshot_failed")
         w, h = self._png_size(path)

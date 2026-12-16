@@ -1,0 +1,14 @@
+{
+  "manifest_url": {
+    "stable": "https://github.com/eternal-mu/docs/releases/download/ch-stable/manifest.json",
+    "beta": "https://github.com/eternal-mu/docs/releases/download/ch-beta/manifest.json"
+  },
+  "pubkeys": "/etc/eternalos/ota-pubkeys",
+  "release": "/etc/eternalos/ota-release.json",
+  "state_dir": "/var/lib/eternalos/ota",
+  "channel_default": "beta",
+  "hosts": [],
+  "allow_http": false,
+  "bootctl": {"type": "none"},
+  "_note": "RG DS card (own image next to ROCKNIX): the Updates page can check the test host's beta channel; there are no A/B slots yet (bootctl none), so nothing is ever written. The release pipeline changes manifest_url and bootctl when the RG DS gets slots."
+}
