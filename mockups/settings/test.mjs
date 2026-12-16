@@ -152,13 +152,19 @@ export async function walkSettings(page, url) {
   await h.check("appearance defaults to Dark", async () => h.eq(await h.pill("Appearance"), "Dark"));
   await h.tap("Appearance"); await h.tap("Light"); await h.tab("Cancel");
   await h.check("cancel keeps Dark", async () => h.eq(await h.pill("Appearance"), "Dark"));
+  const quick = await page.context().newPage();
+  await quick.goto(new URL("../overlay/index.html",url).href);
   for (const theme of ["Light", "Dark"]) {
     await h.tap("Appearance"); await h.tap(theme); await h.tab("OK");
     await h.check("appearance applies " + theme, async () => {
       h.eq(await h.pill("Appearance"), theme);
       h.eq(await page.evaluate(() => document.documentElement.dataset.theme), theme.toLowerCase());
     });
+    await h.check("overlay follows " + theme, async () => {
+      await quick.waitForFunction(t => document.documentElement.dataset.theme === t, theme.toLowerCase(), {timeout: 2000});
+    });
   }
+  await quick.close();
   await h.tap("Upper Screen"); await h.tap("Fill"); await h.tab("OK");
   await h.tap("Lower Screen"); await h.tap("Integer"); await h.tab("OK");
   await h.check("screen: upper Fill, lower Integer", async () => { h.eq(await h.pill("Upper Screen"), "Fill"); h.eq(await h.pill("Lower Screen"), "Integer"); });
@@ -280,7 +286,8 @@ export async function walkOverlay(page, url) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const browser = await chromium.launch({ executablePath: findChrome(), args: ["--allow-file-access-from-files"] });
-  const page = await browser.newPage({ viewport: { width: 900, height: 1180 } });
+  const context = await browser.newContext({ viewport: { width: 900, height: 1180 } });
+  const page = await context.newPage();
   const errors = []; page.on("pageerror", e => errors.push(e.message));
   const c = await walkSettings(page, new URL("./index.html", import.meta.url).href);
   console.log(`settings: ${c.pass} passed, ${c.fail} failed`);

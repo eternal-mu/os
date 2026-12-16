@@ -4,8 +4,30 @@ A native 3DS title (CIA, an icon on HOME) that edits **only what Nintendo's Syst
 volume, sleep, date/time and the rest stay in Nintendo's own Settings and are not duplicated here. The one deliberate overlap is
 updating: it works from either menu, and ours shows more (changelog, channel).
 
-Look: the app currently draws a plain placeholder; the real styling follows the approved mockup (`mockups/settings/index.html`
-on `eternalos-settings-mockup`). Only the icon (the mark, `tools/render-icon.sh`) is final.
+The HOME applet uses the two-screen layout. Move with the D-pad, open a page with A or a tap,
+choose a value, then press OK to save or Cancel to discard. B goes back and START exits.
+Screen > Appearance changes the palette immediately on OK. The app reads the saved value on startup.
+The quick overlay has no shortcut to launch the full applet. This branch includes the overlay mockup only.
+
+## Shared assets and sound
+
+The CSS tokens, inline SVGs and embedded Latin WOFF2 subsets in `mockups/eternalos-shared` feed both mockups
+and the native atlas. To regenerate after changing them, run the following with Chromium available to Playwright.
+
+```sh
+(cd mockups && npm ci && node icons.mjs && node atlas.mjs && node shots.mjs && npm test)
+python3 tools/sfx/make-sfx.py settings-app/3ds/assets/sfx
+```
+
+The sprite font uses measured Inter advances for body text and Outfit for headings. The generator also
+rasterizes Lucide SVGs at 18, 20 and 22 px. See `mockups/eternalos-shared/lucide-LICENSE` and the two OFL files.
+The infinity mark is the original artwork. Rebuilding the CIA uses the checked-in atlas and PCM clips.
+
+The normal build sends short synthesized mono samples to ndsp through the system mixer, which handles
+volume and mute. Missing DSP support leaves the UI usable. For a bench, run
+`SILENT_BENCH=1 settings-app/3ds/build.sh` and use **eternalos-settings-silent.cia**. That target logs cue names
+to `sdmc:/eternalos-cues.log` without initializing ndsp. It has a separate output name to prevent cache reuse.
+The integer slider test uses a fixture because brightness and volume belong to the quick overlay.
 
 ## Pages (v1) and where each value lives
 All values are sysbridge keys or commands (`docs/sysbridge-api.md`); the app keeps no state of its own. The single source of
@@ -18,6 +40,7 @@ keys, ranges, defaults, labels and page layout is `sysbridge/schema.py`; `tools/
 | Overlay | enable, hotkey | `overlay.enabled`, `overlay.hotkey` | bool, **off**; a reserved key from the device profile or `default` (= the profile's first one) | the quick overlay (sibling agent; it only reads) |
 | RetroAchievements | signed in as, sign in, sign out, hardcore | `ra.status`, `ra.login{user,password}`, `ra.logout`, `ra.hardcore` | hardcore bool, off | Azahar once it has RA hooks |
 | Screen | top, bottom | `screen.top.mode`, `screen.bottom.mode` | original\|fill\|integer, **original** | Azahar, live (`azahar/overlay/.../eternalos/display.cpp`) |
+| Screen | Appearance | `ui.appearance` | dark or light, default **dark** | Settings and quick overlay |
 | Internal resolution | resolution | `gfx.resolution` | auto\|1x\|2x\|3x\|4x, **auto** | Azahar, live |
 | Report a problem | collect logs | `report.collect` | | sysbridge writes `<state dir>/reports/eternalos-report-*.tar.gz` |
 | About | version, device, licences | `about.get`, `about.licences` | | |
@@ -40,6 +63,8 @@ Boot mode (DSi/DS) is hidden until those modes exist. `screen.swap` (panel swap)
 ## Layers (what a future DS/DSi build shares)
 ```
 settings-app/shared/   portable C99, no console SDK      <- a DS/DSi build includes this directory
+  applet.c/.h          navigation, layout, input and cue dispatch
+  draw.c               drawing, glyph metrics, wrapping and pagination
   pagemodel.h          row/page types
   pages_gen.c          GENERATED from sysbridge/schema.py (pages, labels, ranges, choices)
   model.c/.h           page engine: load values, toggle/cycle/step, run actions, confirm + prompt hooks (sb_ui)
@@ -66,7 +91,7 @@ key with type, range, default, label, `quick`, plus the pages, and the quick-ove
 ## Install
 `tools/install_app.py` puts the CIA where a 3DS keeps installed apps (SD by default: `sdmc/Nintendo 3DS/<id0>/<id1>/title/00040000/00d5b100`;
 `--media nand` for NAND) plus its ticket, at image build time (`host/mac/mkimage.sh`, Linux `build.sh`). Title id `0004000000D5B100`.
-The CIA contains only our code and our own icon (the mark); no Nintendo code or assets.
+The CIA contains no Nintendo code or assets.
 
 ## Tests
 `tests/settings-app/run.sh` (codec, page model against a fake sysbridge, generated file fresh), `tests/azahar/run.sh` (AutoRes, layout
@@ -87,16 +112,7 @@ llvmpipe to automate.
 - Retro Achievements: **stub backend** (a random placeholder token); the real service is not wired.
 - A title with no logo section makes HOME stop with a CardRemoved error at launch; the app's RSF uses makerom's built-in homebrew logo.
 
-## RG DS device check (partly done)
-The fixed `devices/rgds/azahar-home.sh` is on the device (`/storage/azahar-home.sh`). The CIA was installed into
-`/storage/roms/3ds/azahar/nand/` (title files plus its ticket only; nothing was read from the device's private files) and launched with
-`azahar-home.sh 170 <app .app>`. Azahar loaded the title (sway windows "Azahar 219d743 | ds-os Settings" and "... | Secondary Window"),
-but `grim` of both outputs was black (972 B) at 25, 50, 80 and 110 s. **Cause not found**: the device's ROCKNIX Azahar writes no log
-(`/storage/.config/azahar/log` is empty), and it is stock Azahar with no `eos:sb`, so the app has no sysbridge to talk to there anyway
-(the device also has no sysbridge). Not shown to render on the RG DS; needs the patched Azahar on the device and a log to go further.
-Azahar was stopped by PID, essway restarted, panels turned off at the end.
-
-## Not done / to know
-- The app rendering on the RG DS (above), and any sysbridge round trip on real hardware.
-- HOME-launch is not in the automated test (see above).
-- UI look is a placeholder until the mockup is approved.
+## RG DS device check
+The silent build was exercised on ROCKNIX under the lock. Stock Azahar lacks `eos:sb`.
+A nonblocking service request now allows the app to draw the unavailable-service message on the two
+displays and log the error cue. Full settings transactions were checked on patched Azahar in the Mac VM.

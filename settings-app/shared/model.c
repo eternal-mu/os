@@ -17,6 +17,7 @@ static int call(sb_model *m, sb_req *rq, char *reply, size_t cap)
     char err[48];
     int n = sb_req_end(rq);
     reply[0] = 0;
+    m->failed = 1;
     if (n < 0) { setstatus(m, "Request too long", NULL); return 0; }
     if (m->tr.roundtrip(m->tr.ctx, rq->buf, (size_t)n, reply, cap) != 0) { setstatus(m, "Cannot reach the system", NULL); return 0; }
     if (!sb_reply_ok(reply)) {
@@ -24,6 +25,7 @@ static int call(sb_model *m, sb_req *rq, char *reply, size_t cap)
         setstatus(m, "Error: %s", err[0] ? err : "failed");
         return 0;
     }
+    m->failed = 0;
     return 1;
 }
 
@@ -227,7 +229,8 @@ static void run_action(sb_model *m, const sb_row *r)
     m->detail[0] = 0;
     setstatus(m, "Done", NULL);
     if (strcmp(r->cmd, "ota.check") == 0) {
-        if (sb_field(reply, "available", v, sizeof v) && strcmp(v, "true") == 0) {
+        m->update_available = sb_field(reply, "available", v, sizeof v) && strcmp(v, "true") == 0;
+        if (m->update_available) {
             char ver[64] = "";
             sb_field(reply, "version", ver, sizeof ver);
             sb_field(reply, "notes", m->detail, sizeof m->detail);
@@ -236,6 +239,7 @@ static void run_action(sb_model *m, const sb_row *r)
             setstatus(m, "Up to date", NULL);
         }
     } else if (strcmp(r->cmd, "ota.apply") == 0) {
+        m->update_available = 0;
         setstatus(m, "Update started", NULL);
     } else if (strcmp(r->cmd, "ota.rollback") == 0) {
         setstatus(m, "Rolled back: restart to finish", NULL);

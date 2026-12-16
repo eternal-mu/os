@@ -7,7 +7,11 @@ OUT      := out
 CTRU     := $(DEVKITPRO)/libctru
 PORT     := $(DEVKITPRO)/portlibs/3ds
 ARCH     := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
-CFLAGS   := $(EXTRA_CFLAGS) -std=gnu99 -g -Wall -O2 -mword-relocations -ffunction-sections $(ARCH) -D__3DS__ -I$(CTRU)/include -I$(PORT)/include -I$(SHARED) -Isource
+ifeq ($(SILENT_BENCH),1)
+TARGET   := eternalos-settings-silent
+CFLAGS   := -DSILENT_BENCH
+endif
+CFLAGS   += -std=gnu99 -g -Wall -O2 -mword-relocations -ffunction-sections $(ARCH) -D__3DS__ -I$(CTRU)/include -I$(PORT)/include -I$(SHARED) -Isource
 LDFLAGS  := -specs=3dsx.specs -g $(ARCH) -Wl,--gc-sections -L$(CTRU)/lib -L$(PORT)/lib
 LIBS     := -lcitro2d -lcitro3d -lctru -lm
 CC       := $(DEVKITARM)/bin/arm-none-eabi-gcc
@@ -18,15 +22,17 @@ $(OUT)/upstream.t3x: assets/upstream.png
 	@mkdir -p $(OUT)
 	tex3ds -f rgba8888 -z auto -o $@ $<
 
-$(OUT)/$(TARGET).elf: $(SRC) $(OUT)/upstream.t3x $(wildcard assets/sfx/*.wav) $(wildcard source/*.h) $(wildcard $(SHARED)/*.h)
+$(OUT)/$(TARGET).elf: Makefile $(SRC) $(OUT)/upstream.t3x $(wildcard assets/sfx/*.wav) $(wildcard source/*.h) $(wildcard $(SHARED)/*.h)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(SRC) $(LDFLAGS) $(LIBS) -o $@
 
 # icon + banner from the rendered mark (tools/render-icon.sh); a silent clip because a banner needs audio
 $(OUT)/icon.icn: assets/icon48.png
+	@mkdir -p $(OUT)
 	bannertool makesmdh -s "ds-os Settings" -l "ds-os system settings" -p "ds-os" -i assets/icon48.png -o $@
 
 $(OUT)/banner.bnr: assets/banner.png
+	@mkdir -p $(OUT)
 	python3 -c "import wave;w=wave.open('$(OUT)/silence.wav','wb');w.setnchannels(1);w.setsampwidth(2);w.setframerate(22050);w.writeframes(b'\0\0'*22050);w.close()"
 	bannertool makebanner -i assets/banner.png -a $(OUT)/silence.wav -o $@
 

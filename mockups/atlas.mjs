@@ -43,12 +43,14 @@ const { png, header } = await page.evaluate(async () => {
     header += ' },\n';
   }
   header += '};\nstatic const Sprite icons[] = {\n';
-  for (const name of ["updates","overlay","ra","screen","res","report","about","settings","signal","offline","empty","low","medium","full","mark"]) {
+  const pages = ["updates","overlay","ra","screen","res","report","about","settings"];
+  const status = ["signal","offline","empty","low","medium","full"];
+  for (const [i,name] of [...pages,...status,"mark",...pages,...pages].entries()) {
     const svg = name==="mark" ? MARK : IC[name]("white");
     const img = new Image();
     img.src = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
     await img.decode();
-    const size = name==="mark" ? 120 : 22;
+    const size = name==="mark" ? 120 : i>=23 ? 18 : i>=8 ? 20 : 22;
     const r = pack(size,size);
     c.drawImage(img,...r);
     header += ' {'+r+'},\n';

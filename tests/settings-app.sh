@@ -1,7 +1,7 @@
 #!/bin/bash
 # VM check for the ds-os settings app (3DS homebrew) + the Azahar eos:sb service.   host/mac:  ETERNALOS_WORK=... tests/settings-app.sh
 #   A. scripted round trip (selftest mode): the app sends requests through eos:sb, replies land in sdmc:/eternalos-selftest.out
-#   B. UI: launch from HOME, Screen page, top screen -> Fill; sysbridge holds "fill" and the top picture widens; START back to HOME; screenshot
+#   B. UI: start installed app, Screen page, top screen -> Fill; sysbridge holds "fill" and the top picture widens; START back to HOME; screenshot
 # Needs the image built with the app installed (host/mac/build.sh). Keys are the Azahar keyboard defaults (A=a, d-pad t/f/g/h, START=m).
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); export R=${R:-${ETERNALOS_WORK:-$HOME/eternalos/work/sh}}; source "$HERE/tests/lib.sh"
@@ -40,10 +40,10 @@ echo "$OUT" | cut -c1-160
 br '{"v":1,"cmd":"settings.set","key":"screen.top.mode","value":"original"}' >/dev/null
 run_app 60
 tapseq ui-pages >/dev/null
-check "app UI is up (dark title bar)" "[ \"\$(dark_bar ui-pages)\" = bar ]"
+check "app UI is up (dark background)" "[ \"\$(dark_bar ui-pages)\" = bar ]"
 W0=$(topw ui-pages)
-for _ in 1 2 3; do key g 4; done; key a 6            # Screen page
-key h 8                                              # Top screen: Original -> Fill
+key g 4; key g 4; key a 6                            # Screen page
+key a 4; key g 4; key a 8                            # Upper Screen: Original -> Fill, OK
 tapseq ui-fill >/dev/null; W1=$(topw ui-fill)
 check "sysbridge screen.top.mode == fill" "[ \"\$(getv screen.top.mode)\" = fill ]"
 check "picture changed (top width $W0 -> $W1)" "[ $W1 -gt $W0 ]"

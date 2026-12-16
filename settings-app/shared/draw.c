@@ -41,7 +41,8 @@ static void line(int font, const char *s, int x, int cy, int max, uint32_t color
 }
 
 #define center(f,s,x,y,w,c) line(f,s,x,y,w,c,0,0)
-static void paragraph(const char *s, int cy, int max, int rows, int dynamic)
+/* Wrapping is shared with the scroll controls. A negative centre only measures. */
+static const char *paragraph(const char *s, int cy, int max, int rows, int dynamic, int list)
 {
     char lines[6][96] = {{0}};
     int count = 0;
@@ -59,12 +60,19 @@ static void paragraph(const char *s, int cy, int max, int rows, int dynamic)
         s += i;
         if (*s=='\n' || *s==' ') s++;
     }
-    if (*s) {
+    if (*s && !list) {
         if (!dynamic) overflow(s);
         strcat(lines[count-1],"...");
     }
+    if (cy<0) return s;
     for (int i=0; i<count; i++)
-        line(BODY,lines[i],(max>300?200:160)-max/2,cy+(2*i+1-count)*11,max,p.ink,0,dynamic);
+        line(BODY,lines[i],(max>300?200:160)-max/2,list?86+22*i:cy+(2*i+1-count)*11,max,p.ink,list?-1:0,dynamic);
+    return s;
+}
+
+const char *app_next_text(const char *text)
+{
+    return paragraph(text,-1,330,6,1,1);
 }
 
 static void box(Sprite mask, Box b, int pad, uint32_t color)
@@ -96,6 +104,9 @@ static const char *description(const Applet *a, Item it)
         return (const char *[]){"The original shape, as large as fits. Bars at the sides.",
             "Stretch to fill the whole panel. The shape changes slightly.",
             "Whole-number scaling for the sharpest pixels. May leave a border."}[a->pending];
+    if (a->choice && a->page==OVERLAY && a->row==1) return "Choose the buttons that open the overlay.";
+    if (a->choice && a->page==ACHIEVEMENTS) return "Save states, cheats and slow motion are off while it is on.";
+    if (a->choice && a->page==UPDATES && a->row==2) return "Download updates in the background while charging.";
     if (a->choice && a->page==UPDATES && a->row==1) return "Choose which releases this system receives.";
     return it.description;
 }
@@ -129,19 +140,24 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
     if (a->choice && a->page==OVERLAY && a->row==1) name="Overlay Hotkey";
     if (a->page==HOME && a->message) name="Settings";
     int w = width(TITLE,name);
-    blit(icons[a->page==HOME && a->message?7:page],(Box){186-w/2,28,20,20},p.icon);
+    blit(icons[15+(a->page==HOME && a->message?7:page)],(Box){186-w/2,28,20,20},p.icon);
     center(TITLE,name,30,38,368,p.ink);
     solid((Box){17,58,366,1},(p.ink&0xffffff)|0x19000000);
     box(card,(Box){17,64,366,161},0,p.surface);
     const char *d = description(a,it);
-    int detail = a->message && !a->confirm && strlen(a->message)>80;
+    int detail = a->long_message != NULL;
     if (detail) d=a->message;
+    else if (a->page==ABOUT && a->row<2) {
+        snprintf(text,sizeof text,"%s %s",a->row ? "Device:" : "eternalos-os",a->model.values[a->row]);
+        d=text;
+    }
     else if (a->page==HOME && a->message) d="Close Settings?";
     else if (a->page==ACHIEVEMENTS && a->row==0 && it.model_row==2) {
         snprintf(text,sizeof text,"Signed in as %s.\n%s",a->model.values[0],d);
         d=text;
     }
-    paragraph(d,a->choice?129:145,330,a->choice?4:6,detail || d==text);
+    if (detail) paragraph(a->message,145,330,6,1,1);
+    else paragraph(d,a->choice?129:145,330,a->choice?4:6,d==text,0);
     if (a->choice) {
         const char *v=value(a,it.model_row);
         int len=width(VALUE,v);
@@ -187,7 +203,8 @@ static void button(const Applet *a, int i)
     }
     Item it=app_item(a,i);
     if (home && !i) {
-        blit(icons[i],(Box){117,y-9,18,18},p.icon);
+        solid((Box){4,0,312,14},p.surface);
+        blit(icons[23+i],(Box){117,y-9,18,18},p.icon);
         center(UI,it.label,26,y,294,p.ink);
     } else if (home) {
         blit(icons[i],(Box){b.x+10,y-11,22,22},p.icon);
@@ -203,7 +220,7 @@ static void button(const Applet *a, int i)
         int disabled=app_disabled(a,i);
         const char *v=it.model_row>=0 ? value(a,it.model_row) : "";
         if (a->page==UPDATES && i==3) v="";
-        if (big) blit(icons[a->page],(Box){b.x+12,y-9,18,18},disabled?p.dim:p.icon);
+        if (big) blit(icons[23+a->page],(Box){b.x+12,y-9,18,18},disabled?p.dim:p.icon);
         int left=b.x+(big?39:(b.w-width(UI,it.label))/2);
         int right=b.x+b.w-12;
         int space=right-left-width(UI,it.label)-6;
@@ -221,7 +238,8 @@ void app_draw(const Applet *a, const char *clock, int battery, int signal)
     upper(a,clock,battery,signal);
     begin_screen(1,p.bg);
     if (a->message) {
-        paragraph(strlen(a->message)>80?"Press OK to go back.":a->message,106,264,6,1);
+        box(card,(Box){16,36,288,140},0,p.surface);
+        paragraph(a->long_message ? "Up / Down to scroll.\nPress OK to go back." : a->message,106,264,6,1,0);
     } else {
         int n=app_count(a);
         if (a->choice) {

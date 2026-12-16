@@ -33,7 +33,7 @@ Errors: `bad_request`, `bad_value`, `unknown_cmd`, `internal`, and wifi: `bad_pa
 
 ## Settings keys (store schema 1, `/var/lib/eternalos/settings.json`)
 `display.brightness` int 1-100 (quick) · `audio.volume` int 0-100 (quick) · `audio.mute` bool (quick) · `time.zone` tz name ·
-`overlay.enabled` bool, default false · `overlay.hotkey` `default` or a profile `reserved_keys` name · `screen.top.mode` / `screen.bottom.mode`
+`ui.appearance` `dark` (default) or `light` for Settings and the overlay · `overlay.enabled` bool, default false · `overlay.hotkey` `default` or a profile `reserved_keys` name · `screen.top.mode` / `screen.bottom.mode`
 `original`\|`fill`\|`integer` · `screen.swap` bool (quick) · `gfx.resolution` `auto`\|`1x`..`4x` · `ra.hardcore` bool. Additive: no schema bump, defaults fill in.
 `quick: true` marks what the quick overlay shows (see `settings.schema`). Enum keys reject other strings (`bad_value`). Azahar applies `screen.*`, `gfx.resolution` live (`docs/settings-app.md`).
 A file with a newer `schema` is read-only (never overwritten). Older schemas are migrated on load.

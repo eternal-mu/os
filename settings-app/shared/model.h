@@ -27,6 +27,7 @@ typedef struct {
     sb_ui ui;
     int next_id;
     int connected;
+    int failed, update_available;
     char status[96];
     char detail[SBM_REPLY];
     char device[40];

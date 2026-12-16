@@ -108,6 +108,7 @@ Box app_box(const Applet *a, int i)
 static void message(Applet *a, const char *text, int confirm, Cue sound)
 {
     a->message = text;
+    a->long_message = strlen(text)>80 ? text : NULL;
     a->confirm = confirm;
     a->play(sound);
 }
@@ -186,6 +187,10 @@ static void activate(Applet *a, int confirmed)
         return;
     }
     const sb_row *r = current(a);
+    if (r->kind == SB_ROW_SETTING && r->vtype == SB_V_INT) {
+        app_slider(m,row,1,a->play);
+        return;
+    }
     if (r->kind == SB_ROW_SETTING || r->kind == SB_ROW_CHOICE || r->kind == SB_ROW_TOGGLE) {
         open_choice(a);
         return;
@@ -205,13 +210,21 @@ static void activate(Applet *a, int confirmed)
     m->detail[0] = 0;
     sbm_activate(m,row);
     if (!strcmp(m->status,"Cancelled")) { a->play(BACK); return; }
-    if (!strncmp(m->status,"Error",5) || !strncmp(m->status,"Cannot",6) || !strncmp(m->status,"Request",7)) {
+    if (m->failed) {
         message(a,m->status,0,ERROR_CUE);
         return;
     }
-    if (a->page == UPDATES) a->install = !strncmp(m->status,"Update ",7) && strstr(m->status,"available");
+    if (a->page == UPDATES) a->install = m->update_available;
     if (a->page == REPORT) snprintf(a->path,sizeof a->path,"%.255s",m->detail);
     message(a,*m->detail ? m->detail : m->status,0,OK);
+}
+
+void app_slider(sb_model *m, int row, int dir, void (*play)(Cue))
+{
+    char before[64];
+    strcpy(before,sbm_row_value(m,row));
+    sbm_adjust(m,row,dir);
+    play(*m->status || !strcmp(before,sbm_row_value(m,row)) ? ERROR_CUE : TICK);
 }
 
 void app_input(Applet *a, Input key, int x, int y)
@@ -236,9 +249,19 @@ void app_input(Applet *a, Input key, int x, int y)
         }
     }
     if (a->message) {
+        if (a->long_message && (key==UP || key==DOWN)) {
+            const char *next = a->long_message;
+            if (key==DOWN) next = app_next_text(a->message);
+            else if (next!=a->message) {
+                while (app_next_text(next)<a->message) next = app_next_text(next);
+            }
+            if (!*next || next==a->message) a->play(ERROR_CUE);
+            else { a->message=next; a->play(MOVE); }
+            return;
+        }
         if (key != CANCEL && key != ACCEPT) return;
         int run = a->confirm && key == ACCEPT;
-        a->message = NULL;
+        a->message = a->long_message = NULL;
         a->confirm = 0;
         if (run) activate(a,1);
         else a->play(key == CANCEL ? BACK : OK);
@@ -260,8 +283,7 @@ void app_input(Applet *a, Input key, int x, int y)
     } else if ((key == LEFT || key == RIGHT) && !a->choice) {
         if (app_item(a,i).model_row < 0 || current(a)->kind != SB_ROW_SETTING ||
             current(a)->vtype != SB_V_INT) { a->play(ERROR_CUE); return; }
-        sbm_adjust(&a->model,app_item(a,i).model_row,key == LEFT ? -1 : 1);
-        a->play(*a->model.status ? ERROR_CUE : TICK);
+        app_slider(&a->model,app_item(a,i).model_row,key == LEFT ? -1 : 1,a->play);
         return;
     } else i += (key == DOWN || key == RIGHT) ? 1 : -1;
     if (i<0 || i>=n || i==*cursor) { a->play(ERROR_CUE); return; }

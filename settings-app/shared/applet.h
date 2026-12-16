@@ -16,7 +16,7 @@ typedef struct {
     void (*play)(Cue);
     int page, home, row, choice, pending, moved, light, quit;
     char version[64], path[256];
-    const char *message;
+    const char *message, *long_message;
     int confirm, install;
 } Applet;
 typedef struct {
@@ -25,12 +25,14 @@ typedef struct {
 } Item;
 
 void app_start(Applet *a, sb_transport tr, sb_ui ui, void (*play)(Cue));
+void app_slider(sb_model *m, int row, int dir, void (*play)(Cue));
 void app_input(Applet *a, Input key, int x, int y);
 int app_count(const Applet *a);
 Item app_item(const Applet *a, int index);
 int app_disabled(const Applet *a, int index);
 const char *app_option(const Applet *a, int i);
 Box app_box(const Applet *a, int i);
+const char *app_next_text(const char *text);
 void app_draw(const Applet *a, const char *clock, int battery, int signal);
 void begin_screen(int bottom, uint32_t bg);
 void blit(Sprite sprite, Box dest, uint32_t tint);

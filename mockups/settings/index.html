@@ -23,7 +23,7 @@ document.getElementById("homeicon").src = ICON;
 
 // ---- state ----
 const S = { get appearance() { return document.documentElement.dataset.theme === "light" ? "Light" : "Dark"; },
-  set appearance(value) { if (value !== this.appearance) document.getElementById("theme").click(); }, version: "0.4.2", channel: "Stable", autoUpdate: "ON", overlay: "ON", hotkey: "Select + R",
+  set appearance(value) { setTheme(value.toLowerCase(), true); }, version: "0.4.2", channel: "Stable", autoUpdate: "ON", overlay: "ON", hotkey: "Select + R",
   raUser: "", hardcore: "OFF", scrTop: "Original", scrBot: "Original", res: "Auto", lastBundle: "" };
 const BUNDLE = "/sdcard/eternalos/reports/report-2026-12-15-1042.zip";
 
@@ -219,7 +219,6 @@ function move(dx, dy) {
   render();
 }
 bindInput({ A, B, move });
-document.getElementById("theme").addEventListener("click", () => render());
 // screenshot hook: ?go=page,sel[,A] opens a page with an item focused, optionally pressing A once
 const q = new URLSearchParams(location.search).get("go");
 if (q) { const [id, sel, a] = q.split(","); if (id !== "home") go(id); cur().sel = +sel || 0; cur().moved = id !== "home" || +sel > 0;

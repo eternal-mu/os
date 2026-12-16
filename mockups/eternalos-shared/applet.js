@@ -38,11 +38,27 @@ function bindInput(h) {
     const m = { Enter: () => h.A(), Backspace: () => h.B(), Escape: () => h.B(), ArrowUp: () => h.move(0, -1), ArrowDown: () => h.move(0, 1), ArrowLeft: () => h.move(-1, 0), ArrowRight: () => h.move(1, 0) }[e.key];
     if (m) { e.preventDefault(); m(); }
   });
-  // Dark is the default; ?theme=light or the header button switches to the light variant.
-  const th = document.getElementById("theme"), setTheme = v => { document.documentElement.dataset.theme = v; if (th) th.textContent = v === "dark" ? "Light" : "Dark"; };
-  setTheme(new URLSearchParams(location.search).get("theme") === "light" ? "light" : "dark");
-  if (th) th.onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+  // Use the store key across both mockups. Query strings and the toolbar preview themes locally.
+  const preview = new URLSearchParams(location.search).get("theme");
+  let saved;
+  try { saved = localStorage.getItem("ui.appearance"); } catch {}
+  setTheme(preview || saved);
+  addEventListener("storage", e => {
+    if (!preview && e.key === "ui.appearance") { setTheme(e.newValue); render(); }
+  });
+  const th = document.getElementById("theme");
+  if (th) th.onclick = () => { setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); render(); };
   const z = document.getElementById("zoom");
   if (z) z.onclick = () => { const s = getComputedStyle(document.documentElement).getPropertyValue("--s").trim() === "2" ? 1 : 2;
     document.documentElement.style.setProperty("--s", s); z.textContent = s === 2 ? "1x" : "2x"; };
+}
+
+function setTheme(value, save = false) {
+  const theme = value === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = theme;
+  const th = document.getElementById("theme");
+  if (th) th.textContent = theme === "dark" ? "Light" : "Dark";
+  if (save) {
+    try { localStorage.setItem("ui.appearance", theme); } catch {}
+  }
 }

@@ -154,6 +154,13 @@ static void walk(void)
     tap(1,OK); press(CANCEL,BACK); press(CANCEL,BACK);
     tap(ABOUT,OPEN);
     for (int i=0;i<3;i++) { tap(i,OK); press(ACCEPT,OK); }
+    char long_text[512];
+    memset(long_text,'W',sizeof long_text-1);
+    long_text[sizeof long_text-1]=0;
+    app.message=app.long_message=long_text;
+    press(DOWN,MOVE); CHECK(app.message>long_text);
+    press(UP,MOVE); CHECK(app.message==long_text);
+    press(UP,ERROR_CUE); press(ACCEPT,OK);
     press(CANCEL,BACK); press(CANCEL,BACK); press(ACCEPT,OK);
     CHECK(app.quit);
     printf("%d silent cue events, %d offscreen frames\n",played,frames);

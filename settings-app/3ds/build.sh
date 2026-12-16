@@ -7,7 +7,9 @@ HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd); OUT=${1:-$
 python3 "$REPO/tools/gen-pages.py"
 docker image inspect eternalos-3ds-sdk >/dev/null 2>&1 || docker build -q -t eternalos-3ds-sdk -f "$HERE/Dockerfile" "$HERE" >/dev/null
 mkdir -p "$OUT"
+name=eternalos-settings
+if [ "${SILENT_BENCH:-0}" = 1 ]; then name=eternalos-settings-silent; fi
 # the container sees the settings-app tree only; the output dir must be under it or a colima-mounted path
-docker run --rm -v "$REPO/settings-app:/work" -w /work/3ds eternalos-3ds-sdk make -j4 OUT=/work/3ds/out
-[ "$OUT" = "$HERE/out" ] || cp "$HERE/out/eternalos-settings.cia" "$OUT/"
-ls -la "$OUT/eternalos-settings.cia"
+docker run --rm -v "$REPO/settings-app:/work" -w /work/3ds eternalos-3ds-sdk make -j4 SILENT_BENCH="${SILENT_BENCH:-0}" OUT=/work/3ds/out
+[ "$OUT" = "$HERE/out" ] || cp "$HERE/out/$name.cia" "$OUT/"
+ls -la "$OUT/$name.cia"
