@@ -28,7 +28,7 @@ FWD_DIR=${FWD_DIR:-$([ -f /work/forwarder/forwarder.tpl ] && echo /work/forwarde
 FIRSTBOOT_BIN=${FIRSTBOOT_BIN:-$([ -f /work/firstboot/eternalos-firstboot ] && echo /work/firstboot/eternalos-firstboot || true)}
 EWDB_BIN=${EWDB_BIN:-/work/ewdb/ewdbd-$ARCH}
 X=$T/extra; [ -d "$X" ] && sudo find "${X:?}" -mindepth 1 -delete; mkdir -p "$X/opt/eternalos" "$X/opt/eternalos/tests" "$X/usr/local/bin" "$X/usr/lib/systemd/system-sleep"
-cp_tree() { mkdir -p "$2"; tar -C "$1" --exclude __pycache__ --exclude tests -cf - . | tar -C "$2" -xf -; }
+cp_tree() { mkdir -p "$2"; tar -C "$1" --exclude __pycache__ --exclude tests --exclude '._*' --exclude .DS_Store -cf - . | tar -C "$2" -xf -; }
 for d in sysbridge ota usbbridge games saves themes music; do cp_tree "$HERE/$d" "$X/opt/eternalos/$d"; done
 # System keys, every device: each key profile where buttons.service reads it (--devices /opt/eternalos/devices), and logind leaves the power key to
 # that daemon (its default HandlePowerKey=poweroff shut the RG DS down on a short press instead of sleeping).

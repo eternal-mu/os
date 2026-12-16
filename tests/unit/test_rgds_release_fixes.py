@@ -203,6 +203,11 @@ class StrayMacFiles(unittest.TestCase):
         got, _ = self.run_state([])
         self.assertEqual(got, [])
 
+    def test_image_and_mac_staging_exclude_them(self):
+        self.assertIn("--exclude '._*' --exclude .DS_Store", (ROOT / "image/build-system.sh").read_text())
+        m = (ROOT / "host/mac/build.sh").read_text()
+        self.assertIn("export COPYFILE_DISABLE=1", m); self.assertIn('-name "._*" -type f -delete', m)
+
     def test_provision_and_card_tars_do_not_emit_appledouble(self):
         p = (ROOT / "devices/rgds/provision.sh").read_text()
         self.assertIn("COPYFILE_DISABLE=1", p)
