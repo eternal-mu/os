@@ -146,6 +146,7 @@ the builder VM). **Never rebuild, move or delete it** (not in cleanup either): `
 | `melonds-hooks.sh`, `ds-dsi-applets.sh` | 25/25, 36/36 | monolithic | |
 | `storage-grow.sh`, `splash-gap.sh`, `zram-vm.sh`, `ssh.sh`, `update-saves-vm.sh`, `overlay.sh` | all pass | mixed | |
 | `sleep.sh`, `power.sh` | pass, S3 part skipped | monolithic | S3 (suspend-to-RAM) does not exist on QEMU's arm64 `virt`: **device only** |
+| `system-update.sh` | 15 checks pass, then aborts at step 5 (`screenshot transfer failed` while the install dialog is up) | monolithic | not diagnosed; steps 1-5 (install staged, reboot_required) pass |
 | `games-vm.sh`, `forwarders-vm.sh`, `applets-vm.sh`, `home-cycle.sh` | HOME-tapping checks fail, the rest pass | shared disk | **need a primed HOME** (the Theme Shop / notification pop-ups dismissed once, `Priming` above); no primed user dir exists yet, so they see the dialogs |
 | `firstboot.sh` | not ported | monolithic | edits the image with `losetup`/`mount` (Linux root); needs the `imgsync-mac.sh` container-mount pattern |
 | `buttons.sh`, `adb.sh` | Linux only | | `adb.sh` needs `dummy_hcd` + configfs + FunctionFS (a Linux kernel); `buttons.sh`: see its header |
