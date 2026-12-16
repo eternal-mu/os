@@ -201,5 +201,11 @@
     "wifi": {
       "iface": "wlan0"
     }
+  },
+  "azahar": {
+    "Renderer": {
+      "async_shader_compilation": true,
+      "shaders_accurate_mul": false
+    }
   }
 }

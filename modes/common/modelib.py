@@ -229,6 +229,23 @@ def azahar_ff_ini(settings, profile):
     return "\n".join(out) + "\n"
 
 
+def azahar_device_ini(profile):
+    """qt-config.ini fragment from the device profile's `azahar` block ({section: {key: value}}): per-device Azahar defaults, e.g. the RG DS's
+    background shader building and fast shader math (Kyle 2026-12-16: HOME lagged). Bools become true/false; a bad section, key or value is skipped."""
+    blk = profile.get("azahar") if isinstance(profile, dict) else None
+    if not isinstance(blk, dict): return ""
+    out = []
+    for sec, kv in blk.items():
+        if not isinstance(kv, dict) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 ]*", str(sec)): continue
+        lines = []
+        for k, v in kv.items():
+            val = ("true" if v else "false") if isinstance(v, bool) else str(v)
+            if not re.fullmatch(r"[A-Za-z0-9_\\]+", str(k)) or "\n" in val or "\r" in val: continue
+            lines += [f"{k}\\default=false", f"{k}={val}"]
+        if lines: out += ([""] if out else []) + [f"[{sec}]"] + lines
+    return "\n".join(out) + "\n" if out else ""
+
+
 STOCK_MOTION = "engine:motion_emu,update_period:100,sensitivity:0.01,tilt_clamp:90.0"   # Azahar's own default motion device
 DSU_ADDRESS, DSU_PORT = "127.0.0.1", 26760   # sysbridge's motion server (sysbridge/motion.py)
 

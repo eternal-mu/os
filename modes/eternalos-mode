@@ -39,9 +39,9 @@ def main(argv=None):
             try:
                 with open(a.arg) as f: base = f.read()       # read before the output is opened: IN may be OUT
             except OSError: pass
-            frag = modelib.azahar_ff_ini(settings, prof) + modelib.azahar_motion_ini(settings, prof, base=base) + modelib.azahar_pad_ini(prof, base=base)
+            frag = modelib.azahar_ff_ini(settings, prof) + modelib.azahar_device_ini(prof) + modelib.azahar_motion_ini(settings, prof, base=base) + modelib.azahar_pad_ini(prof, base=base)
             with open(a.game, "w") as f: f.write(modelib.merge_ini(base, frag))
-        else: sys.stdout.write(modelib.azahar_ff_ini(settings, prof) + modelib.azahar_motion_ini(settings, prof) + modelib.azahar_pad_ini(prof))
+        else: sys.stdout.write(modelib.azahar_ff_ini(settings, prof) + modelib.azahar_device_ini(prof) + modelib.azahar_motion_ini(settings, prof) + modelib.azahar_pad_ini(prof))
         return 0
     if a.mode == "config":
         mode = a.arg or "ds"
