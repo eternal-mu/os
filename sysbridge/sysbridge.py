@@ -275,6 +275,7 @@ def main():
     ap.add_argument("--ota", default="/etc/eternalos/ota.json", help="OTA config (absent file = no OTA)")
     ap.add_argument("--dev-dir", help="developer-access state (password, host key, authorized_keys); default <state dir>/dev")
     ap.add_argument("--watchdog", type=int, default=45, help="seconds without app.beat before the frontend is restarted")
+    ap.add_argument("--health-timeout", type=int, default=240, help="seconds after start in which HOME's first frame must appear for the slot to be marked good")
     ap.add_argument("--fake", help="JSON file of fake networks {ssid:{security,signal,psk}} (no NetworkManager)")
     a = ap.parse_args()
     wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi()
@@ -296,11 +297,15 @@ def main():
     threading.Thread(target=audio.loop, daemon=True).start()
     threading.Thread(target=sup.loop, daemon=True).start()
     fbk, _ = firstboot_mod.default(store=store)
-    make_server(a.socket, Bridge(wifi, scan_every=6, firstboot=fbk, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
+    bridge = Bridge(wifi, scan_every=6, firstboot=fbk, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
                                  mixer=mixer, store=store, audio=audio, dev=dev, adb=adb,
                                  profile=prof, report=report,
                                  release=release, supervisor=sup,
-                                 ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))).serve_forever()
+                                 ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))
+    if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back
+        health = firstboot_mod.BootHealth(["/run/eternalos/home-frame", "/run/eternalos/firstboot-frame"], lambda: bridge.handle({"cmd": "ota.mark_good"}), timeout=a.health_timeout)
+        threading.Thread(target=firstboot_mod.run_health, args=(health,), daemon=True).start()
+    make_server(a.socket, bridge).serve_forever()
 
 
 if __name__ == "__main__":

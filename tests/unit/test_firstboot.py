@@ -314,6 +314,25 @@ class Health(unittest.TestCase):
         self.assertEqual(h.step(), "retry"); self.assertEqual(h.step(), "marked"); self.assertEqual(len(calls), 2)
 
 
+class RunHealth(unittest.TestCase):
+    def test_loop_polls_until_marked(self):
+        tmp = tempfile.mkdtemp(); good = []; n = [0]
+        h = fb.BootHealth([tmp + "/m"], lambda: good.append(1), timeout=60, now=lambda: 0.0)
+
+        def sleep(_):
+            n[0] += 1
+            if n[0] == 3:
+                open(tmp + "/m", "w").close()
+        self.assertEqual(fb.run_health(h, sleep=sleep), "done"); self.assertEqual(good, [1]); self.assertEqual(n[0], 3)
+
+    def test_loop_gives_up_at_the_timeout_without_marking(self):
+        t = [0.0]; good = []; h = fb.BootHealth(["/nonexistent/x"], lambda: good.append(1), timeout=10, now=lambda: t[0])
+
+        def sleep(s):
+            t[0] += s
+        self.assertEqual(fb.run_health(h, sleep=sleep), "timeout"); self.assertEqual(good, [])
+
+
 class Socket(T):
     """The firstboot.* commands the fullscreen client and the settings app use (docs/sysbridge-api.md)."""
     def setUp(self):

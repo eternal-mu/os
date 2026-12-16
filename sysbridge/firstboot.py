@@ -345,6 +345,17 @@ class BootHealth:
         return "marked"
 
 
+def run_health(h, sleep=time.sleep, every=1.0):
+    """Poll a BootHealth until it has marked the boot good or run out of time. Returns "done" or "timeout"."""
+    while True:
+        r = h.step()
+        if r in ("done", "timeout"):
+            return r
+        if r == "marked":
+            continue
+        sleep(every)
+
+
 def load_config(path="/etc/eternalos/firstboot.json"):
     try:
         d = json.load(open(path))
