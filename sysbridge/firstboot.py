@@ -187,6 +187,29 @@ def scan(roots, modes=None):
             "modes": {h["id"]: {"ok": h["enabled"], "missing": h["missing"]} for h in hs}}
 
 
+SETUP_FILE = "setup.json"   # <system root>/setup.json: `{"start_home": "<home id>"}`, written by Connect's install flow or by hand (docs/firstboot.md)
+SETUP_MAX = 64 * 1024
+
+
+def read_setup(roots):
+    """The card's setup file: the first root that has a regular, non-symlink `setup.json` holding a JSON object. {} for anything else
+    (missing, unreadable, huge, not an object): a bad file is never fatal and never changes anything."""
+    for r in roots or []:
+        if not isinstance(r, str) or not r:
+            continue
+        p = os.path.join(r, SETUP_FILE)
+        try:
+            if os.path.islink(p) or not os.path.isfile(p) or os.path.getsize(p) > SETUP_MAX:
+                continue
+            with open(p, "rb") as f:
+                d = json.loads(f.read(SETUP_MAX + 1).decode("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict):
+            return d
+    return {}
+
+
 # ---- which screen ----
 def phase(done, installed, ready, three_ds=None):
     """ready: some home is complete. three_ds: the 3DS files are complete (None = same as ready): they get installed first.
@@ -369,6 +392,26 @@ class FirstBoot:
         """{ready, homes:[{id,label,enabled,missing}]}: `homes.status`. Read from disk every call; never raises."""
         r = scan(self.roots)
         return {"ready": r["ready"], "homes": r["homes"]}
+
+    def card_start_home(self):
+        """The home the card's setup file names, when it is an enabled home; else None."""
+        v = read_setup(self.roots).get("start_home")
+        return v if isinstance(v, str) and any(h["id"] == v and h["enabled"] for h in self.homes()["homes"]) else None
+
+    def seed_start_home(self):
+        """Once: save the card's `start_home` to `session.mode` (the settings apps' System row), so the first boot goes straight to that home.
+        Never applied again after it took effect (the user's own changes and later files never move it); a key naming a home that is still
+        off waits until that home is on. `firstboot.seed_start` (eternalos-mode --boot calls it before reading the mode)."""
+        if self.store is None:
+            return {"applied": False, "mode": None}
+        with self._lock:
+            d = self._load()
+            v = None if d.get("start_home_applied") else self.card_start_home()
+            if v is not None:
+                self.store.set("session.mode", v)
+                d["start_home_applied"] = True
+                self._save(d)
+            return {"applied": v is not None, "mode": self.store.get("session.mode")}
 
     def detect(self):
         return detect_zone()

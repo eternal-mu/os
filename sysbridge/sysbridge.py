@@ -139,6 +139,8 @@ class Bridge:
             if not fb.files()["modes"]["3ds"]["ok"]:
                 raise WifiError("files_missing")
             return {"started": fb.start_install()}
+        if cmd == "firstboot.seed_start":
+            return fb.seed_start_home()
         if cmd == "firstboot.reset":
             fb.reset()
             return {}
