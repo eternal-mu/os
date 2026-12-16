@@ -110,7 +110,7 @@ META = {
     "reports.auto": {"label": "Send crash reports automatically", "page": "crashes", "choices": REPORT_AUTO,
                      "help": "When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose."},
     "online.ds": {"label": "Online service", "page": None, "choices": ONLINE_DS,
-                  "help": "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Read docs/online-play.md first: these are community servers with their own rules."},
+                  "help": "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk."},
     "localplay.enabled": {"label": "Local wireless", "page": None,
                           "help": "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs."},
     "ra.hardcore": {"label": "Hardcore mode", "page": None,
