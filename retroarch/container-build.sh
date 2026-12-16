@@ -36,7 +36,7 @@ for p in /ctx/pins/*.pin; do
   n=$(basename "$p" .pin)
   case ",${CORES:-}," in *",$n,"*) ;; *) continue;; esac
   echo "== core $n"
-  . "$p"   # repo commit licence submodules build dir args out
+  unset install target; . "$p"   # repo commit licence submodules build dir args out [install: the installed file name when it differs from the built one]
   cd "/src/$n/$dir"; git clean -fdxq
   if [ "$build" = make ]; then
     eval make -j"$J" $args CC="'$CC'" CXX="'$CXX'" > /out/log/$n.log 2>&1 || { echo "core $n FAILED"; tail -25 /out/log/$n.log; exit 1; }
@@ -44,11 +44,18 @@ for p in /ctx/pins/*.pin; do
   else
     mkdir -p /tmp/b-$n; cd /tmp/b-$n
     eval cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=/tmp/toolchain.cmake $args "/src/$n/$dir" > /out/log/$n.log 2>&1 || { echo "core $n FAILED (cmake)"; tail -25 /out/log/$n.log; exit 1; }
-    ninja -j"$J" >> /out/log/$n.log 2>&1 || { echo "core $n FAILED"; tail -25 /out/log/$n.log; exit 1; }
+    ninja -j"$J" ${target:-} >> /out/log/$n.log 2>&1 || { echo "core $n FAILED"; tail -25 /out/log/$n.log; exit 1; }
     f=$(realpath "$(find . -name "$(basename "$out")" | head -1)")
   fi
-  $STRIP -s -o "/out/cores/$(basename "$f")" "$f"
+  $STRIP -s -o "/out/cores/${install:-$(basename "$f")}" "$f"
 done
+
+# PPSSPP's libretro port reads its assets from <system dir>/PPSSPP; stage the ones listed in retroarch/ppsspp-assets.txt (image/build-system.sh installs out/system)
+case ",${CORES:-}," in *",ppsspp,"*)
+  find /out/system/PPSSPP -mindepth 1 -delete 2>/dev/null || true; mkdir -p /out/system/PPSSPP
+  while IFS= read -r e; do case "$e" in ''|'#'*) continue;; esac
+    mkdir -p "/out/system/PPSSPP/$(dirname "$e")"; cp -r "/src/ppsspp/assets/$e" "/out/system/PPSSPP/$e"
+  done < /ctx/ppsspp-assets.txt;; esac
 
 # every binary must be aarch64; the NEEDED libraries map to the Debian packages the image has to install (checked by image/build-system.sh)
 fail=0
@@ -58,6 +65,6 @@ for b in /out/retroarch /out/cores/*.so; do [ -f "$b" ] || continue
 : > /out/runtime-packages.txt
 for b in /out/retroarch /out/cores/*.so; do [ -f "$b" ] || continue
   $T-readelf -d "$b" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'; done | sort -u | while read -r so; do
-  f=$(ls /usr/lib/$T/$so /lib/$T/$so 2>/dev/null | head -1); [ -n "$f" ] && dpkg -S "$(realpath "$f")" 2>/dev/null | cut -d: -f1 | sed 's/:arm64//' || true
+  f=$(ls /usr/lib/$T/$so /lib/$T/$so 2>/dev/null | head -1 || true); [ -n "$f" ] && dpkg -S "$(realpath "$f")" 2>/dev/null | cut -d: -f1 | sed 's/:arm64//' || true
 done | sort -u > /out/runtime-packages.txt
 { for b in /out/retroarch /out/cores/*.so; do [ -f "$b" ] && echo "$(basename "$b"): $(file -b "$b" | cut -d, -f1-2)"; done; } | tee /out/BINARIES.txt
