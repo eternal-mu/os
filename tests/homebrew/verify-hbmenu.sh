@@ -18,7 +18,8 @@ XP=; AP=
 cleanup() { [ -n "$AP" ] && kill "$AP" 2>/dev/null; [ -n "$XP" ] && kill "$XP" 2>/dev/null; wait 2>/dev/null
   find "${T:?}" -mindepth 1 -delete 2>/dev/null; rmdir "$T" 2>/dev/null; true; }
 trap cleanup EXIT
-fail() { echo "FAIL $*"; [ -f "$T/az.log" ] && cp "$T/az.log" "$OUT/azahar.log"; exit 1; }
+fail() { echo "FAIL $*"; keeplog; exit 1; }
+keeplog() { [ -n "$AP" ] && { kill $AP 2>/dev/null; sleep 2; AP=; }; cat "$T/az.log" "$XDG_DATA_HOME"/azahar-emu/log/azahar_log.txt >"$OUT/azahar.log" 2>/dev/null; }
 for x in "$AZ" "$LIBS/usr/lib" Xvfb xdotool import docker curl unzip; do
   { [ -e "$x" ] || command -v "$x" >/dev/null; } || fail "missing $x"; done
 
@@ -53,27 +54,39 @@ nb = sum(1 for p in px if max(p) > 40); mg = sum(1 for p in px if p[0] > 200 and
 print(round(100 * nb / len(px)), round(100 * mg / len(px)))
 PY
 }
-waitlog() { local pat=$1 n=$2; while [ "$n" -gt 0 ]; do grep -q -- "$pat" "$T/az.log" "$XDG_DATA_HOME"/azahar-emu/log/*.txt 2>/dev/null && return 0
-  kill -0 $AP 2>/dev/null || return 1; sleep 1; n=$((n-1)); done; return 1; }
 sleep "${BOOT_WAIT:-45}"; kill -0 $AP 2>/dev/null || fail "azahar exited while booting the launcher"
 shot launcher; read NB MG < <(stat launcher)
 [ "$NB" -ge 10 ] || fail "launcher did not draw (non-black $NB%)"
-# 4. launcher lists hbtest (the only app, selected): A launches it through hb:ldr
-for i in 1 2 3; do xdotool key a; sleep 3; waitlog "hb:ldr SetTarget" 5 && break; done
-LOGS="$T/az.log $XDG_DATA_HOME/azahar-emu/log/azahar_log.txt"
-cat $LOGS 2>/dev/null | grep -q "hb:ldr SetTarget '/3ds/hbtest/hbtest.3dsx' ->" || fail "launcher did not ask hb:ldr for the test app (it is not listed, or A did nothing)"
-cat $LOGS | grep -q "SetTarget '/3ds/hbtest/hbtest.3dsx' -> refused" && fail "hb:ldr refused the test app"
-waitlog "hb:ldr starting" 20 || fail "hb:ldr did not start the chained app"
-sleep 4; shot app; read NB2 MG2 < <(stat app)
-[ "$MG2" -ge 5 ] || fail "test app not on screen (magenta $MG2%)"
-# 5. the app exits after 8 s: back to the launcher
-waitlog "hb:ldr back to the launcher" 40 || fail "no return to the launcher after the app exited"
-sleep 10; shot back; read NB3 MG3 < <(stat back)
-[ "$MG3" -lt 5 ] && [ "$NB3" -ge 10 ] || fail "launcher not drawn after the app exited (non-black $NB3%, magenta $MG3%)"
+NB1=$NB
+# 4. launcher lists hbtest (the only app, selected): tap it (bottom screen, first row; coordinates are for the fixed 800x900 Xvfb, TAP_X/TAP_Y
+# override) and A as a fallback. The launcher asks hb:ldr, exits, and the patched Azahar starts the test app: magenta top screen for ~8 s.
+# Azahar flushes its log file only when it stops, so the states are read from screenshots here and the log is checked at the end.
+WIN=$(xdotool search --onlyvisible --class azahar 2>/dev/null | head -1); [ -n "$WIN" ] && xdotool windowfocus "$WIN" 2>/dev/null
+waitshot() { local want=$1 n=$2 f=$3   # want: magenta | launcher ; polls a screenshot every 2 s
+  while [ "$n" -gt 0 ]; do shot "$f"; read NB MG < <(stat "$f")
+    case $want in magenta) [ "$MG" -ge 5 ] && return 0;; launcher) [ "$MG" -lt 5 ] && [ "$NB" -ge 10 ] && return 0;; esac
+    kill -0 $AP 2>/dev/null || return 2; sleep 2; n=$((n-1)); done; return 1; }
+xdotool mousemove "${TAP_X:-394}" "${TAP_Y:-495}" mousedown 1; sleep 0.4; xdotool mouseup 1
+waitshot magenta 10 app || { xdotool key a; waitshot magenta 10 app; } ; rc=$?
+[ $rc = 2 ] && fail "azahar exited when the test app was launched (the loader did not chain: hb:ldr missing from this Azahar?)"
+[ $rc = 0 ] || fail "test app never appeared (not listed, or the tap did nothing; magenta $MG%, non-black $NB%)"
+MG2=$MG
+# 5. the app exits after ~8 s: back to the launcher
+waitshot launcher 30 back; rc=$?
+[ $rc = 2 ] && fail "azahar exited when the test app exited (no return to the launcher)"
+[ $rc = 0 ] || fail "launcher not drawn after the app exited (non-black $NB%, magenta $MG%)"
+NB3=$NB
 kill -0 $AP 2>/dev/null || fail "azahar died after returning to the launcher"
+# 6. stop Azahar (flushes the log) and read what hb:ldr did
+kill $AP 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 $AP 2>/dev/null || break; sleep 1; done; AP=
+LOG=$XDG_DATA_HOME/azahar-emu/log/azahar_log.txt
+grep -q "hb:ldr SetTarget '/3ds/hbtest/hbtest.3dsx' -> /" "$LOG" 2>/dev/null || fail "log: no hb:ldr SetTarget for the test app"
+grep -q "hb:ldr starting " "$LOG" || fail "log: hb:ldr did not start the chained app"
+grep -q "hb:ldr back to the launcher" "$LOG" || fail "log: no return to the launcher"
 
-[ -n "${2:-}" ] && { cp "$T/az.log" "$OUT/azahar.log"; cp "$T/run/boot.3dsx" "$OUT/boot.3dsx"; }
-echo "PASS hbmenu $V sha256=$SHA size=$SIZE (launcher $NB%, app magenta $MG2%, back $NB3%)"
+
+[ -n "${2:-}" ] && { keeplog; cp "$T/run/boot.3dsx" "$OUT/boot.3dsx"; }
+echo "PASS hbmenu $V sha256=$SHA size=$SIZE (launcher $NB1%, app magenta $MG2%, back $NB3%)"
 # the device downloads the raw boot.3dsx, not upstream's zip: publish it next to the manifest (relative url) or on an allowed host
 echo "manifest: {\"hbmenu\": {\"version\": \"$V\", \"url\": \"hbmenu-$V.3dsx\", \"size\": $SIZE, \"sha256\": \"$SHA\"}}"
 echo "upload:   boot.3dsx from $URL (sha256 above) as hbmenu-$V.3dsx"

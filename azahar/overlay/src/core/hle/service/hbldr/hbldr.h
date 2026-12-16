@@ -35,6 +35,9 @@ void InstallInterfaces(Core::System& system);
 /// Kernel hooks (process.cpp, applet_manager.cpp): the 3DSX that was just loaded, a process that exited, the HOME button.
 void OnLoaded(const std::string& host_path);
 void OnProcessExit(u32 process_id);
+/// The application is closing with no HOME Menu to go to (APT CloseApplication). True when hb:ldr takes over (chains, returns to the launcher, or a reset is
+/// already pending): the caller must not shut the emulator down.
+bool OnApplicationClose();
 void OnHomeButton();
 bool Chained();
 

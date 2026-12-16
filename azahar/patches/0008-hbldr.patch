@@ -33,7 +33,7 @@ index 7615a4c..6192ad5 100644
  
  void Process::ParseKernelCaps(const u32* kernel_caps, std::size_t len) {
 diff --git a/src/core/hle/service/apt/applet_manager.cpp b/src/core/hle/service/apt/applet_manager.cpp
-index 699682d..d45b382 100644
+index 699682d..8eb63b5 100644
 --- a/src/core/hle/service/apt/applet_manager.cpp
 +++ b/src/core/hle/service/apt/applet_manager.cpp
 @@ -15,6 +15,7 @@
@@ -44,7 +44,18 @@ index 699682d..d45b382 100644
  #include "core/hle/service/apt/ns.h"
  #include "core/hle/service/cfg/cfg.h"
  #include "core/hle/service/gsp/gsp_gpu.h"
-@@ -1763,6 +1764,17 @@ void AppletManager::ButtonUpdateEvent(std::uintptr_t user_data, s64 cycles_late)
+@@ -1175,7 +1176,9 @@ Result AppletManager::CloseApplication(std::shared_ptr<Kernel::Object> object,
+         // If exiting to the home menu and it is not loaded, exit to game list.
+         if (application_close_target == AppletSlot::HomeMenu &&
+             !GetAppletSlot(application_close_target)->registered) {
+-            system.RequestShutdown();
++            if (!Service::HBLDR::OnApplicationClose()) { // ds-os: hb:ldr chains / returns to the launcher instead
++                system.RequestShutdown();
++            }
+         } else {
+             active_slot = application_close_target;
+ 
+@@ -1763,6 +1766,17 @@ void AppletManager::ButtonUpdateEvent(std::uintptr_t user_data, s64 cycles_late)
              SendNotificationToAll(Notification::PowerButtonClick);
          }
          last_power_button_state = power_state;

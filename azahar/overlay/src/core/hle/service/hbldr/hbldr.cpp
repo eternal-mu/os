@@ -68,7 +68,7 @@ void InstallInterfaces(Core::System& system) {
 }
 
 static void Apply(const HbLdr::Action& a) {
-    if (a.kind == HbLdr::Action::None) return;
+    if (a.kind != HbLdr::Action::Chain && a.kind != HbLdr::Action::ReturnToLauncher) return;  // None, or Pending (a reset is already on its way)
     LOG_INFO(Service, "hb:ldr {} '{}'", a.kind == HbLdr::Action::Chain ? "starting" : "back to the launcher", a.path);
     Core::System::GetInstance().RequestReset(a.path);
 }
@@ -85,6 +85,16 @@ void OnProcessExit(u32 process_id) {
         a = g_state.OnExit(process_id);
     }
     Apply(a);
+}
+
+bool OnApplicationClose() {
+    HbLdr::Action a;
+    {
+        std::lock_guard lk{g_lock};
+        a = g_state.OnClose();
+    }
+    Apply(a);
+    return a.kind != HbLdr::Action::None;
 }
 
 void OnHomeButton() {
