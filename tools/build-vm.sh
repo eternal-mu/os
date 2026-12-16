@@ -73,7 +73,7 @@ U
 run() { "${SSH[@]}" "cd /work/repo 2>/dev/null; $*"; }
 sync() {
   "${SSH[@]}" "mkdir -p /work/azahar-arm64 /work/private /work/repo" && rsync -a --delete -e "ssh -i $KEY -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR" \
-    --exclude .git --exclude 'rust/target' --exclude build "$HERE/" build@127.0.0.1:/work/repo/
+    --exclude .git --exclude 'rust/target' --exclude build --exclude /out "$HERE/" build@127.0.0.1:/work/repo/
   local rs=(rsync -a -e "ssh -i $KEY -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR")
   # Azahar built for the guest arch (azahar + runtime-packages.txt), see image/build-azahar.sh
   [ -n "${AZAHAR_OUT:-}" ] && "${rs[@]}" "$AZAHAR_OUT/azahar" "$AZAHAR_OUT/runtime-packages.txt" build@127.0.0.1:/work/azahar-arm64/ 2>/dev/null || true

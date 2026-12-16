@@ -23,6 +23,8 @@ grow() {
   sfdisk --relocate gpt-bak-std "$disk" || say "could not move the backup GPT header (continuing)"
   echo ", +" | sfdisk -q --no-reread -N 7 "$disk" || { say "sfdisk failed: games not grown"; return 0; }
   partx -u "$disk" 2>/dev/null || blockdev --rereadpt "$disk" 2>/dev/null || true
+  # udev drops and re-creates the by-partlabel link while the kernel re-reads the table: wait for it (found in the VM: mkfs ran in the gap and failed)
+  udevadm settle --timeout=10 2>/dev/null; for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -b "$DEV" ] && break; sleep 0.5; done
   mkfs.exfat -L ETERNALOS "$DEV" >/dev/null && say "games grown to the end of the card and reformatted (it was empty)" && touch "$MARK" 2>/dev/null
 }
 grow
