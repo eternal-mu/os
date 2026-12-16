@@ -65,11 +65,22 @@ class SettingsKeys(unittest.TestCase):
         self.assertTrue(k["display.brightness"]["quick"] and k["audio.volume"]["quick"] and k["screen.swap"]["quick"])
         self.assertFalse(k["overlay.enabled"]["quick"])
         self.assertEqual([p["id"] for p in r["pages"]], ["updates", "overlay", "screen", "resolution", "report", "developer", "about", "crashes", "switch"])
+        inp = [r.get("key") for p in r["pages"] if p["id"] == "overlay" for r in p["rows"] if r.get("key") in ("audio.mic.input", "input.motion")]
+        self.assertEqual(inp, ["audio.mic.input", "input.motion"])
+        self.assertEqual(k["input.motion"]["type"], "bool")
+        self.assertEqual(k["audio.mic.input"]["choices"], ["device", "blow", "off"])
         for p in r["pages"]:  # every setting row names a real key
             for row in p["rows"]:
                 if row["kind"] == "setting":
                     self.assertIn(row["key"], k)
         self.assertIn("wifi.enable", [a["id"] for a in r["actions"]])
+
+    def test_motion_status_follows_the_profile(self):
+        b = Bridge(FakeWifi({}), store=Store(self.d + "/m.json"), profile={"name": "t", "motion": {"iio": "icm42607p", "rotate": 0}})
+        self.assertEqual(b.handle({"cmd": "motion.status"}), {"available": True, "enabled": True, "port": 26760, "rotate": 0})
+        b.handle({"cmd": "settings.set", "key": "input.motion", "value": False})
+        self.assertFalse(b.handle({"cmd": "motion.status"})["enabled"])
+        self.assertEqual(self.call("motion.status")["result"], {"available": False, "enabled": False, "port": 26760, "rotate": 0})
 
     def test_reserved_keys_command(self):
         self.assertEqual(self.call("profile.reserved_keys")["result"]["keys"], ["default", "f12", "guide"])

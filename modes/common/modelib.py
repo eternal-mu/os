@@ -164,6 +164,30 @@ def azahar_ff_ini(settings, profile):
     return "\n".join(out) + "\n"
 
 
+STOCK_MOTION = "engine:motion_emu,update_period:100,sensitivity:0.01,tilt_clamp:90.0"   # Azahar's own default motion device
+DSU_ADDRESS, DSU_PORT = "127.0.0.1", 26760   # sysbridge's motion server (sysbridge/motion.py)
+
+
+def azahar_motion_ini(settings, profile, base=None):
+    """qt-config.ini fragment for Azahar's input profile 1: motion from sysbridge's local DSU server (docs/input.md) while `input.motion` is on,
+    Azahar's stock motion device when it is off. "" when the device profile has no IMU (`motion.iio` unset): nothing changes there.
+    `base` = the config it will be merged into; when it has no profile array yet (first boot) the array size is added so Azahar reads profile 1."""
+    m = (profile or {}).get("motion")
+    if not isinstance(m, dict) or not m.get("iio"):
+        return ""
+    k = "profiles\\1\\"
+    out = ["[Controls]"]
+    if base is not None and "profiles\\size=" not in base:
+        out.append("profiles\\size=1")
+    if settings.get("input.motion", True) is not False:
+        out += [f"{k}motion_device\\default=false", f"{k}motion_device=engine:otherhookudp",
+                f"{k}udp_input_address\\default=false", f"{k}udp_input_address={DSU_ADDRESS}",
+                f"{k}udp_input_port\\default=false", f"{k}udp_input_port={DSU_PORT}"]
+    else:
+        out += [f"{k}motion_device\\default=false", f"{k}motion_device={STOCK_MOTION}"]
+    return "\n".join(out) + "\n"
+
+
 def merge_ini(base, frag):
     """Qt ini merge: every key of `frag` replaces the same key in the same section of `base` (added at the section's end, or a new section)."""
     def parse(t):

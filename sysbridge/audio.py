@@ -92,7 +92,8 @@ class Audio:
         return {"jack": self.plugged, "output": self.output,
                 "volume": {o: self.store.get("audio.volume." + o) for o in OUTPUTS},
                 "mic": {"present": self.mic_present, "enabled": bool(self.store.get("audio.mic")),
-                        "active": self.mic_present and bool(self.store.get("audio.mic")), "source": self.mic_source},
+                        "active": self.mic_mode() == "device", "source": self.mic_source,
+                        "input": self.store.get("audio.mic.input"), "mode": self.mic_mode()},
                 "seq": ev_seq}
 
     def events_since(self, since=0):
@@ -142,12 +143,19 @@ class Audio:
         """Called by sysbridge after a settings.set."""
         if key == "audio.volume":  # the active output's level
             self.store.set("audio.volume." + self.output, self.store.get("audio.volume"))
-        elif key == "audio.mic":
+        elif key in ("audio.mic", "audio.mic.input"):
             with self.lock:
-                self._emit("mic", self.status_mic_active())
+                self._emit("mic", self.mic_mode())
 
-    def status_mic_active(self):
-        return self.mic_present and bool(self.store.get("audio.mic"))
+    def mic_mode(self):
+        """What a game hears: "device" (the capture source), "blow" (steady noise; needs no mic) or "off" (silence). The master switch wins,
+        and a device with no mic cannot give "device"."""
+        if not self.store.get("audio.mic"):
+            return "off"
+        inp = self.store.get("audio.mic.input")
+        if inp == "blow":
+            return "blow"
+        return "device" if inp != "off" and self.mic_present else "off"
 
     def loop(self, every=0.3):
         while True:

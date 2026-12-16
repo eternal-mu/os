@@ -84,13 +84,29 @@ class AudioTest(unittest.TestCase):
 
     def test_mic_default_on_and_setting(self):
         a, st, *_ = make()
-        self.assertEqual(a.status()["mic"], {"present": True, "enabled": True, "active": True, "source": "mic0"})
+        self.assertEqual(a.status()["mic"], {"present": True, "enabled": True, "active": True, "source": "mic0", "input": "device", "mode": "device"})
         st.set("audio.mic", False); a.on_setting("audio.mic")
         self.assertFalse(a.status()["mic"]["active"])
 
+    def test_mic_mode_is_what_the_game_hears(self):
+        """mode: device (the real capture source), blow (steady noise, works with no mic at all) or off (silence); the master switch wins."""
+        for present, enabled, inp, mode in ((True, True, "device", "device"), (True, True, "blow", "blow"), (True, True, "off", "off"),
+                                            (False, True, "device", "off"), (False, True, "blow", "blow"), (True, False, "device", "off"),
+                                            (True, False, "blow", "off"), (True, True, "junk", "device")):
+            a, st, *_ = make(PROFILE if present else {"audio": {"mic": {"source": None}}})
+            st.set("audio.mic", enabled); st.values["audio.mic.input"] = inp
+            m = a.status()["mic"]
+            self.assertEqual((m["mode"], m["active"]), (mode, mode == "device"), (present, enabled, inp))
+
+    def test_changing_the_input_is_a_mic_event(self):
+        a, st, *_ = make()
+        seq = a.seq
+        st.set("audio.mic.input", "blow"); a.on_setting("audio.mic.input")
+        self.assertEqual((a.status()["mic"]["mode"], a.events_since(seq)["events"][-1]["type"], a.events_since(seq)["events"][-1]["value"]), ("blow", "mic", "blow"))
+
     def test_no_mic_device_means_inactive_not_error(self):
         a, *_ = make({"audio": {"mic": {"source": None}}})
-        self.assertEqual(a.status()["mic"], {"present": False, "enabled": True, "active": False, "source": ""})
+        self.assertEqual(a.status()["mic"], {"present": False, "enabled": True, "active": False, "source": "", "input": "device", "mode": "off"})
         a2, *_ = make({})  # no audio section at all
         self.assertFalse(a2.status()["mic"]["active"]); self.assertEqual(a2.output, "speaker")
 

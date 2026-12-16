@@ -137,3 +137,6 @@ Putting it on a card next to ROCKNIX (the stock U-Boot in eMMC boots the SD when
   - **E2 sway renderer:** `echo 'LD_LIBRARY_PATH=/usr/lib/eternalos-gpu' > /storage/eternalos/data/kiosk.env` (back to Mesa EGL for sway; add `WLR_RENDERER_ALLOW_SOFTWARE=1` on a second line if sway refuses) reproduces last night's setup; if HOME then crashes and the default (Mali EGL) does not, the renderer was the cause. If sway does not start on the Mali EGL (black, `journalctl -u kiosk` shows wlroots EGL errors), this is also the way back to a picture.
   - **E3 flag:** with `ls /storage/eternalos/data/azahar/shaders/vulkan/pipeline` read after a crash, a `*-loading.flag` that comes back after every start means the crash is inside the first GPU-rights/cache load (what the flag brackets); `/data/azahar.env` with `UseDiskShaderCache` cannot be set from env: change `Utility\use_disk_shader_cache` in the kiosk's `qt-config.ini` instead.
 Delete `/storage/eternalos/data/azahar.env` and `kiosk.env` when done (they persist across boots).
+
+## Microphone and IMU (from the device tree, 2026-12-16; not probed)
+rk817 `MICL` from the `Mic Jack` widget is the only capture path; ICM-42607-P IMU on I2C2 0x68 with mount matrix `-1,0,0; 0,1,0; 0,0,-1`. Details, what is unconfirmed and the device checks: `docs/input.md`.
