@@ -21,6 +21,7 @@ def gb(color=False, size=32768):
 
 def gba(size=0x2000):
     b = bytearray(size)
+    b[0:4] = bytes([0x2E, 0, 0, 0xEA])                             # the entry branch (ARM B +0xB8): mGBA's GBAIsROM only loads a file that starts with it (found in the VM)
     for i in range(0xA0, 0xAC): b[i] = 0x41 + (i & 7)             # title
     b[0xB2] = 0x96                                                 # fixed value
     x = 0

@@ -17,26 +17,22 @@ AZ=/home/kiosk/.local/share/azahar-emu
 export DISK; BOOTLINE=$(tools/run-arm64.sh --headless --keep --two-screens | tail -1); echo "$BOOTLINE"
 trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
 gx -t 60 'python3 -c "import sys,json; sys.path.insert(0,\"/opt/eternalos/sysbridge\"); import firstboot as f; json.dump({\"schema\": f.STATE_SCHEMA, \"done\": True, \"language_pending\": None}, open(f.DEFAULT_STATE, \"w\"))" && echo marked' | tail -1
-check "retroarch is in the image and is aarch64" '[ "$(gx "file -b /opt/retroarch/retroarch | grep -c aarch64" | tail -1 | tr -d "\r ")" = 1 ]'
+check "retroarch is in the image and is aarch64" '[ "$(gx "od -An -tx1 -j18 -N1 /opt/retroarch/retroarch" | tail -1 | tr -d "\r ")" = b7 ]'
 # one dummy per system, put through the same path Connect and USB use, so the index, the forwarders and the folders all run
-PUT='import sys,os,time; sys.path.insert(0,"/opt/eternalos"); sys.path.insert(0,"/opt/eternalos/tests/guest"); import mkclassic
+PUT='import sys,os,time; sys.path.insert(0,"/opt/eternalos"); sys.path.insert(0,"/opt/eternalos/tests"); import mkclassic
 from usbbridge.files import FileService; from usbbridge.gamecheck import GAME_CHECKS; from usbbridge.usbd import GamesSync; from usbbridge.wire import crc32; from games.library import Library
-hook = GamesSync(Library("/home/kiosk", "'$AZ'")); svc = FileService({"games": {"path": "/home/kiosk/games"}}, checks=GAME_CHECKS, on_change=hook)
+hook = GamesSync(Library("/storage/eternalos", "'$AZ'")); svc = FileService({"games": {"path": "/storage/eternalos/games"}}, checks=GAME_CHECKS, on_change=hook)
 os.makedirs("/home/kiosk/tmp-classic", exist_ok=True); mkclassic.write_all("/home/kiosk/tmp-classic")
 for n in sorted(os.listdir("/home/kiosk/tmp-classic")):
     d = open("/home/kiosk/tmp-classic/" + n, "rb").read(); h, _ = svc.put_begin("games", "classic/" + n, len(d), crc32(d)); svc.put_chunk(h, 0, d); svc.put_end(h)
 while hook.running or hook.dirty: time.sleep(0.2)
 print("put done")'
-gx -t 300 "python3 -c '$PUT'" | tail -2
+gx -t 300 "mkdir -p /storage/eternalos/games/classic && python3 -c '$PUT'" | tail -2
 gx -t 60 'systemctl restart kiosk && echo restarted' | tail -1; sleep 120
-gx -t 700 "cd /opt/eternalos && python3 -m games --storage /home/kiosk --azahar $AZ folders --timeout 300" | tail -2
+gx -t 700 "cd /opt/eternalos && python3 -m games --storage /storage/eternalos --azahar $AZ folders --timeout 300" | tail -2
 sleep 75; python3 tools/guestshot.py $R/ser.sock $SHOTS/classic-home.png Virtual-2
-sb() { gx -t 60 "python3 - <<'PY'
-import json, socket
-s = socket.socket(socket.AF_UNIX); s.connect('/run/eternalos/sysbridge.sock')
-s.sendall((json.dumps($1) + '\n').encode()); print(s.makefile().readline())
-PY" | tail -1; }
-LIST=$(gx "python3 -c \"import json; g=json.load(open('/home/kiosk/state/games.json'))['games']; print(' '.join(i+':'+v['system'] for i,v in g.items() if v['system'] not in ('3ds','ds','dsi')))\"" | tail -1 | tr -d '\r')
+sb() { gx -t 90 "python3 -c \"import json,socket; s=socket.socket(socket.AF_UNIX); s.connect('/run/sysbridge.sock'); s.sendall((json.dumps($1)+chr(10)).encode()); print(s.makefile().readline())\"" | tail -1; }   # no heredoc: a heredoc over the serial console wedges the shell when the guest is loaded (Mac llvmpipe)
+LIST=$(gx "python3 -c \"import json; g=json.load(open('/storage/eternalos/state/games.json'))['games']; print(' '.join(i+':'+v['system'] for i,v in g.items() if v['system'] not in ('3ds','ds','dsi')))\"" | tail -1 | tr -d '\r')
 echo "games: $(echo $LIST | wc -w)"
 CORES=$(python3 -c "import json; print(json.dumps(json.load(open('modes/modes.json'))['retroarch']['cores']))")
 for e in $LIST; do gid=${e%%:*}; sys=${e##*:}

@@ -58,6 +58,10 @@ class Detect(unittest.TestCase):
         for needle in ("\\xce\\xed\\x66", "\\x24\\xff\\xae", "0xCEED"):                  # first bytes of the cartridge logo bitmaps: never embedded
             self.assertNotIn(needle, src)
 
+    def test_the_dummy_gba_starts_with_the_entry_branch_the_core_needs(self):
+        # found in the arm64 VM: mGBA's loader refuses a file whose first word is not the ARM entry branch (the header fields alone are not enough)
+        self.assertEqual(M.gba()[:4], bytes([0x2E, 0, 0, 0xEA]))
+
     def test_unknown_extension_and_missing_file(self):
         self.assertIsNone(self.det("a.txt", M.nes()))
         self.assertIsNone(C.detect(os.path.join(self.d, "nope.nes")))
