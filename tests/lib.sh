@@ -1,5 +1,5 @@
 # Shared helpers for the headless VM checks. source this. Everything drives the VM over QMP (taps) and serial (guest shell).
-R=${R:-${ETERNALOS_WORK:-/mnt/build/eternalos}}; HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); T=$HERE/tools; S=$R/shots
+export R=${R:-${ETERNALOS_WORK:-/mnt/build/eternalos}}; HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); T=$HERE/tools; S=$R/shots
 gx() { python3 $T/gx.py "$@"; }                           # guest shell command
 vm_up() { "$HERE/run.sh" --headless --keep | tail -1; }
 vm_down() { local p; [ -f $R/qemu.pid ] || return 0; read -r p < $R/qemu.pid; kill "$p" 2>/dev/null; for _ in $(seq 20); do kill -0 "$p" 2>/dev/null || break; sleep 1; done; }
