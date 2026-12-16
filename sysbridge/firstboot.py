@@ -58,6 +58,9 @@ HOME_IDS = tuple(r[0] for r in REGIONS.values())  # JPN USA EUR CHN KOR TWN
 DEFAULT_REGION = "usa"  # no HOME Menu installed yet (wizard before install): the image's long-standing pin
 
 
+DS_LANGUAGE = {0: "ja", 1: "en", 2: "fr", 3: "de", 4: "it", 5: "es"}  # the 3DS language ids the DS and DSi can also show -> the `user.language` choices
+
+
 def region_language_ids(region):
     return list(REGIONS[region][2])
 
@@ -445,6 +448,8 @@ class FirstBoot:
             self.store.set("time.zone", zone)
             if self.on_zone:
                 self.on_zone(zone)
+        if lang in DS_LANGUAGE and self.store is not None:
+            self.store.set("user.language", DS_LANGUAGE[lang])  # the DS and DSi homes follow the wizard's language (modelib writes it into the guest)
         d = self._load()
         d["done"] = True
         if lang is not None:

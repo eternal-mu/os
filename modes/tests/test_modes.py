@@ -142,8 +142,13 @@ class Hooks(unittest.TestCase):
         self.assertTrue(f["OverrideSettings"]); self.assertEqual(f["Username"], "Ada"); self.assertEqual(f["Language"], 2)
         self.assertEqual((f["BirthdayMonth"], f["BirthdayDay"]), (7, 4)); self.assertEqual(f["FavouriteColour"], 5)
 
-    def test_firmware_override_never_in_dsi_mode(self):
+    def test_dsi_override_needs_nickname_and_language_because_melonds_writes_every_field(self):
+        # melonDS' DSi path overwrites nickname, language, colour, birthday and message in the NAND unconditionally: a partial set would blank the rest
         c, _ = cfg("dsi", dict(SET, **{"user.nickname": "Ada"})); self.assertFalse(c["Instance0"]["Firmware"]["OverrideSettings"])
+        c, _ = cfg("dsi", dict(SET, **{"user.language": "fr"})); self.assertFalse(c["Instance0"]["Firmware"]["OverrideSettings"])
+        c, _ = cfg("dsi", dict(SET, **{"user.nickname": "Ada", "user.language": "fr", "user.birthday": "7-4"}))
+        f = c["Instance0"]["Firmware"]
+        self.assertTrue(f["OverrideSettings"]); self.assertEqual((f["Username"], f["Language"], f["BirthdayMonth"], f["BirthdayDay"]), ("Ada", 2, 7, 4))
 
     def test_bad_user_values_ignored(self):
         c, _ = cfg("ds", dict(SET, **{"user.nickname": "", "user.language": "klingon", "user.birthday": "13-45", "user.colour": 99}))

@@ -268,6 +268,20 @@ class State(T):
         self.assertIsNone(g.take_language())
         self.assertIsNone(self.make().take_language())
 
+    def test_wizard_language_also_sets_the_ds_and_dsi_language(self):
+        f = self.make()
+        for name, code in (("Français", "fr"), ("English", "en"), ("Deutsch", "de"), ("Español", "es"), ("Italiano", "it"), ("日本語", "ja")):
+            f.complete(language=name, zone=None); self.assertEqual(self.store.get("user.language"), code, name)
+        f.complete(language="Nederlands", zone=None)           # no DS/DSi language for it: the last value stays
+        self.assertEqual(self.store.get("user.language"), "ja")
+        f.complete(language=None, zone="UTC"); self.assertEqual(self.store.get("user.language"), "ja")
+
+    def test_a_refused_completion_leaves_user_language_alone(self):
+        f = self.make()
+        with self.assertRaises(ValueError):
+            f.complete(language="Français", zone="Mars/Base")
+        self.assertEqual(self.store.get("user.language"), "en")
+
     def test_every_listed_language_maps_to_a_system_language_id(self):
         ids = [l["id"] for l in fb.LANGUAGES]
         self.assertEqual(sorted(ids), list(range(12)))
