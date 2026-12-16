@@ -229,6 +229,24 @@ Roles only; the user supplies their own console's files and the installer never 
 | Both | Game files (`.nds`, `.dsi`; own dumps) | Required to play | nothing to run |
 | 3DS (reference) | the user's own 3DS system files | existing rule | |
 
+### 6.1 The set Kyle supplied is the full list, and where melonDS reads each file
+Checked against `verifySetup` (`EmuInstance.cpp:640-680`) and `loadFirmware` (:992-1010): **DS BIOS7 + BIOS9 + firmware (DS) and BIOS7i + BIOS9i + firmware + NAND (DSi) is everything each mode needs.** No other file is required (SD image and games are separate, section above).
+One cross-mode rule: the DS BIOS pair is a *separate* switch (`Emu.ExternalBIOSEnable`) from the DSi pair, and `verifySetup` checks the DS BIOS files whenever that switch is on, **even in DSi mode**. So with the full set, install all of it and turn on both switches.
+
+| Mode | `melonDS.toml` keys (`Config.cpp` line) | Value |
+|---|---|---|
+| DS | `Emu.ConsoleType` (:227) | `0` |
+| DS | `Emu.ExternalBIOSEnable` (:238) | `true` |
+| DS | `DS.BIOS9Path` / `DS.BIOS7Path` / `DS.FirmwarePath` (:240-242) | paths to the user's files |
+| DS | `Emu.DirectBoot` (:228) | `false` to run the real firmware boot, `true` to skip it |
+| DSi | `Emu.ConsoleType` | `1` |
+| DSi | `Emu.ExternalBIOSEnable` + `DS.BIOS9Path` / `DS.BIOS7Path` | on, same DS paths (DSi mode still verifies them) |
+| DSi | `DSi.ExternalBIOSEnable` (:244) | `true` |
+| DSi | `DSi.BIOS9Path` / `DSi.BIOS7Path` / `DSi.FirmwarePath` / `DSi.NANDPath` (:246-249) | paths to the user's files |
+| DSi | `Emu.DirectBoot` | `false` to boot the DSi Menu from the NAND |
+
+Notes: melonDS opens the NAND read/write (`verifyDSiNAND`, :618-632), so it must sit on writable storage and be backed up before first use; changed firmware is saved to `<firmware path><instance suffix>` (:682-702, :1426-1432), and the original is only read. Files go under a private per-user dir outside the repo and image, never in OTA payloads or `report.collect`.
+
 Regional note: the NAND carries the region; the DS and DSi firmware's language set follows the NAND. Mixing a NAND with a mismatched firmware is the user's problem; the
 installer's file picker should read the headers and refuse obvious mismatches (new code, part of slice D7).
 
