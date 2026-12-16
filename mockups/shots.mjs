@@ -17,6 +17,7 @@ const screens = {
     "updates-0":"Updates", "updates-0-a":"Check for updates", "channel-1":"Channel",
     "auto-0":"Automatic updates", "auto-0-light":"Automatic updates in light mode",
     "report-0":"Report a problem", "report-1-a":"Report location",
+    "developer-0":"Developer", "developer-3-a":"SSH password", "developer-4-a":"New password", "sshwifi-1":"SSH over Wi-Fi", "home-5":"Developer tile",
     "about-0":"About", "about-2-a":"Licences"
   },
   overlay: {

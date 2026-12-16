@@ -63,6 +63,7 @@ svg { color: var(--icon); }
 .btn.wide { border-radius: 0 0 14px 14px; font-size: 15px; gap: 8px; font-weight: 600; }
 .btn.wide svg { width: 18px; height: 18px; }
 .btn.pill { border-radius: 11px; font-size: 14.5px; }
+.btn.pill.lft { justify-content: flex-start; padding-left: 12px; }  /* long value: label left, value right (applet draw.c does the same) */
 .btn.pill.big { justify-content: flex-start; padding-left: 12px; gap: 9px; font-size: 15px; }
 .btn.pill.big svg { width: 18px; height: 18px; }
 .btn.pill .v { position: absolute; right: 12px; font-size: 13px; color: var(--accent-ink); font-weight: 600; }

@@ -1,0 +1,11 @@
+[Unit]
+Description=Developer SSH (dropbear): started and stopped by sysbridge (sysbridge/dev.py)
+# No [Install]: sysbridge writes /run/eternalos-ssh/env (the addresses the Developer settings allow) and restarts this unit when they change.
+ConditionPathExists=/run/eternalos-ssh/env
+
+[Service]
+EnvironmentFile=/run/eternalos-ssh/env
+# -D: authorized_keys from /run/eternalos-ssh/keys (merged from /storage/.ssh and the data dir); no -s, so the per-device root password works too; empty passwords are refused (no -B)
+ExecStart=/usr/sbin/dropbear -F -E -D /run/eternalos-ssh/keys -r ${ETERNALOS_SSH_KEY} $ETERNALOS_SSH_BIND
+Restart=on-failure
+RestartSec=2

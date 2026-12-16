@@ -19,6 +19,8 @@ Clients call `hello` first and check `api`.
 | `profile.reserved_keys` | | `keys`: `["default", <the profile's reserved keys>]` (choices for `overlay.hotkey`) |
 | `report.collect` | | `path`, `bytes`, `files`: a tar.gz of the sysbridge/kiosk journals, Azahar log, settings, profile, version. Never NAND, keys or games |
 | `about.get` / `about.licences` | | `version`,`build`,`device`,`api` / `licences`,`text` |
+| `dev.status` | | developer access (`docs/dev.md`): `running`, `usb` / `wifi` (`enabled`, `address`, `listening`), `addresses` (comma list, USB first), `port`, `user` (`root`), `fingerprint` (host key, `SHA256:...`). Never the password |
+| `dev.password` / `dev.password.new` | | `password`: reveal / rotate the per-device SSH password. The only commands that return it; it is not in the store, `settings.*`, logs or report bundles |
 | `time.get` / `time.set` | / `epoch` | `epoch`, `zone` / `{}` (disables NTP, sets clock) |
 | `wifi.scan` | `fresh?` | `networks`: `[{ssid, security: open\|wep\|wpa\|wpa2\|wpa3, signal 0-100}]` (cached, refreshed every 6 s) |
 | `wifi.status` | | `enabled`, `linked`, `ssid`, `signal`, `level` (0..3), `slot` |
@@ -31,7 +33,7 @@ Errors: `bad_request`, `bad_value`, `unknown_cmd`, `internal`, and wifi: `bad_pa
 
 ## Settings keys (store schema 1, `/var/lib/eternalos/settings.json`)
 `display.brightness` int 1-100 (quick) · `audio.volume` int 0-100 (quick) · `audio.mute` bool (quick) · `time.zone` tz name ·
-`ui.appearance` `dark` (default) or `light` for Settings and the overlay · `overlay.enabled` bool, default true · `overlay.hotkey` `default` or a profile `reserved_keys` name · `screen.top.mode` / `screen.bottom.mode`
+`ui.appearance` `dark` (default) or `light` for Settings and the overlay · `overlay.enabled` bool, default true · `overlay.hotkey` `default` or a profile `reserved_keys` name · `dev.ssh.usb` bool, default **true** · `dev.ssh.wifi` bool, default **false** (`docs/dev.md`) · `screen.top.mode` / `screen.bottom.mode`
 `original`\|`fill`\|`integer` · `screen.swap` bool (quick) · `gfx.resolution` `auto`\|`1x`..`4x`. Additive: no schema bump, defaults fill in.
 `quick: true` marks what the quick overlay shows (see `settings.schema`). Enum keys reject other strings (`bad_value`). Azahar applies `screen.*`, `gfx.resolution` live (`docs/settings-app.md`).
 A file with a newer `schema` is read-only (never overwritten). Older schemas are migrated on load.

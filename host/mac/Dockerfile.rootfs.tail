@@ -2,7 +2,7 @@
 # ---- host/mac additions (appended to stage/Dockerfile with amd64 -> arm64 swapped; see host/mac/build.sh) ----
 # sysbridge + Wi-Fi runtime (what tools/imgsync.sh --pkgs adds on Linux), Qt wayland plugin, and every lib the arm64 Azahar links
 COPY runtime-packages.txt /tmp/runtime-packages.txt
-RUN apt-get update && apt-get install -y --no-install-recommends python3 network-manager wpasupplicant iw rfkill hostapd dnsmasq-base \
+RUN apt-get update && apt-get install -y --no-install-recommends python3 network-manager wpasupplicant iw rfkill hostapd dnsmasq-base dropbear-bin \
     qt6-wayland $(cat /tmp/runtime-packages.txt) \
   && apt-get clean && find /var/lib/apt/lists -mindepth 1 -delete
 COPY overlay/ /

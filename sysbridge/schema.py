@@ -17,6 +17,8 @@ KEYS = {
     "audio.volume.speaker": (int, 0, 100, 50),  # per-output levels; audio.volume is the active output's
     "audio.volume.headphones": (int, 0, 100, 30),
     "audio.mic": (bool, None, None, True),      # microphone available to 3DS games
+    "dev.ssh.usb": (bool, None, None, True),    # dropbear on the USB gadget network (needs the cable): on out of the box
+    "dev.ssh.wifi": (bool, None, None, False),  # also on the Wi-Fi address: off until the user turns it on
     "time.zone": (str, None, None, "UTC"),
     # overlay (read by the quick overlay, written by the settings app)
     "overlay.enabled": (bool, None, None, True),
@@ -35,6 +37,8 @@ META = {
     "audio.mute": {"label": "Mute", "page": None, "quick": True},
     "audio.mic": {"label": "Microphone", "page": None, "help": "Let 3DS games use the microphone."},
     "time.zone": {"label": "Time zone", "page": None},
+    "dev.ssh.usb": {"label": "SSH over USB", "page": "developer", "help": "Listens only on the USB cable's network. On by default."},
+    "dev.ssh.wifi": {"label": "SSH over Wi-Fi", "page": "developer", "help": "Also listens on the Wi-Fi address. Off by default."},
     "overlay.enabled": {"label": "Quick overlay", "page": "overlay", "help": "On by default."},
     "overlay.hotkey": {"label": "Hotkey", "page": "overlay", "choices_from": "profile.reserved_keys",
                        "help": "One of this device's reserved keys."},
@@ -78,6 +82,14 @@ PAGES = [
     ]},
     {"id": "report", "title": "Report a problem", "rows": [
         {"kind": "action", "cmd": "report.collect", "label": "Collect logs", "show": "path"},
+    ]},
+    {"id": "developer", "title": "Developer", "rows": [
+        {"kind": "setting", "key": "dev.ssh.usb"},
+        {"kind": "setting", "key": "dev.ssh.wifi"},
+        {"kind": "info", "cmd": "dev.status", "field": "addresses", "label": "Addresses"},
+        {"kind": "action", "cmd": "dev.password", "label": "Show password", "show": "password"},
+        {"kind": "action", "cmd": "dev.password.new", "label": "New password", "confirm": True, "show": "password"},
+        {"kind": "info", "cmd": "dev.status", "field": "fingerprint", "label": "Host key"},
     ]},
     {"id": "about", "title": "About", "rows": [
         {"kind": "info", "cmd": "about.get", "field": "version", "label": "ds-os version"},
