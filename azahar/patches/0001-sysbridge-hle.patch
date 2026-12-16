@@ -13,7 +13,7 @@ index 814863e..7db992b 100644
      hle/service/ac/ac_u.cpp
      hle/service/ac/ac_u.h
 diff --git a/src/core/hle/service/ac/ac.cpp b/src/core/hle/service/ac/ac.cpp
-index 6a12090..bf49f29 100644
+index 6a12090..cafb917 100644
 --- a/src/core/hle/service/ac/ac.cpp
 +++ b/src/core/hle/service/ac/ac.cpp
 @@ -2,6 +2,17 @@
@@ -289,7 +289,7 @@ index 6a12090..bf49f29 100644
  Module::Interface::Interface(std::shared_ptr<Module> ac, const char* name, u32 max_session)
      : ServiceFramework(name, max_session), ac(std::move(ac)) {}
  
-@@ -231,7 +412,81 @@ void InstallInterfaces(Core::System& system) {
+@@ -231,7 +412,65 @@ void InstallInterfaces(Core::System& system) {
      std::make_shared<AC_U>(ac)->InstallAsService(service_manager);
  }
  
@@ -305,30 +305,14 @@ index 6a12090..bf49f29 100644
 +
 +Module::~Module() = default;
 +
-+/// eternalos: systemd watchdog heartbeat, sent from the emulation thread so a hung emulator stops beating.
++/// eternalos: liveness beat to sysbridge's supervisor, sent from the emulation thread so a hung emulator stops beating.
 +static void WatchdogBeat() {
-+#ifdef __linux__
 +    static std::chrono::steady_clock::time_point last{};
 +    const auto now = std::chrono::steady_clock::now();
-+    if (now - last < std::chrono::seconds(2))
++    if (now - last < std::chrono::seconds(3))
 +        return;
 +    last = now;
-+    const char* path = std::getenv("NOTIFY_SOCKET");
-+    if (!path || !*path)
-+        return;
-+    sockaddr_un addr{};
-+    addr.sun_family = AF_UNIX;
-+    std::snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
-+    if (addr.sun_path[0] == '@')
-+        addr.sun_path[0] = '\0'; // abstract socket
-+    int fd = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-+    if (fd < 0)
-+        return;
-+    static const char msg[] = "WATCHDOG=1";
-+    ::sendto(fd, msg, sizeof(msg) - 1, MSG_NOSIGNAL, reinterpret_cast<sockaddr*>(&addr),
-+             offsetof(sockaddr_un, sun_path) + std::strlen(path));
-+    ::close(fd);
-+#endif
++    SysbridgeCommand("{\"cmd\":\"app.beat\"}");
 +}
 +
 +void Module::Poll(s64 cycles_late) {

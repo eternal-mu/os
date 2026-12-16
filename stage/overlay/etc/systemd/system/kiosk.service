@@ -20,10 +20,7 @@ Environment=XDG_SESSION_TYPE=wayland
 ExecStart=/usr/local/bin/eternalos-session
 Restart=always
 RestartSec=1
-# hang detection: Azahar beats from its emulation thread (AC::Poll -> sd_notify WATCHDOG=1); no beat for 20 s -> killed and restarted
-WatchdogSec=20
-NotifyAccess=all
-WatchdogSignal=SIGKILL
+# hang detection lives in sysbridge (supervisor.py): the emulator beats over the socket; silence -> `systemctl restart kiosk`
 TimeoutStopSec=5
 # a SIGSTOPped/hung Azahar lives in the login session scope, not this cgroup: reap it explicitly
 ExecStopPost=-/usr/bin/pkill -KILL -u kiosk -x azahar

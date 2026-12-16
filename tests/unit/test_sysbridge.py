@@ -4,6 +4,7 @@ from backends import FakeWifi, NMWifi, WifiError, link_level, parse_security, _s
 from sysbridge import Bridge, make_server  # noqa: E402
 from hw import PowerCtl, Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery, battery_level, load_profile  # noqa: E402
 from store import Store  # noqa: E402
+from supervisor import Supervisor  # noqa: E402
 
 NETS = {"HomeWPA2": {"security": "wpa2", "signal": 80, "psk": "correct horse"},
         "CoffeeOpen": {"security": "open", "signal": 40},
@@ -345,6 +346,34 @@ class ApiTest(unittest.TestCase):
         self.assertIn(["timedatectl", "set-time", "@1800000000"], self.rec.calls)
         self.c.call(id=4, cmd="settings.set", key="time.zone", value="Asia/Tokyo")
         self.assertIn(["timedatectl", "set-timezone", "Asia/Tokyo"], self.rec.calls)
+
+
+class SupervisorTest(unittest.TestCase):
+    def setUp(self):
+        self.t, self.rec = [0.0], Rec()
+        self.s = Supervisor("kiosk.service", 30, self.rec, lambda: self.t[0])
+
+    def test_not_armed_before_first_beat(self):
+        self.t[0] = 1000
+        self.assertFalse(self.s.check()); self.assertEqual(self.rec.calls, [])
+
+    def test_beating_frontend_is_left_alone_silent_one_is_restarted_once(self):
+        self.s.beat(); self.t[0] = 20; self.assertFalse(self.s.check())
+        self.s.beat(); self.t[0] = 49; self.assertFalse(self.s.check())
+        self.t[0] = 80; self.assertTrue(self.s.check())
+        self.assertEqual(self.rec.calls, [["systemctl", "restart", "--no-block", "kiosk.service"]])
+        self.t[0] = 500; self.assertFalse(self.s.check())  # disarmed until the new instance beats
+        self.assertEqual(self.s.restarts, 1)
+        self.s.beat(); self.t[0] = 600; self.assertTrue(self.s.check())  # re-armed
+
+    def test_beat_over_the_socket(self):
+        d = tempfile.mkdtemp(); sup = Supervisor("x", 30, self.rec, lambda: 0)
+        srv = make_server(d + "/s", Bridge(FakeWifi({}), supervisor=sup))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            self.assertTrue(Client(d + "/s").call(id=1, cmd="app.beat")["ok"]); self.assertEqual(sup.last, 0)
+        finally:
+            srv.shutdown(); srv.server_close()
 
 
 if __name__ == "__main__":

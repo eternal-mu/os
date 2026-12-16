@@ -3,7 +3,7 @@
   -> {"id":1,"cmd":"wifi.scan"}      <- {"id":1,"ok":true,"result":{...}}   (or {"ok":false,"error":"code"})
 Commands: ping, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
 wifi.slot_delete{slot}, wifi.connect{slot}, wifi.disconnect, wifi.enable{enabled}; hello, settings.all/get/set,
-power.status, power.off/reboot/sleep, time.get/set, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
+power.status, power.off/reboot/sleep, app.beat, time.get/set, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
 import argparse
 import json
 import os
@@ -14,6 +14,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backends import FakeWifi, NMWifi, WifiError  # noqa: E402
+from supervisor import Supervisor  # noqa: E402
 from hw import PowerCtl, Clock, FakeBattery, Mixer, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
@@ -28,12 +29,13 @@ class Bridge:
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
-                 ra=None, report=None, release=None):
+                 ra=None, report=None, release=None, supervisor=None):
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
         self.ra, self.release = ra or extras.RA(), release or {}
         self.report = report or {"dir": "/var/lib/eternalos/reports", "files": [], "units": []}
+        self.supervisor = supervisor or Supervisor()
         self.clock, self.store, self.profile = clock or Clock(), store or Store(), profile or {"profile": 1, "name": "none"}
         self.ota = ota  # ota.OtaApi or None (docs/ota.md)
         self._apply_all()
@@ -142,6 +144,9 @@ class Bridge:
                 return {}
             if cmd == "power.status":
                 return self.battery.status()
+            if cmd == "app.beat":  # frontend liveness; see supervisor.py
+                self.supervisor.beat()
+                return {}
             if cmd in ("power.off", "power.reboot", "power.sleep"):
                 self.power.act({"power.off": "poweroff", "power.reboot": "reboot", "power.sleep": "suspend"}[cmd])
                 return {}
@@ -217,6 +222,7 @@ def main():
     ap.add_argument("--profile", help="device profile JSON (default /etc/eternalos/device.json)")
     ap.add_argument("--state", default="/var/lib/eternalos/settings.json", help="settings store file")
     ap.add_argument("--ota", default="/etc/eternalos/ota.json", help="OTA config (absent file = no OTA)")
+    ap.add_argument("--watchdog", type=int, default=45, help="seconds without app.beat before the frontend is restarted")
     ap.add_argument("--fake", help="JSON file of fake networks {ssid:{security,signal,psk}} (no NetworkManager)")
     a = ap.parse_args()
     wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi()
@@ -226,10 +232,12 @@ def main():
     home = "/home/kiosk/.local/share/azahar-emu"
     report = {"dir": os.path.join(os.path.dirname(a.state), "reports"), "units": ["sysbridge", "kiosk"],
               "files": [(home + "/log/azahar_log.txt", "azahar_log.txt"), (home + "/log/azahar_log.txt.old", "azahar_log.old.txt")]}
+    sup = Supervisor(timeout=a.watchdog)
+    threading.Thread(target=sup.loop, daemon=True).start()
     make_server(a.socket, Bridge(wifi, scan_every=6, battery=SysfsBattery(bat.get("path")), backlight=SysfsBacklight(bl.get("path")),
                                  mixer=Mixer((prof.get("audio") or {}).get("backend", "none")), store=Store(a.state),
                                  profile=prof, ra=extras.RA(os.path.join(os.path.dirname(a.state), "ra.json")), report=report,
-                                 release=release,
+                                 release=release, supervisor=sup,
                                  ota=ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA))).serve_forever()
 
 
