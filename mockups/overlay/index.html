@@ -32,14 +32,12 @@ const PAGES = [
   [ { id: "mode", l: "Screen Mode", v: () => S.mode, d: "How both screens' pictures fit the panels.", choice: { key: "mode", opts: MODES } },
     { id: "res", l: "Internal Resolution", v: () => S.res, d: "Render resolution for 3D. Takes effect at once.", choice: { key: "res", opts: RES } },
     { id: "fps", l: "FPS Readout", v: () => S.fps, d: "Show frames per second in the corner of the upper screen.", choice: { key: "fps", opts: [{ l: "ON" }, { l: "OFF" }] } },
-    { id: "settings", l: "Open Settings", d: "Open the Settings applet. The game stays paused.", act: () => { location.href = settingsUrl(); } },
     { id: "home", l: "Return to HOME", d: "Close the game and return to the HOME Menu.", act: () => msg("Return to the HOME Menu?\nUnsaved progress will be lost.", { cancel: true, ok() { S.home = true; } }) } ],
 ];
 let pg = 0, sel = 0, sub = null, modal = null;  // sub = { item, sel, pending }
 const items = () => PAGES[pg];
 function msg(text, o = {}) { modal = { text, ...o }; }
 function resume() { S.open = false; }
-function settingsUrl() { return location.pathname.includes("/eternalos-overlay") ? "../eternalos-settings/" : "../settings/index.html"; }
 window.__eternalos = { S, page: () => pg, sub: () => sub && sub.item.id, modal: () => modal && modal.text };
 
 function layout() {

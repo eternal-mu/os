@@ -66,7 +66,7 @@ export async function overflowAt(page) {
 export const SETTINGS_STATES = ["home,0", "home,1", "home,2", "home,4", "home,5", "updates,0", "updates,0,a", "updates,3,a", "updates,4,a", "channel,1", "auto,0",
   "overlay,0", "overlay,1", "ovl,0", "hotkey,2", "ra,0", "ra,1", "ra,1,a", "hardcore,0", "screen,0", "screen,2", "appearance,0", "appearance,1", "scrTop,1", "scrBot,2", "res,0", "res,4",
   "report,0", "report,0,a", "report,1", "report,1,a", "about,0", "about,1", "about,2", "about,2,a"];
-export const OVERLAY_STATES = ["0,0", "0,1", "0,2", "0,3", "1,0", "1,1", "1,2", "1,3", "1,4", "1,0,a", "1,1,a", "1,2,a", "1,4,a", "closed"];
+export const OVERLAY_STATES = ["0,0", "0,1", "0,2", "0,3", "1,0", "1,1", "1,2", "1,3", "1,0,a", "1,1,a", "1,2,a", "1,3,a", "closed"];
 export async function sweepOverflow(page, url, states, h, label) {
   for (const theme of ["dark", "light"]) for (const s of [1, 2]) {
     const bad = [];
@@ -255,9 +255,6 @@ export async function walkOverlay(page, url) {
   await page.locator("#bot [data-page='1']").click(); await page.waitForTimeout(140);
   await h.tap("Return to HOME"); await h.tab("OK");
   await h.check("OK returns to HOME", async () => h.has(await h.top(), "Returning to the HOME Menu"));
-  await page.goto(url + "?go=1,0");
-  await h.tap("Open Settings"); await page.waitForURL(/settings\/index.html/, { timeout: 3000 }).catch(() => {});
-  await h.check("Open Settings opens the applet", async () => h.has(page.url(), "/settings/index.html"));
 
   console.log("overlay: by keys");
   await page.goto(url);
