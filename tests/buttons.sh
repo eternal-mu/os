@@ -36,7 +36,7 @@ import glob,struct
 f=sorted(glob.glob(\"/storage/screenshots/*.png\"))
 d=open(f[0],\"rb\").read() if f else b\"\"
 print(len(f), *(struct.unpack(\">II\", d[16:24]) if d[:4]==b\"\\x89PNG\" else (0,0)), len(d))"' | tail -1 | tr -d '\r')
-set -- $(echo "$SH" | grep -o '[0-9]* [0-9]* [0-9]* [0-9]*$')
+set -- $(echo "$SH" | awk '{print $(NF-3),$(NF-2),$(NF-1),$NF}')
 check "screenshot key saved one PNG of both screens in /storage/screenshots (count/w/h/bytes: $SH)" '[ "$1" = 1 ] && [ "$2" -ge 640 ] && [ "$3" -ge 480 ] && [ "$4" -gt 20000 ]'
 # power long: opens the HOME power menu (dark screen), and does not also sleep
 tapseq bt-home >/dev/null; HB=$(topmean bt-home)
