@@ -11,7 +11,8 @@ BTN = {'b': 0x130, 'a': 0x131, 'y': 0x133, 'x': 0x134, 'l': 0x136, 'r': 0x137, '
 HAT = {'up': (0x11, -1), 'down': (0x11, 1), 'left': (0x10, -1), 'right': (0x10, 1)}
 fd = os.open('/dev/uinput', os.O_WRONLY)
 for t in (EV_KEY, EV_ABS): fcntl.ioctl(fd, UI_SET_EVBIT, t)
-for c in BTN.values(): fcntl.ioctl(fd, UI_SET_KEYBIT, c)
+# the real DualSense also has the triggers as buttons (0x138/0x139): without them SDL's button indices run two short (select 6 instead of 8, HOME/guide 8 instead of 10)
+for c in list(BTN.values()) + [0x138, 0x139]: fcntl.ioctl(fd, UI_SET_KEYBIT, c)
 for c in (0x10, 0x11): fcntl.ioctl(fd, UI_SET_ABSBIT, c)
 name = b'Sony Interactive Entertainment DualSense Wireless Controller'.ljust(80, b'\0')
 absmax, absmin = [0] * 64, [0] * 64

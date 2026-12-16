@@ -46,6 +46,8 @@ gx "sed -i 's|^log_filter=.*|log_filter=*:Info Service.APT:Debug|; s|^log_filter
 sleep 30; clear_popups
 snap home0
 check "HOME Menu is up (clean tile page)" "homebot home0"
+# memory at each state (eternalos-memsnap: Azahar VmHWM/RssAnon, biggest mappings, zram) -> $S/hc-mem.txt, summary at the end
+memsnap() { gx "eternalos-memsnap $1" >> "$S/hc-mem.txt" 2>/dev/null; }; : > "$S/hc-mem.txt"; memsnap home-alone
 # The test game is the installed 0004 0000 title that is not our own settings app (ds-os, title low id 00d5b100): its id comes from the image's title list,
 # never from a fixed value. The image is primed (docs/mac.md "Priming the VM state"): gifts unwrapped, HOME/game first-run dialogs dismissed.
 SDT="/home/kiosk/.local/share/azahar-emu/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000"
@@ -66,7 +68,7 @@ check "the test game was launched from its HOME tile" "[ \$(started) -ge 1 ]"
 sleep 8
 settle_game; check "test game runs and its picture moves" "[ \$? = 0 ]"
 key a 8; settle_game       # Solo Play -> file select: a steady moving scene for the top-screen measurements (the title scene fades through black)
-snap play; PLAYTOP=$(mean play top)
+snap play; PLAYTOP=$(mean play top); memsnap game-running
 J0=$(alog PrepareToJumpToHomeMenu)
 
 # a. HOME press during play
@@ -74,7 +76,7 @@ home_press; sleep 1; snap sus1; sleep 3; snap sus2
 check "a: APT PrepareToJumpToHomeMenu + JumpToHomeMenu ran" "[ \$(alog JumpToHomeMenu) -gt $J0 ] && [ \$(alog PrepareToJumpToHomeMenu) -gt $J0 ]"
 check "a: top screen shows the dimmed capture (game picture replaced by HOME)" "[ \$(mean sus1 top) -lt \$((PLAYTOP * 5 / 10)) ]"
 check "a: HOME tile page on the bottom screen" "homebot sus2"
-check "a: the game's frame is frozen (capture identical 3 s apart)" "[ \$(topdiff sus1 sus2) -lt 300 ]"
+check "a: the game's frame is frozen (capture identical 3 s apart)" "[ \$(topdiff sus1 sus2) -lt 300 ]"; memsnap home-over-game
 
 # b. Resume by touch (tile page: Resume button bottom right), then by a second HOME press
 tap 870 778 5; snap res1; sleep 3; snap res2
@@ -98,6 +100,8 @@ key a 12
 check "d: the test game starts again from HOME" "[ \$(gx \"grep -a 'StartApplication' $LOG | wc -l\") -gt $S0 ]"
 settle_game; check "d: and its picture moves" "[ \$? = 0 ]"
 
-echo "screenshots: $S/hc-*.png"
+memsnap end
+echo "memory (kB; VmHWM is the peak so far):"; grep -aE '^== |^VmHWM' "$S/hc-mem.txt" | paste - - | cut -c1-200
+echo "screenshots: $S/hc-*.png, memory: $S/hc-mem.txt"
 [ $FAILED = 0 ] && echo "home-cycle: ALL PASS" || echo "home-cycle: FAILURES"
 vm_down; exit $FAILED

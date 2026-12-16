@@ -1,0 +1,15 @@
+#!/bin/bash
+# One memory snapshot of Azahar and the system, for tests/home-cycle.sh (MEMLOG) and by hand: eternalos-memsnap [label]
+# Prints: label, Azahar's VmHWM/VmRSS/RssAnon/RssFile/RssShmem/VmSwap (kB), smaps_rollup, the 12 biggest mappings by Rss (kB, range, perms, name),
+# MemTotal/MemAvailable/SwapTotal/SwapFree, and zram's mm_stat (orig, compressed, used bytes) when it is active. PIDs: the newest "azahar" process.
+L=${1:-snap}; p=$(pgrep -x -n azahar)
+echo "== $L t=$(cut -d. -f1 /proc/uptime)s azahar_pid=${p:-none}"
+[ -n "$p" ] && [ -r /proc/$p/status ] && {
+  awk '/^(VmHWM|VmRSS|RssAnon|RssFile|RssShmem|VmSwap):/{printf "%s %s kB  ", $1, $2} END{print ""}' /proc/$p/status
+  echo "-- smaps_rollup"; grep -E '^(Rss|Pss|Pss_Anon|Pss_File|Pss_Shmem|Swap|AnonHugePages):' /proc/$p/smaps_rollup
+  echo "-- top mappings (Rss kB)"
+  awk '/^[0-9a-f]+-[0-9a-f]+ /{n=$6; if(n=="")n="[anon]"; r=$1" "$2" "n} /^Rss:/{if($2>2048)print $2, r}' /proc/$p/smaps | sort -rn | head -12
+}
+echo "-- system"; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/{printf "%s %s kB  ", $1, $2} END{print ""}' /proc/meminfo
+[ -r /sys/block/zram0/mm_stat ] && echo "zram0 mm_stat: $(cat /sys/block/zram0/mm_stat) comp=$(cat /sys/block/zram0/comp_algorithm 2>/dev/null)"
+exit 0

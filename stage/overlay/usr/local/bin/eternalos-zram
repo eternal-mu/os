@@ -1,0 +1,18 @@
+#!/bin/bash
+# Compressed RAM swap: zram, zstd, ZR_PERCENT (default 50) of RAM, priority 100. The image has no disk swap, and Azahar's anonymous memory (FCRAM, texture
+# and shader caches, framebuffers) compresses well, so under pressure pages go to zram instead of the OOM killer (docs/memory.md). Never fails the boot.
+# Test hooks (tests/unit/test_zram.py): ZR_SYS ZR_PROC ZR_MEMINFO ZR_DEV ZR_PERCENT.
+SYS=${ZR_SYS:-/sys}; PROC=${ZR_PROC:-/proc/sys}; MI=${ZR_MEMINFO:-/proc/meminfo}; DEV=${ZR_DEV:-/dev/zram0}; PCT=${ZR_PERCENT:-50}
+Z=$SYS/block/$(basename "$DEV")
+kb=$(awk '/^MemTotal:/{print $2}' "$MI" 2>/dev/null)
+case $kb in ''|*[!0-9]*) echo "eternalos-zram: no MemTotal, skipping" >&2; exit 0;; esac
+[ "$kb" -gt 0 ] || exit 0
+modprobe zram 2>/dev/null
+[ -e "$Z/disksize" ] || { echo "eternalos-zram: no zram device, skipping" >&2; exit 0; }
+echo zstd > "$Z/comp_algorithm" 2>/dev/null || echo "eternalos-zram: zstd unavailable, default compressor" >&2
+echo $((kb * 1024 * PCT / 100)) > "$Z/disksize" || { echo "eternalos-zram: disksize rejected" >&2; exit 0; }
+mkswap "$DEV" >/dev/null 2>&1 || { echo "eternalos-zram: mkswap failed" >&2; exit 0; }
+swapon -p 100 "$DEV" || { echo "eternalos-zram: swapon failed" >&2; exit 0; }
+echo 100 > "$PROC/vm/swappiness" 2>/dev/null; echo 0 > "$PROC/vm/page-cluster" 2>/dev/null   # zram is as fast as RAM: swap eagerly, no read-ahead
+echo "eternalos-zram: $((kb * PCT / 100 / 1024)) MiB zstd swap on $DEV" >&2
+exit 0
