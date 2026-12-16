@@ -19,6 +19,7 @@ static char rep_cat[16] = "bug", rep_note[64];
 static char saves_number[32];
 static int saves_backups, saves_cmds;
 static int rep_shots = 1, rep_begins, rep_queued, rep_offline;
+static int hb_new = 1, hb_updates;
 
 static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
 {
@@ -50,6 +51,9 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "ota.channel")) { sb_field(req, "channel", v, sizeof v); strcpy(channel, v); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"channel\": \"%s\"}}", channel); }
     else if (!strcmp(cmd, "ota.auto")) { sb_field(req, "enabled", v, sizeof v); auto_upd = !strcmp(v, "true"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"enabled\": %s}}", v); }
     else if (!strcmp(cmd, "ota.check")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"available\": true, \"version\": \"0.4.0\", \"notes\": \"Fixes\\nMore fixes\"}}");
+    else if (!strcmp(cmd, "hbmenu.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"installed\": \"v2.4.4\", \"summary\": \"%s\"}}", hb_new ? "v2.4.4, v2.4.5 ready" : "v2.4.5");
+    else if (!strcmp(cmd, "hbmenu.update")) { hb_updates++; hb_new = 0; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"installed\": \"v2.4.5\", \"message\": \"Homebrew Launcher is now v2.4.5.\"}}"); }
     else if (!strcmp(cmd, "ota.rollback")) snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"no_previous\"}");
     else if (!strcmp(cmd, "report.begin")) { rep_begins++; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"shots\": 2}}"); }
     else if (!strcmp(cmd, "report.status"))
@@ -271,6 +275,10 @@ int main(void)
     r = row_index(p, "Check for update"); sbm_activate(&m, r);
     CHECK(strstr(sbm_status(&m), "0.4.0") && !strncmp(sbm_detail(&m), "Fixes\nMore", 10));
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Changelog")), "Fixes")); /* first line in the row */
+    r = row_index(p, "Homebrew Launcher"); CHECK(!strcmp(sbm_row_value(&m, r), "v2.4.4, v2.4.5 ready"));      /* the version, and that a verified newer one is ready */
+    r = row_index(p, "Update Homebrew Launcher"); sbm_activate(&m, r);
+    CHECK(hb_updates == 1 && !strncmp(sbm_detail(&m), "Homebrew Launcher is now v2.4.5.", 32));
+    CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Homebrew Launcher")), "v2.4.5"));
     r = row_index(p, "Roll back"); answer_confirm = 0; calls = 0; sbm_activate(&m, r); CHECK(calls == 0 && !strcmp(sbm_status(&m), "Cancelled"));
     answer_confirm = 1; sbm_activate(&m, r); CHECK(!strcmp(sbm_status(&m), "Error: no_previous"));
 

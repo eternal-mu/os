@@ -182,6 +182,10 @@ int main(int argc, char **argv)
     CHECK(ui.quit, "Switch System sends mode.switch and finishes");
     memset(&ui, 0, sizeof ui);
     CHECK(ui_init(&ui, tr, strcmp(modename, "dsi") == 0) == 0, "reconnect");
+    ui_goto(&ui, 6, 2); press(&ui, K_A, 1); press(&ui, K_A, 1);      /* the third target is 3DS apps, in both modes */
+    CHECK(ui.quit, "Switch System to 3DS apps sends mode.switch and finishes");
+    memset(&ui, 0, sizeof ui);
+    CHECK(ui_init(&ui, tr, strcmp(modename, "dsi") == 0) == 0, "reconnect again");
     press(&ui, K_B, 1); press(&ui, K_A, 1);
     CHECK(ui.quit, "Close sends mode.return (origin home)");
 

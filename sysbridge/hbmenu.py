@@ -137,7 +137,8 @@ class Hbmenu:
         offer = self._offer()
         newer = bool(offer and (parse_version(ver) is None or parse_version(offer["version"]) > parse_version(ver)))
         return {"installed": ver, "source": src, "available": offer["version"] if offer else None, "update": newer,
-                "previous": self._previous(), "running": bool(self.running())}
+                "previous": self._previous(), "running": bool(self.running()),
+                "summary": "%s, %s ready" % (ver or "none", offer["version"]) if newer else (ver or "none")}
 
     def _refresh(self):
         try:

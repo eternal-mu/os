@@ -271,7 +271,13 @@ class Bridge:
             if cmd == "hbmenu.status":
                 return self.hbmenu.status(refresh=bool(req.get("refresh")))
             if cmd == "hbmenu.update":
-                return self.hbmenu.update()
+                try:
+                    r = self.hbmenu.update()
+                    return dict(r, message="Homebrew Launcher is now %s." % r["installed"])
+                except hbmenu_mod.HbmenuError as e:
+                    if e.code != "no_update":
+                        raise
+                    return {"installed": self.hbmenu.status()["installed"], "message": "The Homebrew Launcher is up to date."}
             if cmd == "hbmenu.rollback":
                 return self.hbmenu.rollback()
         except hbmenu_mod.HbmenuError as e:

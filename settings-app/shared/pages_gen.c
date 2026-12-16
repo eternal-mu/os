@@ -11,7 +11,9 @@ static const sb_row rows_0[] = {
     {SB_ROW_TOGGLE, "Automatic updates", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.auto", "enabled", NULL, "ota.status", "auto", 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "Check for update", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.check", NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "Install update", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.apply", NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Roll back", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.rollback", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0}
+    {SB_ROW_ACTION, "Roll back", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ota.rollback", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0},
+    {SB_ROW_INFO, "Homebrew Launcher", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "hbmenu.status", NULL, "summary", NULL, NULL, 0, 0, {NULL}, 0},
+    {SB_ROW_ACTION, "Update Homebrew Launcher", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "hbmenu.update", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0}
 };
 
 static const sb_row rows_1[] = {
@@ -72,7 +74,7 @@ static const sb_row rows_7[] = {
 };
 
 const sb_page sb_pages[] = {
-    {"updates", "Updates", rows_0, 8, NULL},
+    {"updates", "Updates", rows_0, 10, NULL},
     {"overlay", "Overlay", rows_1, 2, NULL},
     {"screen", "Screen", rows_2, 3, NULL},
     {"resolution", "Internal resolution", rows_3, 1, NULL},
