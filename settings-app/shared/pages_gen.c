@@ -65,6 +65,7 @@ static const sb_row rows_5[] = {
     {SB_ROW_ACTION, "Show password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password", NULL, "password", NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_ACTION, "New password", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.password.new", NULL, "password", NULL, NULL, 0, 1, {NULL}, 0, NULL},
     {SB_ROW_INFO, "Host key", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "dev.status", NULL, "fingerprint", NULL, NULL, 0, 0, {NULL}, 0, NULL},
+    {SB_ROW_SETTING, "Local wireless", "localplay.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL},
     {SB_ROW_ACTION, "Connect over Wi-Fi", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "@page", "connect", NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL}
 };
 
@@ -116,7 +117,7 @@ const sb_page sb_pages[] = {
     {"screen", "Screen", rows_2, 3, NULL},
     {"resolution", "Internal resolution", rows_3, 1, NULL},
     {"report", "Report a problem", rows_4, 4, "report.begin"},
-    {"developer", "Developer", rows_5, 9, NULL},
+    {"developer", "Developer", rows_5, 10, NULL},
     {"about", "About", rows_6, 10, NULL},
     {"crashes", "Crash reports", rows_7, 8, NULL},
     {"switch", "Switch System", rows_8, 5, NULL},
