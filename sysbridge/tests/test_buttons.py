@@ -234,8 +234,11 @@ class ActionsTest(unittest.TestCase):
 class BridgeTest(unittest.TestCase):
     def test_overlay_and_screenshot(self):
         d = tempfile.mkdtemp()
+        calls = []
 
         def runner(cmd, **kw):
+            calls.append(cmd)
+
             class R:
                 returncode, stdout = 0, "1000"
             if cmd[0] == "runuser":
@@ -248,6 +251,9 @@ class BridgeTest(unittest.TestCase):
         r = b.handle({"cmd": "screenshot.take"})
         self.assertEqual((r["width"], r["height"]), (1280, 800))
         self.assertTrue(r["path"].startswith(d) and os.path.exists(r["path"]))
+        # the dir is created by root (sysbridge): grim runs as kiosk, so it must be handed over first (found in the VM)
+        self.assertIn(["chown", "kiosk", d], calls)
+        self.assertLess(calls.index(["chown", "kiosk", d]), next(i for i, c in enumerate(calls) if c[0] == "runuser"))
         self.assertNotEqual(r["path"], b.handle({"cmd": "screenshot.take"})["path"])
 
     def test_shutter_is_a_wav(self):

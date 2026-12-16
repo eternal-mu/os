@@ -13,6 +13,14 @@ check "buttons.service picked the qemu profile ($PL)" 'echo "$PL" | grep -q "pro
 # HOME: injects Azahar's Home key (B) through the virtual keyboard
 AZ=$(gx -t 30 'pgrep -n -x azahar' | tail -1 | tr -d '\r'); key f9
 check "HOME key -> action home, Azahar alive" '[ "$(blog home)" -ge 1 ] && [ "$(gx -t 30 "pgrep -n -x azahar" | tail -1 | tr -d "\r")" = "$AZ" ]'
+# HOME held 1 s = overlay (no HOME Menu); HOME + F8 (stand-in for R) = screenshot, no overlay, no HOME tap
+H0=$(blog home); O0=$(bget overlay.state | jq_ 'd["result"]["toggles"]'); key f9 1500 1.5
+O1=$(bget overlay.state | jq_ 'd["result"]["toggles"]'); H1=$(blog home)
+check "HOME held 1.5 s -> overlay.toggle, not HOME ($O0 -> $O1, home $H0 -> $H1)" '[ "$O1" = $((O0+1)) ] && [ "$H1" = "$H0" ]'
+gx -t 30 'find /storage/screenshots -name "*.png" -delete 2>/dev/null; true' >/dev/null; key f9,f8 300 4
+O2=$(bget overlay.state | jq_ 'd["result"]["toggles"]'); H2=$(blog home)
+NS=$(gx -t 30 'ls /storage/screenshots/*.png | wc -l' | tail -1 | tr -d '\r')
+check "HOME + F8 -> one screenshot, no overlay, no HOME (png $NS, overlay $O1 -> $O2, home $H1 -> $H2)" '[ "$NS" = 1 ] && [ "$O2" = "$O1" ] && [ "$H2" = "$H1" ]'
 # volume: settings follow the keys (step 5)
 bget settings.set ',"key":"audio.mute","value":false' >/dev/null; bget settings.set ',"key":"audio.volume","value":50' >/dev/null
 key volumeup; V1=$(bget settings.get ',"key":"audio.volume"' | jq_ 'd["result"]["value"]')

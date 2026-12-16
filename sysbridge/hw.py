@@ -191,6 +191,7 @@ class Screenshot:
 
     def take(self):
         os.makedirs(self.dir, exist_ok=True)
+        self.run(["chown", self.user, self.dir], capture_output=True, text=True)  # grim runs as `user`, the dir was made by root
         t = time.localtime(self.now())
         path = os.path.join(self.dir, time.strftime("HNI_%Y%m%d_%H%M%S", t) + ".png")
         n = 1
