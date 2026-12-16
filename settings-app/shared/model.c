@@ -161,6 +161,12 @@ static void load_page(sb_model *m, int keep_lazy)
     compute_values(m);
 }
 
+int sbm_page_index(const char *id)
+{
+    for (int i = 0; i < sb_npages; i++) if (!strcmp(sb_pages[i].id, id)) return i;
+    return -1;
+}
+
 void sbm_open_page(sb_model *m, int p)
 {
     if (p < 0 || p >= sb_npages) return;

@@ -44,8 +44,8 @@ def _int(o, k, default=None, lo=0):
 
 
 class Bridge:
-    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None):
-        self.files, self.info_fn, self.max_chunk, self.saves, self.homes_fn = files, info_fn, max_chunk, saves, homes_fn
+    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None):
+        self.files, self.info_fn, self.max_chunk, self.saves, self.homes_fn, self.music = files, info_fn, max_chunk, saves, homes_fn, music
         self.crash_fn = crash_fn  # callable(sysbridge cmd) -> dict: crashes.list / logs.bundle over sysbridge's socket (usbd.py), None = not offered
 
     def hello(self):
@@ -58,7 +58,7 @@ class Bridge:
             return self.hello()
         if cmd == CMD["INFO"]:
             info = dict(self.info_fn())
-            info.update(proto=VERSION, max_chunk=self.max_chunk, saves=self.saves is not None,
+            info.update(proto=VERSION, max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None,
                         roots=[{"name": n, "readonly": r["readonly"]} for n, r in f.roots.items()])
             return _jr(info)
         if cmd == CMD["LIST"]:
@@ -97,6 +97,12 @@ class Bridge:
             if self.homes_fn is None:
                 raise ProtocolError(ERR["UNSUPPORTED"], "no homes on this device")
             return _jr(self.homes_fn())
+        if cmd == CMD["MUSIC"]:
+            if self.music is None:
+                raise ProtocolError(ERR["UNSUPPORTED"], "no music library on this device")
+            if _json(p).get("cmd") != "music.status":
+                raise ProtocolError(ERR["BAD_REQUEST"], "not a music command")
+            return _jr(self.music.status())
         if cmd in (CMD["CRASHES"], CMD["LOGS"]):  # read-only; LOGS is only ever sent by Connect after the user said yes
             if self.crash_fn is None:
                 raise ProtocolError(ERR["UNSUPPORTED"], "no crash reports on this device")

@@ -60,21 +60,19 @@ static const sb_row rows_5[] = {
 static const sb_row rows_6[] = {
     {SB_ROW_INFO, "EternalOS version", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "version", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "Device", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.get", NULL, "device", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Open-source licences", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.licences", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0}
-};
-
-static const sb_row rows_7[] = {
+    {SB_ROW_ACTION, "Open-source licences", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "about.licences", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "Backups", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.list", NULL, "summary", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "Back up now", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.backup", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "Restore backup", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.restore", NULL, "message", NULL, NULL, 0, 1, {"number"}, 1},
     {SB_ROW_ACTION, "Export to card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.export", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0},
-    {SB_ROW_ACTION, "Import from card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.import", NULL, "message", NULL, NULL, 0, 1, {NULL}, 0}
+    {SB_ROW_ACTION, "Import from card", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "saves.import", NULL, "message", NULL, NULL, 0, 1, {NULL}, 0},
+    {SB_ROW_ACTION, "Crash reports", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "@page", "crashes", NULL, NULL, NULL, 0, 0, {NULL}, 0}
 };
 
-static const char *const ch_8_0[] = {"automatic", "ask", "never"};
-static const char *const cl_8_0[] = {"Automatically", "Ask each time", "Never"};
-static const sb_row rows_8[] = {
-    {SB_ROW_SETTING, "Send crash reports automatically", "reports.auto", SB_V_STR, 0, 0, 1, ch_8_0, cl_8_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
+static const char *const ch_7_0[] = {"automatic", "ask", "never"};
+static const char *const cl_7_0[] = {"Automatically", "Ask each time", "Never"};
+static const sb_row rows_7[] = {
+    {SB_ROW_SETTING, "Send crash reports automatically", "reports.auto", SB_V_STR, 0, 0, 1, ch_7_0, cl_7_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "Waiting for you", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.status", NULL, "waiting_text", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_INFO, "Next report", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.status", NULL, "next", NULL, NULL, 0, 0, {NULL}, 0},
     {SB_ROW_ACTION, "View details", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.show", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0},
@@ -91,8 +89,7 @@ const sb_page sb_pages[] = {
     {"resolution", "Internal resolution", rows_3, 1, NULL},
     {"report", "Report a problem", rows_4, 4, "report.begin"},
     {"developer", "Developer", rows_5, 8, NULL},
-    {"about", "About", rows_6, 3, NULL},
-    {"saves", "Saves", rows_7, 5, NULL},
-    {"crashes", "Crash reports", rows_8, 8, NULL},
+    {"about", "About", rows_6, 9, NULL},
+    {"crashes", "Crash reports", rows_7, 8, NULL},
 };
-const int sb_npages = 9;
+const int sb_npages = 8;

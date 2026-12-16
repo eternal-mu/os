@@ -5,7 +5,7 @@
 
 typedef enum { MOVE, OK, BACK, ON, OFF, OPEN, ERROR_CUE, TICK } Cue;
 typedef enum { UP, DOWN, LEFT, RIGHT, ACCEPT, CANCEL, TOUCH } Input;
-enum { HOME = -1, UPDATES, OVERLAY, SCREEN, RESOLUTION, REPORT, DEVELOPER, ABOUT, SAVES, CRASHES };
+enum { HOME = -1, UPDATES, OVERLAY, SCREEN, RESOLUTION, REPORT, DEVELOPER, ABOUT, CRASHES };
 typedef struct { int x,y,w,h; } Box;
 typedef struct { int x,y,w,h; } Sprite;
 typedef struct {

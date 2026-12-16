@@ -38,7 +38,7 @@ the settings app) go through this glue. An update started straight on the engine
 `saves.restore {number|id}` (number 1 = newest listed): verify the backup (manifest and every hash; a corrupt one is refused) -> check every
 destination (a symlink anywhere in the way refuses) -> keep the current saves in a verified `<time>-before-restore` backup (no room for that =
 refuse) -> place each file atomically (`.restoring`, fsync, rename). Files the backup lacks stay. Restoring the `before-restore` backup undoes it.
-Settings app, **Saves** page: Backups (date, version, size), Back up now, Restore backup (confirm, then the backup's number), Export to card,
+Settings app, **Saves** (the last five rows of the About page in every applet, no home tile): Backups (date, version, size), Back up now, Restore backup (confirm, then the backup's number), Export to card,
 Import from card. The 3DS app shows it as a last home tile (borrowing the Updates icon) and the DS/DSi applets after Updates; the DS home tiles
 are now icon-left and 5 rows to fit nine.
 
@@ -53,7 +53,7 @@ match the manifest (reads are bounded by the declared size); nothing in the zip 
 - **USB bridge (Connect):** protocol v2 gained `SAVES` (0x19, JSON `{cmd:"saves.*", ...}`, `installer/PROTOCOL.md`) and a `transfer` root. Export: `saves.export`,
   then GET `transfer/saves-export.zip`, then DELETE it. Import: PUT `transfer/saves-import.zip` (overwrite), then `saves.import`. Client:
   `BridgeClient.exportSaves()` / `importSaves(file)` (`installer/site/lib/protocol.mjs`), panel `installer/site/lib/saves-panel.mjs`, page `installer/site/saves.html`.
-- **Without WebUSB** (the manual steps the page lists): put the card's exFAT partition (`ETERNALOS`) in a reader. Export: Settings > Saves > Export to
+- **Without WebUSB** (the manual steps the page lists): put the card's exFAT partition (`ETERNALOS`) in a reader. Export: Settings > About > Export to
   card, then copy `transfer/saves-export.zip` off. Import: copy a zip made by Export into `transfer/` as `saves-import.zip`, then Settings > Saves >
   Import from card. Backups are plain folders in `backups/` on the same partition (copy them out to keep them off the device).
 - User saves leave the device only through the user's own export.
