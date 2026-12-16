@@ -36,6 +36,9 @@ docker run --rm -e CCACHE_DIR=/ccache -v $W/azahar-src:/src -v $AZVOL:/build -v 
 docker run --rm -v "$ETERNALOS_PRIVATE:/private:ro" -v $W/userdata:/userdata -v $S:/repo:ro eternalos-tools \
   /repo/tools/userdata.sh /private /userdata/azahar-emu /userdata/.dec
 
+# 2b. the settings app CIA (devkitARM container), installed into the image's emulated storage by mkimage.sh
+mkdir -p $W/app; $REPO/settings-app/3ds/build.sh $W/app >/dev/null
+
 # 3. rootfs image (stage/Dockerfile, arm64) + disk image
 X=$W/rootfs-ctx; mkdir -p $X; find $X -mindepth 1 -delete
 sed 's/linux-image-amd64/linux-image-arm64/; s/grub-efi-amd64-bin/grub-efi-arm64-bin/' $REPO/stage/Dockerfile > $X/Dockerfile
@@ -48,6 +51,6 @@ docker run --rm -e DEVICE=${DEVICE:-qemu} -v $S:/repo:ro -v $X/overlay:/o eterna
 docker build -q -t eternalos-rootfs-arm64 $X >/dev/null
 cid=$(docker create eternalos-rootfs-arm64 /bin/true)
 docker export $cid | docker run -i --rm -e SIZE_MB="${SIZE_MB:-4500}" -v $W/out:/work -v $W/userdata:/userdata:ro -v $W/primed:/primed:ro -v $W/azahar-out:/out:ro \
-  -v $S/host/mkimage.sh:/mkimage.sh:ro eternalos-tools /mkimage.sh
+  -v $W/app:/app:ro -v $S/tools:/repotools:ro -v $S/host/mkimage.sh:/mkimage.sh:ro eternalos-tools /mkimage.sh
 docker rm $cid >/dev/null
 echo "image: $W/out/eternalos.img   boot it: host/mac/run.sh --headless --shot home.png"

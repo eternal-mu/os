@@ -1,0 +1,74 @@
+# ds-os settings app (3DS homebrew)
+
+A native 3DS title (CIA, an icon on HOME) that edits **only what Nintendo's System Settings does not have**. Wi-Fi, brightness,
+volume, sleep, date/time and the rest stay in Nintendo's own Settings and are not duplicated here. The one deliberate overlap is
+updating: it works from either menu, and ours shows more (changelog, channel).
+
+Look: the app currently draws a plain placeholder; the real styling follows the approved mockup (`mockups/settings/index.html`
+on `eternalos-settings-mockup`). Only the icon (the mark, `tools/render-icon.sh`) is final.
+
+## Pages (v1) and where each value lives
+All values are sysbridge keys or commands (`docs/sysbridge-api.md`); the app keeps no state of its own. The single source of
+keys, ranges, defaults, labels and page layout is `sysbridge/schema.py`; `tools/gen-pages.py` turns it into
+`settings-app/shared/pages_gen.c` (a test fails when it is stale).
+
+| Page | Rows | sysbridge | Range / default | Read by |
+|---|---|---|---|---|
+| Updates | version, state, changelog, channel, auto-update, check, install, roll back | `ota.status`, `ota.check`, `ota.apply`, `ota.rollback`, `ota.channel`, `ota.auto` | channel stable\|beta; auto on | the OTA engine (`ota/`) |
+| Overlay | enable, hotkey | `overlay.enabled`, `overlay.hotkey` | bool, **off**; a reserved key from the device profile or `default` (= the profile's first one) | the quick overlay (sibling agent; it only reads) |
+| RetroAchievements | signed in as, sign in, sign out, hardcore | `ra.status`, `ra.login{user,password}`, `ra.logout`, `ra.hardcore` | hardcore bool, off | Azahar once it has RA hooks |
+| Screen | top, bottom | `screen.top.mode`, `screen.bottom.mode` | original\|fill\|integer, **original** | Azahar, live (`azahar/overlay/.../eternalos/display.cpp`) |
+| Internal resolution | resolution | `gfx.resolution` | auto\|1x\|2x\|3x\|4x, **auto** | Azahar, live |
+| Report a problem | collect logs | `report.collect` | | sysbridge writes `<state dir>/reports/eternalos-report-*.tar.gz` |
+| About | version, device, licences | `about.get`, `about.licences` | | |
+
+Boot mode (DSi/DS) is hidden until those modes exist. `screen.swap` (panel swap) exists as a store key for the overlay and has no row here.
+
+- **Screen modes.** Original keeps the 3DS aspect, letterboxed (Azahar's own layout, untouched). Fill stretches the screen to its slot.
+  Integer uses the largest whole-number multiple of 400x240 / 320x240 that fits, centred. A "slot" is the whole window per window
+  in the separate-windows layout, and the upper/lower half of the window in the stacked (Default) layout. Other layouts are left alone.
+- **Internal resolution Auto.** Every 250 ms the emulation thread reads the host time spent on the last emulated frame and feeds
+  `EternalOS::AutoRes` (`azahar/overlay/src/core/eternalos/autores.h`, pure, host-tested): 1 s windows; down after 2 windows above 90 %
+  of the frame budget (at once above 125 %); up only after 10 windows where the predicted next-level load (`load * ((n+1)/n)^2`) stays
+  under 72 %; a level that failed within 30 s of being entered is not retried for 120 s. Steps 1x-4x, starts at 2x.
+- **RetroAchievements.** Azahar has no RA hooks, so sign-in is a **stub backend** (`backend:"stub"` in `ra.status`): the password is
+  handed to the backend and dropped; only `{user, token}` is kept, in `ra.json` (mode 0600, never in `settings.json`, never in
+  `settings.all`, never sent to a client). A real backend (retroachievements.org login) replaces `StubRA` without touching the app.
+- **Report a problem.** Tars the sysbridge and kiosk journals, Azahar's log (`log/azahar_log*`), the settings, device profile and
+  version. It takes only the files `sysbridge.py` lists; nothing from NAND, keys or games. No upload yet; the app shows the path.
+
+## Layers (what a future DS/DSi build shares)
+```
+settings-app/shared/   portable C99, no console SDK      <- a DS/DSi build includes this directory
+  pagemodel.h          row/page types
+  pages_gen.c          GENERATED from sysbridge/schema.py (pages, labels, ranges, choices)
+  model.c/.h           page engine: load values, toggle/cycle/step, run actions, confirm + prompt hooks (sb_ui)
+  sbproto.c/.h         request/reply codec (JSON lines), host-unit-tested
+  sbtransport.h        the seam: one request line -> one reply line
+settings-app/3ds/      3DS only
+  source/main.c        screens, buttons, touch, swkbd
+  source/transport_eternalos.c   the transport over the eos:sb service
+  Makefile, app.rsf, build.sh, Dockerfile (devkitARM + makerom + bannertool)
+azahar/overlay/src/core/hle/service/eternalos/   eos:sb (Azahar-only)
+azahar/overlay/src/core/eternalos/               sb_client (socket transport), display, autores, layout_fit (portable pieces are pure headers)
+```
+**Transport.** `eos:sb` is an HLE service in the Azahar fork. Command 1 `Request(req_len, reply_cap, buf R, buf W)` copies the
+request line to sysbridge's Unix socket on a worker thread (the emulated thread is not blocked; an update check can take seconds)
+and writes the one reply line back. It does not parse either line. Command 2 returns the transport version (1). A melonDS build
+implements `sb_transport` over its own mailbox and sends the same lines.
+
+**Same messages as Azahar's own patches.** The app speaks the documented sysbridge API (`hello` first; the model checks `api == 1`).
+New commands in this change are additive (no `api` bump): `settings.schema`, `profile.reserved_keys`, `ra.*`, `report.collect`,
+`about.get`, `about.licences`. New store keys are additive (no store-schema bump; defaults fill in). `settings.schema` returns every
+key with type, range, default, label, `quick`, plus the pages, and the quick-overlay actions (`wifi.enable`, `power.sleep`,
+`home.return`). Settings with `quick: true`: `display.brightness`, `audio.volume`, `audio.mute`, `screen.swap`.
+
+## Install
+`tools/install_app.py` puts the CIA where a 3DS keeps installed apps (SD by default: `sdmc/Nintendo 3DS/<id0>/<id1>/title/00040000/00d5b100`;
+`--media nand` for NAND) plus its ticket, at image build time (`host/mac/mkimage.sh`, Linux `build.sh`). Title id `0004000000D5B100`.
+The CIA contains only our code and our own icon (the mark); no Nintendo code or assets.
+
+## Tests
+`tests/settings-app/run.sh` (codec, page model against a fake sysbridge, generated file fresh), `tests/azahar/run.sh` (AutoRes, layout
+fit, JSON reader), `tests/unit/test_settings_keys.py` (keys, schema, RA, report, about), `tests/settings-app.sh` (VM: round trip through
+`eos:sb`, launch from HOME, change screen mode, screenshot).

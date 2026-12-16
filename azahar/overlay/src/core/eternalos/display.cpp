@@ -7,6 +7,7 @@
 #include <thread>
 #include "common/logging/log.h"
 #include "common/settings.h"
+#include "core/3ds.h"
 #include "core/core.h"
 #include "core/eternalos/autores.h"
 #include "core/eternalos/mini_json.h"

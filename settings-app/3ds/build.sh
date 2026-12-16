@@ -1,0 +1,13 @@
+#!/bin/bash
+# Build the settings app CIA in the eternalos-3ds-sdk container (devkitARM + libctru + citro2d + makerom + bannertool).
+#   settings-app/3ds/build.sh [out dir]        default out dir: settings-app/3ds/out
+# Output: eternalos-settings.cia (+ .elf). Regenerates the page model first so the CIA always matches sysbridge/schema.py.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd); OUT=${1:-$HERE/out}
+python3 "$REPO/tools/gen-pages.py"
+docker image inspect eternalos-3ds-sdk >/dev/null 2>&1 || docker build -q -t eternalos-3ds-sdk -f "$HERE/Dockerfile" "$HERE" >/dev/null
+mkdir -p "$OUT"
+# the container sees the settings-app tree only; the output dir must be under it or a colima-mounted path
+docker run --rm -v "$REPO/settings-app:/work" -w /work/3ds eternalos-3ds-sdk make -j4 OUT=/work/3ds/out
+[ "$OUT" = "$HERE/out" ] || cp "$HERE/out/eternalos-settings.cia" "$OUT/"
+ls -la "$OUT/eternalos-settings.cia"

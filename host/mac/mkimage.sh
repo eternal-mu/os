@@ -1,5 +1,5 @@
 #!/bin/bash
-# runs INSIDE Dockerfile.tools. stdin = `docker export` of the rootfs image. Mounts: /work (rw: output), /primed (optional), /userdata (azahar-emu dir), /out (azahar binary).
+# runs INSIDE Dockerfile.tools. stdin = `docker export` of the rootfs image. Mounts: /app (optional: eternalos-settings.cia), /repotools (tools/), /work (rw: output), /primed (optional), /userdata (azahar-emu dir), /out (azahar binary).
 # Builds a GPT/UEFI disk (200 MiB ESP + ext4 root) without mounting anything: partitions are populated from directories.
 set -euo pipefail
 SIZE_MB=${SIZE_MB:-4500}; IMG=/work/eternalos.img; ROOT=/tmp/root
@@ -9,6 +9,8 @@ install -D -m755 /out/azahar $ROOT/opt/azahar/usr/bin/azahar
 mkdir -p $ROOT/home/kiosk/.local/share
 SRC=/userdata/azahar-emu; [ -d /primed/azahar-emu ] && SRC=/primed/azahar-emu   # hand-primed HOME state wins (host/mac/save-primed.sh)
 cp -a $SRC $ROOT/home/kiosk/.local/share/azahar-emu
+# the settings app (settings-app/3ds, built by host/mac/build.sh) as an installed title: shows as an icon on HOME
+if [ -f /app/eternalos-settings.cia ]; then python3 /repotools/install_app.py $ROOT/home/kiosk/.local/share/azahar-emu /app/eternalos-settings.cia "${APP_MEDIA:-sd}"; fi
 chown -R 1000:1000 $ROOT/home/kiosk
 # files docker bind-mounts at runtime and so never exports
 echo eternalos > $ROOT/etc/hostname; printf '127.0.0.1 localhost\n127.0.1.1 eternalos\n' > $ROOT/etc/hosts; : > $ROOT/etc/resolv.conf

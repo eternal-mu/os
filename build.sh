@@ -11,6 +11,10 @@ mkdir -p $R/out $MNT
 P=${ETERNALOS_PRIVATE:-$R/private}
 $HERE/tools/userdata.sh $P $R/work/home/.local/share/azahar-emu $R/work/dec
 
+# 1b. the settings app (settings-app/3ds) as an installed title: an icon on HOME
+$HERE/settings-app/3ds/build.sh $R/work/app >/dev/null
+python3 $HERE/tools/install_app.py $R/work/home/.local/share/azahar-emu $R/work/app/eternalos-settings.cia "${APP_MEDIA:-sd}" >/dev/null
+
 # 2. base rootfs (container export)
 docker build -q -t eternalos-base $HERE/stage >/dev/null
 cid=$(docker create eternalos-base /bin/true); docker export $cid > $R/work/rootfs.tar; docker rm $cid >/dev/null
