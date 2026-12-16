@@ -10,7 +10,7 @@ MIB = 1024 * 1024
 # Size rules per file role (a plausibility check, not a hash). (home, role) first, then role.
 SIZES = {("ds", "firmware"): [131072, 262144, 524288], ("dsi", "firmware"): [131072, 262144], ("twilight", "firmware"): [131072, 262144],
          "bios9": [4096], "bios7": [16384], "bios9i": [65536], "bios7i": [65536]}
-RANGES = {"nand": (128 * MIB, 512 * MIB)}
+RANGES = {"nand": (128 * MIB, 512 * MIB), "launcher": (64 * 1024, 8 * MIB)}
 MODES_JSON = ("/opt/eternalos/modes/modes.json", os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modes.json"))
 
 
@@ -61,14 +61,16 @@ def image_ok(path):
 def missing(home, modes, roots):
     """Roles of `home` (in modes.json order) whose file is absent or the wrong size. [] for a home with no `files`."""
     m = modes.get("modes", {}).get(home) or {}
-    out = [role for role, rel in (m.get("files") or {}).items() if not role_ok(home, role, rel, roots)]
+    files = m.get("files") or {}
+    if m.get("factory_root"): roots = list(roots) + [m["factory_root"]]   # a file the image ships (the Homebrew Launcher): the card's copy, when there is one, comes first
+    out = [role for role, rel in files.items() if not role_ok(home, role, rel, roots)]
     out += [role for role, p in (m.get("image_files") or {}).items() if not image_ok(p)]
     return out
 
 
 def status(modes, roots, three_ds_missing=None):
-    """{ready, homes:[{id, label, enabled, missing:[role...]}]} for every home in modes.json order (3DS, DS, DSi). `ready`: at least one
-    home is enabled. `three_ds_missing`: the 3DS roles still missing (the 3DS set is checked by sysbridge/firstboot.py, not listed in
+    """{ready, homes:[{id, label, enabled, missing:[role...]}]} for every home in modes.json order (3DS, DS, DSi, 3DS apps). `ready`: at least one
+    home that needs the user's own files is enabled (`ready()`). `three_ds_missing`: the 3DS roles still missing (the 3DS set is checked by sysbridge/firstboot.py, not listed in
     modes.json); None = not checked, so 3DS counts as enabled."""
     roots = [r for r in (roots or []) if isinstance(r, str) and r]
     out = []
@@ -78,9 +80,15 @@ def status(modes, roots, three_ds_missing=None):
     return out
 
 
+def ready(hs, modes):
+    """At least one home that needs the user's own files is enabled. A `standalone` home (3DS apps: its launcher ships in the image) never counts: setup still asks for a real home."""
+    standalone = {h for h, m in ((modes or {}).get("modes") or {}).items() if m.get("standalone")}
+    return any(h["enabled"] and h["id"] not in standalone for h in hs)
+
+
 def summary(modes, roots, three_ds_missing=None):
     hs = status(modes, roots, three_ds_missing)
-    return {"ready": any(h["enabled"] for h in hs), "homes": hs}
+    return {"ready": ready(hs, modes), "homes": hs}
 
 
 def first_enabled(modes, roots, three_ds_missing=None):

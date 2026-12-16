@@ -13,8 +13,8 @@ def cfg(mode, settings=SET, **kw):
 
 
 class ModesFile(unittest.TestCase):
-    def test_modes_and_defaults(self):
-        self.assertEqual(sorted(MODES["modes"]), ["3ds", "ds", "dsi", "twilight"])
+    def test_five_homes_and_defaults(self):
+        self.assertEqual(sorted(MODES["modes"]), ["3ds", "ds", "dsi", "hb", "twilight"])
         self.assertEqual(MODES["default"], "3ds")
 
     def test_every_melonds_mode_has_files_and_a_home_action(self):

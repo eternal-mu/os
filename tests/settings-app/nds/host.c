@@ -205,8 +205,12 @@ int main(int argc, char **argv)
     CHECK(ui.quit, "Switch System sends mode.switch and finishes");
     memset(&ui, 0, sizeof ui);
     CHECK(ui_init(&ui, tr, strcmp(modename, "dsi") == 0) == 0, "reconnect");
-    /* the third home on the Switch System page is TWiLight Menu++ (the others are 3DS and the other of DS/DSi) */
-    ui_goto(&ui, 4, 1); press(&ui, K_DOWN, 1); press(&ui, K_DOWN, 1); press(&ui, K_A, 1); press(&ui, K_A, 1);
+    ui_goto(&ui, 4, 2); press(&ui, K_A, 1); press(&ui, K_A, 1);      /* the third target is 3DS apps, in both modes */
+    CHECK(ui.quit, "Switch System to 3DS apps sends mode.switch and finishes");
+    memset(&ui, 0, sizeof ui);
+    CHECK(ui_init(&ui, tr, strcmp(modename, "dsi") == 0) == 0, "reconnect (twilight)");
+    /* the fourth target is TWiLight Menu++ (3DS, the other of DS/DSi, 3DS apps, TWiLight Menu++) */
+    ui_goto(&ui, 4, 3); press(&ui, K_A, 1); press(&ui, K_A, 1);
     CHECK(ui.quit, "Switch to TWiLight Menu++ sends mode.switch and finishes");
     memset(&ui, 0, sizeof ui);
     CHECK(ui_init(&ui, tr, strcmp(modename, "dsi") == 0) == 0, "reconnect again");

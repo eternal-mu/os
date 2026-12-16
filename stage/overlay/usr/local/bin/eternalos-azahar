@@ -17,6 +17,16 @@ while [ -x "$FB" ] && [ -f "$FBPY" ]; do
 done
 APP=$(python3 "$FBPY" home-app 2>/dev/null)
 [ -n "$APP" ] || APP=/home/kiosk/.local/share/azahar-emu/nand/00000000000000000000000000000000/title/00040030/00008f02/content/0000008a.app
+# 3DS apps home (modes.json "hb", `eternalos-azahar dual hb`): boot the Homebrew Launcher itself, an updated copy on the card first (sysbridge hbmenu.update), else the
+# image's. Its app list is sdmc:/3ds/, which is the card's games/3ds folder (docs/homebrew.md); a real sdmc/3ds directory (a test fixture) is left alone.
+if [ "$2" = hb ]; then
+  for L in /storage/eternalos/system/hbmenu/boot.3dsx /usr/share/eternalos/system/hbmenu/boot.3dsx; do
+    if [ -f "$L" ] && [ ! -L "$L" ]; then APP=$L; break; fi
+  done
+  SD=/home/kiosk/.local/share/azahar-emu/sdmc
+  mkdir -p "$SD" /storage/eternalos/games/3ds 2>/dev/null
+  if [ -L "$SD/3ds" ] || [ ! -e "$SD/3ds" ]; then ln -sfn /storage/eternalos/games/3ds "$SD/3ds"; fi
+fi
 # hybrid sleep (docs/sleep.md): a resume-pending marker names the boot file of the saved session; sysbridge then has Azahar load the state
 RP=$(python3 -c 'import json;print(json.load(open("/var/lib/eternalos/resume-pending")).get("boot_file") or "")' 2>/dev/null)
 [ -n "$RP" ] && [ -r "$RP" ] && APP=$RP

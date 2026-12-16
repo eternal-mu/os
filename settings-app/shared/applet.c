@@ -20,7 +20,9 @@ static const Item menus[][9] = {
         {"Update Channel","Stable gets tested releases.\nBeta gets new features sooner and may have bugs.",3},
         {"Automatic Updates","Download updates while the system is charging.\nYou are always asked before one is applied.",4},
         {"What's New","See what changed in the latest update.",2},
-        {"Roll Back","Go back to the version installed before the last update.\nGames and save data are kept.",7}},
+        {"Roll Back","Go back to the version installed before the last update.\nGames and save data are kept.",7},
+        {"Homebrew Launcher","The launcher in the 3DS apps home. A newer version shows here once it has been checked to work.",8},
+        {"Update Homebrew\nLauncher","Install the newer Homebrew Launcher. The 3DS apps home cannot be open. The old one is kept.",9}},
     [OVERLAY] = {
         {"Overlay","Allow the overlay to open during games.",0},
         {"Hotkey","Press these buttons together during a game to open the overlay.",1},
@@ -89,7 +91,7 @@ static const sb_row *current(const Applet *a)
 int app_count(const Applet *a)
 {
     if (a->page == HOME) return CRASHES;   /* the home tiles: Crash Reports and Saves are reached from About, not from a tile */
-    if (!a->choice) return (int[]){5,6,3,1,4,8,9,8}[a->page];
+    if (!a->choice) return (int[]){7,6,3,1,4,8,9,8}[a->page];
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -122,6 +124,7 @@ Box app_box(const Applet *a, int i)
     }
     if (a->page == UPDATES || a->page == REPORT) {
         if (!i) return (Box){21,16,278,58};
+        if (a->page == UPDATES) return (Box){32,80+(i-1)*22,256,20};   /* 6 rows under the version tile, above the Back strip */
         return (Box){32,86+(i-1)*30,256,25};
     }
     if (a->page == ABOUT) return (Box){32,8+i*23,256,20};   /* 9 rows: Saves rows and the Crash Reports link */

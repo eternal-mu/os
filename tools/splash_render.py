@@ -34,7 +34,7 @@ def patch(panel, short):
     sheet = Image.open(ART / 'fold.png').convert('RGBA')
     assert sheet.height == sheet.width * FRAMES
     word = Image.open(ART / 'wordmark.png').convert('RGBA')
-    word = word.resize((round(width*.85), round(width*.235)), Image.Resampling.LANCZOS)
+    word = word.resize((round(width*.85), round(width*.85*word.height/word.width)), Image.Resampling.LANCZOS)
     data = bytearray(struct.pack('<II', width, width + word.height))
     for i in range(FRAMES):
         size = sheet.width

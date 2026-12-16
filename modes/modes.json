@@ -23,6 +23,11 @@
       "tiles": [{"code": "ZDSA", "name": "EternalOS Settings", "nds": "eternalos-settings-dsi.nds"},
                 {"code": "ZDGC", "name": "EternalOS Games", "nds": "eternalos-games-dsi.nds"}]
     },
+    "hb": {
+      "label": "3DS apps", "emulator": "azahar", "process": "azahar", "app_id": "org.azahar_emu.Azahar",
+      "launch": ["/usr/local/bin/eternalos-azahar", "dual", "hb"],
+      "standalone": true, "files": {"launcher": "hbmenu/boot.3dsx"}, "factory_root": "/usr/share/eternalos/system"
+    },
     "twilight": {
       "label": "TWiLight Menu++", "emulator": "melonds", "console_type": 1, "menu": "TWiLight Menu++",
       "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "bios9i": "dsi/bios9i.bin", "bios7i": "dsi/bios7i.bin",
@@ -41,6 +46,7 @@
     "dsimenu": {"mode": "dsi", "label": "Return to DSi Menu"},
     "dscart": {"mode": "ds", "label": "Return to Games", "cart": "eternalos-games-ds.nds"},
     "dsicart": {"mode": "dsi", "label": "Return to Games", "cart": "eternalos-games-dsi.nds"},
+    "hb": {"mode": "hb", "label": "Return to 3DS apps"},
     "twilight": {"mode": "twilight", "label": "Return to TWiLight Menu++"}
   },
   "transition": {

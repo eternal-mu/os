@@ -8,7 +8,7 @@ PAGES  the v1 settings-app pages, in order; rows are setting keys or actions (a 
 ACTIONS quick-overlay actions that are commands, not stored values."""
 
 SCREEN_MODES = ["original", "fill", "integer"]
-MODES = ["3ds", "ds", "dsi", "twilight"]
+MODES = ["3ds", "ds", "dsi", "hb", "twilight"]
 USER_LANGUAGES = ["ja", "en", "fr", "de", "it", "es"]
 RESOLUTIONS = ["auto", "1x", "2x", "3x", "4x"]
 GFX_FILTERS = ["nearest", "smooth"]
@@ -139,6 +139,8 @@ PAGES = [
         {"kind": "action", "cmd": "ota.check", "label": "Check for update"},
         {"kind": "action", "cmd": "ota.apply", "label": "Install update"},
         {"kind": "action", "cmd": "ota.rollback", "label": "Roll back", "confirm": True},
+        {"kind": "info", "cmd": "hbmenu.status", "field": "summary", "label": "Homebrew Launcher"},
+        {"kind": "action", "cmd": "hbmenu.update", "label": "Update Homebrew Launcher", "show": "message"},
     ]},
     {"id": "overlay", "title": "Overlay", "rows": [
         {"kind": "setting", "key": "overlay.enabled"},

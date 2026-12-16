@@ -29,7 +29,7 @@ import zipfile
 CATEGORIES = ["bug", "display", "controller", "wont_start", "crash", "other"]
 AUTO_CATEGORIES = ["crash", "error"]    # the automatic reports (crashes.py); the page never offers them
 KINDS = ["user", "crash", "error", "boot"]
-MODES = ["3ds", "ds", "dsi"]
+MODES = ["3ds", "ds", "dsi", "hb"]
 NOTE_MAX = 500
 MAX_BYTES = 24 * 1024 * 1024        # the function refuses over 25 MiB
 QUEUE_MAX_ITEMS, QUEUE_MAX_BYTES, QUEUE_MAX_AGE = 5, 60 * 1024 * 1024, 30 * 86400

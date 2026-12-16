@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""eternalos-mode <3ds|ds|dsi> [--game FILE]   stop the running emulator cleanly, write the next mode's config, start it.
+"""eternalos-mode <3ds|ds|dsi|hb> [--game FILE]   stop the running emulator cleanly, write the next mode's config, start it.
    eternalos-mode applet                       open the running DS/DSi mode's Settings applet (a direct-booted cart; closing it returns to the menu)
    eternalos-mode ds                           (no --game) boots the EternalOS Games cart, DS mode's home, when installed; --no-cart starts the firmware menu
    eternalos-mode status                       JSON: last mode, what runs, missing user files per mode
    eternalos-mode config <ds|dsi> [--out DIR]  print (or write) the generated melonDS.toml and environment, start nothing
    eternalos-mode state save|load              the reserved sleep slot of the running melonDS mode (same path the sleep hook uses)
-   eternalos-mode <mode> --game FILE --origin HOME   the home the game was launched from (3ds|dsimenu|dscart|dsicart): recorded (<storage>/eternalos/origin, /run/eternalos/home.json, transition.log)
+   eternalos-mode <mode> --game FILE --origin HOME   the home the game was launched from (3ds|dsimenu|dscart|dsicart|hb): recorded (<storage>/eternalos/origin, /run/eternalos/home.json, transition.log)
    eternalos-mode return                       HOME / Return / the applet's Close: switch to the recorded origin's home (no origin: this system's own menu); clears the origin
    eternalos-mode --boot                       session start: the last mode (default 3ds); a melonDS mode whose files are gone falls back to 3ds
 Only the settings store survives a switch (docs/ds-dsi-integration.md, 5). Config: modes/modes.json. Files: <storage>/eternalos/system/<mode>/."""

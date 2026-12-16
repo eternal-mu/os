@@ -79,8 +79,7 @@ static const UiFrame *curc(const UI *u) { return &u->st[u->sp]; }
 static int frame_kind(const UiFrame *f) { return f->page == PG_HOME ? FR_HOME : f->row >= 0 ? FR_CHOICE : FR_MENU; }
 
 /* the systems this one can switch to, in the mockup's order */
-#define NHOMES 4
-static const char *const HOME_IDS[NHOMES] = {"3ds", "ds", "dsi", "twilight"};
+static const char *const HOME_IDS[NHOMES] = {"3ds", "ds", "dsi", "hb", "twilight"};
 static int others(const UI *u, const char **out)
 {
     /* every home but the running one (TWiLight Menu++ runs this DSi applet too, so the running one is what mode.current said) */
@@ -100,17 +99,19 @@ static int home_is_on(const UI *u, const char *m) { return u->home_on[home_idx(m
 /* "Needs DS files. Add them from EternalOS Connect." */
 static void home_needs(const char *m, char *out, size_t cap)
 {
-    snprintf(out, cap, "Needs %s files. Add them from EternalOS Connect.", strcmp(m, "3ds") == 0 ? "3DS" : strcmp(m, "ds") == 0 ? "DS" : "DSi");   /* TWiLight Menu++ runs on the DSi files */
+    if (strcmp(m, "hb") == 0) { snprintf(out, cap, "3DS apps is not installed on this system."); return; }
+    if (strcmp(m, "twilight") == 0) { snprintf(out, cap, "Needs DSi files and the TWiLight Menu++ pack."); return; }   /* the DSi files plus the pack in the system image */
+    snprintf(out, cap, "Needs %s files. Add them from EternalOS Connect.", strcmp(m, "3ds") == 0 ? "3DS" : strcmp(m, "ds") == 0 ? "DS" : "DSi");
 }
 static const char *mode_label(const char *m)
 {
-    return strcmp(m, "3ds") == 0 ? "3DS" : strcmp(m, "ds") == 0 ? "DS" : strcmp(m, "twilight") == 0 ? "TWiLight Menu++" : "DSi";
+    return strcmp(m, "3ds") == 0 ? "3DS" : strcmp(m, "ds") == 0 ? "DS" : strcmp(m, "twilight") == 0 ? "TWiLight Menu++" : strcmp(m, "hb") == 0 ? "3DS apps" : "DSi";
 }
 
 /* homes.status: {"ready":..,"homes":[{"id":"3ds",..,"enabled":true,..},..]}. A reply that can't be read leaves every home on (the switch still refuses). */
 static void refresh_homes(UI *u)
 {
-    char r[1400], key[24];
+    char r[1800], key[24];
     int i;
     for (i = 0; i < NHOMES; i++) u->home_on[i] = 1;
     if (!call(u, "homes.status", NULL, NULL, r, sizeof r)) return;

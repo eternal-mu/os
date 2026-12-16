@@ -21,19 +21,29 @@ SemiBold TTF. The last builds the 3DS sprite atlas including both marks.
 To refresh previews run `node shots.mjs`, `node firstboot/shots.mjs` and
 `node ds-shared/test.mjs --shots` in mockups.
 
+`wordmark.svg` is written by `python3 tools/brand/wordmark.py Outfit[wght].ttf`
+(Google Fonts, fontTools); it spells EternalOS.
+
 With Blender 5.2.2:
 
 ```sh
 blender -b --factory-startup --python-exit-code 1 -P tools/brand/fold3d/model.py -- /tmp/fold
 python3 tools/brand/fold3d/bake.py
+python3 tools/brand/fold3d/overlay.py /tmp/overlay
 ```
 
-The first writes an animated fold.blend and home.glb. The rig samples the
-SVG face, deck and side gradients. The studio follows marketing 99aadc6
-(softboxes, gradient world and material). [HOME](../banner/README.md)
+`geometry.py` recovers the model from `fold.svg`. The mark is an oblique drawing,
+so the model is a true clamshell (deck and a congruent lid, no hinge) plus the
+oblique projection that maps it onto the drawing; every outline is lifted back
+through it, so the open pose reproduces the SVG. The first command writes an
+animated fold.blend and home.glb. HOME's CGFX holds only rigid channels, so each
+panel's pose is fitted with a rotation and translation of the drawn mesh. The
+rig samples the SVG face, deck and side gradients. The studio follows marketing
+99aadc6 (softboxes, gradient world and material). [HOME](../banner/README.md)
 uses a smaller scale and a higher roughness for its frontal light.
-The second command bakes 24 opening poses and the wordmark. The image
-builder needs only the checked-in PNGs and Pillow. Rebuild the splash,
+The second command bakes 24 opening poses and the wordmark. The third renders the
+drawn pose flat at 512 px over the SVG fills and prints the outline mismatch.
+The image builder needs only the checked-in PNGs and Pillow. Rebuild the splash,
 its compositor library, transition and patches together when updating.
 
 After building `settings-app/3ds`, `settings-app/nds` and `gamescart` with their

@@ -188,6 +188,17 @@ texts = ["gpl-2.0.txt"]
 note = "Source, including our patches, is offered with each release"
 
 [[component]]
+id = "hbmenu"
+label = "Homebrew Launcher (hbmenu)"
+tag = "credit to its authors"
+name = "3ds-hbmenu, the Homebrew Launcher, upstream release boot.3dsx unmodified (the \"3DS apps\" home)"
+version = "v2.4.4 (commit 5a0110a); updated through the signed manifest"
+licence = "no licence file; the README permits use of its code so long as credit is given to its original authors"
+source = "https://github.com/devkitPro/3ds-hbmenu"
+texts = ["hbmenu-permission.txt"]
+note = "README text, tag and commit recorded in the text file; the authors are credited there. Not modified, not built by us"
+
+[[component]]
 id = "melonds"
 label = "melonDS"
 tag = "GPL-3.0"

@@ -200,6 +200,7 @@ class Engine:
             self.st["last_error"] = e.code
             self._save()
             raise
+        self.st["components"] = m["components"]  # the verified manifest's side files (hbmenu): known even when there is no OS update
         cur = self.current()["build"]
         info = {"available": False, "checked_at": self.clock(), "channel": ch}
         if m["build"] > cur and m["build"] not in self.st["failed_builds"]:
@@ -218,6 +219,15 @@ class Engine:
             self.st["staged"] = None  # a newer release replaced what was being fetched
         self._save()
         return info
+
+    def component(self, name):
+        """The last checked manifest's side file `name` (`hbmenu`) with its URL made absolute, or None. Only a manifest whose signature verified is ever recorded."""
+        c = (self.st.get("components") or {}).get(name)
+        return dict(c, url=self._blob_url(c)) if c else None
+
+    def fetch_component(self, entry, limit):
+        """The bytes behind a `component()` entry. The caller checks size and sha256 (the host is untrusted: the signed hash is what counts)."""
+        return self.fetcher.get(entry["url"], limit)
 
     # ---- stage: download + write + verify ----------------------------------------------------------------------
     def _check_free_to_write(self):
