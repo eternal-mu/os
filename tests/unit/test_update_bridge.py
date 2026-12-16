@@ -77,6 +77,31 @@ class GlueTest(Base):
         u.reboot()
         self.assertEqual(self.rebooted, [1])
 
+    def test_reboot_required_only_after_the_slot_is_marked(self):
+        """The engine saves 'pending' before it calls bootctl.set_active (power-fail safety). A client that sees reboot_required may reboot at
+        once, so the phase must not say it until the mark is done. A slow mark makes the old order fail every time."""
+        self.env.publish("0.2.0", 20); self.env.serve()
+        bc, real = self.env.bc, self.env.bc.set_active
+        marked = []
+        def slow_set_active(slot):
+            time.sleep(0.6)
+            real(slot); marked.append(slot)
+        bc.set_active = slow_set_active
+        u = self.glue()
+        u.start("nim")
+        seen, end = [], time.time() + 20
+        while time.time() < end:
+            s = u.status()
+            seen.append((s["phase"], s["reboot_required"], bool(marked)))
+            if s["phase"] == "reboot_required":
+                break
+            time.sleep(0.02)
+        self.assertEqual(seen[-1][0], "reboot_required", seen[-3:])
+        for phase, flag, was_marked in seen:   # never reboot_required (phase or flag) before set_active returned
+            if phase == "reboot_required" or flag:
+                self.assertTrue(was_marked, "reboot_required reported before the slot was marked")
+        self.assertEqual(bc.active(), "b")
+
     def test_reboot_refused_when_nothing_is_waiting(self):
         self.env.publish("0.1.0", 10); self.env.serve(); u = self.glue()
         with self.assertRaises(OtaError):
