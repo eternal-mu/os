@@ -11,7 +11,8 @@ Clients call `hello` first and check `api`.
 |---|---|---|
 | `hello` | | `api`, `name`, `schema` (store), `device` (profile name), `settings` (key list) |
 | `ping` | | `pong` |
-| `settings.all` | | `values` map |
+| `settings.all` | | `values` map, `rev` (the revision it was read at) |
+| `settings.rev` | | `rev`: a counter bumped by every accepted `settings.set`; poll it and fetch `settings.all` only when it moves |
 | `settings.get` / `settings.set` | `key` / `key`,`value` | `value` / `{}` (applies to hardware, persists) |
 | `power.status` | | `present`, `percent`, `charging`, `level` (0..5, 3DS scale) |
 | `power.off` / `power.reboot` / `power.sleep` | `deep_after_s?` (sleep only) | `{}`; runs `systemctl poweroff/reboot/suspend --no-block`. `power.sleep` is the hybrid sleep of docs/sleep.md (`bad_value` for a negative `deep_after_s`) |

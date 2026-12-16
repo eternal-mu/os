@@ -431,7 +431,10 @@ class Bridge:
             if cmd.startswith("themes."):
                 return self._themes(cmd, req)
             if cmd == "settings.all":
-                return {"values": dict(self.store.values)}
+                with self.store.lock:
+                    return {"values": dict(self.store.values), "rev": self.store.rev}
+            if cmd == "settings.rev":  # an in-memory counter, bumped by every accepted settings.set: Azahar fetches settings.all only when it moved
+                return {"rev": self.store.rev}
             if cmd == "settings.get":
                 return {"value": self.store.get(req["key"])}
             if cmd == "display.panels":  # for Matched: {top: {w_px, h_px, w_mm, h_mm}, bottom: {...}}; empty when the device's sizes are unknown
