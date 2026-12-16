@@ -130,6 +130,28 @@ class SilhouetteTest(unittest.TestCase):
         self.assertGreaterEqual(gap, 3)
 
 
+class PrismTest(unittest.TestCase):
+    """Each panel is a right prism: its back is its face moved straight back along the
+    face's normal, so from any camera its side wall is a band along the face outline
+    no wider than the panel's thickness, never a lobe past the face at an end."""
+    TOL = 1e-6
+
+    def test_panels_are_right_prisms_in_world_space(self):
+        for name, verts in measure.REST.items():
+            cap, base = verts[:geometry.SAMPLES], verts[geometry.SAMPLES:]
+            _, n = measure.plane(cap)
+            d = base - cap
+            along = d @ n
+            self.assertLess(np.ptp(along), self.TOL, name)
+            self.assertLess(np.abs(d - np.outer(along, n)).max(), self.TOL, f'{name} back is sheared')
+
+    def test_side_wall_is_a_band_along_the_face(self):
+        for (anim, size), panels in measure.all_walls().items():
+            for name, rows in panels.items():
+                for i, extra in enumerate(rows):
+                    self.assertLess(extra, .5, f'{anim} @{size} frame {i} {name}: wall {extra:.2f} px past a straight wall')
+
+
 class WordmarkTest(unittest.TestCase):
     def test_wordmark_is_eternalos(self):
         svg = (BRAND / 'wordmark.svg').read_text()

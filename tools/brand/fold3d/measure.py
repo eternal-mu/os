@@ -143,6 +143,31 @@ def silhouettes(frames, camera, size):
     return out
 
 
+def walls(frames, camera, size):
+    """{panel: [px, ...]} per frame: how far the panel's back outline (the far edge of its
+    side wall) reaches past its face outline on screen, less the most a straight wall of
+    the panel's thickness could show there. A right prism stays <= 0; a sheared or
+    offset body shows as a lobe past the face."""
+    out = {name: [] for name in REST}
+    for f in frames:
+        for name, verts in f.items():
+            cap, base = verts[:N], verts[N:]
+            c, n = plane(cap)
+            t = np.abs((base - c) @ n).max()
+            n = n * np.sign(((base - c) @ n).sum())  # towards the back
+            face = hull(to_px(cap, camera, size))
+            reach = _outside(to_px(base, camera, size), face).max()
+            band = np.linalg.norm(to_px(cap + t*n, camera, size) - to_px(cap, camera, size), axis=1).max()
+            out[name].append(float(reach - band))
+    return out
+
+
+def all_walls():
+    frames = {'boot': boot(), 'transition': transition(), 'banner': home()}
+    return {(anim, size): walls(frames[anim], camera, size)
+            for anim, (sizes, camera) in VIEWS.items() for size in sizes}
+
+
 def all_silhouettes():
     """{(anim, px per unit size): silhouettes} over every frame of every animation."""
     frames = {'boot': boot(), 'transition': transition(), 'banner': home()}
@@ -166,5 +191,8 @@ if __name__ == '__main__':
         bad = [i for i, (g, out) in enumerate(rows) if g < GAP and out > COVER]
         print(f'{anim:10} {size:>3}: gap {min(g for g, _ in rows):.2f}..{max(g for g, _ in rows):.2f} px, '
               f'stacked with deck showing: {len(bad)} frames {bad[:8]}')
+    for (anim, size), panels in all_walls().items():
+        print(f'{anim:10} {size:>3}: side wall past a straight wall: ' +
+              ', '.join(f'{k} {max(v):.2f} px' for k, v in panels.items()))
     if len(sys.argv) > 1:
         Path(sys.argv[1]).write_text(json.dumps(data))
