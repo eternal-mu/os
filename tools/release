@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""release: cut, check and publish a signed ds-os OTA release. Docs: docs/release.md.
+
+  release keygen                       make ~/.config/eternalos-release/release.seed (mode 600) if none exists; prints the PUBLIC key only
+  release build --channel stable|beta --version V --build N (--changelog FILE | --notes TEXT) [--min-build N]
+        (--image-dir DIR | --system FILE --boot DEV=FILE[:KIND[:REV]] ...) [--out dist] [--build-images] [--test-key] [--force]
+  release verify --out dist --channel C            check a staged channel the way a device would, against the repo trust store
+  release publish --out dist --channel C --remote rclone-remote:bucket [--publish]   dry run unless --publish
+--image-dir holds system-arm64.img and boot-<dev>.img (what image/build-all.sh writes; --build-images runs it first).
+Everything is refused if an artifact holds Nintendo files or key material. The signing key never leaves ~/.config/eternalos-release."""
+import argparse
+import glob
+import os
+import subprocess
+import sys
+import time
+
+REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, REPO)
+from ota import manifest as mf, publish  # noqa: E402
+from ota.errors import OtaError  # noqa: E402
+from ota.testkey import TEST_SEED  # noqa: E402
+
+TRUST = os.path.join(REPO, "stage/overlay/etc/eternalos/ota-pubkeys")
+DEFAULT_IMAGES = os.path.expanduser("~/.cache/eternalos-build-vm/out")
+
+
+def trust_keys(path=None):
+    return mf.load_pubkeys(open(path or TRUST).read())
+
+
+def discover(image_dir):
+    system = os.path.join(image_dir, "system-arm64.img")
+    boots = {}
+    for f in sorted(glob.glob(os.path.join(image_dir, "boot-*.img"))):
+        boots[os.path.basename(f)[5:-4]] = (f, "raw", 1)
+    return system, boots
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="c", required=True)
+    sub.add_parser("keygen")
+    b = sub.add_parser("build")
+    b.add_argument("--channel", required=True, choices=mf.CHANNELS); b.add_argument("--version", required=True)
+    b.add_argument("--build", type=int, required=True); b.add_argument("--min-build", type=int, default=0)
+    b.add_argument("--changelog", help="text file shown by the settings applet"); b.add_argument("--notes", default="")
+    b.add_argument("--image-dir"); b.add_argument("--system"); b.add_argument("--boot", action="append", default=[], metavar="DEV=FILE[:KIND[:REV]]")
+    b.add_argument("--out", default="dist"); b.add_argument("--build-images", action="store_true")
+    b.add_argument("--test-key", action="store_true", help="sign with the public TEST key (tests only; publish refuses it)")
+    b.add_argument("--key", default=publish.SEED_FILE, help="seed file (default ~/.config/eternalos-release/release.seed)")
+    b.add_argument("--force", action="store_true", help="allow a build number not above what the channel serves")
+    v = sub.add_parser("verify"); v.add_argument("--trust", help="key file to check against (default: the repo trust store)"); v.add_argument("--out", default="dist"); v.add_argument("--channel", required=True, choices=mf.CHANNELS)
+    p = sub.add_parser("publish"); p.add_argument("--out", default="dist"); p.add_argument("--channel", required=True, choices=mf.CHANNELS)
+    p.add_argument("--trust"); p.add_argument("--remote", required=True, help="rclone remote:bucket (an S3-compatible R2 bucket)")
+    p.add_argument("--publish", action="store_true", help="really upload (default: print the plan only)")
+    a = ap.parse_args(argv)
+    try:
+        if a.c == "keygen":
+            pub, created = publish.ensure_key(repo=REPO)
+            print(("created " if created else "exists ") + publish.SEED_FILE + "\npublic key:", pub)
+            return 0
+        if a.c == "build":
+            image_dir = a.image_dir
+            if a.build_images:
+                image_dir = image_dir or DEFAULT_IMAGES
+                subprocess.run(["tools/build-vm.sh", "image", "arm64"], cwd=REPO, check=True, env=dict(os.environ, OUT=image_dir))
+            system, boots = (a.system, {}) if a.system else discover(image_dir or sys.exit("need --image-dir or --system"))
+            for spec in a.boot:
+                dev, _, rest = spec.partition("=")
+                q = rest.split(":")
+                boots[dev] = (q[0], q[1] if len(q) > 1 else "raw", int(q[2]) if len(q) > 2 else 1)
+            if not boots or not system or not os.path.isfile(system):
+                sys.exit("need a system image and at least one boot piece")
+            notes = open(a.changelog).read().strip() if a.changelog else a.notes
+            seed = TEST_SEED if a.test_key else publish.load_seed(a.key)
+            m = publish.build_channel(a.out, a.channel, a.version, a.build, system, boots, seed, notes, a.min_build,
+                                      time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), a.force)
+            print(f"{a.out}/channels/{a.channel}: version {m['version']} build {m['build']}  devices: {', '.join(sorted(m['boot']))}"
+                  f"  system {m['system']['size']} B")
+            return 0
+        if a.c == "verify":
+            m = publish.verify_channel(a.out, a.channel, trust_keys(a.trust))
+            print(f"ok: {a.channel} version {m['version']} build {m['build']} signed by a trusted key, all blobs match")
+            return 0
+        plan = publish.publish(a.out, a.channel, trust_keys(a.trust), a.remote, execute=a.publish)
+        total = sum(os.path.getsize(f) for f, _, _ in plan)
+        print(("UPLOADED" if a.publish else "DRY RUN (nothing uploaded; add --publish)") + f": {len(plan)} files, {total / 1e6:.1f} MB")
+        for f, key, cache in plan:
+            print(f"  {key}  {os.path.getsize(f)} B  [{cache}]")
+        return 0
+    except (OtaError, OSError, subprocess.CalledProcessError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
