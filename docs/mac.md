@@ -79,6 +79,22 @@ A single panel gets the mark. Boot is silent.
   the QMP socket. Compare both heads across startup, including before
   Wayland is up. The splash service logs its first frame and achieved
   update rate. The compositor logs per-output readiness and fade timestamps.
+- `tests/splash-gap.sh` boots the two-screen VM and fails on either of two things. (1) The compositor's handoff line
+  (`splash handoff <output> adopted|modeset`, from `overlay.c`): wlroots must adopt the CRTC mode the splash left, else its
+  first commit is a kernel modeset (`mode changed`, `disable_outputs`, `crtc_set_mode`) that blanks the panel. (2) Any head
+  more than 50% black (every channel < 8; splash frames have under 5%) for 0.1 s or longer after the splash first shows.
+- Cause, found with `drm.debug=0x14` and `debugfs/dri/0/state`: wlroots opens the card with the aspect-ratio client cap, so the
+  connector's Virtual-2 mode carries `PIC_AR_4_3` (flags `0x8000a`); the splash did not set the cap, so its CRTC mode had
+  flags `0xa`. wlroots adopts the CRTC's current mode only on a byte-for-byte match (`connect_drm_connector`), so Virtual-2
+  had no current mode and its first commit modeset. Virtual-1's mode has no aspect bits and always matched. Fix:
+  `drmSetClientCap(DRM_CLIENT_CAP_ASPECT_RATIO)` in the splash before it reads modes.
+- Numbers (Mac VM, guest clock): before, Virtual-2 modeset at sway's first commit (about 5.3 s, one 0.01-0.1 s black sample on
+  either head in about 2 boots in 3, `mode changed` in dmesg); after, `adopted` on both panels, no kernel modeset after the
+  splash's own, 5 of 5 test runs pass (red on the old splash). What remains is a 40-50 ms single-frame blip in some runs:
+  a fresh swapchain buffer scanned out part drawn by llvmpipe, 55-100% black. Forcing full damage and pre-filling new buffers
+  with the splash colour did not change it; it is tolerated by the 0.1 s rule. Not seen on a GPU path: check on the RG DS.
+- Handoff timeline (guest clock, Mac VM): splash starts 1.0-1.6 s; kiosk.service (sway) about 5.2 s; the splash drops master
+  0.1-0.5 s later; sway's first commit about 0.15 s after its outputs exist; HOME ready about 15 s, fade 0.35 s.
 
 ## Priming and what does not work yet
 - The kiosk's 20 s sd_notify watchdog kills Azahar under QEMU + llvmpipe (every ~20 s, black screen). The Mac image carries a drop-in
