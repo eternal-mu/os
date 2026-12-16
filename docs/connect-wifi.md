@@ -26,6 +26,10 @@ USB link falls back to the password like Wi-Fi. The unit therefore runs whenever
 - Profile (`device.json`): `"connect": {"port": 8731, "hostname": "eternalos", "dir": "/var/lib/eternalos/connect"}`.
 - Client for tests and the VM: `python3 usbbridge/wificlient.py HOST 8731 PASSWORD [list ROOT [PATH] | homes | info]`.
 
+## The page
+`connect/` is the built manage app (generated from the eternal.mu Connect sources: `node scripts/build-device-app.mjs --out <repo>/connect` in the CL repo's `site/upstream/web`; relative paths, no external fetches). `image/install-connect.sh` copies it to
+`/usr/share/eternalos/connect/` in the image (called from `image/build-system.sh`; `tests/unit/test_connect_bundle.py` checks the files land there and that every asset the page names is served by `usbbridge/wifi.py`'s path rule).
+
 ## Security notes
 - **LAN only, plain HTTP.** Nothing is encrypted: anyone on the Wi-Fi can read the files you move and the page's script. The password is what protects the device; the setting's help text says so.
 - The password is never sent: a one-time nonce is answered with an HMAC under a PBKDF2 key (50000 rounds, per-device salt). Someone who records a login can try passwords offline (8 characters from 31, about 40 bits): use it on networks you trust.
