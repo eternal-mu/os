@@ -28,9 +28,9 @@ Sleep policy is not here: a short power press just calls `power.sleep`.
 
 ## Profile format
 ```toml
-name = "Device"; verified = false          # verified = someone pressed the real keys
+name = "Device"; verified = false          # true = real keys pressed; "names" = device names/codes read, keys not pressed
 inherit = "qemu"                           # optional: take everything this file leaves unset
-[[input]]  names = ["substring of evdev name"]  grab = true
+[[input]]  names = ["substring of evdev name"]  exclude = ["substrings to skip"]  grab = true
 [keys]     home = "BTN_MODE"  power = "KEY_POWER"  volume_up = ["KEY_VOLUMEUP"]   # action -> key name(s) or numbers
 [home]     hold = "overlay"  hold_ms = 1000       # optional (needs a home key); hold/with actions: overlay | screenshot
 [home.with] BTN_TR = "screenshot"                 # HOME + key
@@ -48,15 +48,14 @@ inherit = "qemu"                           # optional: take everything this file
 | profile | state |
 |---|---|
 | `qemu`, `qemu-arm64` | verified by `tests/buttons.sh` (VM only; F9 home (held = overlay, F9+F8 = screenshot, the HOME scheme), F10 power, F11 screenshot, F12 overlay, volume keys) |
-| `rgds` | **unverified**: names from devices/rgds.md (InputPlumber DualSense pad); gpio-keys/pwrkey names are guesses |
+| `rgds` | **names verified** (`verified = "names"`, 2026-12, `cat /proc/bus/input/devices` + evtest capabilities; keys not physically pressed): pad = InputPlumber DualSense (HOME = BTN_MODE, R = BTN_TR, grabbed; its Motion/Touchpad/Headset nodes are excluded), power = `rk805 pwrkey`, volume = `gpio-keys-volume`. The physical `gpio-keys-control` / `adc-keys-home` belong to InputPlumber and are never read. `adc-keys-play` (KEY_PLAYPAUSE) is unused |
 | `duo` | **unverified**: from docs/os-base.md, no evdev dump exists |
 | `thor`, `dds` | **stubs, unverified** |
 
-## RG DS bring-up (not run this round)
-On the device: `cat /proc/bus/input/devices` (names, handlers), `evtest /dev/input/eventN` per node while pressing HOME, power
-(short and 1 s), volume, and the chord keys. Put the real names in `[[input]]`, keys in `[keys]`, set `verified = true`.
-Then: `journalctl -u buttons -f` shows `profile ...`, `reading /dev/input/eventN`, and one `action <name>` per press.
-Check that holding HOME does not move the game cursor (grab worked) and that SELECT+START alone still reach the game.
+## RG DS: what is left
+Names are done. Left: press the keys. `journalctl -u buttons -f` shows `profile rgds`, `reading /dev/input/eventN ... grabbed`, one
+`action <name>` per press. Check: HOME tap opens the HOME Menu, HOME held 1 s toggles the overlay, HOME + R takes a screenshot and the
+game sees no R, volume keys step the volume, power short sleeps, power 1 s opens the power menu. Then `verified = true`.
 
 ## Tests
 `python3 -m unittest discover -s sysbridge/tests` (profiles, HOME scheme, holds, fallback, actions, screenshot/overlay bridge) and
