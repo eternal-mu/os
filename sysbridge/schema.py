@@ -26,6 +26,7 @@ KEYS = {
     "dev.ssh.usb": (bool, None, None, True),    # dropbear on the USB gadget network (needs the cable): on out of the box
     "dev.ssh.wifi": (bool, None, None, False),  # also on the Wi-Fi address: off until the user turns it on
     "dev.adb.usb": (bool, None, None, False),   # adb over the USB cable (ewdbd; no adb AUTH, so off until the user turns it on)
+    "connect.wifi": (bool, None, None, False),  # Connect over Wi-Fi (sysbridge/connectwifi.py): a web page served by the device, password-protected; off until the user turns it on
     "time.zone": (str, None, None, "UTC"),
     # overlay (read by the quick overlay, written by the settings app)
     "overlay.enabled": (bool, None, None, True),
@@ -76,6 +77,8 @@ META = {
     "dev.ssh.usb": {"label": "SSH over USB", "page": "developer", "help": "Listens only on the USB cable's network. On by default."},
     "dev.ssh.wifi": {"label": "SSH over Wi-Fi", "page": "developer", "help": "Also listens on the Wi-Fi address. Off by default."},
     "dev.adb.usb": {"label": "USB debugging (adb)", "page": "developer", "help": "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default."},
+    "connect.wifi": {"label": "Connect over Wi-Fi", "page": "connect",
+                     "help": "Manage this device from a browser on the same Wi-Fi: open the address shown here and enter the password. The connection is not encrypted, so use it only on a network you trust; the password is what protects it. Off by default."},
     "overlay.enabled": {"label": "Quick overlay", "page": "overlay", "help": "On by default."},
     "overlay.hotkey": {"label": "Hotkey", "page": "overlay", "choices_from": "profile.reserved_keys",
                        "help": "One of this device's reserved keys."},
@@ -178,6 +181,7 @@ PAGES = [
         {"kind": "action", "cmd": "dev.password", "label": "Show password", "show": "password"},
         {"kind": "action", "cmd": "dev.password.new", "label": "New password", "confirm": True, "show": "password"},
         {"kind": "info", "cmd": "dev.status", "field": "fingerprint", "label": "Host key"},
+        {"kind": "action", "cmd": "@page", "arg": "connect", "label": "Connect over Wi-Fi"},   # a sub-page, not a home tile
     ]},
     {"id": "about", "title": "About", "rows": [
         {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version"},
@@ -206,6 +210,14 @@ PAGES = [
     {"id": "switch", "title": "Switch System", "rows": [
         {"kind": "action", "cmd": "mode.switch", "arg": "mode", "val": m, "label": label, "confirm": True}
         for m, label in (("3ds", "3DS"), ("ds", "DS"), ("dsi", "DSi"), ("hb", "3DS apps"), ("twilight", "TWiLight Menu++"))
+    ]},
+    # Connect over Wi-Fi (docs/connect-wifi.md): reached from Developer; the address rows show the .local name and the IP, the password is shown once.
+    {"id": "connect", "title": "Connect over Wi-Fi", "rows": [
+        {"kind": "setting", "key": "connect.wifi"},
+        {"kind": "info", "cmd": "connect.status", "field": "address_name", "label": "Address"},
+        {"kind": "info", "cmd": "connect.status", "field": "address_ip", "label": "Address by IP"},
+        {"kind": "action", "cmd": "connect.password", "label": "Show password", "show": "password"},
+        {"kind": "action", "cmd": "connect.password.new", "label": "New password", "confirm": True, "show": "password"},
     ]},
 ]
 
@@ -255,6 +267,7 @@ DS_PAGES = [
         {"kind": "action", "cmd": "dev.password", "label": "Show password", "show": "password", "help": "Reveal this device's SSH password."},
         {"kind": "action", "cmd": "dev.password.new", "label": "New password", "confirm": True, "show": "password",
          "help": "Make a new random password. The old one stops working."},
+        {"kind": "action", "cmd": "@page", "arg": "connect", "label": "Connect over Wi-Fi", "help": "Manage this device from a browser on the same Wi-Fi."},
     ]},
     {"id": "about", "title": "About", "rows": [
         {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version", "help": "The installed EternalOS release."},
@@ -281,6 +294,15 @@ DS_PAGES = [
         {"kind": "action", "cmd": "crashes.delete", "label": "Delete it", "confirm": True},
         {"kind": "action", "cmd": "crashes.send_all", "label": "Send all", "confirm": True, "show": "message"},
         {"kind": "action", "cmd": "crashes.delete_all", "label": "Delete all", "confirm": True},
+    ]},
+    {"id": "connect", "title": "Connect over Wi-Fi", "rows": [
+        {"kind": "setting", "key": "connect.wifi"},
+        {"kind": "info", "cmd": "connect.status", "field": "address_name", "label": "Address", "help": "Open this in a browser on the same Wi-Fi."},
+        {"kind": "info", "cmd": "connect.status", "field": "address_ip", "label": "Address by IP", "help": "Use this one if the name above does not open."},
+        {"kind": "action", "cmd": "connect.password", "label": "Show password", "show": "password",
+         "help": "Shown once after the first time you turn this on. Choose New password to get another."},
+        {"kind": "action", "cmd": "connect.password.new", "label": "New password", "confirm": True, "show": "password",
+         "help": "Make a new random password. The old one stops working and open sessions end."},
     ]},
 ]
 

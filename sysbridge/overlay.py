@@ -2,10 +2,10 @@
 `overlay.rows` returns them in the approved order; any extra `quick` key or action the schema gains shows up before "Return to HOME".
 The rows carry everything a frontend needs to draw and drive them, so Azahar's overlay and a later melonDS one share one model.
 
-Row fields: id, kind (primary|slots|toggle|action|slider|choice), label, icon, help, src (setting|cmd|native), and per src:
+Row fields: id, kind (primary|slots|cheats|toggle|action|slider|choice), label, icon, help, src (setting|cmd|native), and per src:
   setting: key (or keys, written together; the first is read), min/max/steps (slider), choices [{value,label,help?}]
   cmd:     cmd, arg (toggle: the bool field it sets), read [cmd, field] (current value), confirm (ask first)
-  native:  handled by the emulator frontend itself (resume, save/load state, fast forward, screenshot, return to HOME)."""
+  native:  handled by the emulator frontend itself (resume, save/load/delete state, cheats, fast forward, screenshot, return to HOME)."""
 
 # Screen mode and resolution are shown in the overlay (Kyle 12-15 approved list) although the schema does not flag them `quick`.
 # Drop this set once schema.py flags them.
@@ -28,6 +28,8 @@ NATIVE_FIRST = [
     {"id": "resume", "kind": "primary", "label": "Resume", "icon": "resume", "help": "Close the overlay and continue.", "src": "native"},
     {"id": "state.save", "kind": "slots", "label": "Save state", "icon": "states", "help": "Save progress in one of the slots.", "src": "native"},
     {"id": "state.load", "kind": "slots", "label": "Load state", "icon": "load", "help": "Continue from a saved moment.", "src": "native"},
+    {"id": "state.delete", "kind": "slots", "label": "Delete state", "icon": "states", "help": "Erase a saved state.", "src": "native"},
+    {"id": "cheats", "kind": "cheats", "label": "Cheats", "icon": "settings", "help": "Turn this game's cheat codes on or off.", "src": "native"},
     {"id": "fast.forward", "kind": "toggle", "label": "Fast forward", "icon": "fast", "src": "native",
      "help": "Run faster until you turn it off."},
     {"id": "screenshot", "kind": "action", "label": "Screenshot", "icon": "shot", "help": "Capture both screens.", "src": "native"},

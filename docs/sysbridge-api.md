@@ -111,7 +111,7 @@ Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outsi
 
 ## RetroAchievements (`ra.*`, `sysbridge/ra.py`, design in `docs/retroachievements.md`)
 `ra.status` -> `{state: signed_in|signed_out, user?, text}` · `ra.login {user, password}` (runs `ra_login.py`, password on its stdin only) -> `{state, user, text}` ·
-`ra.logout` -> `{state}`. Errors: `bad_credentials`, `ra_unreachable`, `ra_failed`, `bad_value`. The DS/DSi applets' `ra.*` is answered by melonDS instead.
+`ra.logout` -> `{state}`. Errors: `bad_credentials`, `ra_unreachable`, `ra_rate_limited`, `ra_server`, `ra_failed`, `bad_value`, each with a plain-text `message` beside the code (`ra.ERROR_TEXT`, the one table; the applet shows the message, never the code). The DS/DSi applets' `ra.*` is answered by melonDS instead.
 
 ## Saves (`saves.*`, `saves/`, design in `docs/saves.md`)
 | cmd | args | reply |
@@ -156,6 +156,8 @@ The "3DS apps" home (`hb`) boots upstream's `boot.3dsx`; the card copy (`<card>/
 also creates the card folder tree when the volume is mounted) · `firstboot.options` -> `{languages, zones}` · `firstboot.detect_zone` -> `{zone}`
 (one HTTP request to a public IP service; empty when offline) · `firstboot.complete {language, zone}` (`bad_value`) · `firstboot.language_take`
 -> `{language}` once, then `null` (Azahar, patch 0005) · `firstboot.install` (background; poll `firstboot.status`; `files_missing`) ·
+`firstboot.seed_start` -> `{applied, mode}` (once: saves the card's `system/setup.json` `start_home` to `session.mode`; `eternalos-mode --boot` calls it before it reads the mode) ·
+`firstboot.complete` also sets `user.language` when the wizard language is one the DS/DSi can show (ja en fr de it es) ·
 `firstboot.reset`. Errors: `firstboot_unavailable`, `bad_value`, `files_missing`.
 
 ## Audio routing and microphone (`sysbridge/audio.py`)

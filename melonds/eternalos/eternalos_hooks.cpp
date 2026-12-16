@@ -11,6 +11,8 @@
 #include <fstream>
 #include <functional>
 #include <mutex>
+#include <set>
+#include <type_traits>
 #include <optional>
 #include <ctime>
 #include <sstream>
@@ -213,6 +215,7 @@ struct Hooks::Impl {
         if (now >= next_apply) {
             next_apply = now + 0.1;
             ApplyHardware(nds);
+            PumpCheats(nds);
         }
         PumpMailbox(nds);
         ra->Tick(nds, et->emuIsRunning());
@@ -310,6 +313,82 @@ struct Hooks::Impl {
         mbx_bound = port.Bound(), mbx_off = port.Offset(), mbx_rejected = port.Rejected();
     }
 
+    // ================================================================================== cheats (Action Replay file of the game, our own toggles)
+    std::mutex cheat_m;
+    std::vector<CheatItem> cheat_items;
+    std::vector<std::vector<uint32_t>> cheat_words;
+    bool cheats_init = false, cheats_dirty = false, cheats_live = false;
+
+    /// The game code from the launched ROM's header (file `launch.json` "game"); "" for the firmware menu or an unreadable file.
+    std::string GameCode() {
+        const std::string game = LaunchField("game");
+        std::ifstream f(game, std::ios::binary);
+        std::string hdr(0x10, '\0');
+        if (game.empty() || !f.read(hdr.data(), 0x10)) return {};
+        return GameCodeFromHeader(hdr);
+    }
+    /// Reads the cheat file and the saved toggles from the card. Needs cheat_m.
+    void ReadCheats() {
+        cheat_items.clear(), cheat_words.clear();
+        const std::string code = GameCode(), file = CheatFilePath(Root(), System(), code);
+        if (file.empty()) return;
+        std::ifstream f(file, std::ios::binary);
+        std::string text(1 << 20, '\0'); // a cheat file is a few KB; the cap keeps a wrong file from filling memory
+        text.resize(static_cast<size_t>(f.read(text.data(), static_cast<std::streamsize>(text.size())).gcount()));
+        cheat_items = ParseActionReplay(text, &cheat_words);
+        std::ifstream sf(EnabledPath(Root(), System(), code), std::ios::binary);
+        if (sf) {
+            std::stringstream ss;
+            ss << sf.rdbuf();
+            const std::set<std::string> saved = ParseEnabled(ss.str());
+            ApplyEnabled(cheat_items, &saved);
+        }
+    }
+    std::vector<CheatItem> ListCheats() {
+        std::scoped_lock l{cheat_m};
+        ReadCheats();
+        cheats_init = cheats_dirty = true;
+        return cheat_items;
+    }
+    void SetCheat(int i, bool on) {
+        std::scoped_lock l{cheat_m};
+        ReadCheats();
+        if (i < 0 || i >= static_cast<int>(cheat_items.size())) return;
+        cheat_items[i].on = on;
+        const std::string p = EnabledPath(Root(), System(), GameCode());
+        if (p.empty()) return;
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(p).parent_path(), ec);
+        std::ofstream(p, std::ios::binary | std::ios::trunc) << FormatEnabled(cheat_items);
+        cheats_dirty = true;
+    }
+    std::string CheatsBlocked() { return CheatsBlockedReason(!ra->Summary().empty(), !ra->Permits(Ra::Feature::Cheats)); }
+    /// Emulation thread, about ten times a second: keeps the engine's list equal to the switched-on cheats, and empty while RetroAchievements is on.
+    void PumpCheats(melonDS::NDS* nds) {
+        const bool blocked = !CheatsBlocked().empty();
+        std::scoped_lock l{cheat_m};
+        if (!cheats_init) { // first pass: the toggles saved last time apply from the start of the game
+            ReadCheats();
+            cheats_init = cheats_dirty = true;
+        }
+        if (blocked) {
+            if (cheats_live) nds->AREngine.Cheats.clear(), cheats_live = false, cheats_dirty = true;
+            return;
+        }
+        if (!cheats_dirty) return;
+        std::decay_t<decltype(nds->AREngine.Cheats)> list;
+        for (size_t k = 0; k < cheat_items.size() && k < cheat_words.size(); ++k) {
+            if (!cheat_items[k].on) continue;
+            typename decltype(list)::value_type c;
+            c.Name = cheat_items[k].name;
+            c.Enabled = true;
+            c.Code.assign(cheat_words[k].begin(), cheat_words[k].end());
+            list.push_back(std::move(c));
+        }
+        nds->AREngine.Cheats = std::move(list);
+        cheats_live = true, cheats_dirty = false;
+    }
+
     // ================================================================================== sysbridge poller
     std::string LaunchField(const char* key) {
         std::ifstream f(RunDir() + "/launch.json");
@@ -319,7 +398,20 @@ struct Hooks::Impl {
         return j ? j->Str(key) : std::string();
     }
 
-    std::string StatePath(int slot) { return ei->eternalosStatePath(slot); }
+    // ---- per-game state folder and cheat files (core/eternalos/states_cheats.h; docs/overlay.md "States and cheats")
+    static std::string Root() { return EnvOr("ETERNALOS_STORAGE_DIR", "/storage/eternalos"); }
+    std::string System() {
+        const std::string s = LaunchField("mode");
+        return ValidSystem(s) ? s : ei->getGlobalConfig().GetInt("Emu.ConsoleType") == 1 ? "dsi" : "ds";
+    }
+    /// states/<system>/<games-index id>/, or "" when the launcher gave no id (the firmware menu, a file outside the index): then the emulator's own folder is used.
+    std::string StatesDirNow() { return StatesDir(Root(), System(), LaunchField("game_id")); }
+
+    std::string StatePath(int slot) {
+        if (const std::string dir = StatesDirNow(); !dir.empty())
+            if (const std::string p = SlotPath(dir, FolderSlot(slot, state_slot)); !p.empty()) return p;
+        return ei->eternalosStatePath(slot);
+    }
     int SlotFor(int want) const { return want >= 0 && want <= 9 ? want : state_slot; }
 
     bool SaveState(int slot, std::string& path) {
@@ -528,11 +620,11 @@ struct Hooks::Impl {
     }
 
     // ================================================================================== GUI thread: screenshot, overlay host
-    void Screenshot() {
+    QImage GrabBoth() {
         std::vector<QPixmap> parts;
         for (int i = 0; i < 4; ++i)
             if (MainWindow* w = ei->getWindow(i); w && w->isVisible()) parts.push_back(w->grab());
-        if (parts.empty()) return;
+        if (parts.empty()) return {};
         int W = 0, H = 0;
         for (auto& p : parts) W = std::max(W, p.width()), H += p.height();
         QImage img(W, H, QImage::Format_RGB32);
@@ -541,6 +633,20 @@ struct Hooks::Impl {
         int y = 0;
         for (auto& p : parts) pt.drawPixmap((W - p.width()) / 2, y, p), y += p.height();
         pt.end();
+        return img;
+    }
+    /// A small picture of both screens next to the state just saved (the slot list shows it).
+    void SaveThumb(int slot) {
+        const std::string p = ThumbPath(StatesDirNow(), slot);
+        const QImage img = GrabBoth();
+        if (p.empty() || img.isNull()) return;
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(p).parent_path(), ec);
+        img.scaledToWidth(320, Qt::SmoothTransformation).save(QString::fromStdString(p));
+    }
+    void Screenshot() {
+        const QImage img = GrabBoth();
+        if (img.isNull()) return;
         std::string dir = EnvOr("ETERNALOS_SHOT_DIR", "/storage/eternalos/screenshots");
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
@@ -571,6 +677,13 @@ struct Hooks::Impl {
                 }
             return out;
         };
+        h.states_dir = [this] { return StatesDirNow(); };
+        h.delete_state = [this](int s) { DeleteSlot(RealFs(), Root(), System(), LaunchField("game_id"), s); };
+        h.save_thumb = [this](int s) { SaveThumb(s); };
+        h.load_blocked = [this] { return ra->Permits(Ra::Feature::StateLoad) ? std::string() : std::string("Loading states is off in hardcore."); };
+        h.list_cheats = [this] { return ListCheats(); };
+        h.cheats_blocked = [this] { return CheatsBlocked(); };
+        h.set_cheat = [this](int i, bool on) { SetCheat(i, on); };
         h.save_state = [this](int s) { std::string p; SaveState(s, p); };
         h.save_for_switch = [this] { std::string p; return SaveState(SlotFor(99), p); }; // the sleep keeper's slot (docs/sleep.md): TWiLight cannot tell menu from game
         h.load_state = [this](int s) { std::string e; LoadState(s, e); };

@@ -14,6 +14,7 @@ import os
 import subprocess
 import threading
 import time
+from hw import host_run  # noqa: E402  (refuses host-changing commands off a EternalOS image)
 
 RESUME_SLOT = 99        # reserved emulator state slot: outside the UI's 1..10
 CRITICAL_PCT = 3        # awake and unplugged at or below this: save + power off (after LOWBATT_GRACE_S of HOME's own low-battery warning)
@@ -189,7 +190,7 @@ class Sleeper:
         self.store, self.battery, self.power, self.emu, self.marker = store, battery, power, emu, marker
         self.rtc, self.backlight, self.clock, self.wait, self.count = rtc or Rtc(), backlight, clock, wait, count
         self.sync = sync or os.sync
-        self.run, self.kiosk = runner or subprocess.run, kiosk
+        self.run, self.kiosk = runner or host_run, kiosk
         self.spawn = spawn or (lambda f: threading.Thread(target=f, daemon=True).start())
         self.state, self.lock, self.lowbatt_since, self.last_deep = "awake", threading.Lock(), None, None
 

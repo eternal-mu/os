@@ -15,8 +15,9 @@ def link_level(enabled, linked, signal):
 
 
 class WifiError(Exception):
-    def __init__(self, code):
+    def __init__(self, code, message=None):
         super().__init__(code)
+        self.message = message  # plain text for the user, sent next to the code (ra.py ERROR_TEXT); None = the applet shows its own wording
         self.code = code  # bad_password | not_found | unsupported | rfkill | timeout | dhcp | failed
 
 

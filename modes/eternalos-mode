@@ -64,6 +64,7 @@ def main(argv=None):
         try: a.game = modelib.applet_path(modes, mode)
         except modelib.SwitchError as e: print(f"eternalos-mode: {e}", file=sys.stderr); return 2
     if a.boot:
+        sbclient.seed_start_home()                              # the card's start_home, once (first boot): it lands in session.mode below
         mode = sbclient.settings().get("session.mode")          # sysbridge's stored last-used system; the file is the fallback
         if mode not in modes["modes"]:
             try: mode = open(f"{storage}/eternalos/mode").read().strip() or modes["default"]

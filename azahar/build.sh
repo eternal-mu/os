@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build Azahar 2127.1.1 + our patches in Azahar's own build environment (the one its AppImage is made in, so the
+# Build the pinned Azahar (azahar/PIN) + our patches in Azahar's own build environment (the one its AppImage is made in, so the
 # result runs against the AppImage's bundled libs). Output: $R/azahar-build/bin/Release/azahar (stripped copy: azahar.stripped).
 #   azahar/build.sh [JOBS]    run through the build wrapper:  azahar/build.sh 6
 set -euo pipefail

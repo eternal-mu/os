@@ -6,6 +6,35 @@ import time
 
 PROFILE_PATHS = ("/etc/eternalos/device.json",)
 
+# Host-changing commands (time, zone, NTP, power, mixer, radios, services) run only on a EternalOS image, which ships this marker. On a dev machine, in CI or in
+# a test that forgot its fake they are refused and never executed (a test once set the Linux workstation's zone for real, 2026-12-16).
+RELEASE_MARKER = "/etc/eternalos-release"
+_READ_ONLY = {"timedatectl": {"show", "status", "list-timezones"}, "systemctl": {"is-active", "is-enabled", "is-failed", "status", "show", "cat", "list-units"},
+              "wpctl": {"get-volume", "status", "inspect"}, "amixer": {"sget", "get", "scontrols", "info"}, "rfkill": {"list"}}
+_ALWAYS_CHANGES = {"reboot", "poweroff", "halt", "shutdown", "kexec"}
+
+
+def on_image(marker=None):
+    return os.path.exists(marker or RELEASE_MARKER)
+
+
+def changes_host(cmd):
+    """True for a command that changes the machine it runs on. Unknown tools are not judged (the guard covers the commands hw.py issues)."""
+    name = os.path.basename(str(cmd[0])) if cmd else ""
+    if name in _ALWAYS_CHANGES:
+        return True
+    if name not in _READ_ONLY:
+        return False
+    verbs = [a for a in cmd[1:] if not str(a).startswith("-")]
+    return not verbs or verbs[0] not in _READ_ONLY[name]
+
+
+def host_run(cmd, marker=None, runner=None, **kw):
+    """subprocess.run that refuses host-changing commands off a EternalOS image (returncode 126, nothing executed)."""
+    if changes_host(cmd) and not on_image(marker):
+        return subprocess.CompletedProcess(cmd, 126, "" if kw.get("text") else b"", "refused: not a EternalOS image" if kw.get("text") else b"refused: not a EternalOS image")
+    return (runner or subprocess.run)(cmd, **kw)
+
 
 def load_profile(path=None):
     import json
@@ -81,7 +110,7 @@ class Mixer:
     A missing tool or a failing command never raises: the level is remembered and sysbridge keeps running."""
 
     def __init__(self, backend="none", runner=None, card="0", control="Master"):
-        self.backend, self.run, self.mem, self.card, self.control = backend, runner or subprocess.run, 50, str(card), control
+        self.backend, self.run, self.mem, self.card, self.control = backend, runner or host_run, 50, str(card), control
 
     def get(self):
         try:
@@ -113,7 +142,7 @@ class Clock:
 
     def __init__(self, runner=None, now=None, reset_tz=None):
         import time
-        self.run, self.now = runner or subprocess.run, now or time.time
+        self.run, self.now = runner or host_run, now or time.time
         self.reset_tz = reset_tz or self._reset_kernel_tz
 
     @staticmethod
@@ -121,6 +150,8 @@ class Clock:
         """The kernel warps the wall clock by tz_minuteswest on the first settimeofday(NULL, tz) after boot, which is what
         systemd-timedated issues on the first zone change (the clock jumped by the zone offset). Consume that one-shot
         with a zero offset, which warps by nothing. Harmless if init already did it."""
+        if not on_image():
+            return False  # settimeofday changes the host's clock: image only
         import ctypes
         class TZ(ctypes.Structure):
             _fields_ = [("tz_minuteswest", ctypes.c_int), ("tz_dsttime", ctypes.c_int)]
@@ -128,6 +159,7 @@ class Clock:
             ctypes.CDLL(None, use_errno=True).settimeofday(None, ctypes.byref(TZ(0, 0)))
         except OSError:
             pass
+        return True
 
     def get(self):
         return int(self.now())
@@ -145,7 +177,7 @@ class PowerCtl:
     """System power actions through logind (systemctl). The runner is injectable so tests never power anything off."""
 
     def __init__(self, runner=None):
-        self.run = runner or subprocess.run
+        self.run = runner or host_run
 
     def act(self, what):
         if what not in ("poweroff", "reboot", "suspend"):

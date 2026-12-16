@@ -14,7 +14,7 @@ static void setstatus(sb_model *m, const char *fmt, const char *a)
 /* One request/reply. Returns 1 on ok:true; on failure sets the status line. reply (if given) always holds the reply text. */
 static int call(sb_model *m, sb_req *rq, char *reply, size_t cap)
 {
-    char err[48];
+    char err[48], msg[96];
     int n = sb_req_end(rq);
     reply[0] = 0;
     m->failed = 1;
@@ -22,7 +22,9 @@ static int call(sb_model *m, sb_req *rq, char *reply, size_t cap)
     if (m->tr.roundtrip(m->tr.ctx, rq->buf, (size_t)n, reply, cap) != 0) { setstatus(m, "Cannot reach the system", NULL); return 0; }
     if (!sb_reply_ok(reply)) {
         sb_reply_error(reply, err, sizeof err);
-        setstatus(m, "Error: %s", err[0] ? err : "failed");
+        sb_reply_message(reply, msg, sizeof msg);
+        if (msg[0]) setstatus(m, "%s", msg);   /* the system's own sentence (RetroAchievements sign-in): never the raw code */
+        else setstatus(m, "Error: %s", err[0] ? err : "failed");
         return 0;
     }
     m->failed = 0;
