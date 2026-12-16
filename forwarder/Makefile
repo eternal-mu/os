@@ -23,7 +23,7 @@ $(OUT)/icon.icn: assets/icon48.png
 	@mkdir -p $(OUT)
 	bannertool makesmdh -s "EternalOS Game" -l "EternalOS game launcher" -p "EternalOS" -i assets/icon48.png -o $@
 
-# banner.bnr: the animated Fold banner, installed by build.sh from assets/banner/fold.bnr
+# banner.bnr: the animated Fold banner without a title (a game is not "EternalOS Settings"), installed by build.sh from assets/banner/fold.bnr
 $(OUT)/$(TARGET).cxi: $(OUT)/$(TARGET).elf $(OUT)/icon.icn $(OUT)/banner.bnr app.rsf
 	makerom -f cxi -o $@ -target t -elf $(OUT)/$(TARGET).elf -rsf app.rsf -icon $(OUT)/icon.icn -banner $(OUT)/banner.bnr
 

@@ -29,11 +29,11 @@ $(OUT)/$(TARGET).elf: Makefile $(SRC) $(OUT)/atlas.t3x $(wildcard assets/sfx/*.w
 # icon from the rendered Fold mark (tools/render-icon.sh)
 $(OUT)/icon.icn: assets/icon48.png assets/icon24.rgb565
 	@mkdir -p $(OUT)
-	bannertool makesmdh -s "EternalOS Settings" -l "EternalOS system settings" -p "upstream" -i assets/icon48.png -o $@
+	bannertool makesmdh -s "EternalOS Settings" -l "EternalOS system settings" -p "EternalOS" -i assets/icon48.png -o $@
 	# Replace bannertool's automatic downsample with the tuned small tile.
 	dd if=assets/icon24.rgb565 of=$@ bs=1 seek=8256 conv=notrunc status=none
 
-# banner.bnr is the animated Fold banner, installed by build.sh from assets/banner/fold.bnr (no generated fallback)
+# banner.bnr is the animated Fold banner, installed by build.sh from assets/banner/settings.bnr (no generated fallback)
 
 $(OUT)/$(TARGET).cia: $(OUT)/$(TARGET).elf $(OUT)/icon.icn $(OUT)/banner.bnr app.rsf
 	makerom -f cia -o $@ -target t -elf $(OUT)/$(TARGET).elf -rsf app.rsf -icon $(OUT)/icon.icn -banner $(OUT)/banner.bnr

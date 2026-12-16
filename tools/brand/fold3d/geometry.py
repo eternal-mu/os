@@ -25,6 +25,9 @@ DEPTH = 80  # SVG units of depth per model unit along the view direction
 BOOT_FRAMES = 24
 HOME_FRAMES = range(1, 242, 3)  # keyed HOME frames of the 240-frame loop
 HOME_SCALE, HOME_LIFT = .56, .55  # HOME mesh scale and lift into its frustum
+HOME_SHIFT = -8.0  # the Fold sits this far left (units = 10 screen px at the panels' depth) to leave the right of the top screen to the title
+HOME_PX = 10.0  # screen px per unit on the plane y = 0 (400 px = HOME's 40-unit frustum)
+TITLE_PX = (192, 208, 120)  # the title plane: left screen x, width, centre y (px of the 400 x 240 top screen); one texel is one pixel
 HOME_EYE = np.array([0, -44.786, 1.0])  # HOME's perspective camera, looking along +y
 HOME_FOCAL = 44.786
 
