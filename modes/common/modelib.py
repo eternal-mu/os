@@ -64,6 +64,11 @@ def workcopy_path(storage, mode_def):
     return f"{storage}/eternalos/{mode_def['workcopy']}" if mode_def.get("workcopy") else None
 
 
+def fwcopy_path(storage, mode_def):
+    """EternalOS' copy of the user's firmware (modes.json "fwcopy"): melonDS writes the guest's settings back to its firmware file, so it never gets the user's."""
+    return f"{storage}/eternalos/{mode_def['fwcopy']}" if mode_def.get("fwcopy") else None
+
+
 def missing_files(mode, modes, storage, exists=os.path.exists):
     m = modes["modes"].get(mode, {})
     return [r for r in m.get("files", {}) if not exists(file_path(storage, m, r))]
@@ -181,9 +186,10 @@ def merge_ini(base, frag):
     return "".join((f"[{k}]\n" if k else "") + "".join(l + "\n" for l in v) + ("\n" if k else "") for k, v in b.items())
 
 
-def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True):
+def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True, onboarding=False):
     """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values.
-    home_native=False: HOME leaves for another home (return_plan), so the DSi power-button hotkey stays unbound and the keeper handles the key."""
+    home_native=False: HOME leaves for another home (return_plan), so the DSi power-button hotkey stays unbound and the keeper handles the key.
+    onboarding=True: this home is running its own first-run (docs/native-onboarding.md): melonDS leaves the guest's settings alone."""
     storage = storage or modes.get("storage", "/storage")
     m, mel = modes["modes"][mode], modes["melonds"]
     if m["emulator"] != "melonds": raise SwitchError(f"{mode} is not a melonDS mode")
@@ -197,7 +203,7 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     if dsi:
         c["DSi.ExternalBIOSEnable"] = True
         c["DSi.BIOS9Path"], c["DSi.BIOS7Path"] = f("bios9i"), f("bios7i")
-        c["DSi.FirmwarePath"], c["DSi.NANDPath"] = f("firmware"), workcopy_path(storage, m) or f("nand")
+        c["DSi.FirmwarePath"], c["DSi.NANDPath"] = fwcopy_path(storage, m) or f("firmware"), workcopy_path(storage, m) or f("nand")
         # DSi Sound reads the card: a FAT image, filled from a folder when melonDS starts (and written back when it stops). The music
         # library is copied into that folder only while melonDS is stopped (music/sync.py, docs/music.md)
         # TWiLight Menu++ runs from its own image and folder (modes/common/twilight.py), not the music one
@@ -209,7 +215,7 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
         c["DSi.SD.FolderSync"] = True
         c["DSi.SD.FolderPath"] = f"{tw_work(m)}/sd" if tw else f"{storage}/eternalos/dsi-sd"
     else:
-        c["DS.FirmwarePath"] = f("firmware")
+        c["DS.FirmwarePath"] = fwcopy_path(storage, m) or f("firmware")
         c["DLDI.Enable"] = False
     # render: software by default (VM, llvmpipe); the device sets renderer=opengl. Size from gfx.resolution (auto/1x..4x)
     rd = renderer or mel["render"]["renderer"]
@@ -262,7 +268,7 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     # guest identity. DS: fields the settings hold are written over the firmware's own. DSi: melonDS rewrites nickname, language, colour, birthday and message
     # in the NAND work copy unconditionally, so it is asked only when the nickname and language are both known (never a partial set that blanks the rest)
     ov = _user_overrides(settings)
-    if dsi and not ("Username" in ov and "Language" in ov): ov = {}
+    if (dsi and not ("Username" in ov and "Language" in ov)) or onboarding: ov = {}
     c[I + "Firmware.OverrideSettings"] = bool(ov)
     for k, v in ov.items(): c[f"{I}Firmware.{k}"] = v
     tz = settings.get("time.zone", "UTC")
@@ -338,6 +344,9 @@ class Controller:
     def start(self, mode, game): raise NotImplementedError
     def set_mode(self, mode): raise NotImplementedError
     def prepare(self, mode): pass                          # after the old system stopped, before the config: files the mode runs on (DSi's NAND working copy)
+    onboarding = False                                     # the target home runs its own first-run now (onboard_arm said so; docs/native-onboarding.md)
+    def onboard_sync(self): pass                           # after a stop: sysbridge reads back what the stopped home's first-run wrote
+    def onboard_arm(self, mode): return False              # before a melonDS home starts: its work copy marked "setup not done" once
     def agent(self, on): raise NotImplementedError         # heartbeat + HOME + sleep keeper for melonDS modes
 
 
@@ -378,8 +387,10 @@ def switch(mode, modes, ctl, game=None, missing=None):
     if m["emulator"] != "melonds": ctl.agent(False)
     run = ctl.current_running()
     if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")
+    getattr(ctl, "onboard_sync", lambda: None)()
     if m["emulator"] == "melonds":
         getattr(ctl, "prepare", lambda m: None)(mode)
+        ctl.onboarding = bool(getattr(ctl, "onboard_arm", lambda m: False)(mode))
         if mode == "dsi": getattr(ctl, "music_sync", lambda: None)()  # melonDS is stopped: the only moment the DSi SD folder may change
         if m.get("twilight") and game is None: game = getattr(ctl, "boot_game", lambda m: None)(mode)   # TWiLight's own BOOT.NDS from its SD folder
         ctl.write_config(mode, game)

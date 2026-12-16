@@ -618,6 +618,8 @@ def main():
                     release=release, supervisor=sup, ota=ota,
                     saves=saves_from_profile(prof, lambda: release_version(a.ota)),
                     games_storage=(prof.get("games") or {}).get("storage") or "/storage/eternalos")
+    if bridge.fb is not None:  # native onboarding: the 3DS/DS home's first-run answers sync while it runs (docs/native-onboarding.md)
+        threading.Thread(target=firstboot_mod.run_onboard_poll, args=(bridge.fb,), daemon=True).start()
     if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back
         health = firstboot_mod.BootHealth(["/run/eternalos/home-frame", "/run/eternalos/firstboot-frame"], lambda: ota_hook.dispatch(bridge.ota, "ota.mark_good", {}), timeout=a.health_timeout)
         threading.Thread(target=firstboot_mod.run_health, args=(health,), daemon=True).start()

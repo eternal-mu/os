@@ -571,6 +571,17 @@ class FirstBoot:
             self._save(d)
             return {"synced": True, "language": r["language"], "zone": self.store.get("time.zone") if self.store is not None else None}
 
+    def onboard_poll(self):
+        """While the 3DS or DS home's first-run is under way: its file can be read while the emulator runs (Azahar's config savegame, melonDS'
+        firmware copy are written whole), so the answers sync without waiting for a switch. DSi (inside the NAND) syncs at the stop only.
+        -> True once there is nothing left to wait for."""
+        o = self.onboard_status()
+        if o["state"] != "armed":
+            return o["state"] in ("done", "none")
+        if o["home"] in ("3ds", "ds"):
+            return self.onboard_sync(o["home"])["synced"]
+        return False
+
     def _hook(self, fn, *a):
         try:
             if fn:
@@ -679,6 +690,17 @@ class FirstBoot:
             self.result, self.progress = r, None
         threading.Thread(target=work, daemon=True).start()
         return True
+
+
+def run_onboard_poll(f, sleep=time.sleep, every=10.0):
+    """sysbridge thread: polls the start home's first-run until it synced (or there is none). Never raises."""
+    while True:
+        try:
+            if f.onboard_poll():
+                return
+        except Exception:  # noqa: BLE001
+            pass
+        sleep(every)
 
 
 class BootHealth:

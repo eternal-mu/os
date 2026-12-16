@@ -341,6 +341,23 @@ class Routing(unittest.TestCase):
         self.ds_files(); f = self.make(); f.seed_start_home(); f.onboard_arm("ds"); f.reset()
         self.assertIsNone(f.onboard_status()["home"])
 
+    def test_poll_syncs_ds_while_it_runs_and_stops_when_done(self):
+        work = self.ds_files(); f = self.make(); f.seed_start_home(); f.onboard_arm("ds")
+        self.assertFalse(f.onboard_poll())
+        self.finish_ds(work, nickname="Ada", language=1)
+        sleeps = []
+        fb.run_onboard_poll(f, sleep=sleeps.append)
+        self.assertEqual(f.onboard_status()["state"], "done"); self.assertEqual(sleeps, [])
+
+    def test_dsi_is_never_polled_while_running(self):
+        f = self.make(); f._save(dict(f._load(), onboard={"home": "dsi", "state": "armed"}))
+        f.nand_cli = lambda *a: self.fail("the NAND is in use by melonDS")
+        self.assertFalse(f.onboard_poll())
+
+    def test_a_home_without_onboarding_ends_the_poll(self):
+        f = self.make(); f._save(dict(f._load(), onboard={"home": "twilight", "state": "none"}))
+        self.assertTrue(f.onboard_poll())
+
 
 class Sysbridge(unittest.TestCase):
     def test_commands(self):
