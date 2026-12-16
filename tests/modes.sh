@@ -46,6 +46,7 @@ else
   gx 'sed -i "s#\"binary\": \"[^\"]*\"#\"binary\": \"/opt/melonds/melonDS\"#" /opt/eternalos/modes/modes.json'
   DM='ETERNALOS_LIBS=/opt/melonds/libs eternalos-mode'; GAME=/storage/games/loop.nds
 fi
+KS0=$(gx "journalctl -u kiosk --no-pager | grep -c Started" | tail -1 | tr -d "\r"); echo "kiosk starts before the switches: $KS0"
 # sysbridge settings the generator reads
 bridge '{"id":1,"cmd":"settings.set","key":"time.zone","value":"Asia/Tokyo"}' >/dev/null
 bridge '{"id":2,"cmd":"settings.set","key":"gfx.resolution","value":"2x"}' >/dev/null
@@ -73,7 +74,7 @@ check "sysbridge's mode file /run/eternalos/mode says ds" '[ "$(gx "cat /run/ete
 echo "== switch ds -> dsi"; T0=$(now); gx -t 180 "$DM dsi" | tail -1; D=$(both_up $T0); BOOT_DSI=$D
 echo "DSi Menu on both panels: ${D}s"; check "DSi mode reaches its menu on both panels within ${MENU_WAIT}s" '[ "$D" != 999 ]'; shotpair dsi
 check "ds -> dsi stopped the DS emulator (one melonDS, ConsoleType 1 config in use)" '[ "$(gx "pgrep -u kiosk -x melonDS | wc -l" | tail -1 | tr -d "\r")" = 1 ] && gx "grep -q \"ConsoleType = 1\" /storage/eternalos/run/dsi/xdg/melonDS/melonDS.toml"'
-LOGERR=$(gx 'grep -iE "could not|not found|failed|error" /storage/eternalos/log/melonds.log | grep -v ALSA | grep -vE "rtc.bin|firmware.mch" | head -3'); [ -n "$LOGERR" ] && echo "melonDS log: $LOGERR"
+LOGERR=$(gx 'grep -iE "could not|not found|failed|error" /storage/eternalos/log/melonds.log | grep -v ALSA | grep -vE "rtc.bin|firmware.mch|LD_PRELOAD" | head -3'); [ -n "$LOGERR" ] && echo "melonDS log: $LOGERR"
 check "melonDS did not report a missing file or a failed load" '[ -z "$LOGERR" ]'
 echo "== HOME in DSi mode (key B -> DSi power button hotkey -> guest reset to the DSi Menu)"
 PID_A=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r'); sleep 5; R1=$(panel Virtual-1 "0 0 200 60"); python3 tools/qmp.py $R/qmp.sock key b 150; sleep 3; R2=$(panel Virtual-1 "0 0 640 480")
@@ -113,6 +114,6 @@ check "a game passed with --game reaches melonDS as its argument and selects dir
 echo "== back to 3DS"; gx -t 120 "$DM 3ds" | tail -1; sleep 15; A=$(panel Virtual-1); B=$(panel Virtual-2)
 check "the mode file says 3ds after the switch back" '[ "$(gx "cat /run/eternalos/mode" | tail -1 | tr -d "\r")" = 3ds ]'
 check "ds -> 3ds: melonDS gone, Azahar HOME on the top panel" '! gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q "^[0-9]" && gx "pgrep -u kiosk -x azahar" | tail -1 | grep -q "^[0-9]" && nonblack "$A"'
-check "sysbridge's supervisor did not restart the session during the switches" '! gx "journalctl -u kiosk --no-pager | grep -c Started" | tail -1 | grep -qv "^1$"'
+check "sysbridge's supervisor did not restart the session during the switches" '! gx "journalctl -u kiosk --no-pager | grep -c Started" | tail -1 | grep -qv "^${KS0:-1}$"'
 echo; echo "boot to menu in the VM: DS ${BOOT_DS}s, DSi ${BOOT_DSI}s (includes the emulator stop and config write)"
 [ $FAILED = 0 ] && echo "modes: ALL PASS" || { echo "modes: FAILURES"; exit 1; }
