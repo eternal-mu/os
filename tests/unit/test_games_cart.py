@@ -156,5 +156,16 @@ class Cart(unittest.TestCase):
         self.assertEqual(g[0]["icon"][4:8], "%04x" % 0x7C00)                # the test banner's flat blue, in the DS's own BGR555
 
 
+class DsiTitle(unittest.TestCase):
+    def test_title_id_matches_the_game_code_the_dsi_build_is_made_with(self):
+        root = os.path.join(HERE, "..", "..")
+        kv = dict(ln.split("#", 1)[0].split("=", 1) for ln in open(os.path.join(root, "settings-app", "titles.conf")) if "=" in ln.split("#", 1)[0])
+        tid = kv["dsi_games_cart "].strip()
+        self.assertEqual(tid, "00030004" + "DUGC".encode().hex().upper())
+        self.assertIn("-g DUGC 00", open(os.path.join(root, "gamescart", "Makefile")).read())
+        from ota import applets
+        self.assertEqual(applets.load_range()[0], "00040000")            # the 3DS range is untouched by the extra key
+
+
 if __name__ == "__main__":
     unittest.main()
