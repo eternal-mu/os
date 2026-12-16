@@ -18,6 +18,8 @@ static char ssh_pw[16] = "k7m3q9xt4pwd";
 static char rep_cat[16] = "bug", rep_note[64];
 static char saves_number[32];
 static int saves_backups, saves_cmds;
+static char ra_user[40], ra_pass[40], ra_seen_user[40], ra_seen_pass[40];
+static int ra_logins, ra_logouts;
 static int rep_shots = 1, rep_begins, rep_queued, rep_offline;
 
 static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
@@ -74,6 +76,14 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     }
     else if (!strcmp(cmd, "saves.export")) { saves_cmds++; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"message\": \"Saved 6 files to transfer/saves-export.zip on the card.\"}}"); }
     else if (!strcmp(cmd, "saves.import")) { saves_cmds++; snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"not_found\"}"); }
+    else if (!strcmp(cmd, "ra.status"))
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"%s\", \"text\": \"%s\"}}", *ra_user ? "signed_in" : "signed_out", *ra_user ? ra_user : "Not signed in");
+    else if (!strcmp(cmd, "ra.login")) {
+        sb_field(req, "user", ra_seen_user, sizeof ra_seen_user); sb_field(req, "password", ra_seen_pass, sizeof ra_seen_pass); ra_logins++;
+        strcpy(ra_user, ra_seen_user); strcpy(ra_pass, ra_seen_pass);
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"signed_in\", \"user\": \"%s\"}}", ra_user);
+    }
+    else if (!strcmp(cmd, "ra.logout")) { ra_logouts++; ra_user[0] = 0; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"signed_out\"}}"); }
     else if (!strcmp(cmd, "about.licences")) snprintf(reply,cap,"{\"ok\":true,\"result\":{\"text\":\"Licences\"}}");
     else if (!strcmp(cmd, "dev.status"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"addresses\": \"169.254.170.2, 192.168.100.100\", "
@@ -148,6 +158,7 @@ static void choices(int index)
 }
 static void walk(void)
 {
+    ra_logins=ra_logouts=0;
     overlay=0;
     auto_upd=1;
     app_start(&app,(sb_transport){fake,NULL},(sb_ui){NULL,NULL,NULL},record);
@@ -174,7 +185,19 @@ static void walk(void)
     tap(OVERLAY,OPEN);
     tap(1,ERROR_CUE); press(CANCEL,BACK);
     tap(0,OPEN); press(UP,MOVE); press(ACCEPT,ON);
-    choices(1); press(CANCEL,BACK);
+    choices(1);
+    /* RetroAchievements rows end the Overlay page (the 3DS counterpart of the DS applets' Controls page): reachable by d-pad and by touch */
+    CHECK(app.page==OVERLAY && app_count(&app)==6);
+    app.row=0; for (int k=0;k<5;k++) press(DOWN,MOVE);
+    CHECK(app.row==5);
+    press(DOWN,ERROR_CUE);
+    tap(2,OK); press(ACCEPT,OK);                          /* Account: the status line */
+    tap(5,OPEN); CHECK(app.choice); press(CANCEL,BACK);   /* Achievements on/off: a choice list */
+    CHECK(!ra_logins && !ra_logouts);                     /* no keyboard in the walk: Sign in cancels */
+    tap(3,BACK); CHECK(!ra_logins);
+    tap(4,OPEN); press(ACCEPT,OK); CHECK(ra_logouts==1);  /* Sign out asks first */
+    press(ACCEPT,OK); press(CANCEL,BACK);
+    CHECK(app.page==HOME);
     choices(RESOLUTION);
     tap(REPORT,OPEN); tap(0,BACK);   /* no keyboard in the walk: the note prompt cancels */
     tap(3,OK); press(CANCEL,BACK); press(CANCEL,BACK);
@@ -294,6 +317,21 @@ int main(void)
     CHECK(strstr(sbm_detail(&m), "Wi-Fi") && !strcmp(sbm_row_value(&m, row_index(p, "Waiting to send")), "1"));
     { sb_ui none = { NULL, confirm, NULL }; sbm_init(&m, tr, none); sbm_connect(&m); sbm_open_page(&m, p);
       sbm_activate(&m, row_index(p, "Send report")); CHECK(!strcmp(sbm_status(&m), "Cancelled")); } /* cancelling the keyboard sends nothing */
+
+    /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, at the end of the Overlay page; no hardcore row anywhere */
+    sbm_init(&m, tr, ui); sbm_connect(&m);
+    p = page_index("overlay"); sbm_open_page(&m, p);
+    CHECK(sb_pages[p].nrows == 6);
+    { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements" }; int k;
+      for (k = 0; k < 4; k++) CHECK(row_index(p, want[k]) == 2 + k); }
+    for (r = 0; r < sb_npages; r++) { int q; for (q = 0; q < sb_pages[r].nrows; q++) CHECK(!sb_pages[r].rows[q].key || strcmp(sb_pages[r].rows[q].key, "ra.hardcore")); }
+    CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Account")), "Not signed in"));
+    ra_logins = 0; sbm_activate(&m, row_index(p, "Sign in"));
+    CHECK(ra_logins == 1 && !strcmp(ra_seen_user, "it broke (user)") && !strcmp(ra_seen_pass, "it broke (password)"));   /* the keyboard is asked for user, then password */
+    CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Account")), "it broke (user)"));
+    ra_logouts = 0; answer_confirm = 0; sbm_activate(&m, row_index(p, "Sign out")); CHECK(!ra_logouts);
+    answer_confirm = 1; sbm_activate(&m, row_index(p, "Sign out")); CHECK(ra_logouts == 1 && !strcmp(sbm_row_value(&m, row_index(p, "Account")), "Not signed in"));
+    sbm_init(&m, tr, ui); sbm_connect(&m);
 
     p = page_index("about"); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 1), "qemu-vm"));
