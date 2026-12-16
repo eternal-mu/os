@@ -20,9 +20,9 @@ if [ $PKGS = 1 ]; then
   sudo bash -c ": > $MNT/etc/resolv.conf"
 fi
 sudo cp -a $HERE/stage/overlay/. $MNT/
-sudo mkdir -p $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/tests
-sudo find $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/tests -mindepth 1 -delete
-sudo cp -a $HERE/sysbridge/. $MNT/opt/eternalos/sysbridge/ && sudo cp -a $HERE/tests/guest/. $MNT/opt/eternalos/tests/
+sudo mkdir -p $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests
+sudo find $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests -mindepth 1 -delete
+sudo cp -a $HERE/sysbridge/. $MNT/opt/eternalos/sysbridge/ && sudo cp -a $HERE/tests/guest/. $MNT/opt/eternalos/tests/ && sudo cp -a $HERE/ota/. $MNT/opt/eternalos/ota/
 sudo chmod +x $MNT/opt/eternalos/sysbridge/sysbridge.py; sudo chmod +x $MNT/opt/eternalos/tests/*.sh 2>/dev/null || true
 sudo chroot $MNT systemctl enable sysbridge.service >/dev/null 2>&1 || true
 [ -z "$AZ" ] || { sudo install -m755 "$AZ" $MNT/opt/azahar/usr/bin/azahar; }

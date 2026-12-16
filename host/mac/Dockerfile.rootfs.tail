@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 network
 COPY overlay/ /
 COPY customize.sh /customize.sh
 COPY sysbridge/ /opt/eternalos/sysbridge/
+COPY ota/ /opt/eternalos/ota/
 COPY tests-guest/ /opt/eternalos/tests/
 RUN /customize.sh && rm /customize.sh \
  && chmod +x /opt/eternalos/sysbridge/sysbridge.py /opt/eternalos/tests/*.sh \

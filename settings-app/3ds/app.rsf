@@ -3,7 +3,7 @@ BasicInfo:
   CompanyCode: "00"
   ProductCode: CTR-P-ETERNALOS
   ContentType: Application
-  Logo: None
+  Logo: Homebrew
 
 TitleInfo:
   Category: Application

@@ -44,7 +44,7 @@ X=$W/rootfs-ctx; mkdir -p $X; find $X -mindepth 1 -delete
 sed 's/linux-image-amd64/linux-image-arm64/; s/grub-efi-amd64-bin/grub-efi-arm64-bin/' $REPO/stage/Dockerfile > $X/Dockerfile
 cat $HERE/Dockerfile.rootfs.tail >> $X/Dockerfile
 cp $W/azahar-out/runtime-packages.txt $X/; cp -R $REPO/stage/overlay $X/overlay; cp $REPO/stage/customize.sh $X/
-cp -R $REPO/sysbridge $X/sysbridge; cp -R $REPO/tests/guest $X/tests-guest
+cp -R $REPO/sysbridge $X/sysbridge; cp -R $REPO/ota $X/ota; cp -R $REPO/tests/guest $X/tests-guest
 # screen map + boot splash for DEVICE (default qemu): sway.conf/screens.json/splash.conf, eternalos-splash binary, splash images
 docker run --rm -e DEVICE=${DEVICE:-qemu} -v $S:/repo:ro -v $X/overlay:/o eternalos-tools bash -c \
   'T=/repo/devices/$DEVICE.screens.toml; python3 /repo/tools/screens_conf.py $T /o && /repo/stage/splash/build.sh /repo/brand.svg $T /o /repo'
