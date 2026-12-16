@@ -51,4 +51,5 @@ sudo mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" --componen
   trixie - http://deb.debian.org/debian 2>"$T/mmdebstrap.log" | \
   mksquashfs - "$OUT/system-$ARCH.img" -tar -comp zstd -Xcompression-level 15 -b 256K -noappend -quiet -root-uid 0 -root-gid 0 -root-mode 755
 python3 "$HERE/tools/release" check ${APP_DIR:+--manifest "$APP_DIR/eternalos-settings.manifest.json"} "$OUT/system-$ARCH.img" || { rm -f "$OUT/system-$ARCH.img"; echo "image holds forbidden files (Nintendo data or keys): removed"; exit 1; }
+[ -z "${APP_DIR:-}" ] || cp "$APP_DIR/eternalos-settings.manifest.json" "$OUT/system-$ARCH.img.applets.json"   # the same-build manifest, beside the image: the card preflight and a release build check against it
 ls -l "$OUT/system-$ARCH.img"; sha256sum "$OUT/system-$ARCH.img" | tee "$OUT/system-$ARCH.img.sha256"
