@@ -1,0 +1,95 @@
+diff --git a/src/frontend/qt_sdl/CMakeLists.txt b/src/frontend/qt_sdl/CMakeLists.txt
+index bc94059..bdbee1d 100644
+--- a/src/frontend/qt_sdl/CMakeLists.txt
++++ b/src/frontend/qt_sdl/CMakeLists.txt
+@@ -63,6 +63,8 @@ set(SOURCES_QT_SDL
+     eternalos/eternalos_hooks.cpp
+     eternalos/overlay_qt.cpp
+     eternalos/core/eternalos/sb_client.cpp
++    eternalos/ra_hooks.cpp
++    eternalos/ra_client.cpp
+ )
+ 
+ option(USE_QT6 "Use Qt 6 instead of Qt 5" ON)
+@@ -75,6 +77,15 @@ else()
+     set(QT_LINK_LIBS Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Multimedia Qt5::Svg)
+ endif()
+ 
++# ds-os: rcheevos (RetroAchievements), copied in by melonds/build.sh from melonds/fetch-rcheevos.sh
++set(ETERNALOS_RC eternalos/rcheevos)
++file(GLOB ETERNALOS_RC_SRC ${ETERNALOS_RC}/src/rcheevos/*.c ${ETERNALOS_RC}/src/rapi/*.c ${ETERNALOS_RC}/src/rhash/*.c)
++list(APPEND ETERNALOS_RC_SRC ${ETERNALOS_RC}/src/rc_client.c ${ETERNALOS_RC}/src/rc_client_external.c ${ETERNALOS_RC}/src/rc_compat.c ${ETERNALOS_RC}/src/rc_util.c ${ETERNALOS_RC}/src/rc_version.c)
++add_library(eternalos_rcheevos STATIC ${ETERNALOS_RC_SRC})
++target_compile_definitions(eternalos_rcheevos PUBLIC RC_CLIENT_SUPPORTS_HASH=1 _GNU_SOURCE)
++target_include_directories(eternalos_rcheevos PUBLIC ${ETERNALOS_RC}/include ${ETERNALOS_RC}/src ${ETERNALOS_RC}/src/rhash)
++set_target_properties(eternalos_rcheevos PROPERTIES POSITION_INDEPENDENT_CODE ON)
++
+ set(CMAKE_AUTOMOC ON)
+ set(CMAKE_AUTOUIC ON)
+ set(CMAKE_AUTORCC ON)
+@@ -100,7 +111,7 @@ add_executable(melonDS ${SOURCES_QT_SDL})
+ add_subdirectory("../../net"
+     ${CMAKE_BINARY_DIR}/net)
+ 
+-target_link_libraries(melonDS PRIVATE net-utils)
++target_link_libraries(melonDS PRIVATE net-utils eternalos_rcheevos)
+ 
+ if (WIN32)
+     target_link_libraries(melonDS PUBLIC opengl32)
+diff --git a/src/frontend/qt_sdl/EmuInstance.cpp b/src/frontend/qt_sdl/EmuInstance.cpp
+index 501edca..2137f8d 100755
+--- a/src/frontend/qt_sdl/EmuInstance.cpp
++++ b/src/frontend/qt_sdl/EmuInstance.cpp
+@@ -721,6 +721,7 @@ bool EmuInstance::savestateExists(int slot)
+ 
+ bool EmuInstance::loadState(const std::string& filename)
+ {
++    if (eternalos && !eternalos->Allow(EternalOS::Hooks::Gate::StateLoad)) return false; // ds-os: RetroAchievements hardcore
+     Platform::FileHandle* file = Platform::OpenFile(filename, Platform::FileMode::Read);
+     if (file == nullptr)
+     { // If we couldn't open the state file...
+@@ -819,6 +820,7 @@ bool EmuInstance::saveState(const std::string& filename)
+ 
+ void EmuInstance::undoStateLoad()
+ {
++    if (eternalos && !eternalos->Allow(EternalOS::Hooks::Gate::UndoStateLoad)) return; // ds-os: RetroAchievements hardcore
+     if (!savestateLoaded || !backupState) return;
+ 
+     // Rewind the backup state and put it in load mode
+@@ -1157,6 +1159,7 @@ std::optional<FATStorage> EmuInstance::loadSDCard(const string& key) noexcept
+ 
+ void EmuInstance::enableCheats(bool enable)
+ {
++    if (enable && eternalos && !eternalos->Allow(EternalOS::Hooks::Gate::Cheats)) enable = false; // ds-os: RetroAchievements hardcore
+     cheatsOn = enable;
+     if (cheatsOn && cheatFile)
+         nds->AREngine.Cheats = cheatFile->GetCodes();
+@@ -1456,6 +1459,8 @@ void EmuInstance::reset()
+     }
+ 
+     nds->Start();
++
++    if (eternalos) eternalos->OnReset(); // ds-os: RetroAchievements restarts its trackers
+ }
+ 
+ 
+diff --git a/src/frontend/qt_sdl/EmuThread.cpp b/src/frontend/qt_sdl/EmuThread.cpp
+index a440dc5..9c7aa28 100755
+--- a/src/frontend/qt_sdl/EmuThread.cpp
++++ b/src/frontend/qt_sdl/EmuThread.cpp
+@@ -343,6 +343,7 @@ void EmuThread::run()
+ 
+             bool enablefastforward = emuInstance->hotkeyDown(HK_FastForward) | emuInstance->fastForwardToggled;
+             bool enableslowmo = emuInstance->hotkeyDown(HK_SlowMo) | emuInstance->slowmoToggled;
++            if (enableslowmo && emuInstance->eternalos && !emuInstance->eternalos->Allow(EternalOS::Hooks::Gate::SlowMo)) enableslowmo = false; // ds-os: RetroAchievements hardcore
+ 
+             if (useOpenGL)
+             {
+@@ -745,6 +746,7 @@ void EmuThread::emuExit()
+ 
+ void EmuThread::emuFrameStep()
+ {
++    if (emuInstance->eternalos && !emuInstance->eternalos->Allow(EternalOS::Hooks::Gate::FrameStep)) return; // ds-os: RetroAchievements hardcore
+     if (emuPauseStack < emuPauseStackPauseThreshold)
+         sendMessage(msg_EmuPause);
+     sendMessage(msg_EmuFrameStep);
