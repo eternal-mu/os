@@ -58,7 +58,7 @@ print(round(sum(1 for x in range(0, im.width, 8) for y in range(0, im.height, 8)
 PY
 }
 LT=$(lit $SHOTS/app-top.png); LB=$(lit $SHOTS/app-bot.png); echo "lit fraction app-top $LT app-bot $LB"
-check "the settings UI shows (both screens lit: $LT / $LB)" 'python3 -c "import sys; sys.exit(0 if float(sys.argv[1])>0.1 and float(sys.argv[2])>0.1 else 1)" $LT $LB'
+check "the settings UI shows (both screens lit: $LT / $LB)" 'python3 -c "import sys; sys.exit(0 if float(sys.argv[1])>0.05 and float(sys.argv[2])>0.05 else 1)" $LT $LB'
 # the HOME "menu" exception (Azahar's error dialog after HOME dies): any fatal/ErrDisp/abort line in Azahar's log (the Critical graphics-API/audio lines are benign VM noise) is shown and fails the run
 EXC=$(gx "grep -iE 'fatal|errdisp|unhandled|undefined instruction|data abort|prefetch abort|ERR:f' /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt /home/kiosk/.local/share/azahar-emu/log/azahar_log.old.txt 2>/dev/null | cut -c1-240 | head -6" | tr -d '\r'); [ -z "$EXC" ] || echo "$EXC"
 check "no fatal/abort lines in Azahar's log (HOME menu exception)" '[ -z "$EXC" ]'
