@@ -134,6 +134,32 @@ void app_start(Applet *a, sb_transport tr, sb_ui ui, void (*play)(Cue))
     play(OPEN);
 }
 
+void app_connecting(Applet *a, void (*play)(Cue))
+{
+    memset(a,0,sizeof *a);
+    a->page = HOME;
+    a->play = play;
+    a->offline = APP_CONNECTING;
+    a->message = "Connecting to the\nsettings service...";
+}
+
+int app_poll_service(Applet *a, int state, unsigned elapsed_ms, sb_transport tr, sb_ui ui)
+{
+    if (a->offline != APP_CONNECTING) return a->offline == APP_ONLINE;
+    if (state == 1) {
+        void (*play)(Cue) = a->play;
+        app_start(a,tr,ui,play);
+        if (a->model.connected) return 1;
+        state = 2; /* the service is there but would not talk: the same page */
+    }
+    if (state == 2 || elapsed_ms >= APP_SERVICE_WAIT_MS) {
+        a->offline = APP_UNAVAILABLE;
+        a->message = "Settings service not\navailable.\nPress B or HOME to close.";
+        a->play(ERROR_CUE);
+    }
+    return 0;
+}
+
 static void open_choice(Applet *a)
 {
     a->choice = 1;
@@ -231,6 +257,10 @@ void app_slider(sb_model *m, int row, int dir, void (*play)(Cue))
 
 void app_input(Applet *a, Input key, int x, int y)
 {
+    if (a->offline) {
+        if (key == CANCEL || key == ACCEPT || (key == TOUCH && y >= 216)) { a->quit = 1; a->play(BACK); }
+        return;
+    }
     int *cursor = a->page == HOME ? &a->home : a->choice ? &a->pending : &a->row;
     int n = app_count(a);
     if (key == TOUCH) {

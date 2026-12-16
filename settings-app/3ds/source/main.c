@@ -33,6 +33,9 @@ void blit(Sprite s, Box b, uint32_t color)
     };
     C2D_Image region = { image.tex, &sub };
     C2D_ImageTint tint;
+    /* The atlas masks are white, so tint by multiplying. The solid tint (texenv interpolate) draws untinted white on stock Azahar's
+     * Vulkan renderer on the RG DS; multiply works there and on the VM. */
+    C2D_SetTintMode(color ? C2D_TintMult : C2D_TintSolid);
     C2D_PlainImageTint(&tint,color,1.f);
     C2D_DrawImageAt(region,b.x,b.y,.5f,color?&tint:NULL,(float)b.w/s.w,(float)b.h/s.h);
 }
@@ -87,11 +90,14 @@ int main(void)
     C2D_SpriteSheet sheet = C2D_SpriteSheetLoadFromMem(atlas,atlas_end-atlas);
     if (!sheet) goto done;
     image = C2D_SpriteSheetGetImage(sheet,0);
-    if (eternalos_transport_open()==0 && selftest()) goto done;
     audio_start();
     ptmuInit();
     acInit();
-    app_start(&app,eternalos_transport(),(sb_ui){ui_prompt,NULL,NULL},audio_play);
+    /* last, after every other service is open: the eos:sb open may never return (see transport_eternalos.c) */
+    app_connecting(&app,audio_play);
+    eternalos_transport_start();
+    u64 began=osGetTime();
+    int selftested=0;
     char clock[40]="";
     u8 battery=0;
     u32 wifi=0;
@@ -101,6 +107,14 @@ int main(void)
         u32 kd = hidKeysDown();
         touchPosition tp={0};
         if (kd & KEY_START) { audio_play(BACK); break; }
+        if (app.offline==APP_CONNECTING) {
+            int state=eternalos_transport_state();
+            if (state==1 && !selftested) {
+                selftested=1;
+                if (selftest()) break;
+            }
+            app_poll_service(&app,state,(unsigned)(osGetTime()-began),eternalos_transport(),(sb_ui){ui_prompt,NULL,NULL});
+        }
         if (kd & KEY_TOUCH) hidTouchRead(&tp);
         const u32 keys[] = {KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_A,KEY_B,KEY_TOUCH};
         for (int i=0; i<=TOUCH; i++) if (kd & keys[i]) {

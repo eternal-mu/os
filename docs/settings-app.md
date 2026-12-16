@@ -110,6 +110,13 @@ llvmpipe to automate.
 - A title with no logo section makes HOME stop with a CardRemoved error at launch; the app's RSF uses makerom's built-in homebrew logo.
 
 ## RG DS device check
-The silent build was exercised on ROCKNIX under the lock. Stock Azahar lacks `eos:sb`.
-A nonblocking service request now allows the app to draw the unavailable-service message on the two
-displays and log the error cue. Full settings transactions were checked on patched Azahar in the Mac VM.
+Stock Azahar (ROCKNIX) has no `eos:sb`, and it suspends the caller of `srvGetServiceHandle` for an unregistered service forever;
+`srvSetBlockingPolicy` only covers a full port. An app that opened the service before its first frame therefore stayed black
+(Azahar logs the wait only at Info level). The app now opens the service on its own thread, after every other service, and draws
+from the first frame: "Connecting to the settings service..." for up to 2 s, then the "Settings service not available" page
+on both screens. Close, B, A and a tap on Close exit to HOME (`tests/settings-app/noservice_test.c`). Full settings
+transactions were checked on patched Azahar in the Mac VM.
+
+Install on a device with `tools/install-app.sh <cia> <ssh-host>`: it sends the SD title dir (tmd + content, no `._*` files) and the
+ticket, the whole state Azahar's CIA install makes (Azahar keeps no title.db for us), and removes a stale NAND copy of the title only
+if it holds nothing but content files. Restart HOME afterwards so it lists the title.

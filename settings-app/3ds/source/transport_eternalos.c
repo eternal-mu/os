@@ -12,19 +12,32 @@ static int g_open;
 static char g_req[8192] __attribute__((aligned(0x1000)));
 static char g_rep[SB_REPLY_MAX] __attribute__((aligned(0x1000)));
 
-int eternalos_transport_open(void)
+/* Stock Azahar suspends the caller of srvGetServiceHandle forever when the service is not registered (srvSetBlockingPolicy only
+ * covers a full port), so the open runs on its own thread; the UI polls eternalos_transport_state() and gives up after a timeout.
+ * That thread may never return; the process exit ends it. Open every other service before calling eternalos_transport_start(). */
+static volatile int g_state; /* 0 opening, 1 open, 2 refused */
+
+static void open_thread(void *arg)
 {
-    /* Stock Azahar otherwise suspends this thread indefinitely for an absent service. */
+    (void)arg;
     srvSetBlockingPolicy(true);
     Result rc = srvGetServiceHandle(&g_h, "eos:sb");
-    srvSetBlockingPolicy(false);
     g_open = R_SUCCEEDED(rc);
-    return g_open ? 0 : (int)rc;
+    g_state = g_open ? 1 : 2;
 }
+
+void eternalos_transport_start(void)
+{
+    s32 prio = 0x30;
+    svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
+    if (!threadCreate(open_thread, NULL, 8 * 1024, prio - 1, -2, true)) g_state = 2;
+}
+
+int eternalos_transport_state(void) { return g_state; }
 
 void eternalos_transport_close(void)
 {
-    if (g_open) svcCloseHandle(g_h);
+    if (g_state == 1 && g_open) svcCloseHandle(g_h);
     g_open = 0;
 }
 
