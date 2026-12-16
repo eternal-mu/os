@@ -15,12 +15,12 @@ cp "$CARD/flash/eternalos/initrd.img" "$O/initrd-real.img"; cat "$CARD/flash/ete
 mkdir -p "$T/flash/eternalos" "$T/flash/extlinux"; cp -a "$CARD/flash/eternalos/." "$T/flash/eternalos/"; printf 'LABEL ROCKNIX\n  LINUX /KERNEL\n' > "$T/flash/extlinux/extlinux.conf"
 rm -f "$O/flash.img"; truncate -s 200M "$O/flash.img"; mkfs.vfat -n ROCKNIX -F 32 "$O/flash.img" >/dev/null; mcopy -i "$O/flash.img" -s -Q "$T/flash"/* ::/
 # storage: fake ROCKNIX /storage (no real user files): the Azahar tree with absolute symlinks like the real one, dummy keys
-mkdir -p "$T/st/.config/azahar" "$T/st/.ssh" "$T/st/.cache" "$T/st/roms/3ds/azahar/nand/00000000000000000000000000000000/title/00040030/00008f02/content" "$T/st/roms/3ds/azahar/sdmc" "$T/st/roms/savestates/3ds" "$T/st/eternalos"
+mkdir -p "$T/st/.config/azahar" "$T/st/.ssh" "$T/st/.cache" "$T/st/games-internal/roms/3ds/azahar/nand/00000000000000000000000000000000/title/00040030/00008f02/content" "$T/st/games-internal/roms/3ds/azahar/sdmc" "$T/st/games-internal/roms/savestates/3ds" "$T/st/roms" "$T/st/eternalos"
 ln -s /storage/roms/3ds/azahar/nand "$T/st/.config/azahar/nand"; ln -s /storage/roms/3ds/azahar/sdmc "$T/st/.config/azahar/sdmc"; ln -s /storage/roms/savestates/3ds "$T/st/.config/azahar/states"
-: > "$T/st/roms/3ds/azahar/nand/00000000000000000000000000000000/title/00040030/00008f02/content/0000008a.app"
+: > "$T/st/games-internal/roms/3ds/azahar/nand/00000000000000000000000000000000/title/00040030/00008f02/content/0000008a.app"
 echo "ssh-ed25519 AAAA-preflight-dummy preflight" > "$T/st/.ssh/authorized_keys"; echo 0123456789abcdef0123456789abcdef > "$T/st/.cache/systemd-machine-id"
 mkdir -p "$T/st-nosys"; cp -a "$T/st/." "$T/st-nosys/"
 cp "$CARD/storage/eternalos/system-arm64.img" "$T/st/eternalos/system-arm64.img"
-# files must be root-owned on disk, like ROCKNIX's (the uid-mapped binds map root only)
+# files root-owned on disk like ROCKNIX's; /storage/roms is an empty dir that ROCKNIX (and our eternalos-state.sh) bind from games-internal/roms
 sudo chown -R 0:0 "$T/st" "$T/st-nosys"; sudo mke2fs -q -F -t ext4 -L STORAGE -d "$T/st" "$O/storage.img" 600M; sudo mke2fs -q -F -t ext4 -L STORAGE -d "$T/st-nosys" "$O/storage-nosys.img" 64M; sudo chown build:build "$O/storage.img" "$O/storage-nosys.img"
 sudo find "${T:?}" -mindepth 1 -delete; sudo rmdir "$T"; ls -l "$O" | awk '{print $5, $9}'

@@ -53,6 +53,16 @@ chk "boot.scr command line has rdinit=/init" grep -q 'rdinit=/init' "$W/bargs"
 chk "boot.scr command line has console=tty0" grep -q 'console=tty0' "$W/bargs"
 chk "boot.scr restores extlinux.conf (fatwrite) before arming the watchdog (mw.l) and booting" bash -c "grep -n fatwrite '$W/body' | head -1 | cut -d: -f1 > '$W/a'; grep -n 'mw.l 0xfe600000' '$W/body' | head -1 | cut -d: -f1 > '$W/b'; grep -n '^ *booti' '$W/body' | tail -1 | cut -d: -f1 > '$W/c'; [ -s '$W/a' ] && [ -s '$W/b' ] && [ \$(cat '$W/a') -lt \$(cat '$W/b') ] && [ \$(cat '$W/b') -lt \$(cat '$W/c') ]"
 chk "boot.scr matches devices/rgds/boot/boot-rocknix.cmd" bash -c "cmp -s <(tail -c +73 '$F/boot.scr' | head -c \$(stat -c %s '$HERE/devices/rgds/boot/boot-rocknix.cmd')) '$HERE/devices/rgds/boot/boot-rocknix.cmd'"
+# --- libmali: every NEEDED of the Vulkan driver resolves inside the devpack's eternalos-gpu dir or the system image (the 2026-12-15 failure: libmali-hook.so.1 missing)
+mkdir -p "$W/gpu"; unsquashfs -q -f -d "$W/gpu" "$F/devpack.sqfs" usr/lib/eternalos-gpu >/dev/null 2>&1
+if [ -f "$W/gpu/usr/lib/eternalos-gpu/libMaliVulkan.so.1" ]; then
+  unsquashfs -ll "$S/system-arm64.img" 2>/dev/null | sed -E 's/ -> .*//' | awk '{print $NF}' | sed 's|.*/||' > "$W/sysbase"; miss=""
+  for n in $(readelf -d "$W/gpu/usr/lib/eternalos-gpu/libMaliVulkan.so.1" "$W"/gpu/usr/lib/eternalos-gpu/libmali.so.1 2>/dev/null | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | sort -u); do
+    [ -e "$W/gpu/usr/lib/eternalos-gpu/$n" ] || grep -qx "$n" "$W/sysbase" || miss="$miss $n"; done
+  [ -z "$miss" ] && ok "libmali libraries resolve (eternalos-gpu + system image)" || bad "libmali NEEDED not found:$miss"
+else bad "no libMaliVulkan.so.1 in the devpack"; fi
+chk "panfrost is blacklisted in the devpack (libmali needs mali_kbase alone)" bash -c "unsquashfs -cat '$F/devpack.sqfs' etc/modprobe.d/eternalos-gpu.conf 2>/dev/null | grep -q 'blacklist panfrost'"
+if ! cfg USER_NS; then chk "no uid-mapped mounts in the devpack scripts (kernel has no USER_NS)" bash -c "! unsquashfs -cat '$F/devpack.sqfs' etc/eternalos/state.sh etc/eternalos/selftest.sh 2>/dev/null | grep -q idmap"; fi
 # --- every ExecStart of an enabled unit exists in system image + devpack
 unsquashfs -ll "$S/system-arm64.img" 2>/dev/null | awk '{print "/" $NF}' | sed 's|^/squashfs-root||' > "$W/sysfiles"
 unsquashfs -ll "$F/devpack.sqfs" 2>/dev/null | awk '{print "/" $NF}' | sed 's|^/squashfs-root||' > "$W/devfiles"

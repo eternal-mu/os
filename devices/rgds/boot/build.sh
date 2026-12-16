@@ -30,6 +30,8 @@ unsquashfs -q -f -d "$W/sys" -e "$W/want.txt" "$W/SYSTEM" >/dev/null; find "$W/S
 OV=$W/sys/usr/lib/kernel-overlays/base/lib; KVER=$(ls "$OV/modules")
 mkdir -p "$L/usr/lib/modules"; cp -a "$OV/modules/$KVER" "$L/usr/lib/modules/$KVER"; cp -a "$OV/firmware" "$L/usr/lib/firmware"
 cp -a "$W"/sys/usr/lib/libmali* "$W"/sys/usr/lib/libMali* "$L/usr/lib/eternalos-gpu/"
+# the extract keeps only the versioned files: make the sonames the loader asks for (libmali-hook.so.1, libmali.so.1)
+for f in "$L"/usr/lib/eternalos-gpu/*.so.*.*; do b=$(basename "$f"); so=${b%.*.*}; [ -e "$L/usr/lib/eternalos-gpu/$so" ] || ln -s "$b" "$L/usr/lib/eternalos-gpu/$so"; done
 find "${W:?}/sys" -mindepth 1 -delete; rmdir "$W/sys"
 # 4. device layer: screens map (matches touch by I2C path), libmali ICD + library path for the kiosk session, console name
 python3 "$HERE/tools/screens_conf.py" "$HERE/devices/rgds.screens.toml" "$L"
@@ -47,6 +49,7 @@ printf '[Unit]\nDescription=eternalos: ROCKNIX Azahar state under the kiosk user
 ln -sf /etc/systemd/system/eternalos-state.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-state.service"
 ln -sf /dev/null "$L/etc/systemd/system/eternalos-splash.service"   # the shared image build never compiles stage/splash (only host/mac/build.sh did): no binary, no assets
 ln -sf /etc/systemd/system/eternalos-usbnet.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-usbnet.service"
+mkdir -p "$L/etc/modprobe.d"; printf "blacklist panfrost\ninstall panfrost /bin/false\n" > "$L/etc/modprobe.d/eternalos-gpu.conf"   # libmali needs mali_kbase, not panfrost (ROCKNIX swaps them with gpudriver)
 mkdir -p "$L/etc/modules-load.d"; echo mali_kbase > "$L/etc/modules-load.d/eternalos-gpu.conf"   # libmali needs this kernel module (ROCKNIX loads it from its `gpudriver` script)
 make_devpack "$P/piece/devpack.sqfs" "$L"
 # 5. initramfs (modules not built into ROCKNIX's kernel, if any; see modules.txt) and the boot files
