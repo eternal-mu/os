@@ -2,6 +2,7 @@
 Synthetic firmware only (zeros plus the few fields the writer reads); no Nintendo file or name."""
 import hashlib, os, struct, sys, tempfile, tomllib, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "modes", "common"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge"))
 import modelib  # noqa: E402
 import wfc  # noqa: E402
 
@@ -215,8 +216,8 @@ class Config(unittest.TestCase):
         text, env = modelib.build_config("ds", self.MODES, {}, storage="/storage", **kw)
         return tomllib.loads(text)
 
-    def test_default_firmware_path_is_the_users_file(self):
-        self.assertTrue(self.cfg()["DS"]["FirmwarePath"].startswith("/storage/eternalos/system/"))
+    def test_default_firmware_path_is_the_onboarding_copy_never_the_users_file(self):
+        self.assertEqual(self.cfg()["DS"]["FirmwarePath"], "/storage/eternalos/state/ds/firmware.bin")
 
     def test_firmware_override_wins(self):
         self.assertEqual(self.cfg(firmware="/storage/eternalos/state/ds/firmware-online.bin")["DS"]["FirmwarePath"],
@@ -225,6 +226,45 @@ class Config(unittest.TestCase):
     def test_dsi_ignores_the_override(self):
         text, _ = modelib.build_config("dsi", self.MODES, {}, storage="/storage", firmware="/x/fw.bin")
         self.assertNotIn("/x/fw.bin", text)
+
+
+class OnTopOfTheOnboardingCopy(unittest.TestCase):
+    """runtime.Real._prepare_online builds firmware-online.bin from state/ds/firmware.bin (workcopy.prepare_firmware), not from the user's file."""
+
+    def setUp(self):
+        import runtime
+        self.rt = runtime
+        self.d = tempfile.mkdtemp()
+        os.makedirs(self.d + "/eternalos/system/ds"); os.makedirs(self.d + "/eternalos/state/ds")
+        self.user = self.d + "/eternalos/system/ds/firmware.bin"; self.copy = self.d + "/eternalos/state/ds/firmware.bin"
+        open(self.user, "wb").write(make_fw(ssid=b"usernet"))
+        open(self.copy, "wb").write(make_fw(ssid=b"copynet"))                # the onboarding copy differs: it carries the guest's own edits
+        self.real = runtime.Real(modelib.load_modes(), self.d, log=lambda *a: None)
+        self.real._own = lambda p: None
+        self.svc = "wiimmfi"
+        self._orig = runtime.sbclient.settings
+        runtime.sbclient.settings = lambda: {"online.ds": self.svc}
+
+    def tearDown(self):
+        self.rt.sbclient.settings = self._orig
+
+    def test_built_from_the_copy_and_used_by_config(self):
+        self.real._prepare_online("ds", self.copy)
+        out = self.d + "/eternalos/state/ds/firmware-online.bin"
+        self.assertEqual(self.real.firmware, out)
+        self.assertEqual(slot(open(out, "rb").read(), 0)[SSID:SSID + 7], b"copynet")
+        self.assertEqual(open(self.user, "rb").read(), make_fw(ssid=b"usernet"))
+        self.assertEqual(open(self.copy, "rb").read(), make_fw(ssid=b"copynet"))     # neither base file is written
+
+    def test_off_and_onboarding_use_the_plain_copy(self):
+        self.svc = "off"; self.real._prepare_online("ds", self.copy); self.assertIsNone(self.real.firmware)
+        self.svc = "wiimmfi"; type(self.real).onboarding = property(lambda s: True)
+        try:
+            self.real._prepare_online("ds", self.copy); self.assertIsNone(self.real.firmware)
+        finally: del type(self.real).onboarding
+
+    def test_dsi_never(self):
+        self.real._prepare_online("dsi", self.copy); self.assertIsNone(self.real.firmware)
 
 
 class Schema(unittest.TestCase):

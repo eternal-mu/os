@@ -119,8 +119,8 @@ class Scan(T):
 class Phase(unittest.TestCase):
     def test_table(self):
         P = fb.phase
-        self.assertEqual(P(done=False, installed=False, ready=False), "wizard")
-        self.assertEqual(P(done=False, installed=True, ready=True), "wizard")
+        self.assertEqual(P(done=False, installed=False, ready=False), "missing")   # no EternalOS setup screen any more (docs/native-onboarding.md)
+        self.assertEqual(P(done=False, installed=True, ready=True), "home")
         self.assertEqual(P(done=True, installed=True, ready=False), "home")
         self.assertEqual(P(done=True, installed=True, ready=True), "home")
         self.assertEqual(P(done=True, installed=False, ready=True), "install")
@@ -246,18 +246,18 @@ class State(T):
         self.store = Store(self.tmp + "/settings.json")
         return fb.FirstBoot(self.tmp + "/fb.json", self.store, roots=[self.root], nand=self.tmp + "/nand", **kw)
 
-    def test_fresh_state_is_wizard_and_complete_persists(self):
+    def test_fresh_state_has_no_wizard_and_complete_persists(self):
         f = self.make()
-        self.assertEqual(f.status()["phase"], "wizard")
+        self.assertEqual(f.status()["phase"], "missing")
         f.complete(language="English", zone="Europe/Paris")
         self.assertEqual(self.make().status()["phase"], "missing")  # done, but nothing installed or ready
         self.assertEqual(self.store.get("time.zone"), "Europe/Paris")
 
-    def test_corrupt_or_newer_state_file_means_wizard(self):
+    def test_corrupt_or_newer_state_file_is_a_fresh_state(self):
         open(self.tmp + "/fb.json", "w").write("{nope")
-        self.assertEqual(self.make().status()["phase"], "wizard")
+        self.assertEqual(self.make().status()["phase"], "missing")
         json.dump({"schema": 99, "done": True}, open(self.tmp + "/fb.json", "w"))
-        self.assertEqual(self.make().status()["phase"], "wizard")
+        self.assertEqual(self.make().status()["phase"], "missing")
 
     def test_language_is_handed_to_azahar_once(self):
         f = self.make()
@@ -292,7 +292,7 @@ class State(T):
         for kw in ({"language": "Klingon", "zone": "UTC"}, {"language": "English", "zone": "Mars/Base"}, {"language": "English", "zone": "../etc/passwd"}):
             with self.assertRaises(ValueError):
                 f.complete(**kw)
-        self.assertEqual(f.status()["phase"], "wizard")
+        self.assertEqual(f.status()["phase"], "missing")
         self.assertEqual(self.store.get("time.zone"), "UTC")
 
     def test_zone_only_or_language_only_completion(self):
@@ -309,9 +309,9 @@ class State(T):
         self.assertEqual(f.status()["phase"], "home")
         self.assertTrue(f.status()["installed"])
 
-    def test_reset_returns_to_the_wizard(self):
+    def test_reset_returns_to_a_fresh_state(self):
         f = self.make(); f.complete(language="English", zone="UTC"); f.reset()
-        self.assertEqual(f.status()["phase"], "wizard")
+        self.assertEqual(f.status()["phase"], "missing")
 
 
 class StartHomeKey(T):
@@ -606,7 +606,7 @@ class Socket(T):
         self.assertTrue(r["ready"]); self.assertEqual([h["enabled"] for h in r["homes"]], [False, True, False, False, False])
 
     def test_status_files_and_options(self):
-        self.assertEqual(self.call("firstboot.status")["result"]["phase"], "wizard")
+        self.assertEqual(self.call("firstboot.status")["result"]["phase"], "missing")
         put_3ds(self.root)
         r = self.call("firstboot.files")["result"]
         self.assertTrue(r["ready"]); self.assertEqual(len(r["items"]), 5)
@@ -622,7 +622,7 @@ class Socket(T):
     def test_bad_input_is_bad_value(self):
         r = self.call("firstboot.complete", language="Klingon", zone="UTC")
         self.assertEqual((r["ok"], r["error"]), (False, "bad_value"))
-        self.assertEqual(self.call("firstboot.status")["result"]["phase"], "wizard")
+        self.assertEqual(self.call("firstboot.status")["result"]["phase"], "missing")
 
     def test_install_runs_in_the_background_and_reports(self):
         r = self.call("firstboot.install")
@@ -642,7 +642,7 @@ class Socket(T):
         self.assertEqual(self.call("firstboot.detect_zone")["result"], {"zone": "Asia/Tokyo"})
         self.call("firstboot.complete", language="English", zone="UTC")
         self.call("firstboot.reset")
-        self.assertEqual(self.call("firstboot.status")["result"]["phase"], "wizard")
+        self.assertEqual(self.call("firstboot.status")["result"]["phase"], "missing")
 
     def test_without_firstboot_configured_the_commands_say_so(self):
         d = tempfile.mkdtemp(); path = d + "/s.sock"

@@ -66,7 +66,7 @@ class DsConfig(unittest.TestCase):
         self.assertTrue(c["Emu"]["ExternalBIOSEnable"])
         self.assertEqual(c["DS"]["BIOS9Path"], "/storage/eternalos/system/ds/bios9.bin")
         self.assertEqual(c["DS"]["BIOS7Path"], "/storage/eternalos/system/ds/bios7.bin")
-        self.assertEqual(c["DS"]["FirmwarePath"], "/storage/eternalos/system/ds/firmware.bin")
+        self.assertEqual(c["DS"]["FirmwarePath"], "/storage/eternalos/state/ds/firmware.bin")   # melonDS writes the firmware back: a work copy
         self.assertNotIn("NANDPath", c.get("DSi", {}))
 
     def test_menu_boot_has_no_direct_boot(self):
@@ -100,7 +100,7 @@ class DsiConfig(unittest.TestCase):
         self.assertTrue(c["DSi"]["ExternalBIOSEnable"])
         self.assertEqual(c["DSi"]["NANDPath"], "/storage/eternalos/state/dsi/nand.bin")
         self.assertEqual(c["DSi"]["BIOS9Path"], "/storage/eternalos/system/dsi/bios9i.bin")
-        self.assertEqual(c["DSi"]["FirmwarePath"], "/storage/eternalos/system/dsi/firmware.bin")
+        self.assertEqual(c["DSi"]["FirmwarePath"], "/storage/eternalos/state/dsi/firmware.bin")
         self.assertFalse(c["Emu"]["DirectBoot"])
 
     def test_power_button_hotkey_on_home_key(self):
@@ -215,6 +215,30 @@ class FastForward(unittest.TestCase):
         self.assertIn("turbo_limit=300", ml.azahar_ff_ini({"ff.speed": "3x"}, self.PROF))
         self.assertIn("turbo_limit=0", ml.azahar_ff_ini({"ff.speed": "unlimited"}, self.PROF))
         self.assertNotIn("KeySeq", ml.azahar_ff_ini({}, {"reserved_keys": ["f12"]}))
+
+    def test_azahar_motion_ini(self):
+        """3DS motion comes from sysbridge's local DSU server: the input profile's motion device is otherhook UDP on 127.0.0.1:26760 (docs/input.md)."""
+        t = ml.azahar_motion_ini({}, {"motion": {"iio": "icm42607p"}})
+        self.assertIn("[Controls]\nprofiles\\1\\motion_device\\default=false\nprofiles\\1\\motion_device=engine:otherhookudp", t)
+        self.assertIn("profiles\\1\\udp_input_address=127.0.0.1", t); self.assertIn("profiles\\1\\udp_input_port=26760", t)
+        self.assertIn("profiles\\size=1", ml.azahar_motion_ini({}, {"motion": {"iio": "x"}}, base=""))
+        self.assertNotIn("profiles\\size", ml.azahar_motion_ini({}, {"motion": {"iio": "x"}}, base="[Controls]\nprofiles\\size=2\n"))
+
+    def test_azahar_motion_ini_off_or_no_imu_leaves_the_stock_motion_device(self):
+        self.assertEqual(ml.azahar_motion_ini({}, {}), "")                                                   # no IMU on this device
+        self.assertEqual(ml.azahar_motion_ini({}, {"motion": {"iio": None}}), "")
+        t = ml.azahar_motion_ini({"input.motion": False}, {"motion": {"iio": "icm42607p"}})
+        self.assertIn("motion_device=engine:motion_emu", t); self.assertNotIn("otherhookudp", t)            # off: nothing listens, no stray UDP client
+
+    def test_azahar_motion_ini_merges_into_an_existing_config(self):
+        base = "[Controls]\nprofile=0\nprofiles\\size=1\nprofiles\\1\\motion_device=engine:motion_emu,update_period:100\nprofiles\\1\\name=Default\n\n[Renderer]\nfoo=1\n"
+        prof = {"motion": {"iio": "icm42607p"}}
+        out = ml.merge_ini(base, ml.azahar_ff_ini({}, {"reserved_keys": ["f12"]}) + ml.azahar_motion_ini({}, prof, base=base))
+        self.assertIn("profiles\\1\\motion_device=engine:otherhookudp\n", out)
+        self.assertNotIn("motion_emu", out)
+        self.assertEqual(out.count("profiles\\size=1"), 1); self.assertIn("profiles\\1\\name=Default", out); self.assertIn("foo=1", out)
+        back = ml.merge_ini(out, ml.azahar_motion_ini({"input.motion": False}, prof, base=out))   # turning it off puts the stock device back
+        self.assertIn("motion_device=engine:motion_emu", back); self.assertNotIn("otherhookudp", back)
 
     def test_merge_ini_replaces_in_section(self):
         base = "[Renderer]\nturbo_limit=200\nfoo=1\n\n[Layout]\na=b\n"
@@ -377,3 +401,28 @@ class AppletSettings(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Onboarding(unittest.TestCase):
+    """docs/native-onboarding.md: while the start home runs its own first-run, the guest's settings are the user's answers, not ours."""
+    def test_override_is_off_while_the_home_onboards(self):
+        full = dict(SET, **{"user.nickname": "Ada", "user.language": "fr"})
+        for mode in ("ds", "dsi"):
+            c, _ = cfg(mode, full); self.assertTrue(c["Instance0"]["Firmware"]["OverrideSettings"], mode)
+            c, _ = cfg(mode, full, onboarding=True); self.assertFalse(c["Instance0"]["Firmware"]["OverrideSettings"], mode)
+            self.assertNotIn("Username", c["Instance0"]["Firmware"])
+
+    def test_switch_syncs_after_the_stop_and_arms_the_target(self):
+        calls = []
+        class Ctl(ml.Controller):
+            def current_running(self): return "melonds"
+            def stop(self, k): calls.append("stop"); return True
+            def onboard_sync(self): calls.append("sync")
+            def onboard_arm(self, m): calls.append("arm " + m); return True
+            def prepare(self, m): calls.append("prepare")
+            def write_config(self, m, g): calls.append("config %s" % self.onboarding)
+            def start(self, m, g): calls.append("start")
+            def set_mode(self, m): pass
+            def agent(self, on): pass
+        ml.switch("ds", MODES, Ctl(), missing=[])
+        self.assertEqual(calls, ["stop", "sync", "prepare", "arm ds", "config True", "start"])

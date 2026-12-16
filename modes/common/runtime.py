@@ -175,14 +175,15 @@ class Real(modelib.Controller):
 
     firmware = None        # DS: the online-service firmware copy for this launch (modes/common/wfc.py), else the user's file
 
-    def _prepare_online(self, mode):
-        """DS: online.ds picks the service whose DNS goes into the firmware copy. Never fatal: any problem runs the user's firmware, offline."""
+    def _prepare_online(self, mode, base=None):
+        """DS: online.ds picks the service whose DNS goes into a second copy, built on top of the onboarding firmware copy `base` (state/ds/firmware.bin, else the
+        user's file read-only). Never fatal: any problem runs the plain copy, offline. Skipped while this home runs its own first-run (it edits `base`)."""
         self.firmware = None
         m = self.modes["modes"].get(mode, {})
-        if mode != "ds" or "firmware" not in m.get("files", {}): return
+        if mode != "ds" or "firmware" not in m.get("files", {}) or getattr(self, "onboarding", False): return
         try: svc = sbclient.settings().get("online.ds", "off")
         except Exception: svc = "off"
-        r = wfc.prepare(svc, modelib.file_path(self.storage, m, "firmware"), f"{modelib.state_dir(self.storage, mode)}/firmware-online.bin", log=self.log)
+        r = wfc.prepare(svc, base or modelib.file_path(self.storage, m, "firmware"), f"{self.storage}/eternalos/state/{mode}/firmware-online.bin", log=self.log)
         if r["service"] != "off":
             self.firmware = r["path"]
             d = os.path.dirname(r["path"]); self._mkdir(d)           # melonDS (the session user) writes the guest's own changes back into the copy
@@ -190,13 +191,17 @@ class Real(modelib.Controller):
 
     def prepare(self, mode):
         """DSi: the NAND working copy and our tiles in it (modes/common/workcopy.py); a refusal stops the switch before anything starts."""
-        try: r = workcopy.prepare(mode, self.modes, self.storage, log=self.log)
+        try:
+            r = workcopy.prepare(mode, self.modes, self.storage, log=self.log)
+            fw = workcopy.prepare_firmware(mode, self.modes, self.storage)
         except workcopy.WorkcopyError as e: raise modelib.SwitchError(str(e))
+        if fw:                              # melonDS writes the guest's settings back into it
+            self._mkdir(os.path.dirname(fw)); self._own(fw)
         if r["path"]:                       # melonDS runs as the session user and writes the NAND (saves, settings): it owns the whole state/dsi tree
             d = os.path.dirname(r["path"]); self._mkdir(d)
             for root, dirs, files in os.walk(d):
                 for n in dirs + files: self._own(os.path.join(root, n))
-        self._prepare_online(mode)
+        self._prepare_online(mode, fw)
         if self.modes["modes"].get(mode, {}).get("twilight"):
             try: twilight.prepare(self.storage, self.modes, log=self.log)
             except twilight.TwilightError as e: raise modelib.SwitchError(str(e))
@@ -205,6 +210,17 @@ class Real(modelib.Controller):
                     p = os.path.join(root, n)
                     if not os.path.islink(p): self._own(p)
             self._own(twilight.work_dir(self.modes))
+
+    def onboard_sync(self):
+        """The system just stopped: sysbridge reads back what the start home's own first-run wrote (docs/native-onboarding.md). Best effort."""
+        r = sbclient.call("firstboot.onboard")
+        home = ((r or {}).get("result") or {}).get("home")
+        if home: sbclient.call("firstboot.onboard_sync", home=home, timeout=60)
+
+    def onboard_arm(self, mode):
+        """Before a melonDS home starts: on the first boot its work copy is marked "setup not done" so its own first-run shows. True while it runs."""
+        r = sbclient.call("firstboot.onboard_arm", home=mode, timeout=60)
+        return bool(((r or {}).get("result") or {}).get("onboarding"))
 
     def boot_game(self, mode):
         """TWiLight Menu++ starts from its own BOOT.NDS, in the SD folder prepare() filled."""
@@ -221,7 +237,7 @@ class Real(modelib.Controller):
         settings = sbclient.settings()
         dual = outputs() >= 2
         text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual,
-                                        profile=modelib.load_profile(), home_native=self.native_home, firmware=self.firmware)
+                                        profile=modelib.load_profile(), home_native=self.native_home, onboarding=self.onboarding, firmware=self.firmware)
         d = f"{env['XDG_CONFIG_HOME']}/melonDS"
         for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log", *([f"{self.storage}/eternalos/dsi-sd"] if mode == "dsi" else [])): self._mkdir(p)
         with open(f"{d}/melonDS.toml", "w") as f: f.write(text)

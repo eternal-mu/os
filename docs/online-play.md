@@ -25,7 +25,7 @@ no name lookup goes to a third party. If a service changes its address the table
 - **How it works** (`modes/common/wfc.py`, hooked in `runtime.Real.prepare`, DS mode only):
   1. A game finds its service through the **DNS in the firmware's Wi-Fi slots** (3 slots of 0x100 bytes, `userSettings - 0x400`, status byte 0 = configured, DNS at +200/+204, CRC-16 at +254;
      `melonDS src/SPI_Firmware.h`).
-  2. EternalOS makes `<storage>/eternalos/state/ds/firmware-online.bin` from the user's firmware (never writing the user's file), writes the chosen DNS into every configured slot (or, if none is
+  2. EternalOS makes `<storage>/eternalos/state/ds/firmware-online.bin` on top of the onboarding copy `state/ds/firmware.bin` (itself a copy of the user's firmware; neither the copy nor the user's file is written; skipped while the home runs its own first-run), writes the chosen DNS into every configured slot (or, if none is
      configured, makes slot 1 the built-in `melonAP` network with DHCP) and recomputes the slot checksums. `DS.FirmwarePath` then points at the copy.
   3. The copy is rebuilt only when the user's firmware changed (SHA-1 in `firmware-online.json`; the old copy is kept once as `.prev`). Between launches only the DNS bytes are rewritten, so what the
      game stores in the firmware (its WFC id, hence its friend code) survives. melonDS instance 0 writes guest changes back into the file it was given, which is now the copy.

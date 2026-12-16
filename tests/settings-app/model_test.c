@@ -378,10 +378,10 @@ int main(void)
     { sb_ui none = { NULL, confirm, NULL }; sbm_init(&m, tr, none); sbm_connect(&m); sbm_open_page(&m, p);
       sbm_activate(&m, row_index(p, "Send report")); CHECK(!strcmp(sbm_status(&m), "Cancelled")); } /* cancelling the keyboard sends nothing */
 
-    /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, at the end of the Overlay page; no hardcore row anywhere */
+    /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, after the overlay rows on the Overlay page (then Microphone and Motion controls); no hardcore row anywhere */
     sbm_init(&m, tr, ui); sbm_connect(&m);
     p = page_index("overlay"); sbm_open_page(&m, p);
-    CHECK(sb_pages[p].nrows == 6);
+    CHECK(sb_pages[p].nrows == 8);
     { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements" }; int k;
       for (k = 0; k < 4; k++) CHECK(row_index(p, want[k]) == 2 + k); }
     for (r = 0; r < sb_npages; r++) { int q; for (q = 0; q < sb_pages[r].nrows; q++) CHECK(!sb_pages[r].rows[q].key || strcmp(sb_pages[r].rows[q].key, "ra.hardcore")); }

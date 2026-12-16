@@ -2,7 +2,7 @@
 
 A DS game finds its online service through the DNS stored in the firmware's Wi-Fi slots (3 slots of 0x100 bytes, 0x400 below the user-settings block,
 GBATEK "DS Firmware Wifi Internet Access Points"; layout as in melonDS SPI_Firmware.h). Choosing a service means writing that DNS. melonDS runs on EternalOS' own
-copy of the user's firmware (state/ds/firmware-online.bin), never on the user's file, and writes the guest's own changes (its WFC id) back into that copy.
+copy of EternalOS' firmware copy (state/ds/firmware-online.bin, on top of onboarding's state/ds/firmware.bin), never on the user's file, and writes the guest's own changes (its WFC id) back into that copy.
 Rules:
   - service "off", an unknown value, or any problem with the firmware: the user's file is used as it is and nothing is written; the reason is logged.
   - the copy is made from the user's file the first time, or again when that file changed (its SHA-1 is in firmware-online.json); the old copy is kept once
