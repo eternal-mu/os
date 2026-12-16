@@ -379,6 +379,32 @@ class LibraryIntegration(unittest.TestCase):
         self.assertEqual(r2["forwarders"]["removed"], [gid])
         self.assertFalse(os.path.exists(os.path.join(self.az.content_dir(tid), "00000000.app")))
 
+    def test_layout_tiles_are_the_forwarders_and_installed_homebrew_by_folder(self):
+        open(os.path.join(self.storage, "games", "ds", "t.nds"), "wb").write(mkcart.nds("Tiny Nds"))
+        open(os.path.join(self.storage, "games", "3ds", "c.3ds"), "wb").write(mkcart.cart(0x0004000000DD0001, "Tiny Hello"))
+        self.lib.sync()
+        tiles = self.lib.layout_tiles()
+        st = json.load(open(os.path.join(self.storage, "state", "forwarders.json")))
+        (ftid,) = [r["title_id"] for r in st["forwarders"].values()]
+        self.assertEqual(tiles, {int(ftid, 16): "DS", 0x0004000000DD0001: "Homebrew"})
+
+    def test_cli_folders_once_files_the_listed_tiles(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
+        import home_layout as hl
+        from games import __main__ as cli
+        open(os.path.join(self.storage, "games", "ds", "t.nds"), "wb").write(mkcart.nds("Tiny Nds"))
+        self.lib.sync()
+        (ftid,) = [int(r["title_id"], 16) for r in json.load(open(os.path.join(self.storage, "state", "forwarders.json")))["forwarders"].values()]
+        z = "0" * 32
+        sp = os.path.join(self.user, "sdmc", "Nintendo 3DS", z, z, "extdata", "00000000", "0000008F", "user")
+        lp = os.path.join(self.user, "nand", "data", z, "sysdata", "0002008F", "00000000")
+        os.makedirs(sp); os.makedirs(lp)
+        from test_home_layout import fsave, flauncher, SYS
+        open(os.path.join(sp, "SaveData.dat"), "wb").write(fsave([ftid], [6]))
+        open(os.path.join(lp, "Launcher.dat"), "wb").write(flauncher(SYS, [0, 2, 3, 4, 5]))
+        self.assertEqual(cli.main(["--storage", self.storage, "--azahar", self.user, "folders", "--once"]), 0)
+        self.assertEqual(len(hl.folders(open(os.path.join(lp, "Launcher.dat"), "rb").read())), 1)
+
     def test_an_unmounted_card_does_not_remove_forwarders(self):
         p = os.path.join(self.storage, "games", "ds", "t.nds"); open(p, "wb").write(mkcart.nds("Tiny Nds"))
         self.lib.sync()
@@ -392,6 +418,31 @@ class LibraryIntegration(unittest.TestCase):
         r = lib.sync()
         self.assertEqual(len(r["added"]), 1)
         self.assertEqual(r["forwarders"]["added"], [])
+
+
+class Wiring(unittest.TestCase):
+    REPO = os.path.join(HERE, "..", "..")
+
+    def read(self, *p):
+        with open(os.path.join(self.REPO, *p)) as f:
+            return f.read()
+
+    def test_the_folder_service_runs_the_cli_after_home_and_is_enabled(self):
+        unit = self.read("stage", "overlay", "etc", "systemd", "system", "eternalos-games-folders.service")
+        self.assertIn("-m games --storage /storage/eternalos --azahar /home/kiosk/.local/share/azahar-emu folders", unit)
+        self.assertIn("After=kiosk.service", unit)
+        self.assertIn("eternalos-games-folders.service", self.read("stage", "customize.sh"))
+
+    def test_the_image_ships_the_template_where_the_library_looks(self):
+        b = self.read("image", "build-system.sh")
+        self.assertIn("/usr/share/eternalos/forwarder", b)
+        self.assertEqual(F.DEFAULT_TEMPLATE, "/usr/share/eternalos/forwarder/forwarder.tpl")
+        self.assertIn("forwarder.tpl", b)
+
+    def test_the_marker_the_app_carries_is_the_one_the_patcher_looks_for(self):
+        c = self.read("forwarder", "source", "main.c")
+        self.assertIn('"%s' % F.MAGIC.decode() + '?' * 24 + '"', c)
+        self.assertEqual(F.MARK_LEN, 32)
 
 
 if __name__ == "__main__":

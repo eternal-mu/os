@@ -31,6 +31,12 @@ class Library:
     def games(self):
         return X.load(self.path)
 
+    def layout_tiles(self):
+        """{title id (int): folder name} for HOME's folders: every forwarder we own, and installed 3DS homebrew (the Homebrew folder)."""
+        tiles = {t: v["folder"] for t, v in self.fw.tiles().items() if v.get("folder")}
+        tiles.update(F.homebrew_titles(self.games()))
+        return {int(t, 16): n for t, n in tiles.items()}
+
     def _icon(self, gid, png):
         rel = "games-icons/%s.png" % gid
         X.write_atomic(os.path.join(self.state, rel), png)

@@ -1,7 +1,7 @@
 """3DS HOME tiles for the games 3DS HOME cannot install itself: one tiny forwarder title per DS/DSi game (and per `.3dsx`). Opening the tile
 starts forwarder/ (a few lines of C) which asks sysbridge `mode.switch {mode, game, origin: "3ds"}` and exits. Design: docs/forwarders.md.
 
-Build approach (no compiler on the device): forwarder/build.sh makes ONE template NCCH (`forwarder.cxi`, decrypted, uncompressed `.code`, shipped in the
+Build approach (no compiler on the device): forwarder/build.sh makes ONE template NCCH (`forwarder.tpl`, decrypted, uncompressed `.code`, shipped in the
 image at /usr/share/eternalos/forwarder/). Per game, `build()` patches a copy: the title id (NCCH header, ExHeader jump id and ACI program id), the game id
 and mode in the marker the app carries, the SMDH (the game's own title and icon, publisher "EternalOS") in the ExeFS `icon` file, then the ExeFS
 file hashes, the ExeFS header hash and the ExHeader hash, so every hash in the file is true again. `games/install.py` installs the result like any
@@ -33,7 +33,7 @@ GID_RE = re.compile(r"^[0-9a-f]{16}$")
 TID_RE = re.compile(r"^00040000[0-9A-F]{8}$")
 FOLDER_DS, FOLDER_HOMEBREW = "DS", "Homebrew"
 PUBLISHER = "EternalOS"
-DEFAULT_TEMPLATE = "/usr/share/eternalos/forwarder/forwarder.cxi"
+DEFAULT_TEMPLATE = "/usr/share/eternalos/forwarder/forwarder.tpl"
 
 
 class ForwarderError(Exception):
