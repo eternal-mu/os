@@ -86,6 +86,11 @@ class Bridge:
         self.fb = firstboot  # firstboot.FirstBoot or None (docs/firstboot.md)
         if self.fb is not None and self.fb.on_zone is None:
             self.fb.on_zone = lambda z: self._apply("time.zone", z)  # the wizard's zone reaches the system clock like a settings.set would
+        if self.fb is not None:  # native onboarding (docs/native-onboarding.md): the time and the access point the user entered in the home's own setup
+            if getattr(self.fb, "on_clock", None) is None:
+                self.fb.on_clock = lambda epoch: self.clock.set(int(epoch))
+            if getattr(self.fb, "on_wifi", None) is None:
+                self.fb.on_wifi = self._onboard_wifi
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self.adb = adb or Adb(self.store, self.profile)  # no state_dir: in-memory, no configfs or systemd (docs/dev.md, adb)
@@ -95,6 +100,13 @@ class Bridge:
         self._apply_all()
         if scan_every:
             threading.Thread(target=self._scan_loop, args=(scan_every,), daemon=True).start()
+
+    def _onboard_wifi(self, ssid, security, passphrase):
+        """The access point the home's own Internet settings saved -> Wi-Fi slot 1, then connect in the background (never blocks the sync)."""
+        if security not in ("open", "wep", "wpa", "wpa2"):
+            return
+        self.wifi.slot_set(1, ssid, security, passphrase)
+        threading.Thread(target=lambda: self.wifi.connect(1), daemon=True).start()
 
     def _apply_all(self):
         """Push stored settings to the hardware at start-up (the store is the source of truth)."""
@@ -141,6 +153,12 @@ class Bridge:
             return {"started": fb.start_install()}
         if cmd == "firstboot.seed_start":
             return fb.seed_start_home()
+        if cmd == "firstboot.onboard":
+            return fb.onboard_status()
+        if cmd == "firstboot.onboard_arm":  # eternalos-mode / eternalos-azahar, before the start home starts
+            return fb.onboard_arm(req.get("home"))
+        if cmd == "firstboot.onboard_sync":  # after the start home stopped (and polled for 3DS and DS): read back what its first-run wrote
+            return fb.onboard_sync(req.get("home"))
         if cmd == "firstboot.reset":
             fb.reset()
             return {}
