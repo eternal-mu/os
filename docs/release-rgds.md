@@ -8,6 +8,9 @@ Status: `todo` / `doing (<agent or branch>)` / `done (<sha>)`.
 
 ## Must have
 
+
+**Release home (Kyle 12-16):** at release `eternal-mu/os` goes public and holds everything: the sources (GPL bundles from `tools/source-release.py`), the card images and the signed update releases (stable + beta channels). `eternal-mu/docs` stays the test repo until then. Before it goes public: a history audit (no private files, keys, Nintendo material or game names in any commit).
+
 | # | Item | Status |
 |---|---|---|
 | 1 | Standalone SD image: our own boot partition (U-Boot, kernel, DTB built from public source), no ROCKNIX files copied at build or run time; Mali driver redistribution terms confirmed | done (3d9f4b3, branch eternalos-rgds-card-build; not yet run on the device) |
