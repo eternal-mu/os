@@ -8,7 +8,7 @@
 #include "theme.h"
 #include "widgets.h"
 
-enum { PG_HOME = -1, PG_SWITCH = -2 };
+enum { PG_HOME = -1, PG_SWITCH = -2, PG_ABOUT = 8 };
 enum { M_INFO, M_ACTION, M_CLOSE, M_SWITCH };
 enum { FR_HOME, FR_MENU, FR_CHOICE };
 #define NHOME 10
@@ -25,7 +25,7 @@ static const Home home_items[NHOME] = {
     {"Switch System", "swap", "Restart as another system.\nYour games and saves stay where they are.", PG_SWITCH},
     {"Report a Problem", "report", "Collect the logs into one file for a bug report.", 6},
     {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 7},
-    {"About", "about", "Version, system files and licences.", 8},
+    {"About", "about", "Version, system files and licences.", PG_ABOUT},
 };
 static const char *const page_icon[] = {"screen", "volume", "games", "games", "updates", "updates", "report", "developer", "about"};  /* Achievements borrows Games, Saves the Updates icon */
 
@@ -418,7 +418,7 @@ void ui_draw_top(const UI *u, uint16_t *fb)
     widget_status(t, u->sys, u->clock);
     if (kind == FR_HOME && !u->modal.on && !f->moved) {
         int hh = 44 + 4 + gfx_font_h(F18B) + 4 + gfx_font_h(F9), y = 15 + (177 - hh) / 2;
-        gfx_mark(106, y);
+        gfx_mark(106, y, 0);
         y += 48;
         gfx_text(F18B, (GW - gfx_text_w(F18B, "Settings")) / 2, y, "Settings", t->ink, 255);
         snprintf(tmp, sizeof tmp, "EternalOS %s . %s", u->version, u->sys);
@@ -447,6 +447,11 @@ void ui_draw_top(const UI *u, uint16_t *fb)
             x += gfx_text(F11, x, y, "Current: ", t->ink, 255);
             gfx_text(F12B, x, y, ci >= 0 ? sbm_choice_label(m, f->row, ci) : "-", t->ink, 255);
         } else if (kind == FR_MENU && !u->modal.on && f->page >= 0) {
+            if (f->page == PG_ABOUT) {
+                gfx_mark(46, 132, 1);
+                gfx_text(F12B, 96, 137, "Made by upstream", t->ink, 255);
+                gfx_text(F9, 96, 155, "eternal.mu", t->soft, 255);
+            }
             const sb_row *r = &sb_pages[f->page].rows[f->sel];
             const char *v = sbm_row_value(&u->model, f->sel);
             if (r->kind == SB_ROW_INFO && v[0] && strcmp(v, "-") != 0) {
@@ -474,6 +479,7 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
     const UiFrame *f = curc(u);
     int dsi = u->dsi, dim = 0, primary = 0, chosen = 0, ty;
     const char *label = "", *icon = NULL, *value = "";
+    char tmp[40];
     if (kind == FR_HOME) {
         const Home *h = &home_items[c->i];
         label = h->label, icon = h->icon;
@@ -492,7 +498,6 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
     }
     if (f->page == PG_SWITCH) {
         const char *o[3];
-        char tmp[40];
         others(u, o);
         snprintf(tmp, sizeof tmp, "Switch to %s", mode_label(o[c->i]));
         label = tmp;

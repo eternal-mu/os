@@ -1,5 +1,5 @@
 [Unit]
-Description=Install our own 3DS applets (the settings app) from the system image into the user's Azahar tree
+Description=Install our own 3DS applets (the EternalOS settings app) from the system image into the user's Azahar tree
 After=local-fs.target
 Before=kiosk.service
 
