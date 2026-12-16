@@ -426,7 +426,9 @@ class Bridge:
             if cmd == "settings.schema":
                 return self.schema()
             if cmd == "overlay.rows":  # the quick overlay's rows, built from the schema (sysbridge/overlay.py)
-                return {"rows": overlay.rows(self.schema()), "reserved_keys": self.reserved_keys()}
+                hc = req.get("system") == "retro" and self.store.get("ra.classic.hardcore") is True and self.store.get("ra.enabled") is not False \
+                    and self.ra.status().get("state") == "signed_in"   # classic games only: hardcore needs the shared RA sign-in
+                return {"rows": overlay.rows(self.schema(), hardcore=hc), "reserved_keys": self.reserved_keys()}
             if cmd.startswith("crashes.") or cmd == "logs.bundle":
                 return self.crashes_cmd(cmd, req)
             if cmd.startswith("report.") and cmd not in ("report.collect", "report.last"):

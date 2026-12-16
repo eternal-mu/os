@@ -1,0 +1,147 @@
+"""Older consoles on RetroArch (docs/classic-consoles.md): the retroarch.cfg we generate at every launch from the settings store, the launch command, the
+staged BIOS folder, and the bottom-screen panel. Pure functions plus one atomic file write: nothing here starts a process or talks to the network.
+
+The config is the whole interface to RetroArch: the four basic settings (classic.*), the shared RetroAchievements sign-in (the 0600 token file
+<ra_dir>/token.json that sysbridge/ra.py and melonDS use; only the user name and the token ever reach RetroArch, never a password), fast forward, input, paths.
+Nothing here logs a game name, a path, a user name or a token."""
+import json, os, re, shutil, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+for _p in (os.path.join(HERE, "..", ".."), "/opt/eternalos"):
+    if os.path.isdir(os.path.join(_p, "games")) and _p not in sys.path: sys.path.append(_p)
+import modelib
+from games import consoles, pixfont, fmt as _fmt
+
+SECRET_KEYS = ("cheevos_token", "cheevos_username")
+GID_RE = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
+USER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+TOKEN_RE = re.compile(r"^[A-Za-z0-9_.~=+/-]{1,128}$")
+# Qt::Key (modes.json input.keyboard) -> RetroArch key name
+QT_NAMES = {16777220: "enter", 16777219: "backspace", 16777235: "up", 16777237: "down", 16777234: "left", 16777236: "right"}
+PADS = {"A": "a", "B": "b", "X": "x", "Y": "y", "L": "l", "R": "r", "Start": "start", "Select": "select", "Up": "up", "Down": "down", "Left": "left", "Right": "right"}
+HATS = {257: "h0up", 258: "h0right", 260: "h0down", 264: "h0left"}   # SDL hat 0 as modes.json encodes it (0x100 | direction bits)
+
+
+def _b(v): return "true" if v else "false"
+
+
+def to_cfg(d):
+    """retroarch.cfg text: key = "value", one per line."""
+    return "".join('%s = "%s"\n' % (k, str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")) for k, v in d.items())
+
+
+def describe(cfg):
+    """A loggable summary of a config: key names and non-secret values only."""
+    return ", ".join("%s=%s" % (k, "<hidden>" if k in SECRET_KEYS else v) for k, v in sorted(cfg.items()) if not k.endswith("_directory"))
+
+
+def ra_account(ra_dir):
+    """(user, token) from the shared sign-in store, or None when signed out, unreadable or holding characters RetroArch's config cannot carry safely."""
+    try:
+        with open(os.path.join(ra_dir, "token.json")) as f: d = json.load(f)
+    except (OSError, ValueError, TypeError): return None
+    u, t = (d.get("user"), d.get("token")) if isinstance(d, dict) else (None, None)
+    if isinstance(u, str) and isinstance(t, str) and USER_RE.match(u) and TOKEN_RE.match(t): return u, t
+    return None
+
+
+def _keys(modes, settings, profile):
+    c = {}
+    for k, code in modes["input"]["keyboard"].items():
+        if k in PADS:
+            name = QT_NAMES.get(code) or (chr(code).lower() if 48 <= code <= 90 else None)
+            if name: c["input_player1_%s" % PADS[k]] = name
+    if ((profile or {}).get("inputs") or {}).get("gamepad"):
+        c["input_joypad_driver"] = "sdl2"
+        for k, v in modes["input"]["gamepad"].items():
+            if k in PADS: c["input_player1_%s_btn" % PADS[k]] = HATS.get(v, str(v))
+    fk = modelib.qt_key(modelib.ff_key(settings, profile))
+    if fk: c["input_hold_fast_forward"] = modelib.ff_key(settings, profile)
+    return c
+
+
+def build_cfg(settings, system, storage, gid, modes, profile=None, ra_dir=None, system_dir=None, run=None):
+    """The retroarch.cfg values for one launch. `storage` is the card root (/storage); `gid` the games-index id ("" = shared folder)."""
+    ra = modes["retroarch"]
+    eternalos = f"{storage}/eternalos"
+    g = gid if GID_RE.match(gid or "") else "shared"
+    screen = settings.get("classic.screen", "original")
+    resume = settings.get("classic.resume", True) is not False
+    acct = ra_account(ra_dir or f"{eternalos}/ra") if settings.get("ra.enabled", True) is not False else None
+    hardcore = bool(acct) and settings.get("ra.classic.hardcore", False) is True
+    lcd = settings.get("classic.lcd", False) is True and consoles.has_lcd(system)
+    c = {
+        "video_fullscreen": "true", "video_windowed_fullscreen": "true", "video_vsync": "true", "video_font_enable": "false",
+        "video_scale_integer": _b(screen != "fill"), "aspect_ratio_index": str(ra["aspect"]["fill" if screen == "fill" else "original"]),
+        "video_smooth": _b(settings.get("classic.smooth", False) is True),
+        "video_shader_enable": _b(lcd), **({"video_shader": ra["shader"]} if lcd else {}),
+        "audio_driver": ra.get("audio_driver", "sdl2"),
+        "menu_driver": "null", "menu_enable_widgets": "false", "input_menu_toggle": "nul", "input_exit_emulator": "nul", "quit_press_twice": "false",
+        "pause_nonactive": "false", "config_save_on_exit": "false", "log_verbosity": "false", "rewind_enable": "false", "video_message_pos_x": "0.05",
+        "savestate_auto_save": _b(resume), "savestate_auto_load": _b(resume and not hardcore),   # RetroArch refuses state loads in hardcore
+        "savefile_directory": f"{eternalos}/saves/retro/{g}", "savestate_directory": f"{eternalos}/states/retro/{g}",
+        "screenshot_directory": f"{eternalos}/screenshots", "libretro_directory": ra["cores_dir"],
+        "cache_directory": f"{run or '/run/eternalos'}/retro-cache", "system_directory": system_dir or f"{run or '/run/eternalos'}/retro-system",
+        "network_cmd_enable": "false", "stdin_cmd_enable": "false",
+        "cheevos_enable": _b(bool(acct)), "cheevos_hardcore_mode_enable": _b(hardcore),
+        "fastforward_ratio": "%.6f" % (0.0 if modelib.ff_speed(settings) == "unlimited" else float(modelib.FF_MULT[modelib.ff_speed(settings)])),
+    }
+    if acct: c["cheevos_username"], c["cheevos_token"] = acct
+    c.update(_keys(modes, settings, profile))
+    return c
+
+
+def write_cfg(path, cfg, log=print):
+    """Atomically write the config, mode 0600 (it may hold the RetroAchievements token). Logs the key count only."""
+    d = os.path.dirname(path)
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".cfg-")
+    try:
+        with os.fdopen(fd, "w") as f: f.write(to_cfg(cfg))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        try: os.unlink(tmp)
+        except OSError: pass
+        raise
+    log("retro: config written (%d settings)" % len(cfg))
+
+
+def stage_bios(eternalos_root, system, run):
+    """<run>/retro-system/ holding links to the user's verified BIOS files for `system`, under the names the core looks for (Dreamcast under dc/); the
+    folder is rebuilt every launch. None when the system needs no BIOS. The user's files are only ever linked, never moved or deleted."""
+    if not consoles.needs_bios(system): return None
+    root = os.path.join(run, "retro-system")
+    if os.path.isdir(root) and not os.path.islink(root): shutil.rmtree(root)
+    elif os.path.lexists(root): os.unlink(root)
+    sub = os.path.join(root, "dc") if system == "dc" else root
+    os.makedirs(sub, exist_ok=True)
+    src = consoles.bios_dir(eternalos_root, system)
+    for n in consoles.bios_found(eternalos_root, system):
+        os.symlink(os.path.join(src, n), os.path.join(sub, n))
+    return root
+
+
+def launch_argv(modes, system, game, cfg_path):
+    ra = modes["retroarch"]
+    core = ra["cores"].get(system)
+    if not core: raise modelib.SwitchError(f"no core for {system!r}")
+    return [ra["binary"], "-L", f"{ra['cores_dir']}/{core}", "--config", cfg_path, game]
+
+
+# ---- the bottom-screen panel: console name + "HOME: back" (our pixel font; the PNG is shown on the lower output) ----
+def panel_lines(system):
+    return [consoles.SYSTEMS[system]["name"].upper(), "HOME: BACK"]
+
+
+def panel_png(system, w, h):
+    buf = bytearray(w * h * 4)
+    for i in range(w * h): buf[i * 4:i * 4 + 4] = b"\x1e\x1b\x2e\xff"
+    r, g, b = consoles.SYSTEMS[system]["color"]
+    for y in range(h // 3, h // 3 + max(2, h // 60)):
+        for x in range(w // 6, w - w // 6): buf[(y * w + x) * 4:(y * w + x) * 4 + 4] = bytes((r, g, b, 255))
+    name, hint = panel_lines(system)
+    s1 = max(1, min(w // (pixfont.text_width(name) + 4), h // 12)); s2 = max(1, s1 // 2)
+    pixfont.draw(buf, w, name, (w - pixfont.text_width(name, s1)) // 2, h // 3 + h // 12, s1, (0xF5, 0xE2, 0xFF))
+    pixfont.draw(buf, w, hint, (w - pixfont.text_width(hint, s2)) // 2, h - h // 4, s2, (0xBB, 0x92, 0xFF))
+    return _fmt.png(w, h, bytes(buf))

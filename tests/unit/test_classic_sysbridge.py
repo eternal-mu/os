@@ -154,3 +154,52 @@ class Classic(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OverlayHardcore(unittest.TestCase):
+    """RetroArch's hardcore rules (libretro/RetroArch at the pinned commit: command.c load-state paths, runloop.c rewind / slow motion / frame advance,
+    cheat_manager.c; fast forward stays allowed, saving a state stays allowed): the overlay shows what hardcore forbids as unavailable, "Off in hardcore"."""
+    def rows(self, hardcore):
+        import overlay
+        b = Bridge(FakeWifi({}), store=Store(tempfile.mkdtemp() + "/s.json"), profile={"reserved_keys": ["f1", "f2", "f3"]})
+        return {r["id"]: r for r in overlay.rows(b.schema(), hardcore=hardcore)}
+
+    def test_nothing_is_blocked_when_hardcore_is_off(self):
+        for r in self.rows(False).values():
+            self.assertFalse(r.get("disabled"), r["id"])
+
+    def test_load_state_and_cheats_are_unavailable_in_hardcore(self):
+        rows = self.rows(True)
+        for rid in ("state.load", "cheats"):
+            self.assertEqual(rows[rid]["disabled"], "Off in hardcore", rid)
+
+    def test_every_forbidden_action_is_listed_and_blocked_by_the_one_function(self):
+        import overlay
+        self.assertEqual(overlay.HARDCORE_BLOCKED, {"state.load", "cheats", "rewind", "slow.motion", "frame.advance"})
+        for rid in overlay.HARDCORE_BLOCKED:
+            self.assertEqual(overlay.blocked(rid, True), "Off in hardcore", rid)
+            self.assertIsNone(overlay.blocked(rid, False), rid)
+
+    def test_what_hardcore_allows_stays_available(self):
+        rows = self.rows(True)
+        for rid in ("resume", "state.save", "state.delete", "fast.forward", "screenshot", "home.return"):
+            self.assertFalse(rows[rid].get("disabled"), rid)
+
+    def test_the_rows_command_takes_the_hardcore_state_for_retro_only_when_signed_in_and_on(self):
+        self.d = tempfile.mkdtemp()
+        import ra as RA
+        os.makedirs(self.d + "/ra")
+        b = Bridge(FakeWifi({}), store=Store(self.d + "/st.json"), profile={"reserved_keys": ["f1", "f2"]}, ra=RA.Ra(directory=self.d + "/ra"))
+        srv = make_server(self.d + "/s", b)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            c = Client(self.d + "/s")
+            rows = lambda **kw: {r["id"]: r for r in c.call(id=1, cmd="overlay.rows", **kw)["result"]["rows"]}
+            c.call(id=1, cmd="settings.set", key="ra.classic.hardcore", value=True)
+            self.assertFalse(rows()["state.load"].get("disabled"))                          # the melonDS and Azahar overlays are not changed here
+            self.assertFalse(rows(system="retro")["state.load"].get("disabled"))            # signed out: not hardcore
+            open(self.d + "/ra/token.json", "w").write('{"user":"u","token":"t"}')
+            self.assertEqual(rows(system="retro")["state.load"]["disabled"], "Off in hardcore")
+            self.assertFalse(rows(system="ds")["state.load"].get("disabled"))
+        finally:
+            srv.shutdown(); srv.server_close(); shutil.rmtree(self.d)

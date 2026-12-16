@@ -2,7 +2,7 @@
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
 import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import modelib, sbclient, twilight, wfc, workcopy
+import modelib, retro, sbclient, twilight, wfc, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -135,12 +135,14 @@ class Real(modelib.Controller):
 
     # --- what runs now
     def current_running(self):
+        if pids(self.modes["retroarch"]["process"]): return "retroarch"
         if pids(self.mel["process"]): return "melonds"
         if pids(self.modes["modes"]["3ds"]["process"]): return "azahar"
         return None
 
     def stop(self, kind):
         proc, app = ((self.mel["process"], self.mel["app_id"]) if kind == "melonds"
+                     else (self.modes["retroarch"]["process"], self.modes["retroarch"]["app_id"]) if kind == "retroarch"
                      else (self.modes["modes"]["3ds"]["process"], self.modes["modes"]["3ds"]["app_id"]))
         swaymsg(f'[app_id="{app}"] kill')           # the compositor's own close request: Qt runs its normal shutdown (config, saves)
         gone = False
@@ -155,6 +157,7 @@ class Real(modelib.Controller):
                     try: os.kill(p, sig)
                     except OSError: pass
         gone = gone or not any(alive(p) for p in pids(proc))
+        if gone and kind == "retroarch": self._panel_off()
         if gone and kind == "melonds" and "twilight" in self.modes["modes"] and os.path.isdir(twilight.work_dir(self.modes)):
             twilight.finish(self.storage, self.modes, log=self.log)     # melonDS wrote its SD back into the folder: the saves go home
         return gone
@@ -233,7 +236,74 @@ class Real(modelib.Controller):
                            env={**os.environ, "PYTHONPATH": "/opt/eternalos"})
         except (OSError, subprocess.SubprocessError): pass
 
+    def _write_retro(self, mode, game):
+        """retroarch.cfg for this game (modes/common/retro.py), 0600 in the run dir; the BIOS folder staged; save and state folders made. Logs no game, path or token."""
+        gid, system = modelib.game_entry_of(f"{self.storage}/eternalos", game)
+        if not system:
+            sys_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+            if os.path.isdir(os.path.join(sys_path, "games")) and sys_path not in os.sys.path: os.sys.path.append(sys_path)
+            from games import consoles
+            system = consoles.detect(game) or ""
+        if system not in self.modes["retroarch"]["cores"]: raise modelib.SwitchError("this file is not a game EternalOS can run")
+        run = f"{RUN}/retro"
+        self._mkdir_run(run)
+        sysdir = retro.stage_bios(f"{self.storage}/eternalos", system, run) or f"{run}/retro-system"
+        os.makedirs(sysdir, exist_ok=True); os.makedirs(f"{run}/retro-cache", exist_ok=True)
+        cfg = retro.build_cfg(sbclient.settings(), system, self.storage, gid, self.modes, profile=modelib.load_profile(), system_dir=sysdir, run=run)
+        for k in ("savefile_directory", "savestate_directory"): self._mkdir(cfg[k])
+        path = f"{run}/retroarch.cfg"
+        retro.write_cfg(path, cfg, log=self.log)
+        for root, dirs, files in os.walk(run):
+            for n in dirs + files:
+                p = os.path.join(root, n)
+                if not os.path.islink(p): self._own(p)
+        self._own(run)
+        self.retro = {"system": system, "argv": retro.launch_argv(self.modes, system, game, path)}
+
+    def _mkdir_run(self, d):
+        os.makedirs(d, exist_ok=True); self._own(d)
+
+    def _panel_on(self, system):
+        """The lower screen: a EternalOS panel (console name, "HOME: back") as the second output's background (sway's own `output bg`). One output: nothing to do."""
+        r = swaymsg("-t", "get_outputs", "-r")
+        try: outs = [o for o in json.loads(r.stdout) if o.get("active")]
+        except ValueError: outs = []
+        if len(outs) < 2: return
+        o = sorted(outs, key=lambda o: o.get("rect", {}).get("x", 0))[1]
+        rect = o.get("rect") or {}
+        png = f"{RUN}/retro/panel.png"
+        with open(png, "wb") as f: f.write(retro.panel_png(self.retro["system"], int(rect.get("width", 320)), int(rect.get("height", 240))))
+        self._own(png)
+        self.panel_output = o["name"]
+        swaymsg("output", o["name"], "bg", png, "fit", "#1e1b2e")
+
+    def _panel_off(self):
+        name = getattr(self, "panel_output", None)
+        if name: swaymsg("output", name, "bg", "#000000", "solid_color"); self.panel_output = None
+
+    def arrange_retro(self, wait=20):
+        """Put RetroArch's window on the upper panel and fullscreen it (sway's own fullscreen: nothing of RetroArch's UI is drawn)."""
+        app = self.modes["retroarch"]["app_id"]
+        t = time.time() + wait
+        while time.time() < t:
+            r = swaymsg("-t", "get_tree", "-r")
+            try: tree = json.loads(r.stdout)
+            except ValueError: tree = {}
+            found = []
+            def walk(n):
+                if n.get("app_id") == app: found.append(n)
+                for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c)
+            walk(tree)
+            if found:
+                swaymsg(f'[app_id="{app}"]', "move", "container", "to", "workspace", "1")
+                swaymsg(f'[app_id="{app}"]', "fullscreen", "enable")
+                swaymsg(f'[app_id="{app}"]', "focus")
+                return len(found)
+            time.sleep(0.5)
+        return 0
+
     def write_config(self, mode, game):
+        if self.modes["modes"][mode]["emulator"] == "retroarch": return self._write_retro(mode, game)
         settings = sbclient.settings()
         dual = outputs() >= 2
         text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual,
@@ -256,7 +326,13 @@ class Real(modelib.Controller):
 
     def start(self, mode, game):
         m = self.modes["modes"][mode]
-        if m["emulator"] == "azahar":
+        if m["emulator"] == "retroarch":
+            self._panel_on(self.retro["system"])
+            run = " ".join(shlex.quote(x) for x in watched("retroarch", self.retro["argv"]))
+            cmd = f"{run} >/dev/null 2>&1"          # RetroArch logs the content's path: nothing of it is kept
+            os.makedirs(RUN, exist_ok=True)
+            with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": game, "title_id": "retro", "game_id": modelib.game_id_of(f"{self.storage}/eternalos", game)}, f)
+        elif m["emulator"] == "azahar":
             cmd = " ".join(shlex.quote(x) for x in m["launch"] + ([game] if game else []))   # a .3dsx homebrew file: eternalos-azahar boots it instead of HOME
         else:
             self._rules()
@@ -309,7 +385,8 @@ class Real(modelib.Controller):
         with open(tmp, "w") as fh: fh.write(mode + "\n")
         self._own(tmp); os.replace(tmp, f)
         write_run_mode(mode)
-        sbclient.call("settings.set", key="session.mode", value=mode)   # best effort: the stored last-used system
+        if not self.modes["modes"].get(mode, {}).get("game_only"):      # a game-only mode (older consoles) is never the system that starts at power-on
+            sbclient.call("settings.set", key="session.mode", value=mode)   # best effort: the stored last-used system
 
 
     def agent(self, on):

@@ -59,6 +59,8 @@ KEYS = {
     # never a setting: melonDS keeps it in its own 0600 file on the data partition
     "ra.enabled": (bool, None, None, True),
     "ra.hardcore": (bool, None, None, False),
+    # hardcore for the older consoles only (RetroArch's own rules, docs/classic-consoles.md); the DS/DSi/3DS rule above is a separate decision
+    "ra.classic.hardcore": (bool, None, None, False),
     # crash and error reports (docs/crash-reports.md): automatic = send now, ask = keep them for the Reports page, never = keep the last 5 to read
     "reports.auto": (str, None, None, "ask"),
     # online and wireless (advanced; docs/online-play.md, docs/local-play.md). online.ds = the DS online service whose DNS goes into the guest's Wi-Fi slots
@@ -123,13 +125,15 @@ META = {
     "user.language": {"label": "Language", "page": None, "choices": USER_LANGUAGES},
     "user.nickname": {"label": "Nickname", "page": None, "help": "Up to 10 characters."},
     "user.birthday": {"label": "Birthday", "page": None, "help": "Month-day, e.g. 3-14."},
-    "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS and DSi games. Takes effect when the game starts."},
+    "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS, DSi and classic console games. Takes effect when the game starts."},
     "reports.auto": {"label": "Send crash reports automatically", "page": "crashes", "choices": REPORT_AUTO,
                      "help": "When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose."},
     "online.ds": {"label": "Online service", "page": None, "choices": ONLINE_DS,
                   "help": "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk."},
     "localplay.enabled": {"label": "Local wireless", "page": None,
                           "help": "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs."},
+    "ra.classic.hardcore": {"label": "Hardcore", "page": None,
+                            "help": "For classic console games: no loading saved states, cheats, rewind or slow motion while you play. Turning it on restarts the game. Off by default."},
     "ra.hardcore": {"label": "Hardcore mode", "page": None,
                     "help": "No save-state loading, rewind, slow motion or cheats. Points count as hardcore only once RetroAchievements has approved EternalOS; until then they count as softcore. Turning it on restarts the game."},
 }
@@ -144,11 +148,12 @@ CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "C
 # RetroAchievements rows (docs/retroachievements.md): one definition for the DS and DSi applets' Controls page and the 3DS applet's Overlay page.
 # ra.* is answered by melonDS's mailbox in the DS applets and by sysbridge (ra.py) in the 3DS applet; the password never reaches a log either way.
 RA_ROWS = [
-        {"kind": "info", "cmd": "ra.status", "field": "text", "label": "Account", "help": "Your RetroAchievements account and progress in the running game."},
+        {"kind": "info", "cmd": "ra.status", "field": "text", "label": "Account", "help": "Your RetroAchievements account and progress in the running game. One sign-in covers DS, DSi and classic console games."},
         {"kind": "action", "cmd": "ra.login", "label": "Sign in", "prompt": ["user", "password"],
          "help": "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password."},
         {"kind": "action", "cmd": "ra.logout", "label": "Sign out", "confirm": True, "help": "Forget this account on this card."},
         {"kind": "setting", "key": "ra.enabled"},
+        {"kind": "setting", "key": "ra.classic.hardcore"},
 ]
 
 # row kinds: setting (a KEYS key; its type and range come from KEYS/META) | info (a read-only field of a command's reply; `lazy` =

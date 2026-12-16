@@ -75,6 +75,8 @@ def status(modes, roots, three_ds_missing=None):
     roots = [r for r in (roots or []) if isinstance(r, str) and r]
     out = []
     for hid, m in (modes.get("modes") or {}).items():
+        if m.get("game_only"):      # a mode that only runs one game (older consoles): not a home, never listed or enabled here
+            continue
         miss = list(three_ds_missing or []) if hid == "3ds" else missing(hid, modes, roots)
         out.append({"id": hid, "label": m.get("label", hid), "enabled": not miss, "missing": miss})
     return out
