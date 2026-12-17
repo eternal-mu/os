@@ -1,7 +1,7 @@
 """tools/home_layout.py: put our own title first in HOME's icon grid. HOME's two layout files each hold 360 title-id slots and, per slot, a grid
 position (0xFFFF = none): SaveData.dat (SD extdata, the titles on the card) and Launcher.dat (NAND sysdata, the system apps). The files here are
 synthetic (all-0xFF slot tables, our own byte layout), never a captured HOME file."""
-import json, os, shutil, struct, sys, tempfile, time, unittest
+import json, os, shutil, struct, subprocess, sys, tempfile, time, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 import home_layout as hl  # noqa: E402
 
@@ -241,6 +241,9 @@ class Folders(unittest.TestCase):
 
 
 class FoldersOnDisk(DiskBase):
+    def setUp(self):
+        super().setUp(); hl.FILE_INTO_FOLDERS = True; self.addCleanup(setattr, hl, "FILE_INTO_FOLDERS", False)
+
     def write(self):
         open(os.path.join(self.sp, "SaveData.dat"), "wb").write(fsave([GAME, F1, F2], [6, 7, 8]))
         open(os.path.join(self.lp, "Launcher.dat"), "wb").write(flauncher(SYS, [0, 2, 3, 4, 5]))
@@ -412,6 +415,25 @@ class ListOnDisk(FoldersOnDisk):
         self.assertEqual(d[:hl.SMDH_SIZE], before[:hl.SMDH_SIZE])                                  # the user's own title keeps its icon
         self.assertEqual(d[hl.SMDH_SIZE:3 * hl.SMDH_SIZE], bytes(2 * hl.SMDH_SIZE))                # the new ones start empty: HOME fills them from the title
         self.assertEqual(d[3 * hl.SMDH_SIZE:], before[3 * hl.SMDH_SIZE:])
+
+    def test_listing_only_while_folders_are_off_makes_no_folder_and_no_stamp(self):
+        hl.FILE_INTO_FOLDERS = False
+        self.write(); self.write_cache([GAME]); s0, l0 = self.read()
+        self.assertEqual(hl.apply_folders(self.u, {OTHER: "DS"}), "placed")
+        s1, l1 = self.read(); t, f = info(s1, l1)
+        self.assertEqual(l1, l0); self.assertEqual(f, {}); self.assertEqual(t[OTHER][0], -1); self.assertIn(OTHER, t)
+        self.assertFalse(os.path.exists(os.path.join(self.u, hl.FOLDER_STAMP)))
+        self.assertEqual(hl.apply_folders(self.u, {OTHER: "DS"}), "nothing")
+
+    def test_listed_needs_both_files(self):
+        self.write(); self.assertFalse(hl.listed(self.u, "%016X" % F1))             # no Cache.dat
+        self.write_cache([GAME, F1]); self.assertTrue(hl.listed(self.u, "%016X" % F1)); self.assertTrue(hl.listed(self.u, F1))
+        self.assertFalse(hl.listed(self.u, F2)); self.assertFalse(hl.listed(self.u, OTHER))
+
+    def test_the_switch_is_off_in_the_shipped_code(self):
+        out = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, %r); import home_layout as h; print(h.FILE_INTO_FOLDERS)" % os.path.join(os.path.dirname(__file__), "..", "..", "tools")],
+                             capture_output=True, text=True).stdout.strip()
+        self.assertEqual(out, "False")
 
     def test_second_run_writes_nothing(self):
         self.write(); self.write_cache([GAME]); hl.apply_folders(self.u, {F1: "DS"})

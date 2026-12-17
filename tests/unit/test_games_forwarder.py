@@ -392,6 +392,7 @@ class LibraryIntegration(unittest.TestCase):
         sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
         import home_layout as hl
         from games import __main__ as cli
+        hl.FILE_INTO_FOLDERS = True; self.addCleanup(setattr, hl, "FILE_INTO_FOLDERS", False)
         open(os.path.join(self.storage, "games", "ds", "t.nds"), "wb").write(mkcart.nds("Tiny Nds"))
         self.lib.sync()
         (ftid,) = [int(r["title_id"], 16) for r in json.load(open(os.path.join(self.storage, "state", "forwarders.json")))["forwarders"].values()]

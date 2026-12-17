@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Put our own title first in HOME's icon grid (docs/image.md "Applets: where HOME shows the tile").
   home_layout.py apply <azahar-emu user dir> <title id>     patch once, print waiting | placed | first | unknown format
+  home_layout.py listed <azahar-emu user dir> <title id>    print True when HOME's SaveData.dat and Cache.dat list the title
   home_layout.py watch <azahar-emu user dir> <title id>     first boot: after HOME's first start writes Launcher.dat, prime its layout, restart HOME once
 Folders (fill_folders / apply_folders / watch_folders; the tiles come from games/ via `python3 -m games folders`): the DS and Homebrew folders of the forwarders.
 HOME (Nintendo's own code, run by Azahar) appends a title it has not seen before to the end of its grid, behind the system apps, and writes its
@@ -39,11 +40,14 @@ L_FOLDER_CURSOR, L_FOLDER_SCROLL = 0x1470, 0x14E8   # 60 x u16 each (default 0)
 L_FOLDER_NAME = 0x1560                  # 60 x 0x22 bytes UTF-16LE, not terminated: at most 17 characters
 L_FOLDER_NUMBER = 0x1D58                # 60 x u32: each folder's number
 FOLDER_NAME_MAX = 17
+# VM 2026-12-17: HOME shows the folder we create (name, tile) but its list is empty: it ignores the folder id we set in SaveData.dat for a listed forwarder, and its next
+# write puts the title back at the top level (position 14, folder -1). Until the real membership field is found the folder pass only lists titles; flip this to file them.
+FILE_INTO_FOLDERS = False
 FOLDER_STAMP = "eternalos-folders.json"    # {"placed": {title id: folder name}} in the Azahar user dir: tiles we filed once are never filed again
 
 
 class NotReady(Exception):
-    """HOME has not listed the title yet (its first start has not written the layout)."""
+    """HOME has not written its layout files yet."""
 
 
 class Unknown(Exception):
@@ -165,7 +169,7 @@ def folders(launcher):
 def fill_folders(save, launcher, tiles, placed):
     """File the titles in `tiles` ({title id: folder name}) into HOME folders, creating a folder that is not there. `placed`: titles filed before (never touched again,
     so a tile the user dragged out stays out). -> (SaveData.dat, Launcher.dat, placed', report) with report {created, moved, waiting, folder_limit, full}.
-    A title HOME has not listed yet waits; a title already in some folder is left there (and counts as filed). Only folder ids, positions and the folder table change."""
+    A title not in SaveData.dat waits (apply_folders lists it first); a title already in some folder is left there (and counts as filed). Only folder ids, positions and the folder table change."""
     _check_folders(save, launcher)
     s, l = bytearray(save), bytearray(launcher)
     placed = set(placed)
@@ -283,7 +287,10 @@ def _plan(user, tiles):
                             new[j * SMDH_SIZE:(j + 1) * SMDH_SIZE] = bytes(SMDH_SIZE)
                     if bytes(new) != icons:
                         writes.append((dp, bytes(new)))
-        ns, nl, placed2, rep = fill_folders(ns, ld, tiles, placed)
+        if FILE_INTO_FOLDERS:
+            ns, nl, placed2, rep = fill_folders(ns, ld, tiles, placed)
+        else:                                  # listed, not filed: no folder is made (an empty one would be on HOME), nothing is stamped
+            nl, placed2, rep = ld, placed, {"waiting": [t for t in sorted(tiles) if t not in _slots(ns)]}
     except Unknown:
         return "unknown format", [], None, []
     placed2 = {t for t in placed2 if t in tiles}                   # forget tiles that left: a reinstalled game is filed again
@@ -313,6 +320,16 @@ def apply_folders(user, tiles):
     if writes:
         return "placed"
     return "waiting" if waiting else "nothing"
+
+
+def listed(user, tid):
+    """True when HOME's SaveData.dat and Cache.dat both list `tid` (hex string or int)."""
+    s, _ = find(user)
+    cp = os.path.join(os.path.dirname(s), "Cache.dat") if s else None
+    if not cp or not os.path.isfile(cp):
+        return False
+    t = int(tid, 16) if isinstance(tid, str) else tid
+    return t in _slots(open(s, "rb").read()) and t in _cache_ids(open(cp, "rb").read())
 
 
 def apply(user, tid):
@@ -520,6 +537,8 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if len(a) == 3 and a[0] == "apply":
         print(apply(a[1], a[2]))
+    elif len(a) == 3 and a[0] == "listed":
+        print(listed(a[1], a[2]))
     elif len(a) == 3 and a[0] == "watch":
         sys.exit(watch(a[1], a[2]))
     else:
