@@ -130,8 +130,10 @@ those paths except its own `ota/` directory and the one-file store backup above.
 ## Hosting
 **Where a card looks (Kyle 12-17): GitHub releases on `eternal-mu/os`**, channel release tags `ch-stable` and `ch-beta`. Beta.1 is the first public image and
 already carries these URLs. Today `eternal-mu/os` is private and has no `ch-beta` release (it appears with the first release cut there, after the 17:00 move), so
-GitHub answers 404 (or 401/403): the engine takes that, a server error and "no network" as **no update right now**: `check` returns `available: false, unreachable: true`,
-sets no error, caches nothing, and the next check (the Updates page, the auto update) asks again. A manifest that is there but wrong (signature, channel, device, size) is
+GitHub answers 404 (or 401/403). The engine reads a **404/401/403** as plain "no update right now": `check` returns `available: false`, no error, nothing cached. **No connection,
+DNS or timeout failures, a dropped transfer and 5xx** return `available: false, unreachable: true` (also no stored error): a **manual** check (the Settings Updates page in the 3DS,
+DS and DSi apps through `ota.check`; `update.check` and `update.start` as a `check_failed` error) then says "Couldn't check for updates. Check Wi-Fi and try again.", never
+"Up to date"; the **automatic** check (`maintenance`) stays silent. Either way the next check asks again. A manifest that is there but wrong (signature, channel, device, size) is
 still an error. **Staging (`eternal-mu/docs`, public)** only builds and tags beta.1 (`docs/ci.md`); no card follows it, and the engine is host-agnostic (any HTTPS host that serves `Range`, any redirect chain of at most 5 hops).
 ```
 release v0.0.<build>-test   assets <sha256>.img, <sha256>.boot            (one per build, immutable)

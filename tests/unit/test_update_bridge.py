@@ -257,11 +257,34 @@ class ErrorTest(Base):
         self.assertEqual(e["result"], ub.result_code(desc, ub.ERRORS[ota_code][1]))
         return e
 
-    def test_no_network_server_down_is_no_update_right_now_and_no_error(self):
+    CHECK_FAILED = "Couldn't check for updates. Check Wi-Fi and try again."
+
+    def test_no_network_server_down_says_couldnt_check_on_a_manual_check(self):
         self.env.publish("0.2.0", 20); self.env.serve(); self.glue()
         self.env.srv.shutdown(); self.env.srv.server_close(); self.env.srv = None
-        s = self.run_start()
-        self.assertEqual((s["phase"], s["error"], s["update"]), ("up_to_date", None, None))
+        s = self.run_start()   # update.start: the user asked, so the user is told
+        self.assertEqual(s["phase"], "error"); self.assertEqual(s["error"]["ota"], "check_failed"); self.assertEqual(s["error"]["text"], self.CHECK_FAILED)
+        self.assertNotEqual(s["phase"], "up_to_date")
+
+    def test_manual_check_with_the_server_down_reports_the_same_error_in_status(self):
+        self.env.publish("0.2.0", 20); self.env.serve(); self.glue()
+        self.env.srv.shutdown(); self.env.srv.server_close(); self.env.srv = None
+        r = self.u.check("app")
+        self.assertEqual(r["result"], "error")
+        self.assertEqual((r["status"]["phase"], r["status"]["error"]["text"]), ("error", self.CHECK_FAILED))
+
+    def test_server_error_5xx_is_also_couldnt_check(self):
+        self.env.serve(); self.glue()
+        self.engine.fetcher.get = lambda url, limit: (_ for _ in ()).throw(OtaError("network", "HTTP 503"))
+        self.assertEqual(self.u.check("app")["status"]["error"]["text"], self.CHECK_FAILED)
+
+    def test_the_automatic_check_stays_silent_when_the_server_is_down(self):
+        self.env.publish("0.2.0", 20); self.env.serve(); self.glue()
+        self.env.srv.shutdown(); self.env.srv.server_close(); self.env.srv = None
+        self.engine.set_auto(True)
+        st = self.engine.maintenance()
+        self.assertIsNone(st["last_error"]); self.assertEqual(st["state"], "idle")
+        self.assertNotEqual(self.u.status()["phase"], "error")
 
     def test_empty_server_nothing_published_yet_is_no_update_right_now_and_no_error(self):
         self.env.serve(); self.glue()

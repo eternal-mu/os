@@ -64,7 +64,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.c.call(id=6, cmd="ota.rollback")["error"], "no_previous")
         self.assertEqual(self.c.call(id=7, cmd="ota.nope")["error"], "unknown_cmd")
         r = self.c.call(id=8, cmd="ota.check")["result"]  # beta has no manifest on this host (not published yet): no update right now, no error
-        self.assertFalse(r["available"]); self.assertTrue(r["unreachable"])
+        self.assertFalse(r["available"]); self.assertNotIn("unreachable", r)
         self.assertIsNone(self.c.call(id=9, cmd="ota.status")["result"]["last_error"])
 
     def test_no_ota_configured(self):

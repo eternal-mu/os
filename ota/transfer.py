@@ -78,7 +78,7 @@ class HttpFetcher:
                 return Response(416, offset, lambda n: b"", lambda: None)
             if 300 <= e.code < 400:
                 raise OtaError("network", f"too many redirects (HTTP {e.code})")
-            raise OtaError("network", f"HTTP {e.code}")
+            raise OtaError("network", f"HTTP {e.code}", http=e.code)
         except (urllib.error.URLError, OSError) as e:
             reason = e.reason if isinstance(e, urllib.error.URLError) else e
             if isinstance(reason, ssl.SSLCertVerificationError) and getattr(reason, "verify_code", None) in CERT_DATE_ERRORS:
