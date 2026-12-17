@@ -22,7 +22,7 @@ to the teammate mid-review: boot/HOME/mode-switch numbers below the boot row are
 
 Load average 4.0 at idle is Azahar (about 1.6 cores) plus the rows above; nothing else is near a core.
 
-## 2. Fixed in this branch (each tests-first, `tests/unit/test_perf_polling.py`, red 11/12 then green 12/12)
+## 2. Fixed (each tests-first). Round 1: `tests/unit/test_perf_polling.py`, red 11/12 then green 12/12. Round 2 (2.5-2.11): `tests/unit/test_perf_round2.py` and the files named per row
 
 | # | Finding | Measured | Cost | Fix |
 |---|---|---|---|---|
@@ -30,8 +30,15 @@ Load average 4.0 at idle is Azahar (about 1.6 cores) plus the rows above; nothin
 | 2.2 | The background rescan ran `nmcli ... --rescan yes` every 6 s whether anyone read the list or not. With the card disconnected the SDIO radio (`rtw88_8821cs`) was busy about 85% of the time: IRQ bursts every 7 s, wpa_supplicant 1,164 wakeups/s, NetworkManager and dbus churn ("Reject scan trigger since one is already pending" in the journal). A rescan also takes the link off-channel, which hurts online play | IRQ trace `5111 3663 3241 2389 54 16632 8916 4557 3663 3260 1850 18 16597 ...` per second | NM+wpa+dbus ~10% of a core, CPU0 IRQ load, Wi-Fi latency spikes | `Bridge`: the loop rescans every 120 s (`SCAN_IDLE_S`) until a `wifi.scan` read arrives, then every 6 s for 60 s (`SCAN_ACTIVE_FOR`). The first read after idle wakes the loop at once and gets the cache as it is; reads while active do not hurry it |
 | 2.3 | `dev.loop`, `connect.loop` (5 s) and usbbridge `wifi.py` (3 s, two interfaces) forked `ip -4 -o addr show` for the interface address | `ip` 8 ms CPU, about 1.2 forks/s | ~1% of a core | `iface_addr` uses `SIOCGIFADDR` (no fork) when no runner is injected |
 | 2.4 | `EvdevJack.read` (audio thread, every 0.3 s) opened and closed the evdev node on every poll | 1,000 reads = 6.4 s CPU, 44.6 ms wall each (open of an evdev node is the cost) | 2.2% of a core, 3.3 wakeups/s | The descriptor is kept open between polls and reopened after an `OSError` |
+| 2.5 | (was 5.2) Azahar `NetBridge` asked `wifi.status` and `settings.all` every second | 1 request pair/s from Azahar | a fork-free `settings.all` still costs a thread per request; `wifi.status` is the fork when the 3 s cache is cold | `NetPoll` (`azahar/overlay/src/core/eternalos/net_poll.h`, wired into `NetBridge::Run` in `0001-sysbridge-hle.patch`): `wifi.status` every 3000 ms, a new in-memory `settings.rev` counter (`Store.rev`, bumped by every accepted `settings.set`) every 1000 ms, and `settings.all` (which now also returns `rev`) only when it moved, so volume and brightness still follow Linux within 1 s. A sysbridge without `settings.rev` is refetched on the 3 s cadence. Tests: `SettingsRev` (4) and `tests/azahar/net_poll_test.cpp` (15 checks, in `tests/azahar/run.sh`); the patched `ac_net.cpp` was syntax-checked against the pinned tree, not built |
+| 2.6 | (was 5.3) the `usbnet.sh` supervisor forked `ip` (x2), `ss`, `awk`, `grep`, `tr`, `cat` and a subshell per listener every 5 s | 22 s of child CPU in 19 min | ~2% of a core | `devices/rgds/boot/eternalos-usbnet.sh`: `has_addr` (`/sys/class/net` + `/proc/net/fib_trie`), `listening` (`/proc/net/tcp`, `tcp6`, state 0A, port 0016), `ensure_ll6_listeners` (`/proc/net/if_inet6`, pid files named by the 32 hex digits, `read` not `cat`) are shell builtins, same checks and same recovery, interval still 5 s; only the `sleep` remains. The link-local listeners are now started on the uncompressed form (`fe80:0:0:0:80ba:1cff:fe92:78b1%usb0`), and `has_addr` is per local address, not per interface (fib_trie has no interface names). `bench-failsafe` was already conditioned: `eternalos-bench-failsafe.service` has `ConditionPathExists=/run/eternalos/boot/eternalos/bench-failsafe` and only `tryboot.sh` writes that flag, so on a release card systemd never starts it (the device sample was a bench card). Tests: `tests/unit/test_rgds_usbnet_ssh_listeners.py` (14: fake sysfs/procfs, `ip ss awk grep tr cat sed cut head` as trapped fakes, the unit condition, the flag's single writer) |
+| 2.7 | (was 5.5) the audio thread read the jack every 0.3 s; localplay and motion woke 4 times a second with their setting off | 3.3 wakeups/s + 4.65 + 4 | ~2% of a core | `EvdevJack.wait`: `select` on the open evdev fd, wakes on `EV_SW`, re-reads the switch at least every 30 s, and falls back to the 0.3 s poll while the node is missing or dead (`Audio.wait_change`). `localplay.Service` idle wait is `idle_poll` (4 x poll = 1 s) while the setting is off, `motion` waits `IDLE_WAIT_S = 1.0` with no subscriber (a DSU packet still wakes its `select`). Tests: `JackEvents` (7), `IdleWaits` (3) |
+| 2.8 | (was 5.6) `kiosk.service` waited for `NetworkManager.service` two ways: `systemd-user-sessions.service` is `After=network.target`, and `sysbridge.service` (`Before=kiosk`) was `After=NetworkManager.service` | 2.35 s on the critical path | about 2 s to HOME | `stage/overlay/etc/systemd/system/systemd-user-sessions.service.d/10-eternalos-no-network-wait.conf` resets `After=` to the stock list minus `network.target`; `sysbridge.service` is `After=dbus.service` only. NetworkManager still starts (enabled), the first-boot Wi-Fi hook retries `slot_set` for up to 60 s (`Bridge._onboard_wifi_now`), and every other Wi-Fi path already retries. Tests: `tests/unit/test_boot_units.py` (8: parsed units and drop-ins, no network ordering on kiosk or anything `Before=kiosk`, the stock ordering kept, NetworkManager still enabled and wait-online masked, the retry). **The 2 s gain is not measured: needs D5.** |
+| 2.9 | (was 5.7) the idle 120 s rescan ran while the link was up | an off-channel scan every 2 min while online | online-play latency, radio busy seconds | `Bridge.scan_once`: skipped while nobody reads `wifi.scan` and `NMWifi.link_up()` (`/sys/class/net/<if>/operstate == up`, no fork) is true; a `wifi.scan` read makes the loop active and it scans at once. Backends without `link_up` count as not linked. Tests: `LinkedAwareScan` (6) |
+| 2.10 | (was 5.8) every status and scan forked `rfkill` | 5 ms CPU per call | under one fork per 3 s after 2.1 | `NMWifi._rfkill_sysfs` reads `/sys/class/rfkill/rfkillN/{type,soft,hard}` (the interface's own radio, else every `wlan` one); `main()` passes `rfkill_dir=RFKILL_SYS`, no directory falls back to the command. Block and unblock still run `rfkill`. Tests: `RfkillFromSysfs` (7) |
+| 2.11 | (was D9) no profiler on the image | n/a | n/a | `image/packages-dev.txt` (`linux-perf`: 3.5 MB download, 11 MB installed plus libraries; `py-spy` is not in Debian 13 and a pip wheel would be an unpinned download). `DEV_TOOLS=1 image/build-system.sh` adds it and writes `system-<arch>-dev.img`; the default build never reads the file, and `tools/release check` / `check_artifact` refuse `perf`, `py-spy` and `perf-core` in any image unless `--allow-dev-tools` (only the DEV_TOOLS branch of the script passes it). For Python frames run the process with `PYTHONPERFSUPPORT=1`. Tests: `DevTools` (7). Not built: needs a `mmdebstrap` run (D9) |
 
-Expected effect on the same HOME-idle sample: about 30% of one core less (~7% of the SoC) and the SDIO IRQ storm gone. Not yet confirmed on the device (checklist D1-D3).
+Expected effect on the same HOME-idle sample: about 30% of one core less (~7% of the SoC) and the SDIO IRQ storm gone. Round 2 (2.5-2.10) takes roughly another 3-4% of a core (usbnet supervisor ~2%, jack/localplay/motion wakeups ~2%, the 3 s `wifi.status` cadence and the skipped scans a little more) and about 2 s off boot-to-HOME (2.8). Estimates from the same measurements; none confirmed on the device (checklist D1-D13).
 
 ## 3. Boot, mode switch, I/O, memory
 
@@ -53,30 +60,24 @@ Thread wake rates are from `voluntary_ctxt_switches` deltas over 20 s; the hot-t
 
 | Loop | Interval | Idle cost | Status |
 |---|---|---|---|
-| Scan loop | 6 s, now 120 s idle | 3 `nmcli` + `rfkill` per scan, radio busy seconds | fixed (2.2) |
-| Audio jack poll | 0.3 s | was 6 ms CPU per poll | fixed (2.4); event-driven (`select` on the evdev fd) would be zero, proposal 5.5 |
-| Localplay UDP service | 0.25 s (4.65 wakeups/s) | tiny (0.4% of a core) while the setting is off, but a wake per quarter second | proposal 5.5 |
-| Motion DSU server | 0.25 s select while no subscriber | tiny | leave |
+| Scan loop | 6 s, now 120 s idle, skipped while linked | 3 `nmcli` + `rfkill` per scan, radio busy seconds | fixed (2.2, 2.9, 2.10) |
+| Audio jack poll | 0.3 s | was 6 ms CPU per poll | fixed (2.4); event-driven now (`select` on the evdev fd, 2.7), a safety re-read every 30 s |
+| Localplay UDP service | 0.25 s (4.65 wakeups/s) | 1 s wait while the setting is off (2.7), 0.25 s while on | fixed (2.7) |
+| Motion DSU server | 1 s select while no subscriber (was 0.25 s; a packet wakes it) | tiny | fixed (2.7) |
 | Supervisor | 3 s | tiny | leave |
 | crash loop | 5 s (`ingest` + `sweep_cores`) | 0.12% of a core (106+35 ticks in 19 min) | leave |
 | dev / connect / adb loops | 5 s | `ip` forks (fixed, 2.3); adb runs `systemctl is-active` per tick only while on | leave |
 | Reports loop | 120 s | none | leave |
 | Sleep monitor | 20 s | one sysfs read | leave |
-| Request handler | 47 wakeups/s on the main thread | Azahar: `app.poll` 2/s, `wifi.status` + `settings.all` 1/s, thread per request | proposal 5.2 |
+| Request handler | 47 wakeups/s on the main thread | Azahar: `app.poll` 2/s, now `settings.rev` 1/s + `wifi.status` every 3 s, `settings.all` only on change, thread per request | fixed (2.5) |
 | crashwatch, buttons, music, art, OTA check | not resident at HOME idle (`crashwatch` only wraps Azahar, 0 CPU) | | no cost to fix |
 
-## 5. Proposals (not implemented: risky or need a device A/B), ranked by impact x risk
+## 5. Proposals still open (risky or need a device A/B), ranked by impact x risk. 5.2, 5.3 and 5.5-5.8 are done: section 2.5-2.10
 
 | # | Proposal | Impact | Risk | Why not done here |
 |---|---|---|---|---|
 | 5.1 | **HOME is 93% of one core.** Try, one at a time on the card: `cpu_clock_percentage` 100 -> 70-80 for HOME only; `frame_limit` 100 -> lower while HOME is idle; `texture_filter` and `resolution_factor` are already minimal. CPU governor `performance` is right while EmuThread is the bottleneck; `ondemand`/`schedutil` could cut heat (70 C at idle) but risks HOME hitching | high | medium (HOME animation speed, timing bugs in HLE) | needs frame-time A/B on the device |
-| 5.2 | Azahar `NetBridge` asks `wifi.status` and `settings.all` every 1000 ms (`cv.wait_for(1000ms)` in the patch). 3000 ms is enough for the status bar; volume/brightness following Linux would lag up to 3 s, so split the two (status 3 s, settings on change). With 2.1 the fork cost is already small | low-medium | low | Azahar rebuild + HOME check |
-| 5.3 | `usbnet.sh` supervisor forks `ip`, `ss`, `awk`, `grep` every 5 s (22 s child CPU in 19 min); rewrite the checks as reads of `/proc/net/tcp` and `/sys/class/net`, or lengthen the interval to 15 s. `bench-failsafe.sh` (2 s `sleep` loop, 14 s child CPU) must not run on a release card: it exits at once when `/flash/eternalos/bench-failsafe` is absent, but the device sample had it running, so confirm the flag is only written by `tryboot.sh` | ~2% + 1.2% of a core | low | shell, bench path; wants a failsafe-timing check |
-| 5.4 | sway uses 14% (63% of it system time) to composite two panels. Check `output ... max_render_time` and whether the idle HOME scene submits a new frame every vsync; a frame-callback driven cap in Azahar (5.1) reduces this too | medium | medium | needs a `perf`/trace run on the device (none installed) |
-| 5.5 | Event-driven jack: `select` on the evdev fd for `EV_SW` instead of a 0.3 s poll; localplay and motion idle waits 0.25 s -> 1 s while their setting is off | ~2% of a core | low | the keep-open fix already took most of it |
-| 5.6 | Shorten boot: the `NetworkManager.service` 2.35 s on the critical path of `kiosk.service`; start the kiosk without waiting for `network.target` (HOME does not need the network to draw) | about 2 s to HOME | medium (ordering, first-boot Wi-Fi) | boot test on the device |
-| 5.7 | Linked-aware scan: skip the idle 120 s rescan while the link is up (an off-channel scan costs online-play latency) | small | low | needs a cheap linked check (`/sys/class/net/wlan0/operstate`) |
-| 5.8 | `rfkill` fork per status/scan: read `/sys/class/rfkill/rfkillN/{soft,hard}` instead | 5 ms per call | low | after 2.1 it is under one fork per 3 s |
+| 5.4 | sway uses 14% (63% of it system time) to composite two panels. Check `output ... max_render_time` and whether the idle HOME scene submits a new frame every vsync; a frame-callback driven cap in Azahar (5.1) reduces this too | medium | medium | needs a `perf`/trace run on the device (a dev image with `perf` is 2.11, D9) |
 
 ## 6. Device checks for the next free window
 
@@ -86,9 +87,12 @@ Thread wake rates are from `voluntary_ctxt_switches` deltas over 20 s; the hot-t
 | D2 | `/proc/interrupts` irq of `dw-mci` (SDIO) 1 s trace while disconnected: no 16k bursts, near 20/s; `ps` TIME growth of NetworkManager, wpa_supplicant, dbus-daemon halved or better | 2.2 |
 | D3 | Open the 3DS Internet settings and run a search: the list shows the network within 1-2 s of the first press (first read after idle gets the cache, then the loop rescans); a second press shows fresh data | 2.2 behaviour |
 | D4 | Plug and unplug headphones: the route flips within 0.3 s; unplug the jack node (`rmmod`) is not needed, but check the thread no longer shows 6 ms/poll (sysbridge thread ticks over 60 s under 1%) | 2.4 |
-| D5 | First-frame time: `journalctl -o short-monotonic` from boot to `/run/eternalos/home-frame`; record with and without 5.6 | boot-to-HOME |
-| D6 | Mode switch time between homes (`mode.switch`) before and after | mode switch |
+| D5 | First-frame time: `journalctl -o short-monotonic` from boot to `/run/eternalos/home-frame`; record with and without 2.8. **Needs fresh numbers**; also confirm Wi-Fi still joins after a boot where sysbridge now starts before NetworkManager (first boot with a saved network, and the first-boot hook with none) | 2.8, boot-to-HOME |
+| D6 | Mode switch time between homes (`mode.switch`) before and after. **Needs fresh numbers** | mode switch |
 | D7 | 5.1 A/B: HOME with `cpu_clock_percentage` 100 vs 80 and `frame_limit` 100 vs 60; EmuThread %, sway %, temperature after 10 min, and a by-eye check of scrolling smoothness | 5.1, 5.4 |
 | D8 | GPU governor A/B (`simple_ondemand` vs `performance`) on HOME and in one game: `VulkanWorker` %, frame pacing | GPU governor choice |
-| D9 | Install `py-spy` or `perf` in the devpack so a thread can be tied to its loop (here the attribution came from timing and syscall sampling) | tooling |
-| D10 | Confirm `/flash/eternalos/bench-failsafe` is absent on a release card (5.3) | 5.3 |
+| D9 | Build a dev image (`DEV_TOOLS=1 image/build-system.sh` -> `system-arm64-dev.img`, 2.11), boot it, `perf top -t <tid>` on a sysbridge thread with `PYTHONPERFSUPPORT=1`; confirm the default build and a release check have no `perf` | 2.11 |
+| D10 | Confirm `/flash/eternalos/bench-failsafe` is absent on a release card (2.6): the unit never starts without it | 2.6 |
+| D11 | Jack and polling after 2.5-2.7: plug and unplug headphones (route flips at once, no 0.3 s poll: sysbridge audio thread wakeups under 1/s idle); change volume and brightness from a hardware key and watch the 3DS HOME follow within 1 s; `strace -c -f -p <usbnet pid>` for 60 s shows no `execve` but the 12 `sleep`s | 2.5, 2.7, 2.6 |
+| D12 | Linked-aware scan and rfkill (2.9, 2.10): while connected, no `--rescan yes` for 5 min and no `rfkill` execs from sysbridge; open the 3DS Internet settings, the list appears at once; switch Wi-Fi off and on in Settings: status follows | 2.9, 2.10 |
+| D13 | `preflight` case R (qemu) with the new `eternalos-usbnet.sh`: the rescue listener and ssh on the USB link still answer, and `usbnet: ssh also on fe80:0:0:0:...%usb0` is in the serial log (needs the Mac, `devices/rgds/preflight.sh`) | 2.6 |
