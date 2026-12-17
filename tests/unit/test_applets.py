@@ -1,6 +1,6 @@
 """Our own CIAs on the card: tools/release check (ota/publish.check_artifact) accepts a .cia or an installed-title path only by provenance
 (a build manifest written by settings-app/3ds/build.sh: title id, sha256, source commit; title id inside our unique-id range), never by name."""
-import contextlib, importlib.machinery, importlib.util, io, json, os, shutil, struct, sys, tempfile, unittest
+import contextlib, unittest.mock, importlib.machinery, importlib.util, io, json, os, shutil, struct, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))  # install_cias
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -150,6 +150,22 @@ class InstallTest(Base):
         open(self.cia_path, "wb").write(new); applets.write_manifest(applets.build_manifest(self.cia_path, "def5678"), os.path.join(self.src, "manifest.json"))
         self.assertEqual(self.run_it(), {OURS: "installed"})
         self.assertEqual(self.run_it(), {OURS: "current"})
+
+    def test_a_stamp_that_is_not_an_object_is_ignored(self):
+        os.makedirs(self.user)
+        for junk in ("[]", "null", '"x"', "7"):
+            open(os.path.join(self.user, self.mod.STAMP), "w").write(junk)
+            self.assertEqual(self.run_it(), {OURS: "installed"}, junk)
+
+    def test_a_crash_while_writing_the_stamp_never_leaves_it_torn(self):
+        def torn(obj, f, **kw):
+            f.write('{"0004'); f.flush(); raise OSError(28, "No space left on device")
+        with unittest.mock.patch.object(self.mod.json, "dump", torn):
+            self.assertEqual(self.run_it(), {OURS: "installed"})      # the install stands; the stamp is only a "skip next time"
+        p = os.path.join(self.user, self.mod.STAMP)
+        if os.path.exists(p):
+            json.load(open(p))
+        self.assertEqual(self.run_it()[OURS] in ("installed", "current"), True)
 
     def home_cache(self):
         """HOME's SD extdata after it ran with the old build: Cache.dat lists a game and ours, CacheD.dat holds their SMDHs."""

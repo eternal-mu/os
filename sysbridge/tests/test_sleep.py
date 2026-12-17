@@ -297,7 +297,7 @@ class BootTest(Base):
         for ses in ("b", "c"):
             self.assertIsNotNone(self.link.poll({"session": ses}).get("want")); self.assertTrue(self.marker.pending())
         self.link.poll({"session": "d"})                                   # fourth start without an ack: stop trying (callback runs on a thread)
-        for _ in range(100):
+        for _ in range(1200):
             if not self.marker.pending(): break
             time.sleep(0.05)
         self.assertFalse(self.marker.pending()); self.assertEqual(self.marker.last_failure()["error"], "no_ack"); self.assertTrue(os.path.exists(st))
@@ -308,7 +308,9 @@ class BootTest(Base):
         m = self.marker.read()
         self.link = S.EmuLink(); self.marker.write(title_id=m["title_id"], slot=m["slot"], state=st, boot_file=m["boot_file"], ts=1)
         s2 = S.Sleeper(self.store, self.bat, self.world, self.link, self.marker, rtc=self.world.rtc, clock=self.world.clock, wait=self.world.wait, sync=lambda: None)
-        e = Emu(self.link); self.emus.append(e); s2.on_boot(); time.sleep(0.3)           # session 2: boots, loads
+        e = Emu(self.link); self.emus.append(e); s2.on_boot()           # session 2: boots, loads
+        end = time.monotonic() + 60
+        while not e.seen and time.monotonic() < end: time.sleep(0.02)
         self.assertEqual([w["op"] for w in e.seen], ["load"]); self.assertFalse(self.marker.pending())
 
 

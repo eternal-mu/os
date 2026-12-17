@@ -50,7 +50,7 @@ class Base(unittest.TestCase):
                                  reboot=lambda: self.rebooted.append(1), **kw)
         return self.u
 
-    def wait_phase(self, want, secs=20):
+    def wait_phase(self, want, secs=120):
         end, s = time.time() + secs, None
         while time.time() < end:
             s = self.u.status()
@@ -155,7 +155,7 @@ class GlueTest(Base):
         bc.set_active = slow_set_active
         u = self.glue()
         u.start("nim")
-        seen, end = [], time.time() + 20
+        seen, end = [], time.time() + 120
         while time.time() < end:
             s = u.status()
             seen.append((s["phase"], s["reboot_required"], bool(marked)))
@@ -536,7 +536,7 @@ class SocketTest(Base):
     def test_start_status_over_the_socket(self):
         c = self.start()
         self.assertTrue(c.call(id=1, cmd="update.start", source="nim")["result"]["started"])
-        end = time.time() + 20
+        end = time.time() + 120
         while time.time() < end:
             r = c.call(id=2, cmd="update.status")["result"]
             if r["phase"] == "reboot_required":

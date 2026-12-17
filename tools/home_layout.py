@@ -313,9 +313,7 @@ def apply_folders(user, tiles):
         _replace(path, data)
     if stamp is not None:
         stamp_path = os.path.join(user, FOLDER_STAMP)
-        tmp = stamp_path + ".new"
-        json.dump({"placed": stamp}, open(tmp, "w"), indent=1, sort_keys=True)
-        os.replace(tmp, stamp_path)
+        write_json(stamp_path, {"placed": stamp})
         _own(stamp_path, user)
     if writes:
         return "placed"
@@ -447,11 +445,27 @@ def prime(user, tid):
     return "primed"
 
 
+def write_json(path, obj):
+    """tmp file beside `path`, then os.replace: a power cut or a full card never leaves a torn file."""
+    tmp = path + ".new"
+    try:
+        with open(tmp, "w") as f:
+            json.dump(obj, f, indent=1, sort_keys=True)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _stamp(user):
     try:
-        return json.load(open(os.path.join(user, STAMP)))
+        st = json.load(open(os.path.join(user, STAMP)))
     except (OSError, ValueError):
         return {}
+    return st if isinstance(st, dict) else {}
 
 
 @contextlib.contextmanager
@@ -523,7 +537,7 @@ def watch(user, tid, timeout=1800, step=3):
                 print(tid, r)
                 if r != "waiting":
                     st.setdefault(KEY, {})[tid] = r
-                    json.dump(st, open(os.path.join(user, STAMP), "w"), indent=1, sort_keys=True)
+                    write_json(os.path.join(user, STAMP), st)
                     _own(os.path.join(user, STAMP), user)
                 subprocess.run(["systemctl", "start", "kiosk"], check=False)
             if r != "waiting":

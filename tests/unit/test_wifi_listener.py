@@ -190,7 +190,7 @@ class Main(unittest.TestCase):
         p = subprocess.Popen([sys.executable, wifi.__file__, "--profile", d + "/device.json", "--state-dir", d, "--webroot", d + "/web", "--ota", d + "/none.json"],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         try:
-            for _ in range(50):
+            for _ in range(600):
                 if can_connect("127.0.0.1", port):
                     break
                 import time

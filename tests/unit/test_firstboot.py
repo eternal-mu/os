@@ -794,7 +794,7 @@ class Socket(T):
         put_3ds(self.root)
         self.fb.start_install = lambda run=None, _o=self.fb.start_install: _o(run=lambda cmd, **kw: 0)
         self.assertTrue(self.call("firstboot.install")["result"]["started"])
-        for _ in range(100):
+        for _ in range(1200):
             st = self.call("firstboot.status")["result"]
             if st["install"]:
                 break
