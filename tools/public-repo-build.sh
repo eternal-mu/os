@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+fail() {
+    printf 'public-repo-build: %s\n' "$1" >&2
+    exit 1
+}
+
+[[ $# == 1 && -n "$1" ]] || fail 'usage: tools/public-repo-build.sh <out.git>'
+tools=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+rules="$HOME/.config/eternalos-secrets/history-replace.txt"
+[[ -f "$rules" && -r "$rules" && -s "$rules" ]] || fail 'replacement file is missing or empty'
+origin=$(git remote get-url origin 2>/dev/null) || fail 'cannot resolve origin from the current repository'
+parent=$(cd -- "$(dirname -- "$1")" && pwd -P) || fail 'output parent must exist'
+out="$parent/$(basename -- "$1")"
+[[ ! -e "$out" && ! -L "$out" ]] || fail 'output already exists'
+
+stage=$(mktemp -d "$parent/.public-repo-build.XXXXXX")
+trap 'find "${stage:?}" -depth -delete' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if ! cp -- "$rules" "$stage/rules" ||
+    ! python3 "$tools/public-repo-build-support.py" terms "$stage/rules" > "$stage/terms.json" 2>/dev/null; then
+    fail 'replacement file must contain nonempty literal OLD==>NEW rules'
+fi
+
+# Use the transport even for a local origin, which could contain unrelated objects.
+source="$stage/source.git"
+git clone --quiet --mirror --single-branch --branch main --no-tags --no-local -- \
+    "$origin" "$source" > "$stage/git.log" 2>&1 || fail 'could not clone main from origin'
+[[ $(git -C "$source" rev-parse --is-shallow-repository) == false ]] ||
+    fail 'origin supplied shallow history'
+source_head=$(git -C "$source" rev-parse HEAD)
+source_count=$(git -C "$source" rev-list --count HEAD)
+if git filter-repo --version >/dev/null 2>&1; then
+    git -C "$source" filter-repo --replace-text "$stage/rules" --replace-message "$stage/rules" \
+        --prune-empty never --prune-degenerate never > "$stage/git.log" 2>&1 ||
+        fail 'git filter-repo could not rewrite main'
+else
+    export ETERNALOS_BUILD_SUPPORT="$tools/public-repo-build-support.py"
+    export ETERNALOS_BUILD_RULES="$stage/rules"
+    export ETERNALOS_BUILD_BLOB_CACHE="$stage/blob-cache"
+    mkdir -- "$ETERNALOS_BUILD_BLOB_CACHE"
+    # filter-branch expands the paths in its own filter shell.
+    # shellcheck disable=SC2016
+    FILTER_BRANCH_SQUELCH_WARNING=1 git -C "$source" filter-branch \
+        --index-filter 'python3 "$ETERNALOS_BUILD_SUPPORT" rewrite-index "$ETERNALOS_BUILD_RULES"' \
+        --msg-filter 'python3 "$ETERNALOS_BUILD_SUPPORT" rewrite-message "$ETERNALOS_BUILD_RULES"' \
+        -- refs/heads/main > "$stage/git.log" 2>&1 || fail 'git filter-branch could not rewrite main'
+fi
+
+# A fresh transport clone excludes rewrite metadata, backup refs, and replaced objects.
+result="$stage/result.git"
+git clone --quiet --mirror --single-branch --branch main --no-tags --no-local -- \
+    "$source" "$result" > "$stage/git.log" 2>&1 || fail 'could not create the scrubbed bare repository'
+git -C "$result" config --remove-section remote.origin
+[[ $(git -C "$result" for-each-ref --format='%(refname)') == refs/heads/main ]] ||
+    fail 'the output must contain only refs/heads/main'
+count=$(git -C "$result" rev-list --count HEAD)
+[[ "$count" == "$source_count" ]] || fail 'the rewrite changed the commit count'
+
+status=0
+python3 "$tools/public-repo-check.py" "$result" --json --bench-serials --terms "$stage/terms.json" \
+    > "$stage/hits.json" 2> "$stage/check.log" || status=$?
+(( status <= 1 )) || fail 'public repo check could not complete'
+python3 "$tools/public-repo-build-support.py" report "$stage/hits.json" 2>/dev/null ||
+    fail 'could not read the public repo check results'
+(( status == 0 )) || fail 'public repo check refused the scrubbed history'
+
+head=$(git -C "$result" rev-parse HEAD)
+size=$(du -sh -- "$result")
+mv -T -n -- "$result" "$out"
+[[ ! -e "$result" ]] || fail 'output already exists'
+printf 'Source head %s\nCommits %s\nHead %s\nSize %s\n' "$source_head" "$count" "$head" "${size%%$'\t'*}"
