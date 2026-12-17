@@ -455,9 +455,14 @@ class FirstBoot:
     def _save(self, d):
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
         tmp = self.path + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(d, f)
-        os.replace(tmp, self.path)
+        try:
+            with open(tmp, "w") as f:
+                json.dump(d, f)
+            os.replace(tmp, self.path)
+        except BaseException:      # a full card: no half file left to eat the space that remains
+            try: os.unlink(tmp)
+            except OSError: pass
+            raise
 
     def storage_ready(self):
         return storage_ok(self.storage, self.need_mount)
@@ -538,9 +543,14 @@ class FirstBoot:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         new = not os.path.exists(path)
         tmp = path + ".eternalos-tmp"
-        with open(tmp, "wb") as f:
-            f.write(data)
-        os.replace(tmp, path)
+        try:
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, path)
+        except BaseException:      # a full card: no half file left to eat the space that remains
+            try: os.unlink(tmp)
+            except OSError: pass
+            raise
         if new:
             _give(os.path.dirname(path), None, os.lchown)  # Azahar and melonDS run as the session user
 
