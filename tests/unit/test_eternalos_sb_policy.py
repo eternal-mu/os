@@ -20,9 +20,9 @@ def conf():
 class Policy(unittest.TestCase):
     def test_range_is_the_applets_and_forwarders_of_titles_conf(self):
         c = conf()
-        first = int(c["high"] + c["unique_first"] + "00", 16)
-        last = int(c["high"] + c["forwarder_unique_last"] + "FF", 16)
-        self.assertEqual(int(c["high"] + c["unique_last"] + "FF", 16) + 1, int(c["high"] + c["forwarder_unique_first"] + "00", 16), "the ranges are adjacent")
+        tid = lambda unique, var: int(c["high"] + unique.zfill(6) + var, 16)   # <high word 8><unique id 6><variation 2>
+        first, last = tid(c["unique_first"], "00"), tid(c["forwarder_unique_last"], "FF")
+        self.assertEqual(tid(c["unique_last"], "FF") + 1, tid(c["forwarder_unique_first"], "00"), "the ranges are adjacent")
         h = open(os.path.join(SB, "eternalos_sb_policy.h")).read()
         self.assertEqual(int(re.search(r"kFirstOwnTitle = 0x([0-9A-Fa-f]+)", h).group(1), 16), first)
         self.assertEqual(int(re.search(r"kLastOwnTitle = 0x([0-9A-Fa-f]+)", h).group(1), 16), last)
