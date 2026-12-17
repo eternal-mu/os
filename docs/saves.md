@@ -54,7 +54,7 @@ match the manifest (reads are bounded by the declared size); nothing in the zip 
   then GET `transfer/saves-export.zip`, then DELETE it. Import: PUT `transfer/saves-import.zip` (overwrite), then `saves.import`. Client:
   `BridgeClient.exportSaves()` / `importSaves(file)` (`installer/site/lib/protocol.mjs`), panel `installer/site/lib/saves-panel.mjs`, page `installer/site/saves.html`.
 - **Without WebUSB** (the manual steps the page lists): put the card's exFAT partition (`ETERNALOS`) in a reader. Export: Settings > About > Export to
-  card, then copy `transfer/saves-export.zip` off. Import: copy a zip made by Export into `transfer/` as `saves-import.zip`, then Settings > Saves >
+  card, then copy `transfer/saves-export.zip` off. Import: copy a zip made by Export into `transfer/` as `saves-import.zip`, then Settings > About >
   Import from card. Backups are plain folders in `backups/` on the same partition (copy them out to keep them off the device).
 - User saves leave the device only through the user's own export.
 

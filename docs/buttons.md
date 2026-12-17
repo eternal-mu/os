@@ -36,7 +36,7 @@ inherit = "qemu"                           # optional: take everything this file
 [keys]     home = "BTN_MODE"  power = "KEY_POWER"  volume_up = ["KEY_VOLUMEUP"]   # action -> key name(s) or numbers
 [home]     hold = "overlay"  hold_ms = 1000       # optional (needs a home key); hold/with actions: overlay | screenshot
 [home.with] BTN_TR = "screenshot"                 # HOME + key
-[timing]   power_long_ms = 1000  home_hold_ms = 1000  volume_step = 5
+[timing]   power_long_ms = 1000  home_hold_ms = 1000
 ```
 - `grab = true` grabs the device (EVIOCGRAB) and re-emits everything but the system keys through a uinput clone, so a held system
   key never reaches the game. `grab = false` is for devices that carry no game input (side keys) and the VM.

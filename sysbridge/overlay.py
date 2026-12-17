@@ -7,6 +7,8 @@ Row fields: id, kind (primary|slots|cheats|toggle|action|slider|choice), label, 
   cmd:     cmd, arg (toggle: the bool field it sets), read [cmd, field] (current value), confirm (ask first)
   native:  handled by the emulator frontend itself (resume, save/load/delete state, cheats, fast forward, screenshot, return to HOME)."""
 
+from schema import VOLUME_STEP
+
 # Screen mode and resolution are shown in the overlay (Kyle 12-15 approved list) although the schema does not flag them `quick`.
 # Drop this set once schema.py flags them.
 EXTRA_QUICK = ("screen.top.mode", "screen.bottom.mode", "gfx.resolution")
@@ -71,7 +73,8 @@ def _setting_row(key, ent, labels, keys=None):
     row.update(keys=keys, label="Screen mode") if keys else row.update(key=ent["key"])
     t = ent["type"]
     if t == "int":
-        row.update(kind="slider", min=ent["min"], max=ent["max"], steps=SLIDER_STEPS)
+        steps = (ent["max"] - ent["min"]) // VOLUME_STEP if key == "audio.volume" else SLIDER_STEPS
+        row.update(kind="slider", min=ent["min"], max=ent["max"], steps=steps)
     elif t == "bool":
         row["kind"] = "toggle"
     else:

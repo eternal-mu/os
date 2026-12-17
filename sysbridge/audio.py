@@ -19,6 +19,8 @@ import time
 from hw import host_run  # noqa: E402  (refuses host-changing commands off a EternalOS image)
 
 OUTPUTS = ("speaker", "headphones")
+VOLUME_KEYS = {output: "audio.volume." + output for output in OUTPUTS}
+AUDIO_SETTINGS = {"audio.volume", "audio.mute", "audio.mic", "audio.mic.input", *VOLUME_KEYS.values()}
 SW_HEADPHONE_INSERT = 2
 EV_SW = 5
 _EV = struct.Struct("llHHi")   # struct input_event on 64-bit Linux: timeval, type, code, value
@@ -133,19 +135,17 @@ class Audio:
         self.lock = threading.Lock()
         self.plugged, self.output = False, "speaker"
         self.events, self.seq = [], 0
-        self.plugged = bool(self.jack.read())
-        self.apply_route(first=True)
+        self.apply_route(bool(self.jack.read()), first=True)
 
     # --- state ---
     def status(self):
         with self.lock:
-            ev_seq = self.seq
-        return {"jack": self.plugged, "output": self.output,
-                "volume": {o: self.store.get("audio.volume." + o) for o in OUTPUTS},
-                "mic": {"present": self.mic_present, "enabled": bool(self.store.get("audio.mic")),
-                        "active": self.mic_mode() == "device", "source": self.mic_source,
-                        "input": self.store.get("audio.mic.input"), "mode": self.mic_mode()},
-                "seq": ev_seq}
+            return {"jack": self.plugged, "output": self.output,
+                    "volume": {o: self.store.get(key) for o, key in VOLUME_KEYS.items()},
+                    "mic": {"present": self.mic_present, "enabled": bool(self.store.get("audio.mic")),
+                            "active": self.mic_mode() == "device", "source": self.mic_source,
+                            "input": self.store.get("audio.mic.input"), "mode": self.mic_mode()},
+                    "seq": self.seq}
 
     def events_since(self, since=0):
         with self.lock:
@@ -159,43 +159,44 @@ class Audio:
     def poll(self):
         """Read the jack; on a change flip the route. Called by the poll thread (and directly by tests)."""
         st = self.jack.read()
-        if st is None or st == self.plugged:
-            return False
-        self.plugged = st
-        self.apply_route()
-        return True
+        return False if st is None else self.apply_route(st)
 
-    def apply_route(self, first=False):
-        new = "headphones" if self.plugged else "speaker"
+    def apply_route(self, plugged, first=False):
+        new = "headphones" if plugged else "speaker"
         with self.lock:
-            old = self.output
-            if not first and new == old:
-                return
-            if old != new:  # keep the level the user left the old output at
-                self.store.set("audio.volume." + old, self.store.get("audio.volume"))
-            self.output = new
+            if not first and new == self.output:
+                return False
+            self.plugged, self.output = plugged, new
             if first:  # start-up: the stored audio.volume is the user's level; adopt it for this output
-                self.store.set("audio.volume." + new, self.store.get("audio.volume"))
+                self.store.set(VOLUME_KEYS[new], self.store.get("audio.volume"))
             else:
-                self.store.set("audio.volume", self.store.get("audio.volume." + new))
+                self.store.set("audio.volume", self.store.get(VOLUME_KEYS[new]))
             self._emit("jack", self.plugged)
             self._emit("output", new)
-        for argv in self.route_cmds.get(new) or []:
-            try:  # a missing tool (no alsa-utils) or a failing command never takes sysbridge down
-                self.run(list(argv), capture_output=True)
-            except OSError:
-                pass
-        self.apply_volume()
+            for argv in self.route_cmds.get(new) or []:
+                try:  # a missing mixer tool never takes sysbridge down
+                    self.run(list(argv), capture_output=True)
+                except OSError:
+                    pass
+            self._apply_volume()
+            return True
 
-    def apply_volume(self):
+    def _apply_volume(self):
         self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
 
-    def on_setting(self, key):
-        """Called by sysbridge after a settings.set."""
-        if key == "audio.volume":  # the active output's level
-            self.store.set("audio.volume." + self.output, self.store.get("audio.volume"))
-        elif key in ("audio.mic", "audio.mic.input"):
-            with self.lock:
+    def set_setting(self, key, value):
+        """Keep the active level, its per-output setting, and the mixer in sync across jack changes."""
+        with self.lock:
+            active = VOLUME_KEYS[self.output]
+            changes = {key: value}
+            if key == "audio.volume":
+                changes[active] = value
+            elif key == active:
+                changes["audio.volume"] = value
+            self.store.set_many(changes)
+            if key in ("audio.volume", active, "audio.mute"):
+                self._apply_volume()
+            elif key in ("audio.mic", "audio.mic.input"):
                 self._emit("mic", self.mic_mode())
 
     def mic_mode(self):

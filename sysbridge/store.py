@@ -60,12 +60,17 @@ class Store:
         return self.values[key]
 
     def set(self, key, v):
-        if key not in KEYS or not self._ok(key, v):
-            raise ValueError("bad_value")
+        self.set_many({key: v})
+
+    def set_many(self, changes):
+        for key, v in changes.items():
+            if key not in KEYS or not self._ok(key, v):
+                raise ValueError("bad_value")
         with self.lock:
-            extra = screen_coupling(self.values, key, v)
-            self.values[key] = v
-            self.values.update(extra)
+            for key, v in changes.items():
+                extra = screen_coupling(self.values, key, v)
+                self.values[key] = v
+                self.values.update(extra)
             self.rev += 1
             self._save()
 

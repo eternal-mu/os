@@ -54,10 +54,10 @@ class AudioTest(unittest.TestCase):
 
     def test_volume_kept_per_output(self):
         a, st, mx, jack, rec = make()
-        st.set("audio.volume", 70); a.on_setting("audio.volume")
+        a.set_setting("audio.volume", 70)
         jack.plugged = True; a.poll()
         self.assertEqual((st.get("audio.volume"), mx.get()), (30, 30))  # headphones default
-        st.set("audio.volume", 20); a.on_setting("audio.volume")
+        a.set_setting("audio.volume", 20)
         jack.plugged = False; a.poll()
         self.assertEqual((st.get("audio.volume"), mx.get()), (70, 70))
         jack.plugged = True; a.poll()
@@ -85,7 +85,7 @@ class AudioTest(unittest.TestCase):
     def test_mic_default_on_and_setting(self):
         a, st, *_ = make()
         self.assertEqual(a.status()["mic"], {"present": True, "enabled": True, "active": True, "source": "mic0", "input": "device", "mode": "device"})
-        st.set("audio.mic", False); a.on_setting("audio.mic")
+        a.set_setting("audio.mic", False)
         self.assertFalse(a.status()["mic"]["active"])
 
     def test_mic_mode_is_what_the_game_hears(self):
@@ -101,7 +101,7 @@ class AudioTest(unittest.TestCase):
     def test_changing_the_input_is_a_mic_event(self):
         a, st, *_ = make()
         seq = a.seq
-        st.set("audio.mic.input", "blow"); a.on_setting("audio.mic.input")
+        a.set_setting("audio.mic.input", "blow")
         self.assertEqual((a.status()["mic"]["mode"], a.events_since(seq)["events"][-1]["type"], a.events_since(seq)["events"][-1]["value"]), ("blow", "mic", "blow"))
 
     def test_no_mic_device_means_inactive_not_error(self):
@@ -149,6 +149,47 @@ class AlsaMixerTest(unittest.TestCase):
 
 
 class BridgeTest(unittest.TestCase):
+    def test_rgds_speaker_setting_updates_mixer_and_volume_keys(self):
+        from pathlib import Path
+        from backends import FakeWifi
+        from buttons import Actions
+        from hw import load_profile
+        from sysbridge import Bridge
+
+        profile = load_profile(Path(__file__).resolve().parents[2] / "devices/rgds/device.json")
+        cfg = profile["audio"]
+        rec, st, jack = Rec(), Store(), FakeJack()
+        mixer = Mixer(cfg["backend"], rec, **cfg["mixer"])
+        audio = Audio(st, mixer, profile, jack=jack, runner=rec)
+        bridge = Bridge(FakeWifi({}), store=st, profile=profile, mixer=mixer, audio=audio)
+        actions = Actions(lambda req: {"result": bridge.handle(req)}, None, log=lambda _: None)
+        command = ["amixer", "-q", "-c", "rk817ext", "sset", "Master"]
+
+        def setting(key, value):
+            bridge.handle({"cmd": "settings.set", "key": key, "value": value})
+
+        setting("audio.volume.speaker", 62)
+        self.assertEqual(rec.calls[-1], command + ["62%"])
+        self.assertEqual(st.get("audio.volume"), 62)
+        actions.run("volume_up")
+        self.assertEqual(rec.calls[-1], command + ["67%"])
+        self.assertEqual(st.get("audio.volume.speaker"), 67)
+
+        jack.plugged = True
+        audio.poll()
+        rec.calls.clear()
+        setting("audio.volume.speaker", 42)
+        self.assertEqual(rec.calls, [])
+        self.assertEqual(st.get("audio.volume"), 30)
+        jack.plugged = False
+        audio.poll()
+        self.assertEqual(rec.calls[-1], command + ["42%"])
+        setting("audio.mute", True)
+        setting("audio.volume.speaker", 71)
+        self.assertEqual(rec.calls[-1], command + ["0%"])
+        setting("audio.mute", False)
+        self.assertEqual(rec.calls[-1], command + ["71%"])
+
     def test_commands_and_settings_hook(self):
         from backends import FakeWifi
         from sysbridge import Bridge

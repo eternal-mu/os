@@ -1,6 +1,7 @@
 {
   "profile": 1,
   "name": "rgds",
+  "display_name": "RG DS",
   "buttons": "rgds",
   "_note": "Anbernic RG DS (RK3568), read on the device 2026-12-16. devices/rgds/boot/build.sh installs it into the devpack as /etc/eternalos/device.json, over the shared image's generic profile.",
   "screens": [

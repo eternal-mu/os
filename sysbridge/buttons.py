@@ -16,9 +16,11 @@ import threading
 import time
 import tomllib
 
+from schema import VOLUME_STEP
+
 ACTIONS = ("home", "power", "screenshot", "overlay", "volume_up", "volume_down", "mute")
 HOME_ACTIONS = ("screenshot", "overlay")  # what a held HOME, or HOME + a key, may trigger
-DEFAULT_TIMING = {"power_long_ms": 1000, "home_hold_ms": 1000, "volume_step": 5}
+DEFAULT_TIMING = {"power_long_ms": 1000, "home_hold_ms": 1000}
 FALLBACK = "qemu"
 
 CODES = {"KEY_ESC": 1, "KEY_MUTE": 113, "KEY_VOLUMEDOWN": 114, "KEY_VOLUMEUP": 115, "KEY_POWER": 116, "KEY_HOME": 102,
@@ -233,17 +235,29 @@ def dev_bits(fd, ev, nbytes=96):
 class Uinput:
     def __init__(self, name, keys, absinfo=None, ident=(3, 0x1209, 0xd350, 1)):
         self.fd = os.open("/dev/uinput", os.O_WRONLY)
-        fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
-        for k in keys:
-            fcntl.ioctl(self.fd, UI_SET_KEYBIT, k)
-        mx, mn, fz, fl = [0] * 64, [0] * 64, [0] * 64, [0] * 64
-        if absinfo:
-            fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_ABS)
-            for a, (_, lo, hi, fuzz, flat, _res) in absinfo.items():
-                fcntl.ioctl(self.fd, UI_SET_ABSBIT, a)
-                mn[a], mx[a], fz[a], fl[a] = lo, hi, fuzz, flat
-        os.write(self.fd, struct.pack("80sHHHHI", name.encode()[:79], *ident, 0) + struct.pack("64i64i64i64i", *mx, *mn, *fz, *fl))
-        fcntl.ioctl(self.fd, UI_DEV_CREATE)
+        try:
+            fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
+            for k in keys:
+                fcntl.ioctl(self.fd, UI_SET_KEYBIT, k)
+            mx, mn, fz, fl = [0] * 64, [0] * 64, [0] * 64, [0] * 64
+            if absinfo:
+                fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_ABS)
+                for a, (_, lo, hi, fuzz, flat, _res) in absinfo.items():
+                    fcntl.ioctl(self.fd, UI_SET_ABSBIT, a)
+                    mn[a], mx[a], fz[a], fl[a] = lo, hi, fuzz, flat
+            os.write(self.fd, struct.pack("80sHHHHI", name.encode()[:79], *ident, 0) + struct.pack("64i64i64i64i", *mx, *mn, *fz, *fl))
+            fcntl.ioctl(self.fd, UI_DEV_CREATE)
+        except OSError:
+            os.close(self.fd)
+            raise
+
+    def close(self):
+        try:
+            fcntl.ioctl(self.fd, UI_DEV_DESTROY)
+        except OSError:
+            pass  # closing the descriptor also removes the device
+        finally:
+            os.close(self.fd)
 
     def emit(self, typ, code, value):
         os.write(self.fd, struct.pack(EVFMT, 0, 0, typ, code, value))
@@ -280,8 +294,9 @@ def bridge_call(sock_path, req, timeout=10):
 class Actions:
     """Performs mapper actions. `call(req)` talks to sysbridge; `tap(code, hold)` injects a key for Azahar."""
 
-    def __init__(self, call, tap, step=5, log=print):
-        self.call, self.tap, self.step, self.log = call, tap, step, log
+    def __init__(self, call, tap, log=print):
+        self.call, self.tap, self.log = call, tap, log
+        self.volume_lock = threading.Lock()
 
     def run(self, name):
         self.log("buttons: action %s" % name)
@@ -297,14 +312,16 @@ class Actions:
             elif name == "overlay":
                 self.call({"cmd": "overlay.toggle"})
             elif name in ("volume_up", "volume_down"):
-                v = self.call({"cmd": "settings.get", "key": "audio.volume"})["result"]["value"]
-                v = max(0, min(100, v + (self.step if name == "volume_up" else -self.step)))
-                self.call({"cmd": "settings.set", "key": "audio.volume", "value": v})
-                if name == "volume_up":
-                    self.call({"cmd": "settings.set", "key": "audio.mute", "value": False})
+                with self.volume_lock:
+                    v = self.call({"cmd": "settings.get", "key": "audio.volume"})["result"]["value"]
+                    v = max(0, min(100, v + (VOLUME_STEP if name == "volume_up" else -VOLUME_STEP)))
+                    self.call({"cmd": "settings.set", "key": "audio.volume", "value": v})
+                    if name == "volume_up":
+                        self.call({"cmd": "settings.set", "key": "audio.mute", "value": False})
             elif name == "mute":
-                m = self.call({"cmd": "settings.get", "key": "audio.mute"})["result"]["value"]
-                self.call({"cmd": "settings.set", "key": "audio.mute", "value": not m})
+                with self.volume_lock:
+                    m = self.call({"cmd": "settings.get", "key": "audio.mute"})["result"]["value"]
+                    self.call({"cmd": "settings.set", "key": "audio.mute", "value": not m})
         except Exception as e:  # a failed action must never kill the daemon
             self.log("buttons: action %s failed: %s" % (name, e))
 
@@ -350,7 +367,7 @@ def main():
     log("buttons: profile %s (%s)%s" % (prof["id"], prof["name"], "" if prof["verified"] is True else " [%s]" % (prof["verified"] or "unverified")))
     mapper = Mapper(prof)
     kb = Uinput("eternalos-system", [KEY_B, KEY_V])
-    actions = Actions(lambda r: bridge_call(a.socket, r), kb.tap, prof["timing"]["volume_step"], log)
+    actions = Actions(lambda r: bridge_call(a.socket, r), kb.tap, log)
     open_devs = {}  # path -> (fd, clone or None)
     last_scan = 0
     while True:
@@ -362,9 +379,9 @@ def main():
                     continue
                 for inp in prof["inputs"]:
                     if input_matches(inp, name):
+                        fd, clone = None, None
                         try:
                             fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-                            clone = None
                             if inp["grab"]:
                                 clone = clone_of(fd, "eternalos-clone " + name)
                                 fcntl.ioctl(fd, EVIOCGRAB, 1)
@@ -372,6 +389,10 @@ def main():
                             log("buttons: reading %s (%s)%s" % (path, name, " grabbed" if clone else ""))
                         except OSError as e:
                             log("buttons: cannot open %s: %s" % (path, e))
+                            if fd is not None:
+                                os.close(fd)
+                            if clone is not None:
+                                clone.close()
                         break
         dl = mapper.deadline()
         timeout = 1.0 if dl is None else max(0.0, min(1.0, dl - time.monotonic()))
@@ -384,9 +405,13 @@ def main():
             except BlockingIOError:
                 continue
             except OSError:
+                data = b""
+            if not data:
                 log("buttons: lost %s" % path)
-                os.close(fd)
                 del open_devs[path]
+                os.close(fd)
+                if clone is not None:
+                    clone.close()
                 continue
             for i in range(0, len(data) - EVSZ + 1, EVSZ):
                 _s, _u, typ, code, val = struct.unpack(EVFMT, data[i:i + EVSZ])

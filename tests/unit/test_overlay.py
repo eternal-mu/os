@@ -69,6 +69,29 @@ class Rows(unittest.TestCase):
         self.assertIn("confirm", r["home.return"])
         self.assertEqual(r["home.return"]["src"], "native")  # the overlay handles it; never a sysbridge command
 
+    def test_volume_step_matches_the_hardware_keys(self):
+        from buttons import Actions
+        values = {"audio.volume": 52, "audio.mute": False}
+
+        def call(req):
+            key = req["key"]
+            if req["cmd"] == "settings.get":
+                return {"result": {"value": values[key]}}
+            values[key] = req["value"]
+
+        Actions(call, None, log=lambda _: None).run("volume_up")
+        row = next(r for r in overlay.rows(schema()) if r["id"] == "audio.volume")
+        self.assertEqual((row["max"] - row["min"]) // row["steps"], values["audio.volume"] - 52)
+
+    def test_qt_overlays_pass_the_full_wrapped_text_to_the_painter(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[2]
+        for frontend in ("melonds/eternalos/overlay_qt.cpp", "azahar/overlay/src/citra_qt/eternalos_overlay.cpp"):
+            with self.subTest(frontend=frontend):
+                src = (root / frontend).read_text()
+                self.assertIn("Qt::AlignCenter | Qt::TextWordWrap", next(line for line in src.splitlines() if "m.ModalText()" in line))
+                self.assertRegex(src, r"flags & Qt::TextWordWrap\s*\? t\s*:")
+
     def test_mute_is_not_a_row(self):
         s = schema(extra_keys=[{"key": "audio.mute", "type": "bool", "label": "Mute", "quick": True}])
         self.assertNotIn("audio.mute", self.ids(s))

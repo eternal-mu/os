@@ -494,7 +494,10 @@ void OverlayWindow::Text(QPainter& p, const QString& t, QRectF r, int px, const 
     f.setWeight(static_cast<QFont::Weight>(weight));
     p.setFont(f);
     p.setPen(c);
-    p.drawText(r, flags, QFontMetrics(f).elidedText(t, Qt::ElideRight, static_cast<int>(r.width())));
+    const QString text = flags & Qt::TextWordWrap
+                             ? t
+                             : QFontMetrics(f).elidedText(t, Qt::ElideRight, static_cast<int>(r.width()));
+    p.drawText(r, flags, text);
 }
 
 void OverlayWindow::Icon(QPainter& p, const std::string& id, QRectF r, const QColor& c) {
@@ -678,13 +681,15 @@ void OverlayWindow::DrawBottom(QPainter& p, const Style& s, const Palette& pal, 
                 const QColor ink = rowLabel(r, b, dim, false);
                 Text(p, QString::fromStdString(r.label), QRectF(b.left() + 36, b.top(), 120, b.height()), s.rowFont, ink, Qt::AlignVCenter | Qt::AlignLeft);
                 const double barsW = 5 * s.barW + 4 * 3, minusX = b.right() - 14 - barsW - 12 - 20 - 6;
+                const double gap = std::min(3.0, barsW / (2 * r.steps));
+                const double barW = (barsW - (r.steps - 1) * gap) / r.steps;
                 const QRectF minus(minusX, b.center().y() - 10, 20, 20), plus(b.right() - 30, b.center().y() - 10, 20, 20);
                 for (const auto& [rc, ch] : {std::pair{minus, QStringLiteral("\u2212")}, {plus, QStringLiteral("+")}})
                     Text(p, ch, rc, 18, C(pal.accentInk), Qt::AlignCenter, false, QFont::Bold);
                 const int level = m.Level(r);
                 for (int k = 1; k <= r.steps; ++k) {
-                    const QRectF bar(minus.right() + 8 + (k - 1) * (s.barW + 3), b.center().y() - s.barH / 2.0, s.barW, s.barH);
-                    Pill(p, bar, 3, k <= level ? C(pal.violet) : C(pal.surface3));
+                    const QRectF bar(minus.right() + 8 + (k - 1) * (barW + gap), b.center().y() - s.barH / 2.0, barW, s.barH);
+                    Pill(p, bar, std::min(3.0, barW / 2), k <= level ? C(pal.violet) : C(pal.surface3));
                 }
                 if (focus)
                     focusRing(b, 11);

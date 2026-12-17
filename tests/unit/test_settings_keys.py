@@ -100,6 +100,14 @@ class SettingsKeys(unittest.TestCase):
         self.assertEqual(r["text"], "Azahar 2127.1.1 - GPL-2.0-or-later\nInter 4.0 - SIL OFL-1.1")
         self.assertEqual([e["id"] for e in r["licences"]], ["azahar", "inter"])
 
+    def test_about_uses_the_rgds_profile_display_name(self):
+        from pathlib import Path
+        from hw import load_profile
+        profile = load_profile(Path(__file__).resolve().parents[2] / "devices/rgds/device.json")
+        bridge = Bridge(FakeWifi({}), profile=profile, files_probe=lambda: "built-in")
+        self.assertEqual(bridge.handle({"cmd": "about.get"})["device"], "RG DS")
+        self.assertEqual(bridge.handle({"cmd": "hello"})["device"], "rgds")
+
     def test_about_licences_without_the_folder(self):
         os.remove(self.d + "/lic/index.json"); os.remove(self.d + "/lic/index.txt")
         r = self.call("about.licences")["result"]

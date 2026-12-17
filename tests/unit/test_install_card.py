@@ -79,5 +79,13 @@ class InstallToFirstBoot(unittest.TestCase):
         self.assertEqual(firstboot.DEFAULT_ROOTS, [firstboot.STORAGE + "/system"])
 
 
+@unittest.skipUnless(NODE, "node is not installed")
+class InstallerCopy(unittest.TestCase):
+    def test_manual_saves_import_points_to_about(self):
+        script = "import {MANUAL_STEPS} from './installer/site/lib/saves-panel.mjs'; console.log(JSON.stringify(MANUAL_STEPS));"
+        steps = json.loads(subprocess.check_output([NODE, "--input-type=module", "-e", script], cwd=REPO))
+        self.assertIn("Settings > About > Import from card", next(step for step in steps if "saves-import.zip" in step))
+
+
 if __name__ == "__main__":
     unittest.main()
