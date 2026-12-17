@@ -1,0 +1,53 @@
+#!/bin/sh
+# systemd-sleep hook (also run by eternalos-watchdog-ensure.timer with "ensure"): keeps the hardware watchdog from resetting the card across a suspend.
+# PID 1 owns /dev/watchdog0 (system.conf.d/eternalos-watchdog.conf, RuntimeWatchdogSec), and the SoC counter may keep running while the machine is suspended, so a sleep
+# longer than the timeout could reset the card on resume. RuntimeWatchdogUSec is a writable property of the manager: 0 closes the device (magic close), a number
+# opens it again. pre: close. post: open again with the number from the drop-in. ensure: open again if a marker says it was closed and has been for a while.
+#   $1 = pre | post (+ $2 = suspend | hibernate | ...) from systemd-sleep, or ensure (timer)
+# systemd-sleep ignores a hook's exit status: a failure here never blocks the sleep, it is logged and the exit status is non-zero so the journal shows it. Failing to
+# CLOSE leaves the old behaviour (open across the sleep); failing to REOPEN leaves the card unprotected until the timer retries (or the next boot). Neither is a reset.
+CONF=${ETERNALOS_WDT_CONF:-/etc/systemd/system.conf.d/eternalos-watchdog.conf}
+STATE=${ETERNALOS_WDT_STATE:-/run/eternalos-watchdog-sleep}   # "<closed|open|close-failed|reopen-failed> <epoch>"
+BUSCTL=${ETERNALOS_BUSCTL:-busctl}
+LOG=${ETERNALOS_WDT_LOG:-/run/eternalos-watchdog-sleep.log}
+TMO=${ETERNALOS_TIMEOUT-timeout 5}                        # a stuck bus call must not hold the suspend (systemd-sleep waits for hooks)
+PAUSE=${ETERNALOS_WDT_RETRY_SLEEP:-1}
+MIN_AGE=120                                          # ensure: closed for less than this is a suspend that is about to start
+now() { echo "${ETERNALOS_WDT_NOW:-$(date +%s)}"; }
+log() { echo "$(now) eternalos-watchdog $*" >> "$LOG" 2>/dev/null; command -v logger >/dev/null 2>&1 && logger -t eternalos-watchdog "$*"; return 0; }
+mark() { echo "$1 $(now)" > "$STATE" 2>/dev/null; }
+# RuntimeWatchdogSec=<plain seconds> from the drop-in; empty when it is absent, 0 or in another unit (2min): then there is nothing we can safely reopen with
+secs() {
+  v=$(sed -n 's/^RuntimeWatchdogSec=//p' "$CONF" 2>/dev/null | tail -1)
+  case $v in ''|*[!0-9]*|0) return 1;; esac
+  echo "$v"
+}
+# set RuntimeWatchdogUSec and read it back; three tries
+setwdt() {
+  want=$1; i=0
+  while [ "$i" -lt 3 ]; do
+    $TMO "$BUSCTL" set-property org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager RuntimeWatchdogUSec t "$want" >/dev/null 2>&1 &&
+      [ "$($TMO "$BUSCTL" get-property org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager RuntimeWatchdogUSec 2>/dev/null)" = "t $want" ] && return 0
+    i=$((i + 1)); [ "$i" -lt 3 ] && sleep "$PAUSE"
+  done
+  return 1
+}
+reopen() {   # $1 = what called it
+  s=$(secs) || { log "$1: no RuntimeWatchdogSec in $CONF: nothing to reopen"; return 0; }
+  if setwdt "$((s * 1000000))"; then mark open; log "$1: watchdog open ($s s)"; return 0; fi
+  mark reopen-failed; log "$1: could NOT reopen the watchdog (the card runs without one until the next try)"; return 1
+}
+case "$1" in
+  pre)
+    s=$(secs) || { log "pre: no RuntimeWatchdogSec in $CONF: watchdog left as it is"; exit 0; }
+    mark closed   # before the call: if it half works, post and ensure still know to reopen
+    if setwdt 0; then log "pre ${2:-}: watchdog closed (reopen at $s s)"; exit 0; fi
+    mark close-failed; log "pre ${2:-}: could NOT close the watchdog (it stays open across the sleep)"; exit 1;;
+  post) reopen "post ${2:-}"; exit $?;;
+  ensure)
+    read -r word ts < "$STATE" 2>/dev/null || exit 0
+    case $word in closed|close-failed|reopen-failed) ;; *) exit 0;; esac
+    [ $(( $(now) - ${ts:-0} )) -ge "$MIN_AGE" ] || exit 0
+    reopen ensure; exit $?;;
+esac
+exit 0
