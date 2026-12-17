@@ -23,10 +23,12 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "modes", "common"))
 sys.path.insert(0, "/opt/eternalos/modes/common")
 import guestcfg  # noqa: E402
+import othercfg  # noqa: E402
 from backends import WifiError  # noqa: E402
 from firstboot import zone_ok  # noqa: E402
 
-HOMES = ("3ds", "ds", "dsi", "psp")     # psp: only a device that lists `psp-home` has the home (modes/common/psphome.py, tools/home_gate.py); no psp home in modes.json reads as nothing
+HOMES = ("3ds", "ds", "dsi", "psp", "other")     # psp: only a device that lists `psp-home` has the home (modes/common/psphome.py, tools/home_gate.py); no psp home in modes.json reads as nothing; other: its files only exist on a device with `other-home` and the user's own firmware, none = nothing read
+OTHER_MLC, OTHER_SETTINGS = "system/other/mlc01", "states/other/config/Other/settings.xml"     # under the storage root (otherhome.mlc_path, otherhome.state_root)
 FIELDS = {"nickname": "user.nickname", "birthday": "user.birthday", "language": "user.language", "colour": "user.colour"}
 SHARED = dict(FIELDS, zone="time.zone", time_format="time.format", date_format="time.dateformat")   # what `apply` takes (the PSP home and later homes)
 LANG_ID = {v: k for k, v in guestcfg.LANG.items()}
@@ -175,12 +177,43 @@ class HomeSync:
         fields = {k: v for k, v in fields.items() if k in cur}      # only keys this store has
         return {"fields": fields, "aps": [], "mtime": os.stat(path).st_mtime, "offset": None}
 
+    # ---- the Other home (docs/home-settings.md): the account file's name and birthday, Other's console language; no zone, clock or network in either
+    def _other_paths(self):
+        """-> (account.dat or None, settings.xml or None) of the user's store; a path that is not a regular file is None."""
+        st = os.path.join(self.fb.storage, OTHER_SETTINGS)
+        st = st if os.path.isfile(st) else None
+        act = os.path.join(self.fb.storage, OTHER_MLC, "usr", "save", "system", "act")
+        try:
+            dirs = [d for d in os.listdir(act) if os.path.isdir(os.path.join(act, d))]
+            acct = othercfg.account_id(self._bytes(st) if st else None, dirs)
+        except OSError:
+            acct = None
+        acct = os.path.join(act, acct, "account.dat") if acct else None
+        return (acct if acct and os.path.isfile(acct) else None), st
+
+    def _read_other(self):
+        acct, st = self._other_paths()
+        if acct is None and st is None:
+            return None
+        fields, mt = {}, []
+        try:
+            if acct:
+                r = othercfg.account_read(self._bytes(acct)); mt.append(os.stat(acct).st_mtime)
+                fields.update({"user.nickname": r["nickname"], "user.birthday": r["birthday"]})
+            if st:
+                fields["user.language"] = othercfg.lang_read(self._bytes(st)); mt.append(os.stat(st).st_mtime)
+        except (OSError, ValueError):
+            self.log("homesync: other settings not read (unreadable or malformed)")        # one bad file: nothing from either is applied
+            return None
+        return {"fields": {k: v for k, v in fields.items() if v is not None}, "aps": [], "mtime": max(mt), "offset": None}
+
     def _read(self, home, phase):
         """-> {"fields": {store key: value} or None, "aps": [access points], "mtime": float, "offset": seconds or None} or None when nothing could be read."""
         fb = self.fb
         out = {"fields": None, "aps": [], "mtime": 0.0, "offset": None}
         try:
             if home == "psp": return self._read_psp()
+            if home == "other": return self._read_other()
             path, _ = fb._guest(home)
             if home == "3ds":
                 r = guestcfg.cfg_read(self._bytes(path))
@@ -437,6 +470,8 @@ class HomeSync:
     def _push(self, home, res):
         """The store's name, birthday, language, colour, saved networks and a zeroed clock offset into the home's own files. Only before the home
         starts, only a changed file is written, a file that cannot be read or is not ours is left alone (one log line, no value)."""
+        if home == "other":
+            return self._push_other(res)
         try:
             path, original = self.fb._guest(home)
             if os.path.isfile(path) and self._writable(home, path, original):
@@ -455,6 +490,40 @@ class HomeSync:
                 self._save_state()
         except (OSError, ValueError, guestcfg.FormatError) as e:
             self.log("homesync: %s settings not written (%s)" % (home, type(e).__name__))
+
+    def _push_other(self, res):
+        """The store's user-set name, birthday and language into the account file and Other's settings.xml (each only when it would change, each
+        independent: a malformed or foreign file is left alone and the other still written). Never creates a file."""
+        s, mine = self.store, self.store.user_set()
+        acct, st = self._other_paths()
+        done = False
+        for path, label, make in ((acct, "account", self._other_account), (st, "settings", self._other_settings)):
+            try:
+                if path is None or not self._writable("other", path, None):
+                    continue
+                old = self._bytes(path)
+                new = make(old, s, mine)
+                if new != old:
+                    self._atomic(path, new)
+                    res["wrote"].append("other." + label); done = True
+            except (OSError, ValueError, guestcfg.FormatError) as e:
+                self.log("homesync: other %s not written (%s)" % (label, type(e).__name__))
+        if done:
+            self._rebaseline("other", None)
+            self._seen["other"] = self._stamp("other")
+
+    @staticmethod
+    def _other_account(old, s, mine):
+        new = old
+        for kw in ({"nickname": s.get("user.nickname")} if "user.nickname" in mine else None, {"birthday": s.get("user.birthday")} if "user.birthday" in mine else None):
+            if kw:
+                try: new = othercfg.account_put(new, **kw)
+                except ValueError: pass                      # a value the account cannot hold is dropped alone
+        return new
+
+    @staticmethod
+    def _other_settings(old, s, mine):
+        return othercfg.lang_put(old, s.get("user.language")) if "user.language" in mine and s.get("user.language") in othercfg.LANG_ID else old
 
     def _shared_3ds(self):
         """What the user set, in the 3DS config's own terms: {"nickname": str (at most 10 UTF-16 units), "birthday": (month, day), "lang_id": int}.
@@ -567,6 +636,12 @@ class HomeSync:
         b = self._load_state()["homes"].get(home)
         if b is None:
             return
+        if home == "other":
+            r = self._read_other()
+            if r is not None and b.get("fields") is not None:
+                b["fields"] = dict(b["fields"], **self._fields(r["fields"]))
+                self._save_state()
+            return
         try:
             if home == "3ds":
                 r = guestcfg.cfg_read(data)
@@ -607,8 +682,10 @@ class HomeSync:
     # ---- poll ----
     def _stamp(self, home):
         try:
+            if home == "other":
+                return max(os.stat(p).st_mtime for p in self._other_paths() if p)
             return os.stat(self._psp_path() if home == "psp" else self.fb._guest(home)[0]).st_mtime
-        except (OSError, ValueError, KeyError, ImportError):
+        except (OSError, ValueError, KeyError, ImportError):     # ValueError: max() of no files
             return None
 
     def poll(self, home):
