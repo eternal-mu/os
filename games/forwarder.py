@@ -22,6 +22,10 @@ from . import art as A
 from . import index as X
 from . import consoles, install as I
 
+# The slot hash keeps the domain tag it was published under: installed forwarders are keyed by their slot (docs/forwarders.md). Two pieces so
+# tools/rename-ids.py leaves it alone (tests/unit/test_wire_constants.py).
+FORWARDER_SLOT_TAG = b"du" + b"etos-forwarder-v1"
+
 HI = "00040000"
 LOW_FIRST, LOW_LAST = 0x00D5C000, 0x00D5FFFF
 MAGIC = b"DSFWD001"
@@ -54,7 +58,7 @@ def title_id(gid, taken=()):
     """The forwarder's title id for a game id: a stable hash slot in our range, linearly probed past `taken` (uppercase title ids)."""
     taken = {t.upper() for t in taken}
     n = LOW_LAST - LOW_FIRST + 1
-    base = int.from_bytes(hashlib.sha256(b"eternalos-forwarder-v1" + str(gid).encode()).digest()[:4], "big") % n
+    base = int.from_bytes(hashlib.sha256(FORWARDER_SLOT_TAG + str(gid).encode()).digest()[:4], "big") % n
     for i in range(n):
         t = "%s%08X" % (HI, LOW_FIRST + (base + i) % n)
         if t not in taken:
