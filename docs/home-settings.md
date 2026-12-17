@@ -6,7 +6,7 @@
 - Once one home's onboarding has set name, birthday or language, the other homes are given those values at their next start, so the user is asked once (`docs/native-onboarding.md`).
 
 Code: `sysbridge/homesync.py` (read-back, push, clock, `wifi.join`, `apply`), per-key stamps and `user_set()` in `sysbridge/store.py`, writers in `modes/common/guestcfg.py`, the switch hooks in `modes/common/modelib.py` and `runtime.py`.
-Tests: `tests/unit/test_homesync.py`, `tests/unit/test_homeshare.py`, `modes/tests/test_modes.py` (class `Onboarding`).
+Tests: `tests/unit/test_homesync.py`, `tests/unit/test_homeshare.py`, `tests/unit/test_homesync_other.py`, `modes/tests/test_modes.py` (class `Onboarding`).
 
 ## Every setting, before and now
 
@@ -79,18 +79,22 @@ sysbridge `wifi.status` says `linked=false` (also when Wi-Fi is switched off) th
 Input is checked before anything is touched (SSID 1-32 bytes, passphrase 8-63 characters or 64 hex for WPA, 5-26 for WEP, none for open). For a home that keeps settings in a file, add
 a branch to `HomeSync._read` (the PSP home's is `_read_psp`: `ppsspp.ini`, store keys already, no access points) that returns `{"fields", "aps", "mtime"}` and put its name in `HOMES`; the baseline, stamps, last-write-wins and join logic are shared.
 
-### Other Menu (branch `eternalos-other-home-rebase`, not shipped in beta.1; nothing read from a device)
+### Other Menu (home `other`, off on the RG DS and not in the beta; layouts read from a real store, 2026-12-17)
 
-The Other home runs the user's own Other Menu under Other (`docs/spikes/other-other-menu.md`). Its settings live in the user's own `mlc01` tree (system config and account/Mii data) and in Other's own `settings.xml`; no file of it is read or changed by `homesync` yet, and `HOMES` has no `other` entry. What each setting could share:
+The Other home runs the user's own Other Menu under Other (`docs/spikes/other-other-menu.md`). `HOMES` has `other`; `sysbridge/homesync.py` (`_read_other`, `_push_other`) and `modes/common/othercfg.py` (the byte layouts) do it; the mode manager asks for the sync at start and stop like the other homes. Tests: `tests/unit/test_othercfg.py`, `tests/unit/test_homesync_other.py`.
 
-| Setting | Where the Other Menu keeps it | Can it reach the handheld | Now |
-|---|---|---|---|
-| Name / Mii | the account and Mii databases in `mlc01` (Other's ACT account) | Name: yes, once the account file layout is verified against a real copy; a Mii is art and stays guest only | **Documented only**: the format is unread and no user file was opened |
-| Language | the system config in `mlc01`, and Other's console language | Yes, as a `_read` branch returning `fields`; host -> guest needs a Other launch argument or setting | **Documented only** |
-| Time zone, date and time | the system config offset | Guest only: Other's clock follows the host, so the Linux zone already wins | Unchanged |
-| Networks | none: Other uses the host's connection and the menu's network list is not real | No: the Internet stage follows the real link, like the DSi's NAT. Joining a real network from the menu would need a Other patch calling `wifi.join` (above) | **Documented only**, needs a Other build and a device check |
+| Setting | File and field (under the storage root `eternalos/`) | Now |
+|---|---|---|
+| Name | `system/other/mlc01/usr/save/system/act/<8 hex>/account.dat`, line `MiiName=`: 22 bytes UTF-16BE as hex, up to 10 characters then NULs. The directory is the account `states/other/config/Other/settings.xml` selects (`<Account><PersistentId>`, decimal; 2147483649 = `80000001`), else the only one | **Shared both ways.** The Mii itself (`MiiData`, art, with its own checksum) is never touched |
+| Birthday | same file, `BirthMonth=` and `BirthDay=` (hex; 0 = never set, read as no birthday). `BirthYear` is left alone | **Shared both ways** |
+| Language | `states/other/config/Other/settings.xml`, `<console_language>` (0 ja, 1 en, 2 fr, 3 de, 4 it, 5 es: the same numbers as the other homes; 6 and up have no store code and read as nothing) | **Shared both ways.** Other reads it at start (its log says `Console language: 2`). Device check: a French value did not change the Menu's own text in one boot, so what it changes for the Menu is not confirmed |
+| Country | `account.dat` `Country=` | Not shared (belongs to the Menu's region), as in the table at the top |
+| Time zone, date and time | none: Other follows the host clock and the Menu's system-config writes (`UCWriteSysConfig`) are unsupported there | **Nothing to read or write**; the Linux zone already wins |
+| Networks | none: Other uses the host's connection | **Nothing to read or write** |
 
-Rule that holds for all of them: first look is the baseline, files are read and never written, a missing or malformed file changes nothing. The read-back is not implemented here because each row needs a real console copy to confirm the layout, and that stays in the user's private files.
+Finding: the Menu itself changes none of these files under Other (a full boot of the user's own store left `account.dat` and `settings.xml` byte for byte unchanged). They change in Other's own account and language settings, and in EternalOS Settings. So the read-back catches a change made in Other's dialogs; the write-back is what makes the Menu follow EternalOS Settings.
+
+Rules, same as the DS family: the first look is a baseline (nothing applied); a value is applied only when the home's file changed after it and the file's time is newer than the store key's stamp; only values the user set are written (`user_set`, never a default); writes happen only before the home starts, never while it runs, to a temp file in the same folder, synced and renamed (owner and mode kept); a symlink, a missing, empty, truncated or malformed file changes nothing and logs one line without a value; each file is independent (a bad `settings.xml` does not stop the account write); no file is ever created. The account file must be complete as Other writes it (nine named lines, a 192-digit Mii, a 64-digit password cache) or it is not trusted.
 
 ## Still open (device or VM)
 
