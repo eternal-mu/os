@@ -463,7 +463,7 @@ int main(void)
     CHECK(!strcmp(sbm_row_value(&m, 3), "No backups yet."));
     sbm_activate(&m, 4); CHECK(saves_backups == 1 && !strncmp(sbm_detail(&m), "Backed up 6 files", 17));
     sbm_open_page(&m, p); CHECK(!strncmp(sbm_row_value(&m, 3), "1  2027-01-15 08:00", 19));
-    answer_confirm = 0; saves_cmds = 0; sbm_activate(&m, 5); CHECK(saves_cmds == 0 && !strcmp(sbm_status(&m), "Cancelled"));   /* declined: nothing sent */
+    answer_confirm = 0; saves_cmds = 0; sbm_activate(&m, 5); CHECK(saves_cmds == 0 && !strcmp(sbm_status(&m), "Canceled"));   /* declined: nothing sent */
     answer_confirm = 1; sbm_activate(&m, 5); CHECK(saves_cmds == 1 && !strncmp(saves_number, "it broke (number)", 17) && !strncmp(sbm_detail(&m), "Restored 6 files", 16));
     sbm_activate(&m, 6); CHECK(!strncmp(sbm_detail(&m), "Saved 6 files to transfer/", 26));
     sbm_activate(&m, 7); CHECK(m.failed);
@@ -475,7 +475,7 @@ int main(void)
     sbm_activate(&m, 2); CHECK(adb_usb == 1 && !strcmp(sbm_row_value(&m, 2), "On")); sbm_activate(&m, 2); CHECK(adb_usb == 0);
     CHECK(!strncmp(sbm_row_value(&m, 4), "169.254.170.2, ", 15) && !strncmp(sbm_row_value(&m, 7), "SHA256:", 7));
     sbm_activate(&m, 5); CHECK(!strcmp(sbm_detail(&m), "k7m3q9xt4pwd"));
-    answer_confirm = 0; sbm_activate(&m, 6); CHECK(!strcmp(sbm_status(&m), "Cancelled") && !strcmp(ssh_pw, "k7m3q9xt4pwd"));
+    answer_confirm = 0; sbm_activate(&m, 6); CHECK(!strcmp(sbm_status(&m), "Canceled") && !strcmp(ssh_pw, "k7m3q9xt4pwd"));
     answer_confirm = 1; sbm_activate(&m, 6); CHECK(!strcmp(sbm_detail(&m), "n3wp4ssw0rd2")); strcpy(ssh_pw, "k7m3q9xt4pwd");
     p = page_index("screen"); CHECK(p >= 0);
     sbm_open_page(&m, p);
@@ -541,7 +541,7 @@ int main(void)
     r = row_index(p, "Update Homebrew Launcher"); sbm_activate(&m, r);
     CHECK(hb_updates == 1 && !strncmp(sbm_detail(&m), "Homebrew Launcher is now v2.4.5.", 32));
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Homebrew Launcher")), "v2.4.5"));
-    r = row_index(p, "Roll back"); answer_confirm = 0; calls = 0; sbm_activate(&m, r); CHECK(calls == 0 && !strcmp(sbm_status(&m), "Cancelled"));
+    r = row_index(p, "Roll back"); answer_confirm = 0; calls = 0; sbm_activate(&m, r); CHECK(calls == 0 && !strcmp(sbm_status(&m), "Canceled"));
     answer_confirm = 1; sbm_activate(&m, r); CHECK(!strcmp(sbm_status(&m), "No earlier version is saved. Keep using this version."));
 
     p = page_index("report"); rep_begins = 0; sbm_open_page(&m, p);
@@ -556,7 +556,7 @@ int main(void)
     rep_offline = 1; sbm_activate(&m, row_index(p, "Send report"));
     CHECK(strstr(sbm_detail(&m), "Wi-Fi") && !strcmp(sbm_row_value(&m, row_index(p, "Waiting to send")), "1"));
     { sb_ui none = { NULL, confirm, NULL }; sbm_init(&m, tr, none); sbm_connect(&m); sbm_open_page(&m, p);
-      sbm_activate(&m, row_index(p, "Send report")); CHECK(!strcmp(sbm_status(&m), "Cancelled")); } /* cancelling the keyboard sends nothing */
+      sbm_activate(&m, row_index(p, "Send report")); CHECK(!strcmp(sbm_status(&m), "Canceled")); } /* cancelling the keyboard sends nothing */
 
     /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, after the overlay rows on the Overlay page (then Microphone and Motion controls); the Hardcore row (ra.hardcore, DS/DSi) and the classic one (ra.classic.hardcore) follow Achievements */
     sbm_init(&m, tr, ui); sbm_connect(&m);

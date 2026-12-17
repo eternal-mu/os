@@ -32,12 +32,12 @@ See [install](docs/user/install.md), the [FAQ](docs/user/faq.md), [known issues]
 | Check a repo before publishing it | `python3 tools/public-repo-check.py <repo>` |
 | Feature docs | `docs/features.md`, `docs/games.md`, `docs/classic-consoles.md`, `docs/ota.md`, `docs/settings-app.md` |
 
-## Licence
+## License
 
 EternalOS's own code is **GPL-3.0-or-later**, copyright The EternalOS contributors; see [`LICENSE`](LICENSE). It is distributed together with other
-people's software under their own licences.
+people's software under their own licenses.
 
-- Every third-party component on the card, its version, licence, source and licence text: `licences/components.toml` and `licences/texts/`
+- Every third-party component on the card, its version, license, source and license text: `licences/components.toml` and `licences/texts/`
   (the card carries the same list under `licences/`; the settings app shows it). How it is built: `docs/licences.md`.
 - Main ones: Linux kernel (GPL-2.0-only), U-Boot (GPL-2.0+), Azahar (GPL-2.0+, with our patches), melonDS (GPL-3.0, with our patches),
   TWiLight Menu++ and nds-bootstrap (GPL-3.0), RetroArch (GPL-3.0) and its cores (GPL, MPL, AGPL per core), Qt 6 (LGPL-3.0/GPL-3.0), BusyBox
