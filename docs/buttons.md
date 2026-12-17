@@ -46,6 +46,9 @@ inherit = "qemu"                           # optional: take everything this file
   `qemu` with a log line. Devices sharing an InputPlumber DualSense (RG DS, RG DDS) must set `buttons`.
 - Key names are in `CODES` in buttons.py (add one line for a new key; numbers work too).
 
+## Keys for the on-device confirmation (SR-06)
+Every key press and release of a **physical** input device (not a uinput one: those are under `/sys/devices/virtual`, `physical_input`) also goes to `/run/sysbridge-input.sock` (`ConfirmFeed`), a root-only socket. sysbridge reads the chord (L + R by default) from there for the commands that open a way into the device (`docs/sysbridge-api.md`, "On-device confirmation"). No profile change is needed; a device without L and R names its keys in `device.json` `confirm`.
+
 ## Status
 | profile | state |
 |---|---|

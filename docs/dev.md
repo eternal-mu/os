@@ -14,8 +14,7 @@ The OS ships with developer access. It is controlled from **Settings > Developer
 | Host key | generated on first boot | ed25519 in `/var/lib/eternalos/dev/host_ed25519` on the data partition, so it survives reboots and OTA updates |
 
 The user is `root`. Password login uses the system root password that sysbridge sets (chpasswd, from stdin) on every start from the stored
-password; empty passwords are refused. Anyone who can reach sysbridge's local socket can read the password with `dev.password`, as any local
-process can change any other setting; the password is not in `settings.json`, any log, or a report bundle.
+password; empty passwords are refused. The password is revealed (`dev.password`), made new, and SSH or USB debugging turned on, only after the person holds L + R for 2 seconds on the device (SR-06, docs/sysbridge-api.md "On-device confirmation"): a local process cannot do it alone. Turning them off needs nothing. The password is not in `settings.json`, any log, or a report bundle.
 
 ## Connecting
 **USB.** Plug the device in with a data cable. The host gets a link-local address from the device's DHCP; the device is `169.254.170.2`.

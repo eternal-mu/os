@@ -4,7 +4,7 @@
 # The VM has no USB gadget and no Wi-Fi radio here, so the test makes two dummy interfaces with the gadget's address (usb0, 169.254.170.2)
 # and a LAN address (wlan0, 192.168.77.2) and logs in from inside the guest over them. profiles/qemu-vm.json "dev" names both.
 cd "$(dirname "$0")/.." && source tests/lib.sh; FAILED=0
-vm_up; sleep 8
+vm_up; sleep 8; confirm_off
 USB=169.254.170.2; WIFI=192.168.77.2
 gx -t 30 "ip link show usb0 >/dev/null 2>&1 || { ip link add usb0 type dummy; ip addr add $USB/16 dev usb0; ip link set usb0 up; }
           ip link show wlan0 >/dev/null 2>&1 || { ip link add wlan0 type dummy; ip addr add $WIFI/24 dev wlan0; ip link set wlan0 up; }" >/dev/null
