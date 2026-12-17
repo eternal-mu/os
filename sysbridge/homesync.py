@@ -336,7 +336,7 @@ class HomeSync:
             for key, val in (fields.items() if bf is not None else ()):   # fields never baselined (first read of them) apply nothing
                 if bf.get(key) == val:
                     continue
-                if self._set(home, key, val, ts):
+                if self._set(home, key, val, ts, touch=True):          # a change in the home's own file is the user's pick, even one equal to the default
                     res["changed"].append(key)
             new_off = base.get("off", 0)
             if off is not None:                              # a clock change: stop and start only, never while the home runs
