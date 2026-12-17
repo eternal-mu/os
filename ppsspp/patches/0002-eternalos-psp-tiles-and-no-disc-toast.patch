@@ -1,0 +1,63 @@
+diff --git a/Core/FileSystems/BlockDevices.cpp b/Core/FileSystems/BlockDevices.cpp
+index f2881aa..f218172 100644
+--- a/Core/FileSystems/BlockDevices.cpp
++++ b/Core/FileSystems/BlockDevices.cpp
+@@ -30,6 +30,8 @@
+ #include "Common/File/DirListing.h"
+ #include "Common/StringUtils.h"
+ #include "Core/Loaders.h"
++#include "Core/System.h"
++#include "UI/eternalos/tile.h"
+ #include "Core/FileSystems/BlockDevices.h"
+ #include "Core/FileSystems/ISOFileSystem.h"
+ #include "Core/Util/PathUtil.h"
+@@ -351,7 +353,8 @@ bool FindMediaVolume(BlockDevice *bd, u32 *startBlock, u32 *numBlocks) {
+ }
+ 
+ void BlockDevice::NotifyReadError(std::string_view reason) {
+-	if (getenv("ETERNALOS_RUN")) reportedError_ = true;   // EternalOS PSP home: the XMB with no disc in the drive is not an error to show
++	// EternalOS PSP home: only the XMB's own "no disc in the drive" error at its start is hidden; a game's read error (any other reason or image) still shows.
++	if (getenv("ETERNALOS_RUN") && EternalOS::IsNoDiscAtXmbStart(reason, fileLoader_->GetPath().GetFilename(), PSP_CoreParameter().fileToStart.GetFilename() == "vshmain.prx")) return;
+ 	if (!reportedError_) {
+ 		auto err = GetI18NCategory(I18NCat::ERRORS);
+ 		g_OSD.Show(OSDType::MESSAGE_WARNING, err->T("Game disc read error - ISO corrupt"), StringFromFormat("%.*s: %s", STR_VIEW(reason), GetFriendlyPath(fileLoader_->GetPath()).c_str()), 6.0f);
+diff --git a/Core/HLE/sceKernelModule.cpp b/Core/HLE/sceKernelModule.cpp
+index 8558a4d..f01055a 100644
+--- a/Core/HLE/sceKernelModule.cpp
++++ b/Core/HLE/sceKernelModule.cpp
+@@ -76,6 +76,7 @@
+ #include "Core/HLE/sceAtrac.h"
+ #include "Core/HLE/sceIo.h"
+ #include "Core/HLE/sceUmd.h"
++#include "UI/eternalos/tile.h"
+ #include "Core/HLE/KernelWaitHelpers.h"
+ #include "Core/ELF/ParamSFO.h"
+ 
+@@ -3187,6 +3188,15 @@ static bool RebootFromVSHInto(const std::string &filename) {
+ 		}
+ 		// Boot the game's folder, like the game browser does, so Recents gets the folder.
+ 		hostPath = hostPath.NavigateUp();
++		// EternalOS PSP home: a tile written from the Games index (UI/eternalos/tile.h) boots the game its marker names, from the games folder.
++		const std::string tileGame = EternalOS::TileTarget(hostPath.ToString());
++		if (!tileGame.empty()) {
++			BootRequest request;
++			request.fileToStart = Path(tileGame);
++			request.launchedFromVSH = VSHLaunch{ PSP_CoreParameter().fileToStart, g_vshmainArgs };
++			PSP_RequestBoot(request);
++			return true;
++		}
+ 	}
+ 	if (hostPath.empty()) {
+ 		return false;
+diff --git a/UI/CMakeLists.txt b/UI/CMakeLists.txt
+index f72632e..e294b97 100644
+--- a/UI/CMakeLists.txt
++++ b/UI/CMakeLists.txt
+@@ -52,6 +52,7 @@ list(APPEND UISource
+ 	eternalos/ctl.h
+ 	eternalos/eternalos.h
+ 	eternalos/eternalos.cpp
++	eternalos/tile.h
+ 	ImposeHome.h
+ 	ImposeHome.cpp
+ 	GameInfoCache.h

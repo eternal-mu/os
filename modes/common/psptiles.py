@@ -84,7 +84,8 @@ def clean_title(title, fallback):
 
 def _safe_rel(rel):
     """The game's path under the games folder, or None: relative, no .. and no empty parts."""
-    if not isinstance(rel, str) or not rel or rel != rel.strip() or "\0" in rel or "\\" in rel: return None
+    if not isinstance(rel, str) or not rel or len(rel.encode("utf-8", "replace")) > 512 or rel != rel.strip(): return None
+    if any(c in '"\\' or ord(c) < 0x20 or ord(c) == 0x7f for c in rel): return None       # the patched PPSSPP's marker reader takes no escapes (ppsspp/eternalos/tile.h)
     parts = rel.split("/")
     if rel.startswith("/") or any(p in ("", ".", "..") for p in parts): return None
     return rel
@@ -184,7 +185,7 @@ def sync(memstick, storage, games, log=lambda m: None):
     want, have = wanted(games, storage), ours(gd)
     for gid, w in sorted(want.items()):
         d = os.path.join(gd, PREFIX + gid)
-        marker = json.dumps({"v": 1, "id": gid, "path": w["path"]}, sort_keys=True).encode()
+        marker = json.dumps({"v": 1, "id": gid, "path": w["path"]}, sort_keys=True, ensure_ascii=False).encode("utf-8")
         body = pbp(tile_sfo(gid, w["title"]), _icon(storage, w["icon"]))
         try:
             if gid in have:

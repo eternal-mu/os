@@ -106,10 +106,15 @@ class Writing(Base):
 
     def test_paths_that_leave_the_games_folder_are_skipped(self):
         self.game_file("PSP/ok.iso"); open(os.path.join(self.storage, "secret.iso"), "wb").write(b"s")
-        for i, rel in enumerate(("../secret.iso", "/etc/passwd", "PSP/../../secret.iso", "PSP//ok.iso", "PSP\\ok.iso", "")):
+        for i, rel in enumerate(("../secret.iso", "/etc/passwd", "PSP/../../secret.iso", "PSP//ok.iso", "PSP\\ok.iso", "", 'PSP/a"b.iso', "PSP/a\nb.iso", "PSP/" + "x" * 600)):
             gid = "%016x" % (i + 1)
             self.assertEqual(self.sync({gid: {"id": gid, "system": "psp", "path": rel, "title": "t"}})["added"], [], rel)
         self.assertFalse(os.path.exists(self.gd) and os.listdir(self.gd))
+
+    def test_a_title_with_non_ascii_characters_is_kept_and_the_marker_stays_plain_utf8(self):
+        self.sync(self.index(self.entry(A, "Café Ünï", rel="PSP/Café.iso")))
+        raw = open(os.path.join(self.tile(A), pt.MARKER), "rb").read()
+        self.assertIn("Café.iso".encode(), raw); self.assertNotIn(b"\\u", raw)
 
     def test_a_symlinked_game_file_is_skipped(self):
         os.makedirs(os.path.join(self.storage, "games", "PSP")); real = os.path.join(self.root, "real.iso"); open(real, "wb").write(b"x")
