@@ -70,6 +70,7 @@ BENCH_ONLY = [
     "etc/systemd/system/eternalos-bench-report.service",
     "etc/NetworkManager/conf.d/90-eternalos-usb.conf",
     "etc/eternalos/rescue/report.py",
+    "etc/eternalos/rescue/crashwatch.py",   # report.py imports it: without it rescue `logs`/`status` answer "scrubber missing"
 ] + ["etc/systemd/system/multi-user.target.wants/eternalos-%s.service" % n for n in ("usbnet", "rescue", "state", "bench-mute", "bench-hostkey", "bench-failsafe", "bench-report")]
 
 
