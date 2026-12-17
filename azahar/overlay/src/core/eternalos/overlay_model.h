@@ -303,8 +303,9 @@ private:
     static std::string Num(int v) { return std::to_string(v); }
 
     std::vector<Effect> Nudge(const Row& r, int dir) {
-        const int level = std::clamp(Level(r) + dir, FirstLevel(r), r.steps);
-        const int v = LevelValue(r, level);
+        const int v = r.id == "audio.volume"
+                          ? std::clamp(SliderValue(r) + dir * LevelValue(r, 1), r.min, r.max)
+                          : LevelValue(r, Level(r) + dir);
         values_[r.key] = Num(v); // optimistic: the frontend confirms on its next read
         return {{Effect::Type::SetKey, r.key, Num(v), {}, {}, {}, 0}};
     }

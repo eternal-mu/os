@@ -17,7 +17,6 @@
 - **N64 is hidden in the beta.** N64 games do not show up in the menu.
 - **PlayStation and Saturn need your own BIOS files.** See the [FAQ](faq.md) for the folders.
 - **PSP packages in `.pbp` format do not show up.** Use `.iso` or `.cso`.
-- **A `.dsi` file in `games/ds` may show up but fail to start.** Put it in `games/dsi` and use DSi mode.
 - **A 3DS game may close unexpectedly.** Try starting it again from the HOME Menu.
 - **Online play is experimental.**
 

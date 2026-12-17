@@ -130,7 +130,7 @@ static void test_model(const char* fixture) {
     const Row& br = m.Rows()[idx("display.brightness")];
     const Row& vo = m.Rows()[idx("audio.volume")];
     CHECK(m.Level(br) == 5 && m.LevelValue(br, 1) == 1 && m.LevelValue(br, 5) == 100);
-    CHECK(m.Level(vo) == 3 && m.LevelValue(vo, 0) == 0 && m.LevelValue(vo, 5) == 100);
+    CHECK(m.Level(vo) == 12 && m.LevelValue(vo, 0) == 0 && m.LevelValue(vo, vo.steps) == 100);
     for (int l = 1; l <= 5; ++l) { m.SetValue("display.brightness", std::to_string(m.LevelValue(br, l))); CHECK(m.Level(br) == l); }
     m.SetValue("display.brightness", "100");
     m.TapPage(1);
@@ -140,8 +140,11 @@ static void test_model(const char* fixture) {
     CHECK(e[0].json == "100");
     e = m.TapRow(idx("display.brightness"), +1);
     CHECK(e[0].json == "100");                                           // clamped
-    m.SetValue("audio.volume", "0");
     m.TapPage(2);
+    m.SetValue("audio.volume", "52");
+    CHECK(m.TapRow(idx("audio.volume"), +1)[0].json == "57");
+    CHECK(m.TapRow(idx("audio.volume"), -1)[0].json == "52");
+    m.SetValue("audio.volume", "0");
     CHECK(m.TapRow(idx("audio.volume"), -1)[0].json == "0");             // volume reaches 0, brightness never does
     m.TapPage(1);
     for (int i = 0; i < 6; ++i) e = m.TapRow(idx("display.brightness"), -1);

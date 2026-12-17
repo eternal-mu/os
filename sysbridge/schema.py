@@ -7,6 +7,7 @@ META   key -> {label, page, quick?, choices?, choices_from?, help?}   `quick` = 
 PAGES  the v1 settings-app pages, in order; rows are setting keys or actions (a sysbridge command the app calls).
 ACTIONS quick-overlay actions that are commands, not stored values."""
 
+VOLUME_STEP = 5
 SCREEN_MODES = ["fit", "fill", "matched"]
 
 def screen_coupling(values, key, v):

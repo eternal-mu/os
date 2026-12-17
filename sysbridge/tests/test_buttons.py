@@ -239,7 +239,7 @@ class ActionsTest(unittest.TestCase):
         return {"ok": True, "result": {}}
 
     def acts(self):
-        return B.Actions(self.call, lambda c, h: self.taps.append((c, h)), 5, lambda m: None)
+        return B.Actions(self.call, lambda c, h: self.taps.append((c, h)), lambda m: None)
 
     def test_routes(self):
         a = self.acts()
@@ -284,8 +284,39 @@ class ActionsTest(unittest.TestCase):
         self.assertTrue(self.vol["audio.mute"])
 
     def test_failure_does_not_raise(self):
-        B.Actions(lambda r: 1 / 0, lambda *a: None, 5, lambda m: None).run("power_short")
+        B.Actions(lambda r: 1 / 0, lambda *a: None, lambda m: None).run("power_short")
 
+
+class CloneLifetimeTest(unittest.TestCase):
+    def test_disconnect_releases_the_source_and_destroys_its_clone(self):
+        from contextlib import ExitStack
+        from unittest.mock import patch
+
+        path = "/dev/input/event1"
+        for result, grab_fails in ((b"", False), (OSError("disconnected"), False), (b"", True)):
+            with self.subTest(result=result, grab_fails=grab_fails), ExitStack() as stack:
+                def mock(target, **kwargs):
+                    return stack.enter_context(patch(target, **kwargs))
+
+                clone = object.__new__(B.Uinput)
+                clone.fd = 11
+                mock("sys.argv", new=["buttons.py", "--device", "rgds", "--devices", DEVICES])
+                mock("buttons.scan_inputs", return_value={path: "gpio-keys-control"})
+                mock("buttons.Uinput", return_value=object.__new__(B.Uinput))
+                mock("buttons.clone_of", return_value=clone)
+                mock("buttons.time.monotonic", return_value=10)
+                mock("buttons.os.open", return_value=10)
+                close = mock("buttons.os.close")
+                ioctl = mock("buttons.fcntl.ioctl", side_effect=[OSError("grab failed"), None] if grab_fails else None)
+                mock("buttons.os.read", side_effect=[result])
+                ready = mock("buttons.select.select", side_effect=[([10], [], []), StopIteration()])
+                mock("buttons.time.sleep", side_effect=StopIteration)
+                mock("builtins.print")
+                with self.assertRaises(StopIteration):
+                    B.main()
+                self.assertCountEqual([args[0] for args, _ in close.call_args_list], [10, 11])
+                ioctl.assert_any_call(11, B.UI_DEV_DESTROY)
+                self.assertLessEqual(ready.call_count, 1)
 
 class BridgeTest(unittest.TestCase):
     def test_overlay_and_screenshot(self):

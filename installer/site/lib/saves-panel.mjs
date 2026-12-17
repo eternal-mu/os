@@ -6,7 +6,7 @@ export const MANUAL_STEPS = [
   'Turn the device off and take the SD card out. Put it in a card reader.',
   'Open the large partition (the one your computer can read, named ETERNALOS).',
   'To export: copy the folder eternalos/saves, and the 3DS save folders if you have them, to a safe place.',
-  'To import: put a saves zip made by Export at eternalos/transfer/saves-import.zip, put the card back and start the device. Then open Settings > Saves > Import from card.',
+  'To import: put a saves zip made by Export at eternalos/transfer/saves-import.zip, put the card back and start the device. Then open Settings > About > Import from card.',
   'Backups the device made before each update are in eternalos/backups. Copy a whole folder out to keep it.',
 ];
 

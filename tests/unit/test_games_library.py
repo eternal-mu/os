@@ -146,6 +146,17 @@ class Index(Base):
                          [("3ds", "3ds/a.3ds", "Eternalos Test"), ("ds", "ds/b.nds", "B"), ("ds", "ds/sub/d.srl", "D"), ("dsi", "dsi/c.dsi", "C")])
         self.assertTrue(all(e["added"] == 5.0 and e["played"] is None for e in g.values()))
 
+    def test_scan_drops_misplaced_dsi_games_from_an_existing_index(self):
+        misplaced = self.put("ds/sub/misplaced.DSI", mkcart.nds("Misplaced"))
+        self.put("dsi/correct.dsi", mkcart.nds("Correct"))
+        root = os.path.join(self.storage, "games")
+        gid = X.game_id(misplaced)
+        old = {gid: {"id": gid, "system": "ds", "path": "ds/sub/misplaced.DSI",
+                     "size": os.stat(misplaced).st_size, "mtime_ns": os.stat(misplaced).st_mtime_ns,
+                     "added": 1.0, "played": None}}
+        self.assertEqual([e["path"] for e in X.scan(root, old, 5.0).values()], ["dsi/correct.dsi"])
+        self.assertTrue(os.path.isfile(misplaced))
+
     def test_unchanged_files_are_not_read_again(self):
         self.put("ds/b.nds", mkcart.nds("B"))
         root = os.path.join(self.storage, "games")

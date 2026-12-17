@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backends import FakeWifi, NMWifi, RFKILL_SYS, WifiError  # noqa: E402
 from supervisor import Supervisor  # noqa: E402
 import screenfit  # noqa: E402
-from audio import Audio  # noqa: E402
+from audio import AUDIO_SETTINGS, Audio  # noqa: E402
 from dev import Dev  # noqa: E402
 from adb import Adb  # noqa: E402
 from connectwifi import Connect  # noqa: E402
@@ -171,7 +171,6 @@ class Bridge:
     def _apply_all(self):
         """Push stored settings to the hardware at start-up (the store is the source of truth)."""
         self.backlight.set(self.store.get("display.brightness"))
-        self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
         self.dev.reconcile()
         self.adb.reconcile()
         self.connect.reconcile()
@@ -179,10 +178,6 @@ class Bridge:
     def _apply(self, key, v):
         if key == "display.brightness":
             self.backlight.set(v)
-        elif key in ("audio.volume", "audio.mute", "audio.mic", "audio.mic.input"):
-            self.audio.on_setting(key)
-        if key in ("audio.volume", "audio.mute"):
-            self.mixer.set(0 if self.store.get("audio.mute") else self.store.get("audio.volume"))
         elif key == "time.zone":
             self.clock.set_zone(v)
         elif key in ("dev.ssh.usb", "dev.ssh.wifi"):
@@ -513,7 +508,7 @@ class Bridge:
                 return self.collect_report()
             if cmd == "about.get":
                 return {"version": self.release.get("version", "dev"), "build": self.release.get("build", 0),
-                        "device": self.profile.get("name"), "api": API, "files": self.files_probe(),
+                        "device": self.profile.get("display_name") or self.profile.get("name"), "api": API, "files": self.files_probe(),
                         "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi", "hb": "3DS apps", "twilight": "TWiLight Menu++"}[self._running_mode()]}
             if cmd == "about.licences":  # the generated folder (tools/gen-licences): index.json for the list, index.txt as the text page
                 return self.licences()
@@ -571,8 +566,12 @@ class Bridge:
             if cmd == "settings.set":
                 self._check_user(req["key"], req["value"])
                 self._check_hotkeys(req["key"], req["value"])
-                self.store.set(req["key"], req["value"])
-                self._apply(req["key"], req["value"])
+                key, value = req["key"], req["value"]
+                if key in AUDIO_SETTINGS:
+                    self.audio.set_setting(key, value)
+                else:
+                    self.store.set(key, value)
+                    self._apply(key, value)
                 return {}
             if cmd == "motion.status":  # whether this device has an IMU, the motion setting, and the local DSU port Azahar reads it from (docs/input.md)
                 m = motion_mod.from_profile(self.profile)

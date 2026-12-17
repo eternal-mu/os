@@ -22,7 +22,7 @@ import tempfile
 from . import consoles, fmt
 
 SCHEMA = 1
-SYSTEMS = {"3ds": {"3ds", "cci", "cxi", "app", "cia", "3dsx"}, "ds": {"nds", "dsi", "srl"}, "dsi": {"nds", "dsi", "srl"}}
+SYSTEMS = {"3ds": {"3ds", "cci", "cxi", "app", "cia", "3dsx"}, "ds": {"nds", "srl"}, "dsi": {"nds", "dsi", "srl"}}
 WHOLE, HEAD, SAMPLES, BLOCK = 8 << 20, 1 << 20, 32, 64 << 10
 VOLATILE = {"added", "played", "mtime_ns"}
 
