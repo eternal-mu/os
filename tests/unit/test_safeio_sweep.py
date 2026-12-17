@@ -153,5 +153,42 @@ class CrashSpool(unittest.TestCase):
         self.assertEqual(os.listdir(g.spool), [])
 
 
+class OtherSettingsRegex(unittest.TestCase):
+    """SR-24: settings.xml is the session user's file and root parses it (HomeSync): a well-formed document must not make the language regex run for minutes."""
+    def run_child(self, code):
+        import subprocess
+        mc = os.path.join(HERE, "..", "..", "modes", "common")
+        return subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, %r); import othercfg; %s" % (mc, code)], capture_output=True, timeout=20)
+
+    def test_a_long_whitespace_run_before_a_nested_element_is_read_in_linear_time(self):
+        r = self.run_child('d = b"<content><console_language>" + b" " * 60000 + b"<a/></console_language></content>"; print(othercfg.lang_read(d))')
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, b"None"))
+
+    def test_the_language_still_reads_and_writes(self):
+        import othercfg
+        d = b"<content>\n    <console_language> 1 </console_language>\n</content>\n"
+        self.assertEqual(othercfg.lang_read(d), "en")
+        self.assertIn(b"<console_language>3</console_language>", othercfg.lang_put(d, "de"))
+        self.assertEqual(othercfg.lang_read(b"<content><console_language>x</console_language></content>"), None)
+
+
+class GamesAdopt(Dir):
+    """SR-25: the USB daemon (root) hands what it installed to the Azahar user; a link the user planted on the way must not make it chown the link's target."""
+    def test_adopt_never_chowns_through_a_link(self):
+        import games.install as I
+        from unittest import mock
+        user = self.t + "/azahar"; os.makedirs(user)
+        os.makedirs(self.t + "/elsewhere/Nintendo 3DS")
+        os.symlink(self.t + "/elsewhere", user + "/sdmc")
+        az = I.Azahar(user); tid = "00040000" + "0DEADBEE"
+        os.makedirs(az.title_dir(tid), exist_ok=True)
+        tik = self.t + "/t.tik"; wr(tik)
+        calls = []
+        with mock.patch.object(I.os, "geteuid", return_value=0), mock.patch.object(I.os, "chown", side_effect=lambda *a, **k: calls.append((a[0], k.get("follow_symlinks", True)))):
+            I._adopt(az, az.title_dir(tid), tik)
+        self.assertTrue(calls)
+        self.assertEqual([c for c in calls if c[1] is not False], [])
+
+
 if __name__ == "__main__":
     unittest.main()

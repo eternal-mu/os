@@ -18,7 +18,7 @@ MAGIC = b"AccountInstance_20120705"
 NAME_BYTES, NAME_UNITS = 22, 10
 REQUIRED = ("PersistentId", "MiiData", "MiiName", "BirthYear", "BirthMonth", "BirthDay", "Gender", "Country", "AccountPasswordCache")
 LANG_ID = {v: k for k, v in guestcfg.LANG.items()}
-_LANG_EL = re.compile(rb"<console_language>\s*([^<]*?)\s*</console_language>")
+_LANG_EL = re.compile(rb"<console_language>([^<]*)</console_language>")   # linear: the value is trimmed after the match (a \s*...\s* pair around a lazy group backtracks cubically, SR-24)
 _BDAY = re.compile(r"(\d{1,2})-(\d{1,2})")
 
 
@@ -111,9 +111,9 @@ def lang_read(data):
     bytes are not Other's settings."""
     _check_settings(data)
     m = _LANG_EL.search(bytes(data))
-    if not m or not re.fullmatch(rb"\d{1,2}", m[1]):
+    if not m or not re.fullmatch(rb"\d{1,2}", m[1].strip()):
         return None
-    return guestcfg.LANG.get(int(m[1]))
+    return guestcfg.LANG.get(int(m[1].strip()))
 
 
 def lang_put(data, lang):

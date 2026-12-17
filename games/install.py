@@ -301,7 +301,7 @@ def _adopt(az, *paths):
         for p in paths:
             q = p
             while q != az.user and q.startswith(az.user + os.sep):       # parents we may have just created
-                os.chown(q, st.st_uid, st.st_gid)
+                os.chown(q, st.st_uid, st.st_gid, follow_symlinks=False)   # a link the session user planted on the way is not followed (SR-25)
                 q = os.path.dirname(q)
             for d, dirs, files in os.walk(p):
                 for n in dirs + files:
