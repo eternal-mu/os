@@ -82,6 +82,15 @@ class DevpackWiring(unittest.TestCase):
     def setUp(self):
         self.build = (ROOT / "devices/rgds/boot/build.sh").read_text()
 
+    def test_splash_conf_names_the_panels_firstframe_probes(self):
+        # firstframe greps the first word of splash.conf as the grim output: the image default (Virtual-1) is the qemu head, the RG DS top panel is DSI-2.
+        # Without it no home-frame is ever written and the OTA boot health never marks a slot good.
+        m = re.search(r"cat > \"\$L/etc/eternalos/splash\.conf\" <<'?(\w+)'?\n(.*?)\n\1\n", self.build, re.S)
+        self.assertIsNotNone(m, "build.sh writes no /etc/eternalos/splash.conf")
+        lines = m.group(2).splitlines()
+        self.assertEqual(lines[0].split()[0], "DSI-2")
+        self.assertEqual(lines[1].split()[0], "DSI-1")
+
     def test_build_installs_the_profile(self):
         self.assertIn("devices/rgds/device.json", self.build.replace("$HERE/", ""))
         self.assertRegex(self.build, r"etc/eternalos/device\.json")
