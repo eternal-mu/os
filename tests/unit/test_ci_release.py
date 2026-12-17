@@ -107,6 +107,10 @@ class PlanTest(unittest.TestCase):
         s = ci.plan("v1.2.3")
         self.assertEqual((s["kind"], s["channel"], s["prerelease"], s["version"], s["environment"]), ("stable", "stable", "false", "1.2.3", "release"))
 
+    def test_release_title_names_the_product(self):
+        self.assertEqual(ci.plan("v0.1.0-beta.1")["title"], "EternalOS 0.1.0-beta.1")
+        self.assertEqual(ci.plan("v1.2.3")["title"], "EternalOS 1.2.3")
+
     def test_anything_else_is_ignored(self):
         for t in ("v1", "v1.2", "v1.2.3.4", "1.2.3", "v1.2.3-rc.1", "v1.2.3-beta", "v1.2.3-beta.x", "vx.y.z", "release-1", "v1.2.3-beta.1+x", "v0.1.0-citest.1", ""):
             self.assertEqual(ci.plan(t), {"kind": "ignore"}, t)
