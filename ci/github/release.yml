@@ -65,7 +65,7 @@ jobs:
           tools/ci-release plan --tag "$TAG" ${ALLOW_CITEST:+--allow-citest} | tee -a "$GITHUB_OUTPUT" | grep -E '^(kind|version|build|environment)='
 
   parts:
-    # Full builds only (a fixture test tag skips it): Azahar, melonDS, the RetroArch cores + Mupen64Plus, and the apps, one arm64 runner each in parallel (parts.yml).
+    # Full builds only (a fixture test tag skips it): Azahar, melonDS, the RetroArch cores + Mupen64Plus, PPSSPP (the PSP home), and the apps, one arm64 runner each in parallel (parts.yml).
     needs: plan
     if: needs.plan.outputs.kind != 'ignore' && needs.plan.outputs.mode == 'full'
     permissions:
@@ -131,7 +131,7 @@ jobs:
             tools/ci-release fixture --out "$STAGE" --version "$V" >/dev/null
           else
             W="$RUNNER_TEMP/rc-work"; mkdir -p "$W"; sudo apt-get install -y -qq zstd >/dev/null
-            for p in azahar melonds cores apps; do
+            for p in azahar melonds cores ppsspp apps; do
               [ -f "$RUNNER_TEMP/parts/part-$p.tar.zst" ] || { echo "missing part $p: the parts job did not deliver it"; exit 1; }
               tar -I zstd -xf "$RUNNER_TEMP/parts/part-$p.tar.zst" -C "$W"
             done
@@ -218,7 +218,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/source-cache
-          key: source-${{ hashFiles('devices/rgds/card/pins.txt', 'azahar/PIN', 'melonds/PIN', 'third_party/ewdb/PIN', 'licences/source-pins.toml', 'image/debian-snapshot') }}
+          key: source-${{ hashFiles('devices/rgds/card/pins.txt', 'azahar/PIN', 'melonds/PIN', 'ppsspp/PIN', 'third_party/ewdb/PIN', 'licences/source-pins.toml', 'image/debian-snapshot') }}
       - name: GPL source bundle
         run: |
           set -euo pipefail

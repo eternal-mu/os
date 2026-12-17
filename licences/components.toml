@@ -203,12 +203,12 @@ note = "Source, including our patches, is offered with each release"
 id = "hbmenu"
 label = "Homebrew Launcher (hbmenu)"
 tag = "credit to its authors"
-name = "3ds-hbmenu, the Homebrew Launcher, upstream release boot.3dsx unmodified (the \"3DS apps\" home)"
+name = "3ds-hbmenu, the Homebrew Launcher (the \"3DS apps\" home)"
 version = "v2.4.4 (commit 5a0110a); updated through the signed manifest"
 licence = "no licence file; the README permits use of its code so long as credit is given to its original authors"
 source = "https://github.com/devkitPro/3ds-hbmenu"
 texts = ["hbmenu-permission.txt"]
-note = "README text, tag and commit recorded in the text file; the authors are credited there. Not modified, not built by us"
+note = "Upstream release boot.3dsx, unmodified. README text, tag and commit recorded in the text file; the authors are credited there. Not modified, not built by us"
 
 [[component]]
 id = "melonds"
@@ -222,15 +222,26 @@ texts = ["gpl-3.0.txt"]
 note = "Source, including our patches, is offered with each release"
 
 [[component]]
+id = "ppsspp"
+label = "PPSSPP"
+tag = "GPL-2.0"
+name = "PPSSPP (PSP emulator)"
+version = "2.0.1"
+licence = "GPL-2.0+"
+source = "https://github.com/hrydgard/ppsspp ; patches: ppsspp/patches in the EternalOS source"
+texts = ["gpl-2.0.txt"]
+note = "Source, including our patches, is offered with each release. It bundles libraries under their own licences (ffmpeg LGPL, among others); their notices are in the upstream tree"
+
+[[component]]
 id = "twilight"
 label = "TWiLight Menu++"
 tag = "GPL-3.0"
-name = "TWiLight Menu++ (DS/DSi menu, unmodified release pack TWiLightMenu-DSi.7z, which also carries GBARunner2 and other GPL tools built from the same repository)"
+name = "TWiLight Menu++ (DS/DSi menu, unmodified release pack)"
 version = "v27.25.1"
 licence = "GPL-3.0-only"
 source = "https://github.com/DS-Homebrew/TWiLightMenu (tag v27.25.1)"
 texts = ["gpl-3.0.txt"]
-note = "Shipped unmodified from the upstream release; source for the shipped version is offered with each release"
+note = "Shipped unmodified from the upstream release pack TWiLightMenu-DSi.7z, which also carries GBARunner2 and other GPL tools built from the same repository; source for the shipped version is offered with each release"
 
 [[component]]
 id = "nds-bootstrap"

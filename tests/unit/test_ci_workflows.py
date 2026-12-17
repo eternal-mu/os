@@ -26,7 +26,7 @@ class WorkflowDrift(unittest.TestCase):
         self.assertEqual(set(ran) - set(rc_steps()), set(), "a CI job names a step rc-build does not have")
 
     def test_each_part_packs_the_directories_its_steps_make(self):
-        dirs = {"azahar": "azahar-out", "melonds": "melonds-out", "retroarch": "retroarch/out", "mupen64plus": "mupen64plus/out", "ctrapp": "app", "ndsapps": "applets",
+        dirs = {"azahar": "azahar-out", "melonds": "melonds-out", "retroarch": "retroarch/out", "mupen64plus": "mupen64plus/out", "ppsspp": "ppsspp/out", "ctrapp": "app", "ndsapps": "applets",
                 "forwarder": "fwd", "firstboot": "firstboot", "ewdb": "ewdb", "twilight": "twilight"}
         packed = " ".join(re.findall(r'dirs: "([^"]+)"', read("ci", "github", "parts.yml"))).split()
         self.assertEqual(sorted(packed), sorted(dirs.values()))
@@ -38,6 +38,36 @@ class WorkflowDrift(unittest.TestCase):
         names = [m.group(1) for m in re.finditer(r'part: (\w+),', read("ci", "github", "parts.yml"))]
         loop = re.search(r'for p in ([a-z ]+); do\n\s+\[ -f "\$RUNNER_TEMP/parts/part-', read("ci", "github", "release.yml")).group(1).split()
         self.assertEqual(sorted(names), sorted(loop))
+
+    def test_the_ppsspp_part_builds_the_psp_home_s_emulator(self):
+        """The RG DS offers the PSP home, so a release image needs PPSSPP: its own part, its cache keyed on the pin and the patches, the image job refuses without it."""
+        parts, rel, rb = read("ci", "github", "parts.yml"), read("ci", "github", "release.yml"), read("tools", "rc-build.sh")
+        row = re.search(r'\{part: ppsspp,[^}]*\}', parts)
+        self.assertTrue(row, "parts.yml has no ppsspp part")
+        self.assertIn('steps: "ppsspp"', row.group(0))
+        self.assertIn('dirs: "ppsspp/out"', row.group(0))
+        for key in re.findall(r"key: ccache-[^\n]*hashFiles\(([^)]*)\)", parts):
+            self.assertIn("ppsspp/PIN", key); self.assertIn("ppsspp/patches/*", key)   # a new pin or patch is a new exact key
+        self.assertIn("PSP_CCACHE", parts)           # the build's ccache directory is the one actions/cache saves
+        self.assertRegex(rel, r"for p in [a-z ]*\bppsspp\b[a-z ]*; do")
+        self.assertIn("ppsspp/out/PPSSPPSDL", rb)    # the release image check names the staged binary
+        self.assertRegex(rb, r"PPSSPP_DIR=\$W/ppsspp/out")
+        self.assertRegex(rb, r"ppsspp\) .*ppsspp/build\.sh")
+
+    def test_ppsspp_build_applies_every_patch_strictly_from_the_pinned_commit(self):
+        b = read("ppsspp", "build.sh")
+        self.assertRegex(b, r"apply-patches\.sh[^\n]*patches[^\n]*\$commit")   # strict, in order, at the PIN commit (tools/apply-patches.sh dies on a reject)
+        self.assertIn("PSP_CCACHE", b)
+
+    def test_the_source_bundle_carries_ppsspp_and_its_patches(self):
+        import tomllib
+        pins = tomllib.load(open(os.path.join(REPO, "licences", "source-pins.toml"), "rb"))["source"]
+        mine = [e for e in pins if e["component"] == "ppsspp"]
+        self.assertEqual(sorted(e["kind"] for e in mine), ["git", "repo"])
+        git = next(e for e in mine if e["kind"] == "git")
+        self.assertEqual(git["pinfile"], "ppsspp/PIN"); self.assertTrue(git.get("submodules"))
+        self.assertIn("ppsspp", next(e for e in mine if e["kind"] == "repo")["paths"])
+        self.assertIn("ppsspp/PIN", read("ci", "github", "release.yml"))   # the upstream cache is keyed by the pin
 
     def test_every_action_is_pinned_to_a_commit(self):
         for f in glob.glob(os.path.join(GH, "*.yml")):

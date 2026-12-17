@@ -13,7 +13,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 NATIVE=0   # --native: the arm64 Linux host IS the builder (CI runner): no colima, no builder VM; image/build-all.sh runs here with sudo
-STEPS_ALL="clean azahar melonds retroarch mupen64plus ctrapp ndsapps forwarder firstboot ewdb twilight system card stage"
+STEPS_ALL="clean azahar melonds retroarch mupen64plus ppsspp ctrapp ndsapps forwarder firstboot ewdb twilight system card stage"
 die() { echo "rc-build: $*" >&2; exit 1; }
 say() { echo "== $*"; }
 
@@ -36,6 +36,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
     melonds) melonds/build.sh;;                                                # pinned melonds/PIN commit, fresh checkout -f into $W/melonds-src
     retroarch) RA_WORK="$W/retroarch" retroarch/build.sh;;                      # RetroArch + the pinned libretro cores (retroarch/cores/*.pin) -> $W/retroarch/out; builds the builder image the next step reuses
     mupen64plus) M64_WORK="$W/mupen64plus" mupen64plus/build.sh;;              # N64 (stock Mupen64Plus) -> $W/mupen64plus/out; needs the retroarch step's builder image
+    ppsspp) PSP_WORK="$W/ppsspp" ppsspp/build.sh;;                              # the PSP home's emulator: pinned ppsspp/PIN + ppsspp/patches, strict, arm64 -> $W/ppsspp/out (PPSSPPSDL, PPSSPPHeadless, assets/, runtime-packages.txt); the image job needs it for a device that lists psp-home
     ctrapp) settings-app/3ds/build.sh "$W/app";;                               # eternalos-settings.cia + manifest (the release check vouches for it)
     ndsapps) settings-app/nds/build.sh "$W/applets" && gamescart/build.sh "$W/applets";;   # settings applets + the Games carts: the SR-05 mailbox gate serves only carts in the image applet folder
     forwarder) forwarder/build.sh "$W/fwd";;
@@ -50,10 +51,10 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
         # a release image carries every component: build-system.sh treats the optional ones as absent when their dir is missing, so a part that was not built
         # (or not downloaded from its CI job) would silently ship an image without it. Refuse instead.
         if [ $REL = 1 ]; then
-          for f in azahar-out/azahar melonds-out/melonDS retroarch/out/retroarch mupen64plus/out/mupen64plus applets/eternalos-settings-ds.nds applets/eternalos-games-ds.nds applets/eternalos-games-dsi.nds app/eternalos-settings.cia fwd/forwarder.tpl firstboot/eternalos-firstboot ewdb/ewdbd-arm64 twilight/BOOT.NDS; do
+          for f in azahar-out/azahar melonds-out/melonDS retroarch/out/retroarch mupen64plus/out/mupen64plus ppsspp/out/PPSSPPSDL ppsspp/out/runtime-packages.txt applets/eternalos-settings-ds.nds applets/eternalos-games-ds.nds applets/eternalos-games-dsi.nds app/eternalos-settings.cia fwd/forwarder.tpl firstboot/eternalos-firstboot ewdb/ewdbd-arm64 twilight/BOOT.NDS; do
             [ -e "$W/$f" ] || die "release image: missing $W/$f (a build part did not run or its output was not restored)"; done
           ls "$W"/retroarch/out/cores/*.so >/dev/null 2>&1 || die "release image: no libretro cores in $W/retroarch/out/cores"
-          export RETROARCH_DIR=$W/retroarch/out MUPEN64PLUS_DIR=$W/mupen64plus/out
+          export RETROARCH_DIR=$W/retroarch/out MUPEN64PLUS_DIR=$W/mupen64plus/out PPSSPP_DIR=$W/ppsspp/out   # image/build-system.sh drops PPSSPP again for a device without psp-home (tools/home_gate.py)
         fi
         AZAHAR_DIR=$W/azahar-out MELONDS_DIR=$W/melonds-out APPLETS_DIR=$W/applets TWILIGHT_DIR=$W/twilight APP_DIR=$W/app FWD_DIR=$W/fwd FIRSTBOOT_BIN=$W/firstboot/eternalos-firstboot EWDB_BIN=$W/ewdb/ewdbd-arm64 \
           T=$W/vm/tmp ARCH=arm64 STEPS=system SPLASH_IN_DOCKER=1 image/build-all.sh 2>&1 | tee "$W/logs/system.log"; [ "${PIPESTATUS[0]}" = 0 ] || { echo "system image build failed; mmdebstrap log tail:"; tail -n 25 "$W/vm/tmp/mmdebstrap.log" 2>/dev/null; die "system image build failed"; } && cp "$W/vm/out/system-arm64.img" "$W/vm/out/system-arm64.img.dpkg-status" "$W/input/"
@@ -99,7 +100,7 @@ sys.exit("no boot_a partition")
 PY
       (cd "$S" && sha256sum system-arm64.img boot-rgds.img > pieces.sha256)
       cp "$W/logs/preflight.txt" "$S/preflight.txt"
-      { echo "rc=$RC"; echo "repo_commit=$(git rev-parse HEAD)"; grep -E '^(tag|commit)=' azahar/PIN | sed 's/^/azahar /'; grep -E '^[a-z_]*commit=' melonds/PIN | sed 's/^/melonds /'; } > "$S/BUILD.txt"
+      { echo "rc=$RC"; echo "repo_commit=$(git rev-parse HEAD)"; grep -E '^(tag|commit)=' azahar/PIN | sed 's/^/azahar /'; grep -E '^[a-z_]*commit=' melonds/PIN | sed 's/^/melonds /'; grep -E '^(tag|commit)=' ppsspp/PIN | sed 's/^/ppsspp /'; } > "$S/BUILD.txt"
       chmod -R a+rX "$S"
       # build scratch goes now; the staged files are the only thing kept (disk floor on the Mac)
       find "out/rgds-card" -maxdepth 1 -type f \( -name '*.img' -o -name '*.xz' -o -name '*.zst' \) -delete
