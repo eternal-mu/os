@@ -85,6 +85,7 @@ class Bridge:
         self.ra = ra or RaAccount()  # ra.py: the 3DS applet's RetroAchievements rows (the DS applets' go to melonDS)
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
         self.now, self._scan_read_at, self._scan_wake = time.monotonic, None, threading.Event()
+        self._sleep = time.sleep
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
         self.release = release or {}
@@ -118,12 +119,32 @@ class Bridge:
         if scan_every:
             threading.Thread(target=self._scan_loop, args=(scan_every,), daemon=True).start()
 
+    ONBOARD_WIFI_WAIT_S, ONBOARD_WIFI_STEP_S = 60, 2
+
     def _onboard_wifi(self, ssid, security, passphrase):
         """The access point the home's own Internet settings saved -> Wi-Fi slot 1, then connect in the background (never blocks the sync)."""
+        if security in ("open", "wep", "wpa", "wpa2"):
+            threading.Thread(target=self._onboard_wifi_now, args=(ssid, security, passphrase), daemon=True).start()
+
+    def _onboard_wifi_now(self, ssid, security, passphrase):
+        """sysbridge no longer starts after NetworkManager (HOME does not wait for the network, docs/performance.md 5.6), so a slot_set that fails
+        ("failed": no Wi-Fi device answered yet) is retried for up to ONBOARD_WIFI_WAIT_S seconds; any other error is final."""
         if security not in ("open", "wep", "wpa", "wpa2"):
             return
-        self.wifi.slot_set(1, ssid, security, passphrase)
-        threading.Thread(target=lambda: self.wifi.connect(1), daemon=True).start()
+        waited = 0
+        while True:
+            try:
+                self.wifi.slot_set(1, ssid, security, passphrase)
+                break
+            except WifiError as e:
+                if e.code != "failed" or waited >= self.ONBOARD_WIFI_WAIT_S:
+                    return
+            self._sleep(self.ONBOARD_WIFI_STEP_S)
+            waited += self.ONBOARD_WIFI_STEP_S
+        try:
+            self.wifi.connect(1)
+        except WifiError:
+            pass
 
     def _apply_all(self):
         """Push stored settings to the hardware at start-up (the store is the source of truth)."""
