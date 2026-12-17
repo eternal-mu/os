@@ -12,7 +12,7 @@ Use your own system files and games. Choose a starting system in EternalOS Conne
 - **DSi:** Use the two DS BIOS files above, plus `system/dsi/bios7i.bin`, `system/dsi/bios9i.bin`, `system/dsi/firmware.bin` and `system/dsi/nand.bin`.
 - **3DS:** Put your keys and system software under `system/3ds/`. Connect checks the folder before copying.
 <!-- home:psp -->
-- **PSP menu (optional):** Pick your own PSP system update file (`EBOOT.PBP`) in Connect with your other files, and Connect copies it to `system/psp/EBOOT.PBP` on the `ETERNALOS` drive. To do it by hand, copy the file to that path.
+- **PSP menu (optional):** Pick your own PSP system update file (`EBOOT.PBP`) in Connect with your other files, and Connect copies it to `system/psp/EBOOT.PBP` on the `ETERNALOS` drive. To do it by hand, copy the file to that path. Without it the other menus work as usual and the PSP menu stays off.
 <!-- /home:psp -->
 
 EternalOS comes with its own software and open-source parts. You provide the console files from your own hardware.
@@ -33,15 +33,31 @@ The folders `system/bios/lynx/`, `system/bios/coleco/`, `system/bios/intv/` and 
 
 DS and DSi each have their own Settings app and EternalOS Games list. DSi can start at the DSi Menu. TWiLight Menu++ is another home you can use with the DSi files.
 
+<!-- home:psp -->
+## How do I use the PSP menu?
+
+Switch to it from the DS menu, DSi Menu or 3DS HOME Menu: open **EternalOS Settings** (in the 3DS HOME Menu, **Settings → About → Switch System**) and pick **PSP**. It is greyed out until your PSP system update file is on the card. PSP games from `games/` (`.iso`, `.cso`, `.pbp`) show under **Game → Memory Stick**, a few seconds after you add or remove one. Pick one and it starts.
+
+The PSP menu uses both screens. The menu is on the top screen. The lower screen is a panel of nine touch zones: L, HOME, R, Square, Menu (triangle), Back (circle), OK (cross), Select and Start. The RG DS buttons work as well. Tap **HOME**, or hold HOME for 1 second, for the overlay: **Resume**, **Close** or a switch to the DS menu, DSi Menu or 3DS HOME Menu. A menu whose files are missing is greyed out.
+
+PSP games keep their saves in the PSP menu's own memory stick folder on the card. Switching menus or updating EternalOS does not touch them. Wi-Fi networks you add in the PSP menu are shared with the other menus, and so are your name, language and time zone.
+<!-- /home:psp -->
+
 ## What do the buttons do?
 
 - Tap HOME during a game to return to the menu or games list you launched it from.
 - Hold HOME for 1 second to open the in-game overlay. Press **HOME + R** to take a screenshot.
 - Tap Power or close the lid to sleep. After about 3 hours asleep or at low battery, EternalOS can save your place and power off. Power on to resume if EternalOS saved your place. See [Known issues](known-issues.md) for sleep limits.
+<!-- home:psp -->
+- The PSP menu does not save your place when the device sleeps. Save in the game first.
+<!-- /home:psp -->
 
 ## Does it have achievements?
 
 RetroAchievements are available for DS, DSi and classic console games. Add your RetroAchievements login under **Settings → Controls** in DS or DSi, or **Settings → Overlay** in 3DS.
+<!-- home:psp -->
+The PSP menu does not show achievements yet.
+<!-- /home:psp -->
 
 ## Does Wi-Fi play work?
 

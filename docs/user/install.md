@@ -6,6 +6,9 @@ You need an Anbernic RG DS, a microSD card of **16 GB or more** and a card reade
 2. Right after the card is written, put your files on the `ETERNALOS` drive that shows up on the computer. Choose **Web install** and Connect copies them for you (Chrome or Edge), or choose **Manual** and copy them yourself:
    - Your system files for the DS, the DSi and the 3DS go in `system/ds/`, `system/dsi/` and `system/3ds/`. You need a complete set for each system you want to start. The [FAQ](faq.md) lists the files.
    - Your games go in `games/ds/`, `games/dsi/` and `games/3ds/`.
+<!-- home:psp -->
+   - Optional: your own PSP system update file (`EBOOT.PBP`) turns on the PSP menu. In Connect it is a step you can skip, and Connect copies it to `system/psp/EBOOT.PBP`. By hand, copy it to that path. PSP games (`.iso`, `.cso`, `.pbp`) go in `games/`, for example `games/PSP/`.
+<!-- /home:psp -->
 3. Connect asks your language and, if you want, your Wi-Fi name and password. Pick them now and EternalOS skips its own language and Wi-Fi setup screens.
 4. Eject the card, put it in the RG DS and power it on.
 

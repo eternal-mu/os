@@ -209,7 +209,7 @@ class Copy(unittest.TestCase):
                 except (UnicodeDecodeError, OSError):
                     continue
                 self.assertNotRegex(text, other, q)
-                if q.endswith(os.path.join("docs", "user", "faq.md")): text = text.replace(psp_block(text) or "\0", "")
+                text = re.sub(r"<!-- home:psp -->\n.*?<!-- /home:psp -->\n", "", text, flags=re.S)   # every user page may name the PSP home, inside its block
                 self.assertNotRegex(text, WORDS, q)
 
 
