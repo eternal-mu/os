@@ -69,6 +69,7 @@ struct Status {
 	int64_t ts_ms = 0;
 	int64_t frames = 0, beats = 0, last_beat_ms = 0;
 	bool overlay_open = false, quit_requested = false, in_xmb = false;
+	bool resumed_from_state = false; ///< the running title was brought back by a deep-sleep resume (a state was loaded): a hardcore achievement session must drop to softcore
 };
 
 /// The one object `status` answers and ppsspp-status.json holds. `ts` is the host epoch in ms: a reader treats the file as stale after 5 s.
@@ -76,7 +77,7 @@ inline std::string StatusJson(const Status &s) {
 	std::ostringstream o;
 	o << R"({"ok":true,"v":1,"pid":)" << s.pid << R"(,"ts":)" << s.ts_ms << R"(,"frames":)" << s.frames << R"(,"beats":)" << s.beats << R"(,"last_beat_ms":)"
 	  << s.last_beat_ms << R"(,"caps":)" << kCaps << R"(,"overlay_open":)" << (s.overlay_open ? "true" : "false") << R"(,"quit_requested":)"
-	  << (s.quit_requested ? "true" : "false") << R"(,"in_xmb":)" << (s.in_xmb ? "true" : "false") << "}";
+	  << (s.quit_requested ? "true" : "false") << R"(,"in_xmb":)" << (s.in_xmb ? "true" : "false") << R"(,"resumed_from_state":)" << (s.resumed_from_state ? "true" : "false") << "}";
 	return o.str();
 }
 

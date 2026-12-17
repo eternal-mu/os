@@ -56,6 +56,7 @@ std::atomic<bool> g_run{false}, g_quit{false}, g_overlayOpen{false};
 std::atomic<int> g_wlanReq{0}; // 0 none, 1 on, 2 off (applied on the main thread)
 std::atomic<int> g_overlayReq{0}; // 0 none, 1 toggle, 2 open, 3 close
 std::atomic<int64_t> g_frames{0}, g_beats{0}, g_lastBeatMs{0};
+std::atomic<int> g_resumedBoot{-1};   // the boot count of the title a deep-sleep resume loaded a state into (-1: none)
 std::atomic<int> g_pollGap{kPollIntervalMs}; // ms until the next app.poll
 std::string g_runDir, g_sock;
 std::vector<std::thread> g_threads;
@@ -147,6 +148,7 @@ Status Snapshot() {
 	s.overlay_open = g_overlayOpen;
 	s.quit_requested = g_quit;
 	s.in_xmb = g_inXmb;
+	s.resumed_from_state = g_resumedBoot.load() >= 0 && g_resumedBoot.load() == PSP_GetBootCount();
 	return s;
 }
 
@@ -345,6 +347,7 @@ void DoLoad(const Want &w) {
 	const bool alive = SleepWait(kLoadAliveTimeoutMs, [&] { const Obs n = ObsCopy(); return n.running && n.titleId == w.titleId && n.timeUs > t0 + 50000; });
 	if (!alive) return Ack(w, false, "", "", "", "load_dead", true);
 	const Obs n = ObsCopy();
+	g_resumedBoot = n.bootCount;   // before the ack: whoever sees the home resumed already sees the flag
 	Ack(w, true, n.titleId, n.bootFile, state, "");
 }
 
@@ -437,6 +440,8 @@ void TickKeys() {
 } // namespace
 
 bool Active() { return g_run.load(); }
+
+bool ResumedFromState() { return g_resumedBoot.load() >= 0 && g_resumedBoot.load() == PSP_GetBootCount(); }
 
 void Init() {
 	g_runDir = EnvOr("ETERNALOS_RUN", "");
