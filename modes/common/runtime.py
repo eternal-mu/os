@@ -481,10 +481,13 @@ class Real(modelib.Controller):
         except (OSError, ValueError): pid = 0
         running = bool(pid) and alive(pid)
         if on and not running:
+            self._mkdir(f"{self.storage}/eternalos/log")  # classic games can be the first launch on a fresh card
             here = os.path.dirname(os.path.abspath(__file__))
-            p = subprocess.Popen([os.sys.executable, os.path.join(here, "agent.py")], start_new_session=True,
-                                 stdout=open(f"{self.storage}/eternalos/log/agent.log", "a"), stderr=subprocess.STDOUT)
-            open(pidf, "w").write(str(p.pid))
+            with open(f"{self.storage}/eternalos/log/agent.log", "a") as log:
+                p = subprocess.Popen([os.sys.executable, os.path.join(here, "agent.py")], start_new_session=True,
+                                     stdout=log, stderr=subprocess.STDOUT)
+            with open(pidf, "w") as f:
+                f.write(str(p.pid))
         elif not on and running:
             os.kill(pid, signal.SIGTERM)
 

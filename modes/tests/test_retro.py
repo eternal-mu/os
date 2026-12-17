@@ -14,6 +14,16 @@ TOKEN = "tok-SECRET-0123456789"
 
 
 class Entry(unittest.TestCase):
+    def test_first_classic_launch_can_start_home_handler_on_an_empty_card(self):
+        import runtime
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as root, patch.object(runtime, "RUN", root), \
+                patch.object(runtime.Real, "_own"), patch.object(runtime.subprocess, "Popen") as launch:
+            launch.return_value.pid = 123
+            runtime.Real(MODES, root).agent(True)
+            self.assertTrue(os.path.isfile(os.path.join(root, "eternalos/log/agent.log")))
+            launch.assert_called_once()
+
     def test_retro_is_a_game_only_mode_not_a_home(self):
         m = MODES["modes"]["retro"]
         self.assertTrue(m["game_only"]); self.assertEqual(m["emulator"], "retroarch")
@@ -267,6 +277,15 @@ class Bios(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(sysdir)), ["scph5501.bin"])
         self.assertEqual(open(os.path.join(sysdir, "scph5501.bin"), "rb").read(), data)
 
+    def test_verified_msx_rom_goes_under_the_machine_directory(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(C.bios_dir(root, "msx"))
+            path = os.path.join(C.bios_dir(root, "msx"), "MSX.rom")
+            with open(path, "wb") as f:
+                f.write(b"\xf3\xc3" + bytes(32766))
+            folder = retro.stage_bios(root, "msx", os.path.join(root, "run"))
+            self.assertTrue(os.path.samefile(path, os.path.join(folder, "Machines", "Shared Roms", "MSX.rom")))
+
     def test_the_psp_assets_are_linked_as_PPSSPP_in_the_system_folder(self):
         assets = os.path.join(self.d, "PPSSPP"); os.makedirs(assets); open(os.path.join(assets, "compat.ini"), "w").write("x")
         run = os.path.join(self.d, "run")
@@ -342,6 +361,11 @@ class Launch(unittest.TestCase):
 
 
 class Panel(unittest.TestCase):
+    def test_panel_font_covers_every_visible_console(self):
+        for system in C.SHOWN:
+            for ch in retro.panel_lines(system)[0].replace(" ", ""):
+                self.assertNotEqual(retro.pixfont.glyph(ch), retro.pixfont.glyph(" "), (system, ch))
+
     def test_panel_is_a_png_of_the_requested_size_with_the_console_name(self):
         from games import consoles
         png = retro.panel_png("gba", 320, 240)

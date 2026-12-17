@@ -8,6 +8,10 @@ Detection is by extension, then a header FIELD that every dump has (never a logo
   snes  internal header at 0x7FC0 / 0xFFC0 (+0x200 behind a copier header): checksum + complement fields add to 0xFFFF, map mode matches the place
         (https://snes.nesdev.org/wiki/ROM_header)
   md    the console-name field "SEGA" at 0x100 (https://segaretro.org/Sega_Mega_Drive/Technical_specifications "ROM header")
+  sms/gg  TMR SEGA in the first 8, 16 or 32 KiB
+  sg/a26/ws/wsc/int  cartridge size limits for formats without a common signature
+  a78/lnx/ngp/ngc/ngpc/col/min/mx1  cartridge signature
+  segacd  SEGADISCSYSTEM at the start of the data track
   pce   no header exists: extension and a size that is a multiple of 8 KiB (+512 B copier header)
   n64   the first word is one of the three byte orders of the PI BSD domain 1 register value (https://n64brew.dev/wiki/ROM_Header)
   psp   ISO 9660 system identifier "PSP GAME" in the volume descriptor, or "CISO" at 0 (.cso)
@@ -29,10 +33,25 @@ SYSTEMS = {
     "nes":    {"name": "NES", "folder": "NES", "short": "NES", "exts": {"nes"}, "color": (0x90, 0x51, 0xFB)},
     "snes":   {"name": "SNES", "folder": "SNES", "short": "SNES", "exts": {"sfc", "smc"}, "color": (0xBB, 0x92, 0xFF)},
     "gb":     {"name": "Game Boy", "folder": "Game Boy", "short": "GB", "exts": {"gb"}, "lcd": True, "color": (0x6F, 0x8F, 0x4F)},
-    "gbc":    {"name": "Game Boy Color", "folder": "Game Boy", "short": "GBC", "exts": {"gbc"}, "lcd": True, "color": (0x4F, 0x9F, 0x8F)},
+    "gbc":    {"name": "Game Boy Color", "folder": "Game Boy Color", "short": "GBC", "exts": {"gbc"}, "lcd": True, "color": (0x4F, 0x9F, 0x8F)},
     "gba":    {"name": "GBA", "folder": "GBA", "short": "GBA", "exts": {"gba"}, "lcd": True, "color": (0x7F, 0x5F, 0xD0)},
     "md":     {"name": "Genesis", "folder": "Genesis", "short": "MD", "exts": {"md", "gen"}, "color": (0x5B, 0x6B, 0xC8)},
     "pce":    {"name": "PC Engine", "folder": "PC Engine", "short": "PCE", "exts": {"pce"}, "color": (0xD0, 0x7A, 0x3F)},
+    "sms": {"name": "Master System", "folder": "Master System", "short": "SMS", "exts": {"sms"}, "color": (0x37, 0x67, 0xAC)},
+    "gg": {"name": "Game Gear", "folder": "Game Gear", "short": "GG", "exts": {"gg"}, "color": (0x39, 0x85, 0x85)},
+    "sg1000": {"name": "SG-1000", "folder": "SG-1000", "short": "SG", "exts": {"sg"}, "color": (0x77, 0x55, 0xA0)},
+    "a26": {"name": "Atari 2600", "folder": "Atari 2600", "short": "2600", "exts": {"a26"}, "color": (0xAA, 0x54, 0x28)},
+    "a78": {"name": "Atari 7800", "folder": "Atari 7800", "short": "7800", "exts": {"a78"}, "color": (0xD1, 0x50, 0x57)},
+    "lynx": {"name": "Atari Lynx", "folder": "Atari Lynx", "short": "LNX", "exts": {"lnx"}, "color": (0xAB, 0x77, 0x27)},
+    "ngp": {"name": "Neo Geo Pocket", "folder": "Neo Geo Pocket", "short": "NGP", "exts": {"ngp"}, "color": (0x47, 0x65, 0x97)},
+    "ngpc": {"name": "Neo Geo Pocket Color", "folder": "Neo Geo Pocket Color", "short": "NGC", "exts": {"ngc", "ngpc"}, "color": (0x31, 0x7E, 0x88)},
+    "ws": {"name": "WonderSwan", "folder": "WonderSwan", "short": "WS", "exts": {"ws"}, "color": (0x89, 0x6C, 0x44)},
+    "wsc": {"name": "WonderSwan Color", "folder": "WonderSwan Color", "short": "WSC", "exts": {"wsc"}, "color": (0x90, 0x59, 0x95)},
+    "coleco": {"name": "ColecoVision", "folder": "ColecoVision", "short": "CV", "exts": {"col"}, "color": (0xC2, 0x4D, 0x5B)},
+    "pokemini": {"name": "Pokémon mini", "folder": "Pokémon mini", "short": "MIN", "exts": {"min"}, "color": (0x4C, 0x80, 0x39)},
+    "intv": {"name": "Intellivision", "folder": "Intellivision", "short": "INT", "exts": {"int"}, "color": (0x66, 0x51, 0x9E)},
+    "msx": {"name": "MSX", "folder": "MSX", "short": "MSX", "exts": {"mx1"}, "color": (0x41, 0x6A, 0xA2)},
+    "segacd": {"name": "Sega CD", "folder": "Sega CD", "short": "SCD", "exts": set(), "disc": True, "color": (0x37, 0x64, 0x98)},
     "n64":    {"name": "N64", "folder": "N64", "short": "N64", "exts": {"z64", "v64", "n64"}, "color": (0x3F, 0xA0, 0x6F)},
     "ps1":    {"name": "PlayStation", "folder": "PlayStation", "short": "PS", "exts": set(), "disc": True, "color": (0x8A, 0x8F, 0xA8)},
     "psp":    {"name": "PSP", "folder": "PSP", "short": "PSP", "exts": {"cso"}, "disc": True, "color": (0x3F, 0x3F, 0x5F)},
@@ -41,9 +60,10 @@ SYSTEMS = {
 }
 # Hidden in the beta: a system the RG DS cannot run acceptably yet stays in the table (modes.json, the pins and the build keep it) but nothing finds its files,
 # so no index entry, tile or classic.status row appears. n64: mupen64plus' Rice video plugin is desktop GL and segfaults on the Mali GLES-only stack (docs/classic-consoles.md, "Beta status").
-HIDDEN = frozenset({"n64"})
+# The other candidates still lack a moving picture and HOME return in the arm64 VM.
+HIDDEN = frozenset({"n64", "lynx", "ngp", "coleco", "intv", "msx", "segacd"})
 SHOWN = tuple(s for s in SYSTEMS if s not in HIDDEN)
-CART_EXTS = {"nes", "sfc", "smc", "gb", "gbc", "gba", "md", "gen", "pce", "z64", "v64", "n64"}
+CART_EXTS = {ext for row in SYSTEMS.values() if not row.get("disc") for ext in row["exts"]}
 DISC_EXTS = {"cue", "iso", "bin", "img", "cso", "gdi", "cdi"}
 ALL_EXTS = CART_EXTS | DISC_EXTS | {"zip"}
 TITLE_MAX = 60
@@ -54,6 +74,13 @@ TITLE_MAX = 60
 # A row with md5 None is checked by size alone (lists no known dump for it). name = the file name the core looks for.
 KIB = 1024
 BIOS = {
+    "a78": {"dir": "a78", "optional": True, "any": [("7800 BIOS (U).rom", 4 * KIB, "0763f1ffb006ddbe32e52d497ee848ae"),
+                                                      ("7800 BIOS (E).rom", 16 * KIB, None)]},
+    "lynx": {"dir": "lynx", "all": [("lynxboot.img", 512, "fcd403db69f54290b51035d82f835e7b")]},
+    "coleco": {"dir": "coleco", "all": [("colecovision.rom", 8 * KIB, "2c66f5911e5b42b8ebe113403548eee7")]},
+    "intv": {"dir": "intv", "all": [("exec.bin", 8 * KIB, None), ("grom.bin", 2 * KIB, None)]},
+    "pokemini": {"dir": "pokemini", "optional": True, "any": [("bios.min", 4 * KIB, None)]},
+    "msx": {"dir": "msx", "optional": True, "magic": b"\xf3\xc3", "any": [("MSX.rom", 32 * KIB, None)]},
     "ps1": {"dir": "ps1", "any": [("scph5500.bin", 512 * KIB, "8dd7d5296a650fac7319bce665a6a53c"),
                                   ("scph5501.bin", 512 * KIB, "490f666e1afb15b7362b406ed1cea246"),
                                   ("scph5502.bin", 512 * KIB, "32736f17079d0b2b7024407c39bd3050"),
@@ -123,6 +150,31 @@ def _cart(ext, h, size):
         return "snes" if _snes(h, size) else None
     if ext in ("md", "gen", "bin"):
         return "md" if h[0x100:0x104] == b"SEGA" else None
+    if ext in ("sms", "gg"):
+        # Sega puts the signature in the last 16 bytes of the first 8, 16 or 32 KiB.
+        return ext if any(size >= end and h[end-16:end-8] == b"TMR SEGA" for end in (8192, 16384, 32768)) else None
+    if ext == "sg":
+        return "sg1000" if 1024 <= size <= 48 * KIB and size % 1024 == 0 else None
+    if ext == "a26":
+        return "a26" if 2048 <= size <= 512 * KIB and size % 1024 == 0 else None
+    if ext == "a78":
+        return "a78" if size >= 128 + 4096 and h[1:10] == b"ATARI7800" else None
+    if ext == "lnx":
+        return "lynx" if size > 64 and h.startswith(b"LYNX") else None
+    if ext in ("ngp", "ngc", "ngpc"):
+        if size >= 64 and h.startswith((b" COPYRIGHT BY SNK", b" LICENSED BY SNK")):
+            return "ngpc" if h[0x23] == 0x10 else "ngp"
+        return None
+    if ext in ("ws", "wsc"):
+        return ext if 64 * KIB <= size <= 16 << 20 and size % 65536 == 0 else None
+    if ext == "col":
+        return "coleco" if size >= 32 and h[:2] in (b"\xaa\x55", b"\x55\xaa") else None
+    if ext == "min":
+        return "pokemini" if h[0x2100:0x2102] == b"MN" else None
+    if ext == "int":
+        return "intv" if 128 <= size <= 2 << 20 and size % 2 == 0 else None
+    if ext == "mx1":
+        return "msx" if size >= 8192 and h.startswith(b"AB") else None
     if ext == "pce":
         return "pce" if size and size % 8192 in (0, 512) else None
     if ext in ("z64", "v64", "n64"):
@@ -134,6 +186,8 @@ def _disc(h):
     """The system of a disc image from its first 256 KiB (2048 or 2352 byte sectors; a raw sector's 16 byte sync + header shifts every field)."""
     for off in (0, 16, 24):
         s = h[off:off + 16]
+        if s == b"SEGADISCSYSTEM  ":
+            return "segacd"
         if s == b"SEGA SEGASATURN ":
             return "saturn"
         if s == b"SEGA SEGAKATANA ":
@@ -189,6 +243,8 @@ def _detect(path):
             h, size = _read(path, 0x10200)
             return _cart(ext, h, size)
         h, size = _read(path, 0x40000)
+        if ext == "bin" and _disc(h) == "segacd":
+            return None  # launch the cue, never the raw track as a Genesis cartridge
         if ext == "bin" and _cart("bin", h, size):
             return "md"
         if ext == "cue":
@@ -275,12 +331,15 @@ def bios_dir(root, system):
     return os.path.join(root, "system", "bios", BIOS[system]["dir"])
 
 
-def _file_ok(path, size, md5):
+def _file_ok(path, size, md5, magic=None):
     try:
         if os.path.islink(path) or not os.path.isfile(path) or os.path.getsize(path) != size:
             return False
         if md5 is None:
-            return True
+            if not magic:
+                return True
+            with open(path, "rb") as f:
+                return f.read(len(magic)) == magic
         h = hashlib.md5()
         with open(path, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -297,7 +356,7 @@ def bios_found(storage, system):
         return []
     d = bios_dir(storage, system)
     rows = spec.get("any") or spec.get("all")
-    return [n for n, size, md5 in rows if _file_ok(os.path.join(d, n), size, md5)]
+    return [n for n, size, md5 in rows if _file_ok(os.path.join(d, n), size, md5, spec.get("magic"))]
 
 
 def bios_present(storage, system):

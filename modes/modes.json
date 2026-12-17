@@ -41,7 +41,7 @@
                    "games": {"ds": "eternalos/games/ds", "dsi": "eternalos/games/dsi"}, "saves": {"ds": "eternalos/saves/ds", "dsi": "eternalos/saves/dsi"}}
     },
     "retro": {
-      "label": "Classic consoles", "emulator": "retroarch", "game_only": true, "games": [".bin", ".cdi", ".cso", ".cue", ".gb", ".gba", ".gbc", ".gdi", ".gen", ".img", ".iso", ".md", ".n64", ".nes", ".pce", ".sfc", ".smc", ".v64", ".z64", ".zip"],
+      "label": "Classic consoles", "emulator": "retroarch", "game_only": true, "games": [".a26", ".a78", ".bin", ".cdi", ".col", ".cso", ".cue", ".gb", ".gba", ".gbc", ".gdi", ".gen", ".gg", ".img", ".int", ".iso", ".lnx", ".md", ".min", ".mx1", ".n64", ".nes", ".ngc", ".ngp", ".ngpc", ".pce", ".sfc", ".sg", ".smc", ".sms", ".v64", ".ws", ".wsc", ".z64", ".zip"],
       "_note": "Older consoles: one RetroArch run per game, started by a forwarder tile (mode.switch {mode: retro, game}). Not a home: homes.status skips it, it is never the stored last system, and HOME goes to the origin (docs/classic-consoles.md)."
     }
   },
@@ -74,6 +74,21 @@
     "_ds_note": "DS and DSi games with hardcore on run on the RetroAchievements-approved libretro melonDS DS core, unmodified (docs/ra-hardcore.md option a, modes/common/dshardcore.py); the pin is retroarch/cores/melondsds.pin.",
     "cores": {"nes": "arqnes_libretro.so", "snes": "mednafen_supafaust_libretro.so", "gb": "mgba_libretro.so", "gbc": "mgba_libretro.so",
               "gba": "mgba_libretro.so", "md": "clownmdemu_libretro.so", "pce": "mednafen_pce_fast_libretro.so",
+              "sms": "gearsystem_libretro.so",
+              "gg": "gearsystem_libretro.so",
+              "sg1000": "gearsystem_libretro.so",
+              "a26": "stella_libretro.so",
+              "a78": "prosystem_libretro.so",
+              "lynx": "mednafen_lynx_libretro.so",
+              "ngp": "mednafen_ngp_libretro.so",
+              "ngpc": "mednafen_ngp_libretro.so",
+              "ws": "mednafen_wswan_libretro.so",
+              "wsc": "mednafen_wswan_libretro.so",
+              "coleco": "gearcoleco_libretro.so",
+              "pokemini": "pokemini_libretro.so",
+              "intv": "freeintv_libretro.so",
+              "msx": "bluemsx_libretro.so",
+              "segacd": "clownmdemu_libretro.so",
               "ps1": "pcsx_rearmed_libretro.so", "psp": "ppsspp_libretro.so", "saturn": "yabasanshiro_libretro.so", "dc": "flycast_libretro.so"},
     "_cores_note": "The cores are our, at the commits of its pin-list.json (retroarch/cores/*.pin via tools/sync-core-pins.py; a test checks that every file named here is built by a pin).",
     "standalone": {"n64": {"binary": "/opt/mupen64plus/mupen64plus", "process": "mupen64plus", "corelib": "/opt/mupen64plus/lib/libmupen64plus.so.2", "plugindir": "/opt/mupen64plus/plugins",

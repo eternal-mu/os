@@ -13,7 +13,7 @@ _G = {
 
 
 def glyph(ch):
-    return _G.get(ch.upper(), _G[" "])
+    return _G.get(ch.upper().replace("É", "E"), _G[" "])
 
 
 def text_width(text, scale=1):

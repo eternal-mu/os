@@ -40,12 +40,48 @@ class Detect(unittest.TestCase):
         for name, data, want in cases:
             self.assertEqual(self.det(name, data), want, name)
 
+    def test_light_cartridges_and_disc(self):
+        cases = {
+            "sms": ("sms", b"".ljust(0x7ff0, b"1") + b"TMR SEGA" + bytes(8)),
+            "gg": ("gg", b"".ljust(0x1ff0, b"1") + b"TMR SEGA" + bytes(8)),
+            "sg": ("sg1000", bytes(16384)), "a26": ("a26", bytes(4096)),
+            "a78": ("a78", b"1ATARI7800" + bytes(16502)), "lnx": ("lynx", b"LYNX" + bytes(8192)),
+            "ngp": ("ngp", b" COPYRIGHT BY SNK CORPORATION" + bytes(512)),
+            "ngc": ("ngpc", b" LICENSED BY SNK CORPORATION" + bytes(7) + b"\x10" + bytes(512)),
+            "ws": ("ws", bytes(131072)), "wsc": ("wsc", bytes(524288)),
+            "col": ("coleco", bytes.fromhex("aa55") + bytes(8190)),
+            "min": ("pokemini", bytes(0x2100) + b"MN" + bytes(32)),
+            "mx1": ("msx", b"AB" + bytes(16382)), "int": ("intv", bytes(8192)),
+            "iso": ("segacd", M.sega_disc(b"SEGADISCSYSTEM  ")),
+        }
+        for ext, (system, data) in cases.items():
+            self.assertIn(ext, GC.CLASSIC_EXT)
+            path = write(self.d, "Game." + ext.upper(), data)
+            self.assertEqual(C._detect(path), system, ext)
+            self.assertEqual(C.detect(path), system if system in C.SHOWN else None)
+            self.assertIsNone(C._detect(write(self.d, "bad." + ext, b"junk")), ext)
+        for ext in ("sms", "gg", "a78", "lnx", "ngp", "ngc", "min", "col", "mx1"):
+            self.assertIsNone(C._detect(write(self.d, "bad." + ext, bytes(32768))), ext)
+
+    def test_sega_cd_track_is_not_a_genesis_cartridge(self):
+        raw = bytearray(M.sega_disc(b"SEGADISCSYSTEM  ", raw=True))
+        raw[0x100:0x104] = b"SEGA"
+        self.assertIsNone(C._detect(write(self.d, "disc.bin", raw)))
+        cue = write(self.d, "disc.cue", b'FILE "disc.bin" BINARY\n TRACK 01 MODE1/2352\n')
+        self.assertEqual(C._detect(cue), "segacd")
+
+    def test_color_and_mono_pocket_headers_cannot_bypass_the_beta_gate(self):
+        cart = bytearray(b" LICENSED BY SNK CORPORATION" + bytes(512))
+        self.assertIsNone(self.det("mono.ngc", cart))
+        cart[0x23] = 0x10
+        self.assertEqual(self.det("color.ngpc", cart), "ngpc")
+
     def test_n64_is_hidden_in_the_beta_so_its_files_are_not_games(self):
         # mupen64plus' Rice plugin is desktop GL and segfaults on the RG DS (docs/classic-consoles.md, "Beta status"): the system stays in the table, nothing finds its files
-        self.assertIn("n64", C.HIDDEN)
+        self.assertEqual(C.HIDDEN, {"n64", "lynx", "ngp", "coleco", "intv", "msx", "segacd"})
         for name, data in (("a.z64", M.n64()), ("a.v64", M.n64("v64")), ("a.n64", M.n64("n64"))):
             self.assertIsNone(self.det(name, data), name)
-        self.assertEqual(C.SHOWN, tuple(s for s in C.SYSTEMS if s != "n64"))
+        self.assertEqual(C.SHOWN, tuple(s for s in C.SYSTEMS if s not in C.HIDDEN))
 
     def test_snes_copier_header_and_hirom_and_a_bin_that_is_a_megadrive_dump(self):
         self.assertEqual(self.det("a.smc", M.snes(copier=True)), "snes")
@@ -144,8 +180,23 @@ class Bios(unittest.TestCase):
         write(C.bios_dir(self.d, system), name, data)
 
     def test_which_systems_need_one(self):
-        self.assertEqual({s for s in C.SYSTEMS if C.needs_bios(s)}, {"ps1", "saturn"})
+        self.assertEqual({s for s in C.SYSTEMS if C.needs_bios(s)}, {"ps1", "saturn", "lynx", "intv", "coleco"})
         self.assertTrue(C.bios_present(self.d, "nes"))
+
+    def test_msx_rejects_a_same_size_file_without_the_catalog_signature(self):
+        self.put("msx", "MSX.rom", bytes(32768))
+        self.assertEqual(C.bios_found(self.d, "msx"), [])
+
+    def test_new_bios_slots(self):
+        for system, names in (("lynx", ["lynxboot.img"]), ("coleco", ["colecovision.rom"]), ("intv", ["exec.bin", "grom.bin"])):
+            self.assertEqual(C.bios_names(system), names)
+            self.assertFalse(C.bios_present(self.d, system))
+        for system, name, size in (("a78", "7800 BIOS (U).rom", 4096), ("coleco", "colecovision.rom", 8192), ("lynx", "lynxboot.img", 512)):
+            write(C.bios_dir(self.d, system), name, bytes(size))
+            self.assertEqual(C.bios_found(self.d, system), [])
+        for system in ("a78", "pokemini", "msx"):
+            self.assertTrue(C.BIOS[system]["optional"])
+            self.assertTrue(C.bios_present(self.d, system))
 
     def test_dreamcast_and_gba_take_a_bios_but_run_without(self):
         # our catalog (rust/upstream-bios catalog.rs): Flycast boots on its own HLE BIOS, mGBA on its built-in one; a real dump is read when it is there
@@ -223,9 +274,9 @@ class Icons(unittest.TestCase):
 
 class Table(unittest.TestCase):
     def test_folders_are_short_console_names(self):
-        self.assertEqual({C.folder(s) for s in C.SYSTEMS}, {"NES", "SNES", "Game Boy", "GBA", "Genesis", "PC Engine", "N64", "PlayStation", "PSP", "Saturn", "Dreamcast"})
-        self.assertEqual(C.folder("gb"), C.folder("gbc"))
-        self.assertEqual(set(C.SYSTEMS), {"nes", "snes", "gb", "gbc", "gba", "md", "pce", "n64", "ps1", "psp", "saturn", "dc"})
+        self.assertEqual({C.folder(s) for s in C.SYSTEMS}, {"NES", "SNES", "Game Boy", "GBA", "Genesis", "PC Engine", "N64", "PlayStation", "PSP", "Saturn", "Dreamcast", "Game Boy Color", "Master System", "Game Gear", "SG-1000", "Atari 2600", "Atari 7800", "Atari Lynx", "Neo Geo Pocket", "Neo Geo Pocket Color", "WonderSwan", "WonderSwan Color", "ColecoVision", "Pokémon mini", "Intellivision", "MSX", "Sega CD"})
+        self.assertEqual(C.folder("gbc"), "Game Boy Color")
+        self.assertEqual(set(C.SYSTEMS), {"nes", "snes", "gb", "gbc", "gba", "md", "pce", "n64", "ps1", "psp", "saturn", "dc", "sms", "gg", "sg1000", "a26", "a78", "lynx", "ngp", "ngpc", "ws", "wsc", "coleco", "pokemini", "intv", "msx", "segacd"})
 
     def test_lcd_look_only_for_the_handhelds(self):
         self.assertEqual({s for s in C.SYSTEMS if C.has_lcd(s)}, {"gb", "gbc", "gba"})
@@ -331,7 +382,7 @@ class Tiles(unittest.TestCase):
                  "e" * 16: dict(self.entry("e" * 16, "snes", None))}
         w = F.wanted(games)
         self.assertEqual({k[0]: (v["mode"], v["folder"]) for k, v in w.items()},
-                         {"a": ("retro", "NES"), "b": ("retro", "Game Boy"), "c": ("retro", "Game Boy"), "d": ("retro", "Genesis")})
+                         {"a": ("retro", "NES"), "b": ("retro", "Game Boy Color"), "c": ("retro", "Game Boy"), "d": ("retro", "Genesis")})
 
     def test_forwarder_build_accepts_the_retro_mode_and_nothing_else_new(self):
         tpl = T.template()
