@@ -2,7 +2,7 @@
 
 ## What is EternalOS?
 
-EternalOS runs from a microSD card on the Anbernic RG DS. It boots straight into the real DS menu, DSi Menu or 3DS HOME Menu using your own console's system files. Choose your starting menu in EternalOS Connect. Your stock system stays as it is.
+EternalOS runs from a microSD card on the Anbernic RG DS. It boots straight into the real DS menu, DSi Menu or 3DS HOME Menu using your own console's system files. Choose your starting menu in EternalOS Connect. Name, language, time and Wi-Fi networks are shared across the menus. Your stock system stays as it is.
 
 ## What do I need to supply?
 
@@ -12,7 +12,7 @@ Use your own system files and games. Choose a starting system in EternalOS Conne
 - **DSi:** Use the two DS BIOS files above, plus `system/dsi/bios7i.bin`, `system/dsi/bios9i.bin`, `system/dsi/firmware.bin` and `system/dsi/nand.bin`.
 - **3DS:** Put your keys and system software under `system/3ds/`. Connect checks the folder before copying.
 <!-- home:psp -->
-- **PSP menu (optional):** Put your own PSP system update file at `system/psp/EBOOT.PBP`. Connect's Firmware step takes it like the others.
+- **PSP menu (optional):** Copy your own PSP system update file to `system/psp/EBOOT.PBP` on the `ETERNALOS` drive. Connect does not copy it yet.
 <!-- /home:psp -->
 
 EternalOS comes with its own software and open-source parts. You provide the console files from your own hardware.
