@@ -45,7 +45,7 @@
 #include "Common/UI/ViewGroup.h"
 #include "ext/gason/gason.h"
 
-bool EternalOSBootFromXmb(const std::string &game);   // Core/HLE/sceKernelModule.cpp (patch 0004): boot `game` from the running XMB, as a tile does
+bool EternalOSBootFromXmb(const std::string &game);   // Core/HLE/sceKernelModule.cpp (patch 0005): boot `game` from the running XMB, as a tile does
 
 namespace EternalOS {
 namespace {
