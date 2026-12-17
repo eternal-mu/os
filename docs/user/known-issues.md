@@ -20,7 +20,7 @@
 ## Games
 
 - **Speed varies.** Some games run slowly, especially on 3DS. Try a lower internal resolution.
-- **Classic consoles have had limited testing on the RG DS.** NES, SNES, Game Boy, Game Boy Color, GBA, Genesis, PC Engine and PSP have been tested. PlayStation, Saturn, Dreamcast, Master System, Game Gear, SG-1000, Atari 2600, Atari 7800, Neo Geo Pocket Color, WonderSwan, WonderSwan Color and Pokémon mini show up but have not been play tested yet.
+- **Classic consoles have had limited testing on the RG DS.** NES, SNES, Game Boy, Game Boy Color, GBA, Genesis and PC Engine have been tested. PlayStation, Saturn, Dreamcast, Master System, Game Gear, SG-1000, Atari 2600, Atari 7800, Neo Geo Pocket Color, WonderSwan, WonderSwan Color and Pokémon mini show up but have not been play tested yet.
 - **Atari Lynx, Neo Geo Pocket (monochrome), ColecoVision, Intellivision, MSX and Sega CD are hidden.** We could not verify play and a return to HOME on these systems.
 - **N64 is hidden in the beta.** N64 games do not show up in the menu.
 - **PlayStation and Saturn need your own BIOS files.** See the [FAQ](faq.md) for the folders.
