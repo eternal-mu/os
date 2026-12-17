@@ -117,6 +117,7 @@ class IioImu:
 
     def __init__(self, root="/sys/bus/iio/devices", name="icm42607p", matrix=None):
         self.root, self.name, self.fallback_matrix, self.dir, self.matrix = root, name, matrix, None, None
+        self._scale, self._offset_cache, self._fds = {}, {}, {}   # per device: scales and offsets are read once, the six raw attributes stay open
 
     def _find(self):
         for d in sorted(glob.glob(os.path.join(self.root, "iio:device*"))):
@@ -138,19 +139,39 @@ class IioImu:
                 pass
         return self.fallback_matrix or IDENTITY
 
-    def _vec(self, kind):
-        s = self._num(f"in_{kind}_scale")
-        return tuple((self._num(f"in_{kind}_{ax}_raw") + self._offset(kind, ax)) * s for ax in "xyz")
+    def _raw(self, attr):
+        """One raw attribute through a descriptor kept open (sysfs rereads from offset 0): a read at 100 Hz must not open files."""
+        fd = self._fds.get(attr)
+        if fd is None:
+            fd = self._fds[attr] = os.open(os.path.join(self.dir, attr), os.O_RDONLY | os.O_CLOEXEC)
+        return float(os.pread(fd, 64, 0).strip())
 
-    def _offset(self, kind, ax):
-        try:
-            return self._num(f"in_{kind}_{ax}_offset")
-        except (OSError, ValueError):
-            return 0.0
+    def _vec(self, kind):
+        if kind not in self._scale:
+            self._scale[kind] = self._num(f"in_{kind}_scale")
+        s = self._scale[kind]
+        out = []
+        for ax in "xyz":
+            if (kind, ax) not in self._offset_cache:
+                try:
+                    self._offset_cache[(kind, ax)] = self._num(f"in_{kind}_{ax}_offset")
+                except (OSError, ValueError):
+                    self._offset_cache[(kind, ax)] = 0.0
+            out.append((self._raw(f"in_{kind}_{ax}_raw") + self._offset_cache[(kind, ax)]) * s)
+        return tuple(out)
+
+    def _forget(self):
+        for fd in self._fds.values():
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        self.dir, self._scale, self._offset_cache, self._fds = None, {}, {}, {}
 
     def read(self):
         try:
             if not self.dir or not os.path.isdir(self.dir):
+                self._forget()
                 self.dir = self._find()
                 self.matrix = None
                 if not self.dir:
@@ -159,7 +180,7 @@ class IioImu:
                 self.matrix = self._matrix()
             return {"accel": self._vec("accel"), "gyro": self._vec("anglvel"), "matrix": self.matrix}
         except (OSError, ValueError):
-            self.dir = None   # the device may have re-probed under another number: find it again next time
+            self._forget()   # the device may have re-probed under another number: find it again next time
             return None
 
 

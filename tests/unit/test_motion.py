@@ -179,6 +179,46 @@ class Imu(unittest.TestCase):
         os.remove(os.path.join(dev, "in_accel_scale"))
         self.assertIsNone(M.IioImu(root=d, name="icm42607p").read())
 
+    def test_steady_state_read_touches_only_the_six_raw_files(self):
+        """E2E 2026-12-16: at 100 Hz the DSU tick opened ~14 sysfs files per read (raw, scale, offset probes): sysbridge ran 24% of a core at HOME idle."""
+        d, dev = self.make()
+        imu = M.IioImu(root=d, name="icm42607p")
+        imu.read()
+        calls = []
+        orig = M._read
+        M._read = lambda path: (calls.append(path), orig(path))[1]
+        opens = []
+        real_open = os.open
+        os.open = lambda path, *a, **k: (opens.append(path), real_open(path, *a, **k))[1]
+        try:
+            for _ in range(50):
+                r = imu.read()
+        finally:
+            M._read, os.open = orig, real_open
+        self.assertEqual(calls, [])   # scale, offsets and the mount matrix are read once per device
+        self.assertEqual(opens, [])   # the raw attributes stay open between reads
+        self.assertTrue(near(r["accel"], (0.24, -0.48, 9.8304), 1e-6), r)
+
+    def test_new_raw_values_are_seen_by_a_kept_open_descriptor(self):
+        d, dev = self.make()
+        imu = M.IioImu(root=d, name="icm42607p")
+        imu.read()
+        with open(os.path.join(dev, "in_accel_x_raw"), "w") as f:
+            f.write("500\n")
+        self.assertTrue(near(imu.read()["accel"], (1.2, -0.48, 9.8304), 1e-6))
+
+    def test_device_that_goes_away_reads_none_then_comes_back(self):
+        d, dev = self.make()
+        imu = M.IioImu(root=d, name="icm42607p")
+        imu.read()
+        os.remove(os.path.join(dev, "in_accel_y_raw"))
+        import shutil
+        shutil.rmtree(dev)
+        self.assertIsNone(imu.read())
+        d2, dev2 = self.make()
+        os.rename(dev2, os.path.join(d, "iio:device4"))   # re-probed under another number
+        self.assertIsNotNone(imu.read())
+
     def test_missing_matrix_falls_back_to_profile_then_identity(self):
         d, _ = self.make(with_matrix=False)
         self.assertEqual(M.IioImu(root=d, name="icm42607p").read()["matrix"], ID)
