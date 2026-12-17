@@ -120,3 +120,19 @@ class Shots(unittest.TestCase):
         self.assertLess(remote.index("os.path.samefile"), remote.index('["grim"'))
         self.assertLess(remote.index('get("user.nickname")'), remote.index('["grim"'))
         compile(remote, "<kiosk>", "exec")
+
+    def test_fallback_clip_preserves_length_and_sample_order(self):
+        import io
+        import struct
+
+        from shots_rgds import timed_frames
+
+        payload = bytearray()
+        for t, color in ((0.25, "red"), (1.1, "blue")):
+            out = io.BytesIO()
+            Image.new("RGB", (8, 8), color).save(out, format="PNG")
+            payload.extend(struct.pack("!dI", t, out.tell()) + out.getvalue())
+        frames = list(timed_frames(payload, 4, 1))
+        self.assertEqual([f.getpixel((1, 1)) for f in frames], [(255, 0, 0)] + [(0, 0, 255)] * 3)
+        with self.assertRaises(ValueError):
+            list(timed_frames(payload, 4, 2))

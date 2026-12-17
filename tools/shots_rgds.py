@@ -2,8 +2,8 @@
 
 import io
 import json
+import struct
 import subprocess
-import time
 
 from PIL import Image
 from shots_vm import Skip
@@ -53,6 +53,23 @@ def run():
         subprocess.run(hw.as_kiosk(["eternalos-mode",*args]),check=True,stdout=subprocess.DEVNULL)
     elif action == "panel":
         subprocess.run(hw.as_kiosk(["grim","-o",args[0],"-t","png","-"]),check=True)
+    elif action == "frames":
+        import struct, time
+        # One SSH connection for the whole switch. Prefix each PNG with
+        # elapsed monotonic time and size so the encoder can preserve pacing.
+        grab = hw.as_kiosk(["grim","-o","DSI-2","-t","png","-"])
+        switch = subprocess.Popen(hw.as_kiosk(["eternalos-mode",args[1]]), stdout=subprocess.DEVNULL)
+        start = time.monotonic()
+        try:
+            while True:
+                png = subprocess.check_output(grab,timeout=10)
+                elapsed = time.monotonic() - start
+                sys.stdout.buffer.write(struct.pack("!dI",elapsed,len(png)) + png)
+                if elapsed >= float(args[0]):
+                    break
+        finally:
+            if switch.wait(timeout=120):
+                sys.exit(4)
     elif action == "clip":
         import tempfile
         with tempfile.TemporaryDirectory() as d:
@@ -119,19 +136,18 @@ class RGDS:
             path.write_bytes(remote("clip", str(shot["seconds"]), str(shot["fps"]), target))
             return
         print("recording with grim and ffmpeg")
-        from concurrent.futures import ThreadPoolExecutor
+        data = remote("frames", str(shot["seconds"]), target)
+        encode(path, shot, timed_frames(data, shot["fps"], shot["seconds"]))
 
-        def frames():
-            start = time.monotonic()
-            index = 0
-            while index < round(shot["seconds"] * shot["fps"]):
-                frame = self.panel("DSI-2")
-                until = min(time.monotonic() - start, shot["seconds"])
-                while index < round(until * shot["fps"]):
-                    yield frame
-                    index += 1
 
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            switch = pool.submit(remote, "mode", target)
-            encode(path, shot, frames())
-            switch.result()
+def timed_frames(data, fps, seconds):
+    stream = io.BytesIO(data)
+    index = 0
+    while stream.tell() < len(data):
+        timestamp, size = struct.unpack("!dI", stream.read(12))
+        frame = Image.open(io.BytesIO(stream.read(size))).convert("RGB")
+        while index < round(min(timestamp, seconds) * fps):
+            yield frame
+            index += 1
+    if index != round(seconds * fps):
+        raise ValueError("short grim recording")

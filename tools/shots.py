@@ -201,6 +201,10 @@ def main():
     manifest = OUT / "manifest.json"
     with ExitStack() as cleanup, tempfile.TemporaryDirectory(prefix=".work-", dir=OUT.resolve().parent) as d:
         tmp = Path(d)
+        # Lock the actual output directory, even when checkouts share a symlink.
+        out_fd = os.open(OUT, os.O_RDONLY)
+        cleanup.callback(os.close, out_fd)
+        fcntl.flock(out_fd, fcntl.LOCK_EX)
         if args.device or args.backend == "rgds":
             lock = cleanup.enter_context(open("/tmp/device.lock", "a"))
             subprocess.run(["flock", "-w", "1800", str(lock.fileno())], pass_fds=(lock.fileno(),), check=True)
@@ -209,22 +213,18 @@ def main():
                 lock.close()
         else:
             deny = None
-        with open(OUT.parent / ".shots.lock", "a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-            data = json.loads(manifest.read_text()) if manifest.exists() else []
-            privacy.validate(data, specs)
-            rows = {r["file"]: r for r in data}
-            if args.command == "check":
-                privacy.audit(OUT, data, specs, deny)
-            try:
-                if args.command == "run":
-                    run(args, tmp, rows, specs, deny)
-            finally:
-                pending = tmp / "manifest.json"
-                pending.write_text(
-                    json.dumps(sorted(rows.values(), key=lambda r: r["file"]), indent=2) + "\n"
-                )
-                pending.replace(manifest)
+        data = json.loads(manifest.read_text()) if manifest.exists() else []
+        privacy.validate(data, specs)
+        rows = {r["file"]: r for r in data}
+        if args.command == "check":
+            privacy.audit(OUT, data, specs, deny)
+        try:
+            if args.command == "run":
+                run(args, tmp, rows, specs, deny)
+        finally:
+            pending = tmp / "manifest.json"
+            pending.write_text(json.dumps(sorted(rows.values(), key=lambda r: r["file"]), indent=2) + "\n")
+            pending.replace(manifest)
     print(f"{len(rows)} manifest entries in {time.monotonic() - start:.1f}s")
 
 

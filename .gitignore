@@ -23,5 +23,4 @@ settings-app/nds/.stage.*
 settings-app/nds/out/
 
 /shots/out
-/shots/.shots.lock
 /shots/.work-*/
