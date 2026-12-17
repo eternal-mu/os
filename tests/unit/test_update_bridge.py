@@ -354,6 +354,14 @@ class TableTest(unittest.TestCase):
         missing = [c for c in codes if c not in ub.ERRORS and c not in ub.ALIASES]
         self.assertEqual(missing, [])
 
+    def test_bad_host_and_insecure_url_have_their_own_codes(self):
+        h, i = ub.error_info("bad_host"), ub.error_info("insecure_url")
+        self.assertEqual((h["code"], i["code"]), ("052-0915", "052-0916"))
+        self.assertNotEqual(h["text"], ub.error_info("bad_manifest")["text"])
+        self.assertNotEqual(h["text"], i["text"])
+        self.assertNotIn("bad_host", ub.ALIASES)
+        self.assertNotIn("insecure_url", ub.ALIASES)
+
     def test_unknown_error_maps_to_internal(self):
         self.assertEqual(ub.error_info("zzz")["code"], "052-0999")
 

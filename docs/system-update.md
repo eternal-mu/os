@@ -69,6 +69,8 @@ Result layout: description bits 0..9, module bits 10..17 (52), summary bits 21..
 | `bad_manifest` | 052-0912 | `0xD8A0D390` | The update description is damaged. |
 | `unsupported_format` | 052-0913 | `0xD8A0D391` | This update needs a newer system. |
 | `wrong_channel` | 052-0914 | `0xD8A0D392` | The update is for a different channel. |
+| `bad_host` | 052-0915 | `0xD8A0D393` | The update is hosted on a server this system does not trust. |
+| `insecure_url` | 052-0916 | `0xD8A0D394` | The update is offered over an insecure connection. |
 | `hash_mismatch` | 052-0920 | `0xD8A0D398` | The downloaded update is damaged. |
 | `bad_blob` | 052-0921 | `0xD8A0D399` | The downloaded update is damaged. |
 | `empty_image` | 052-0922 | `0xD8A0D39A` | The downloaded update is empty. |
