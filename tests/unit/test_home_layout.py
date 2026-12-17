@@ -1,7 +1,7 @@
 """tools/home_layout.py: put our own title first in HOME's icon grid. HOME's two layout files each hold 360 title-id slots and, per slot, a grid
 position (0xFFFF = none): SaveData.dat (SD extdata, the titles on the card) and Launcher.dat (NAND sysdata, the system apps). The files here are
 synthetic (all-0xFF slot tables, our own byte layout), never a captured HOME file."""
-import json, os, shutil, struct, subprocess, sys, tempfile, time, unittest
+import unittest.mock, json, os, shutil, struct, subprocess, sys, tempfile, time, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 import home_layout as hl  # noqa: E402
 
@@ -285,6 +285,23 @@ class FoldersOnDisk(DiskBase):
     def test_a_corrupt_stamp_is_treated_as_empty(self):
         self.write(); open(os.path.join(self.u, hl.FOLDER_STAMP), "w").write("{nope")
         self.assertEqual(hl.apply_folders(self.u, {F1: "DS"}), "placed")
+
+
+class StampFiles(DiskBase):
+    def test_a_stamp_that_is_not_an_object_reads_as_empty(self):
+        for junk in ("[]", "null", '"x"', "7"):
+            open(os.path.join(self.u, hl.STAMP), "w").write(junk)
+            self.assertEqual(hl._stamp(self.u), {}, junk)
+
+    def test_write_json_is_all_or_nothing(self):
+        p = os.path.join(self.u, "s.json"); hl.write_json(p, {"a": 1})
+        def torn(obj, f, **kw):
+            f.write('{"b'); f.flush(); raise OSError(28, "full")
+        with unittest.mock.patch.object(hl.json, "dump", torn):
+            with self.assertRaises(OSError):
+                hl.write_json(p, {"b": 2})
+        self.assertEqual(json.load(open(p)), {"a": 1})
+        self.assertEqual(os.listdir(self.u).count("s.json.new"), 0)
 
 
 class FolderWatch(FoldersOnDisk):

@@ -28,6 +28,8 @@ def install_all(src, user):
         stamp = json.load(open(stamp_path))
     except (OSError, ValueError):
         stamp = {}
+    if not isinstance(stamp, dict):
+        stamp = {}
     for t in applets.titles(m):
         tid = str(t.get("title_id", "")).upper()
         cia = os.path.join(src, os.path.basename(str(t.get("file", ""))))
@@ -52,8 +54,11 @@ def install_all(src, user):
                 except Exception as e:  # noqa: BLE001  HOME must still start
                     print(tid, "icon cache not refreshed:", e)
                 stamp[tid] = t["sha256"]
-                os.makedirs(user, exist_ok=True)
-                json.dump(stamp, open(stamp_path, "w"), indent=1, sort_keys=True)
+                try:
+                    os.makedirs(user, exist_ok=True)
+                    home_layout.write_json(stamp_path, stamp)
+                except OSError as e:  # the stamp only says "skip next time": a full card must not fail a finished install
+                    print(tid, "stamp not written:", e)
                 res[tid] = "installed"
         print(tid, res[tid])
     return res
