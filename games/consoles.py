@@ -44,7 +44,7 @@ SYSTEMS = {
     "a78": {"name": "Atari 7800", "folder": "Atari 7800", "short": "7800", "exts": {"a78"}, "color": (0xD1, 0x50, 0x57)},
     "lynx": {"name": "Atari Lynx", "folder": "Atari Lynx", "short": "LNX", "exts": {"lnx"}, "color": (0xAB, 0x77, 0x27)},
     "ngp": {"name": "Neo Geo Pocket", "folder": "Neo Geo Pocket", "short": "NGP", "exts": {"ngp"}, "color": (0x47, 0x65, 0x97)},
-    "ngpc": {"name": "Neo Geo Pocket Color", "folder": "Neo Geo Pocket Color", "short": "NGC", "exts": {"ngc", "ngpc"}, "color": (0x31, 0x7E, 0x88)},
+    "ngpc": {"name": "Neo Geo Pocket Color", "folder": "NGP Color", "short": "NGC", "exts": {"ngc", "ngpc"}, "color": (0x31, 0x7E, 0x88)},
     "ws": {"name": "WonderSwan", "folder": "WonderSwan", "short": "WS", "exts": {"ws"}, "color": (0x89, 0x6C, 0x44)},
     "wsc": {"name": "WonderSwan Color", "folder": "WonderSwan Color", "short": "WSC", "exts": {"wsc"}, "color": (0x90, 0x59, 0x95)},
     "coleco": {"name": "ColecoVision", "folder": "ColecoVision", "short": "CV", "exts": {"col"}, "color": (0xC2, 0x4D, 0x5B)},

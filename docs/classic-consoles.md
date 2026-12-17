@@ -7,7 +7,7 @@ forwarder system (`docs/forwarders.md`), so there is nothing to launch by hand. 
 ## What the user sees
 
 1. Files go into the card's `games/` folder (Connect, a card reader or USB), in any sub-folder except the top-level `3ds`, `ds` and `dsi`.
-2. On the next sync each game that is recognised gets its own tile inside one HOME folder per console. Game Boy and Game Boy Color have separate folders. The title comes from the file name (the
+2. On the next sync each game that is recognised gets its own tile inside one HOME folder per console. New Game Boy and Game Boy Color tiles go into separate folders. Existing tiles keep their positions. Neo Geo Pocket Color uses `NGP Color` to fit the 17-character limit. The title comes from the file name (the
    `(...)` and `[...]` tags are dropped). The icon is drawn by us per console (`consoles.icon`, our own 3x5 pixel font, a Fold-style palette,
    no maker logo, no box art, no scraping, no network).
 3. Tapping the tile plays the EternalOS transition, then the game runs full screen on the top screen. The bottom screen shows a small EternalOS

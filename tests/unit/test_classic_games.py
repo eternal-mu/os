@@ -274,7 +274,10 @@ class Icons(unittest.TestCase):
 
 class Table(unittest.TestCase):
     def test_folders_are_short_console_names(self):
-        self.assertEqual({C.folder(s) for s in C.SYSTEMS}, {"NES", "SNES", "Game Boy", "GBA", "Genesis", "PC Engine", "N64", "PlayStation", "PSP", "Saturn", "Dreamcast", "Game Boy Color", "Master System", "Game Gear", "SG-1000", "Atari 2600", "Atari 7800", "Atari Lynx", "Neo Geo Pocket", "Neo Geo Pocket Color", "WonderSwan", "WonderSwan Color", "ColecoVision", "Pokémon mini", "Intellivision", "MSX", "Sega CD"})
+        from tools.home_layout import FOLDER_NAME_MAX
+        for system in C.SYSTEMS:
+            self.assertLessEqual(len(C.folder(system)), FOLDER_NAME_MAX, system)
+        self.assertEqual({C.folder(s) for s in C.SYSTEMS}, {"NES", "SNES", "Game Boy", "GBA", "Genesis", "PC Engine", "N64", "PlayStation", "PSP", "Saturn", "Dreamcast", "Game Boy Color", "Master System", "Game Gear", "SG-1000", "Atari 2600", "Atari 7800", "Atari Lynx", "Neo Geo Pocket", "NGP Color", "WonderSwan", "WonderSwan Color", "ColecoVision", "Pokémon mini", "Intellivision", "MSX", "Sega CD"})
         self.assertEqual(C.folder("gbc"), "Game Boy Color")
         self.assertEqual(set(C.SYSTEMS), {"nes", "snes", "gb", "gbc", "gba", "md", "pce", "n64", "ps1", "psp", "saturn", "dc", "sms", "gg", "sg1000", "a26", "a78", "lynx", "ngp", "ngpc", "ws", "wsc", "coleco", "pokemini", "intv", "msx", "segacd"})
 
