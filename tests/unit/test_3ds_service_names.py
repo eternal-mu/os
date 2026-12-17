@@ -44,6 +44,7 @@ class ServiceNames(unittest.TestCase):
         too_long = [(f, n) for f, n in names if len(n) > 8]
         self.assertEqual(too_long, [])
 
+    @unittest.skipUnless((ROOT / "tools" / "rename-ids.py").exists(), "the rename tool is private-tree only")
     def test_the_rename_tool_maps_the_old_service_names_to_eos_sb(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("rename_ids", ROOT / "tools" / "rename-ids.py")

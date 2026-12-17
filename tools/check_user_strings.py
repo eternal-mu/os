@@ -3,7 +3,7 @@
 
 The product is EternalOS. Every earlier name (the old product names, `ds-os`, `duo 3ds`; written in pieces below so this file
 carries none of them) must be gone from text a user reads: screen strings, USB descriptors, logs, bug-report names,
-installer page, labels, hostname, os-release, release asset names. tools/rename-ids.py --check guards the rest of the tree.
+installer page, labels, hostname, os-release, release asset names. The private tree's rename check guards the rest.
 
 Two kinds of source are checked (the lists below ARE the list of user-visible sources):
   WHOLE    every byte of the file is user-visible text (installer page, os-release, motd, hostname, ...).
