@@ -1,6 +1,6 @@
-"""Bug reports: one tap in the settings app collects a scrubbed bundle and sends it to our hosted `diag-report` function (the REP9
-chunked protocol: `begin`, signed PUT per part, `finish`), or queues it until Wi-Fi is up. The format is our report v2 (`kdreport`
-version 2, CE `docs/dev/problem-reports.md`): one manifest line first, stored ZIP entries, sections `logs`, `crash`, `system`, `settings`,
+"""Bug reports: one tap in the settings app collects a scrubbed bundle and sends it to the hosted `diag-report` function (the REP9
+chunked protocol: `begin`, signed PUT per part, `finish`), or queues it until Wi-Fi is up. The format is report v2 (`kdreport`
+version 2): one manifest line first, stored ZIP entries, sections `logs`, `crash`, `system`, `settings`,
 `note`, `moment`; the app and frontend are `eternalos`. Nothing hosted is EternalOS-specific: the function takes `frontend` as free text.
 
 Flow: `begin()` when the Report page opens (screenshots of both screens, before the form), `send(category, note, shots)` builds
@@ -37,14 +37,14 @@ AUTO_CATEGORIES = ["crash", "error"]    # the automatic reports (crashes.py); th
 KINDS = ["user", "crash", "error", "boot"]
 MODES = ["3ds", "ds", "dsi", "hb"]
 NOTE_MAX = 500
-MAX_BYTES = 64 * 1024 * 1024        # the function refuses over 64 MiB (our ReportCaps total)
+MAX_BYTES = 64 * 1024 * 1024        # the function refuses over 64 MiB (the format's ReportCaps total)
 PART_BYTES, MAX_PARTS = 8 * 1024 * 1024, 64
-# bytes in the file per section (our ReportCaps); logs are cut to their newest end, pictures go whole, the rest never drop (too_big)
+# bytes in the file per section (the format's ReportCaps); logs are cut to their newest end, pictures go whole, the rest never drop (too_big)
 CAPS = {"logs": 8 << 20, "crash": 2 << 20, "moment": 2 << 20, "system": 256 << 10, "settings": 256 << 10, "note": 64 << 10}
 # the text version of what the user agreed to: 1 = the Report a Problem page (tapping Send), 2 = the crash-report choice (`reports.auto`, first-boot
 # question and the Crash reports page). Bump when that text changes; the function stores it with the report.
 CONSENT_TEXT_VERSION, CONSENT_TEXT_VERSION_AUTO = 1, 2
-WIRE_CATEGORY = {"error": "other"}  # the function's list (CL diagv2 CATEGORIES) has no `error`; the rest of ours are in it
+WIRE_CATEGORY = {"error": "other"}  # the function's list (the function's CATEGORIES) has no `error`; the rest of ours are in it
 QUEUE_MAX_ITEMS, QUEUE_MAX_BYTES, QUEUE_MAX_AGE = 5, 60 * 1024 * 1024, 30 * 86400
 DEFAULT_URL = ""   # build config: tools/gen-report-config.py writes /etc/eternalos/report.json; without url and key the client refuses to upload
 _ALPHABET = crashwatch.CODE_ALPHABET
@@ -138,7 +138,7 @@ def tail_lines(text, n):
 
 
 # ---- the guard (system.json and settings.json) ----------------------------------------------------------------------------------
-# our ReportGuard: a string of a denylist shape is written as <removed>. Free text goes through `scrub`; these two files are data,
+# The format's ReportGuard: a string of a denylist shape is written as <removed>. Free text goes through `scrub`; these two files are data,
 # so what is not plainly a name, a number or a version is dropped.
 REMOVED = "<removed>"
 _G_PATH = re.compile(r"(^|\s)(/[^\s/]|~/|\\\\[^\s\\])|^[A-Za-z]:[\\/]|\.\./")
@@ -560,7 +560,7 @@ class Reports:
             omitted.append({"name": "logs", "reason": "too_big"})
 
     def _zip(self, code, category, dev, sections, order, omitted, extra=None, crash=None):
-        """The stored ZIP: manifest.json first (one line, our key order), then every entry of every section, each with size and CRC in its header."""
+        """The stored ZIP: manifest.json first (one line, the format's key order), then every entry of every section, each with size and CRC in its header."""
         rows = []
         for s in order:
             files = sections.get(s)

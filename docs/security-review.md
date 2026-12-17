@@ -1,10 +1,10 @@
 # Security review before the RG DS beta (2026-12-16/17, release row 17)
 
-Scope: the Wi-Fi bridge and Connect page, the WebUSB/USB verbs, updates (OTA and CI signing), the sysbridge socket, crash/problem reports and art lookup, the Connect site, image defaults.
+Scope: the Wi-Fi bridge and Connect page, the WebUSB/USB verbs, updates (OTA and CI signing), the sysbridge socket, image defaults.
 Attacker: anyone on the same Wi-Fi or USB cable, a malicious web page, a malicious update server, a malicious game file.
 Method: read the code paths, then red tests for what could be tested, then fixes. Nothing was deployed; no real credential was used.
 
-Counts: critical 0, high 2 (both fixed), medium 7 (5 fixed, 1 accepted and documented, 1 open: SR-06), low 7 (1 fixed, 1 accepted, 1 residual, 4 open), info 1.
+Counts: critical 0, high 2 (both fixed), medium 6 (4 fixed, 1 accepted and documented, 1 open: SR-06), low 4 (1 fixed, 1 residual, 2 open), info 1.
 
 ## Findings
 
@@ -20,13 +20,9 @@ Counts: critical 0, high 2 (both fixed), medium 7 (5 fixed, 1 accepted and docum
 | SR-03 | Connect password | medium | 8 characters from 31 (about 40 bits): one recorded login (nonce + proof + salt) can be tried offline, about 100 GPU-days at 50k PBKDF2 rounds. | 10 characters (about 50 bits), `sysbridge/connectwifi.py` `PW_LEN`; docs and `installer/PROTOCOL.md` updated, tests updated. Existing devices keep their 8-character password until "New password". | Fixed. |
 | SR-09 | Login lockout | low | Five wrong proofs lock every login for 60 s, shared by all peers: a LAN host can keep the owner out by sending five bad proofs a minute. | Per-peer counting would let one host be locked out alone; needs a decision on the trade-off. | Open. |
 | SR-10 | SR-04 gate | low | A CIA the user installs with a title id inside `0D5B0..0D5FF` passes the gate. Installing a CIA is the user's own act and it would replace the settings app. | None (signing 3DS titles is not possible). | Residual. |
-| SR-11 | Hosted service | low | Details withheld. | | Fixed. |
-| SR-12 | Hosted service | low | Details withheld. | | Fixed. |
 | SR-13 | OTA freshness | low | A hostile update server can replay an older signed manifest to freeze updates, and can roll the `hbmenu` component back to an older signed version (OS builds cannot go down: `build <= current` is refused). | Add `expires` to the signed manifest and a monotonic `version` check for components. | Open. |
 | SR-14 | CI release signing | low | The `sign` job runs `tools/ci-release` from the tagged commit with the key after approval; the approval screen does not show which commit or whether it is on `main`. | Print commit SHA and "on main: yes/no" in the `plan` summary; reviewer reads the diff since the last release. | Fixed: the `plan` summary prints the full tag and source SHAs with "on main: yes/no" and a "NOT on main: do not approve" first line. |
 | SR-15 | USB bridge (WebUSB, gadget) | info | The cable is trusted (no password); the page needs the user's WebUSB permission. | Checked: every verb goes through `usbbridge/files.py`, same path rules as Wi-Fi. | OK. |
-| SR-16 | Hosted service | low | Details withheld. | | Fixed. |
-| SR-17 | Hosted service | low | Details withheld. | | Fixed. |
 
 ## Checked and found sound
 - Wi-Fi bridge: login before every verb except HELLO and the two AUTH verbs; nonce single use, 30 s, 16 live at most; `hmac.compare_digest`; Host and Origin checks (DNS rebinding, cross-site WebSocket); static files by resolved path with no symlink; bound to the Wi-Fi address (and to `usb0` by device for the cable listener, trusted only when bound and in the usb0 network); masked client frames required.
@@ -34,9 +30,6 @@ Counts: critical 0, high 2 (both fixed), medium 7 (5 fixed, 1 accepted and docum
 - Updates: signature over the exact bytes before parsing; channel and device checked; `build` must rise; hash of every blob read back from the slot before a switch; HTTPS only, hosts limited to the manifest's; tar members limited to regular files and directories; the test key is refused for real runs (`ota/ci.py`); the CI key sits in a reviewer-gated environment, actions pinned by SHA, no `pull_request_target`.
 - Rescue (port 2222): USB device only, key-only, forced command, keys with options dropped.
 - Image: root has a random per-device password (12 characters), SSH on USB only by default, adb off by default (no adb auth), fallback dropbear key-only, `eternalos-connect` off until the setting is on.
-- Hosted service checks: details withheld.
-- Hosted service checks: details withheld.
-- Hosted service checks: details withheld.
 
 ## Not done
 - The site's Playwright specs were not run (the device page was checked in Chromium, Firefox and WebKit with `tests/connect-browser/`); the site's 177 unit tests pass.
