@@ -30,6 +30,10 @@ sudo mkdir -p $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/etern
 sudo find $MNT/opt/eternalos/sysbridge $MNT/opt/eternalos/ota $MNT/opt/eternalos/tests $MNT/opt/eternalos/usbbridge $MNT/opt/eternalos/games $MNT/opt/eternalos/saves $MNT/opt/eternalos/themes -mindepth 1 -delete
 sudo cp -a $HERE/sysbridge/. $MNT/opt/eternalos/sysbridge/ && sudo cp -a $HERE/tests/guest/. $MNT/opt/eternalos/tests/ && sudo cp -a $HERE/ota/. $MNT/opt/eternalos/ota/ && sudo cp -a $HERE/usbbridge/. $MNT/opt/eternalos/usbbridge/ && sudo cp -a $HERE/games/. $MNT/opt/eternalos/games/ && sudo cp -a $HERE/saves/. $MNT/opt/eternalos/saves/ && sudo cp -a $HERE/themes/. $MNT/opt/eternalos/themes/
 sudo mkdir -p $MNT/opt/eternalos/devices && sudo find $MNT/opt/eternalos/devices -mindepth 1 -delete
+# sysbridge imports modes/common (guestcfg, othercfg, backends, ...): an image built before that has no /opt/eternalos/modes and sysbridge dies at start
+sudo mkdir -p $MNT/opt/eternalos/modes && sudo find $MNT/opt/eternalos/modes -mindepth 1 -delete
+(cd $HERE/modes && tar --exclude=tests --exclude=__pycache__ -cf - .) | sudo tar -xf - -C $MNT/opt/eternalos/modes --no-same-owner
+sudo ln -sfn /opt/eternalos/modes/eternalos-mode $MNT/usr/local/bin/eternalos-mode
 (cd $HERE/devices && for f in */buttons.toml; do sudo install -D -m644 "$f" "$MNT/opt/eternalos/devices/$f"; done)
 sudo chmod +x $MNT/opt/eternalos/sysbridge/sysbridge.py $MNT/opt/eternalos/sysbridge/buttons.py; sudo chmod +x $MNT/opt/eternalos/tests/*.sh 2>/dev/null || true
 sudo chroot $MNT systemctl enable sysbridge.service eternalos-usbd.service buttons.service >/dev/null 2>&1 || true
