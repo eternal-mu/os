@@ -30,7 +30,7 @@ One sweep later renames these together; they are internal ids, so each was kept 
 | `eternalos-3ds-sdk`, `eternalos-melonds-builder`, `eternalos-rootfs-arm64`, `eternalos-nds-run` | docker image names in build scripts | build tooling |
 | `eternalos-settings.cia`, `eternalos-settings.manifest.json`, `/data/.eternalos-games-grown` | `settings-app/3ds/build.sh`, `image/` | build artefact and marker names; no user sees them (HOME shows the SMDH title) |
 | git repo `eternalos-os`, `NOTES.md` | repo | repo name |
-| `eternalos-*` file, unit, directory and env names (`eternalos-mode`, `ETERNALOS_*`, `/storage/eternalos`, `eternalos-source-<v>.tar.xz`, the `eternalos-rgds-<rc>` release tag), the private source repo `eternal-mu/os` | image, modes, tools, CI | renamed in the post-launch sweep with the ids above; the product name, the public repo (`eternal-mu/os`), the `ETERNALOS` drive label and the site URLs (`/os/...`) are already EternalOS |
+| `eternalos-*` file, unit, directory and env names (`eternalos-mode`, `ETERNALOS_*`, `/storage/eternalos`, the `eternalos-rgds-<rc>` release tag), the private source repo `eternal-mu/os` | image, modes, tools, CI | renamed in the post-launch sweep with the ids above; the product name, the public repo (`eternal-mu/os`), the `ETERNALOS` drive label and the site URLs (`/os/...`) are already EternalOS |
 
 ## Renamed in this pass (user-visible)
 
