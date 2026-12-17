@@ -1,3 +1,45 @@
 # EternalOS
 
-Spike: a minimal OS that boots straight into the 3DS HOME Menu (Azahar). Separate from upstream. Private: no firmware, keys or games in this repo.
+EternalOS is a small Linux-based operating system that boots straight into a 3DS-style HOME Menu and runs your own games on handheld hardware:
+3DS games through [Azahar](https://github.com/azahar-emu/azahar), DS and DSi games through melonDS and TWiLight Menu++, and older consoles
+through RetroArch cores. Everything shows up as tiles on one HOME screen, with its own settings app, sleep and quick-resume, Wi-Fi local play,
+RetroAchievements, bug reports and signed over-the-air updates.
+
+**Status: beta, first target the Anbernic RG DS** (RK3568, two screens). Other devices are not supported yet.
+
+**EternalOS ships no Nintendo firmware, keys or games** and this repository contains none. You bring your own dumps from hardware you own. EternalOS is
+not affiliated with or endorsed by Nintendo or any other console maker; console names are used only to say what a file is compatible with.
+
+## Install
+
+Use **Connect** on [eternal.mu](https://eternal.mu): it writes the EternalOS card image to a microSD card, and later adds games, saves and Wi-Fi
+settings. Installing never touches your existing card: the stock system returns by swapping cards (`docs/user/recovery.md`).
+Questions and known problems: `docs/user/faq.md`, `docs/user/known-issues.md`.
+
+## Build and develop
+
+| What | Where |
+|---|---|
+| Release build of the card image and update pieces | `tools/rc-build.sh` (`docs/release-rgds.md`, `docs/ci.md`); CI is `ci/github/` |
+| Bug-report endpoint (build config, not in the repo) | env `ETERNALOS_REPORT_URL`, `ETERNALOS_REPORT_ANON_KEY`, or `~/.config/eternalos-secrets/report.env`; `tools/gen-report-config.py` |
+| System image, overlay, boot | `docs/image.md`, `docs/os-base.md`, `docs/rgds-card-boot.md` |
+| Device notes (RG DS) | `docs/dev.md`, `devices/rgds.md` |
+| Unit tests | `python3 -m unittest discover -s tests/unit` (or one module: `python3 -m unittest tests.unit.test_report`) |
+| Check a repo before publishing it | `python3 tools/public-repo-check.py <repo>` (`docs/history-audit.md`) |
+| Feature docs | `docs/features.md`, `docs/games.md`, `docs/classic-consoles.md`, `docs/ota.md`, `docs/settings-app.md` |
+
+## Licence
+
+EternalOS's own code is **GPL-3.0-or-later**, copyright The contributors; see [`LICENSE`](LICENSE). It is distributed together with other
+people's software under their own licences.
+
+- Every third-party component on the card, its version, licence, source and licence text: `licences/components.toml` and `licences/texts/`
+  (the card carries the same list under `licences/`; the settings app shows it). How it is built: `docs/licences.md`.
+- Main ones: Linux kernel (GPL-2.0-only), U-Boot (GPL-2.0+), Azahar (GPL-2.0+, with our patches), melonDS (GPL-3.0, with our patches),
+  TWiLight Menu++ and nds-bootstrap (GPL-3.0), RetroArch (GPL-3.0) and its cores (GPL, MPL, AGPL per core), Qt 6 (LGPL-3.0/GPL-3.0), BusyBox
+  (GPL-2.0), ewdb (Apache-2.0), rcheevos (MIT), Inter and Outfit fonts (OFL-1.1), Lucide icons (ISC/MIT), BlocksDS and libctru (zlib), and the
+  Debian 13 userland (mixed, per package).
+- Proprietary pieces redistributed unmodified under their own terms: Arm Mali userspace driver (libmali), Rockchip DDR blob, Realtek Wi-Fi and
+  Bluetooth firmware.
+- **Source for everything GPL we ship** (kernel, U-Boot, Azahar and melonDS with our patches, Debian sources, build scripts) is published with
+  each release as the source bundle, built by `tools/source-release.py` (`docs/source-release.md`).

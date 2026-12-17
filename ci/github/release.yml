@@ -74,6 +74,9 @@ jobs:
           sudo apt-get install -y -qq squashfs-tools dosfstools xz-utils e2fsprogs mtools python3 >/dev/null
           [ "$MODE" = fixture ] || sudo apt-get install -y -qq mmdebstrap rsync fdisk gdisk u-boot-tools grub-efi-arm64-bin grub-common cpio zstd busybox-static kmod qemu-utils python3-cryptography python3-pil gcc libc6-dev pkg-config libdrm-dev libwlroots-0.18-dev libwayland-dev libwayland-bin wayland-protocols exfatprogs jq >/dev/null
       - name: Build the card image and the OTA pieces
+        env:   # public client config (the project's anon key), set as Actions *variables*, not secrets; a release build refuses to run without them
+          ETERNALOS_REPORT_URL: ${{ vars.ETERNALOS_REPORT_URL }}
+          ETERNALOS_REPORT_ANON_KEY: ${{ vars.ETERNALOS_REPORT_ANON_KEY }}
         run: |
           set -euo pipefail
           STAGE="$RUNNER_TEMP/stage"
