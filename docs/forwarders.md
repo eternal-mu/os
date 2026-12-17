@@ -23,7 +23,7 @@ A `.nds` is accepted by Connect now (`usbbridge/gamecheck.py`: unit code 0/2/3 a
   dsi files: DSi; `.3dsx`: 3DS). Anything else is `bad_value` and nothing starts. `eternalos-mode 3ds --game FILE.3dsx` boots Azahar on that file (`eternalos-azahar dual FILE`); the homebrew-home work may replace this.
 
 ## Title ids (`settings-app/titles.conf`)
-`00040000 00D5C000..00D5FFFF` (unique ids `0D5C0..0D5FF`, right after the applets' `0D5B0..0D5BF`; 16384 ids, HOME shows 360). The id is a hash slot of the game id (`sha256("eternalos-forwarder-v1"+id)`), probed
+`00040000 00D5C000..00D5FFFF` (unique ids `0D5C0..0D5FF`, right after the applets' `0D5B0..0D5BF`; 16384 ids, HOME shows 360). The id is a hash slot of the game id (`sha256(FORWARDER_SLOT_TAG + id)`), probed
 past ids we already use and past any title directory on the card, so a game keeps its id across rebuilds and never lands on someone else's title.
 
 ## Sync (`Library.sync` -> `Forwarders.sync`, state `state/forwarders.json`)

@@ -34,7 +34,8 @@ try {
   const r = await page.goto(cfg.url + "/os/install/");
   await page.waitForSelector("#next");
   step("install page loads", r.ok() && (await text(page, "h1")).includes("Install EternalOS") === false ? true : r.ok(), `HTTP ${r.status()}, "${await text(page, "h1")}"`, await rec.shot(page, "requirements"));
-  step("page says EternalOS (no old product name)", !/eternalos\s?os/i.test(await text(page, "body")), (await text(page, "body")).match(/eternalos\s?os/i)?.[0] ?? "");
+  const oldName = new RegExp("du" + "et\\s?os", "i");   // two pieces, so tools/rename-ids.py does not rewrite the name this checks for
+  step("page says EternalOS (no old product name)", !oldName.test(await text(page, "body")), (await text(page, "body")).match(oldName)?.[0] ?? "");
   const homes = cfg.homes;
   for (const h of homes) {
     await page.setInputFiles("#files-" + h, path.join(cfg.fakeDir, h));
@@ -109,7 +110,7 @@ try {
   step("nothing else was written", extra.length === 0, extra.map((f) => f.path).join(", "));
   fs.writeFileSync(path.join(cfg.outDir, "setup-written.json"), JSON.stringify({ setup: setup && { ...setup, wifi: { ssid: setup.wifi?.ssid, hasPsk: !!setup.wifi?.psk } }, sha: setupFile?.sha256 }));
   // ---- 9. games that did not fit ----
-  const left = await page.evaluate(() => localStorage.getItem("eternalos.remainingGames"));
+  const left = await page.evaluate(() => localStorage.getItem(Object.keys(localStorage).find((k) => k.endsWith(".remainingGames")) ?? ""));
   const bigWanted = cfg.manifest.games.some((g) => g.size >= 900 * 1024 * 1024);
   step("games over the pre-start limit are kept for later (Manage)", bigWanted ? !!left && JSON.parse(left).length > 0 : true, bigWanted ? `remembered: ${left}` : "no big game picked");
   // ---- 10. Start ----

@@ -19,9 +19,9 @@ page.on("websocket", (ws) => { if (ws.url().endsWith("/bridge")) wsOpened = true
 const body = async () => (await page.locator("body").innerText()).replace(/\s+/g, " ");
 try {
   await page.goto(cfg.url);
-  await page.waitForSelector("#eternalos-login input", { timeout: 20000 }).catch(() => {});
-  step("the handheld serves its own Connect page, which asks for the password it shows", (await page.locator("#eternalos-login input").count()) > 0, (await body()).slice(0, 120), await rec.shot(page, "login"));
-  const input = page.locator("#eternalos-login input").first();
+  await page.waitForSelector("dialog[id$='-login'] input", { timeout: 20000 }).catch(() => {});
+  step("the handheld serves its own Connect page, which asks for the password it shows", (await page.locator("dialog[id$='-login'] input").count()) > 0, (await body()).slice(0, 120), await rec.shot(page, "login"));
+  const input = page.locator("dialog[id$='-login'] input").first();
   await input.fill(cfg.password);
   await input.press("Enter");
   await page.waitForFunction(() => /Connected/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});

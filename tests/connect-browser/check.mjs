@@ -14,7 +14,7 @@ await page.addInitScript(() => document.addEventListener("securitypolicyviolatio
 const resp = await page.goto(`http://127.0.0.1:${process.env.PORT || 43811}/`);
 console.log("csp:", resp.headers()["content-security-policy"] ? "present" : "MISSING");
 await page.waitForTimeout(3000);
-const pw = page.locator("#eternalos-login input").first();
+const pw = page.locator("dialog[id$='-login'] input").first();
 if (await pw.count()) { await pw.fill("abcd2345"); await pw.press("Enter"); await page.waitForTimeout(4000); }
 const text = (await page.locator("body").innerText()).replace(/\s+/g, " ");
 console.log("connected:", /Connected/.test(text), "| device home:", /Device home/.test(text));
