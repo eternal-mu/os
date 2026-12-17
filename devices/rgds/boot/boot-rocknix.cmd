@@ -4,6 +4,8 @@
 # Order matters for the fallback:
 #   1. consume the flag: write the backup back as extlinux/extlinux.conf (fatwrite), so ANY later reset, hang or power cycle boots ROCKNIX;
 #   2. arm the RK3568 DW watchdog (fe600000) by hand: this U-Boot has no `wdt` command and does not autostart it. TORR 0xf = 2^31 cycles;
+#      watchdog.handle_boot_enabled=0 on the command line: the kernel must NOT feed a watchdog it did not open (default WATCHDOG_HANDLE_BOOT_ENABLED=y feeds it for ever once dw_wdt
+#      probes, so a kernel that is alive but stuck before the initramfs opens it never reset: rc3 12-17, no ROCKNIX for hours). Only the initramfs daemon, then systemd, feed it now.
 #   3. boot ours (mode=real; mode=wdt = the same without the kiosk/GPU stack, for the in-guest watchdog hang test) or one of the two fallback tests (mode=badkernel: booti fails then `reset`; mode=hang: watchdog alone must reset).
 # Variables from bootmeth_script: devtype, devnum, distro_bootpart (defaults below if a build leaves them out).
 if test -z "${devtype}"; then setenv devtype mmc; fi
@@ -27,7 +29,7 @@ if load ${d} ${kernel_addr_r} eternalos/Image && load ${d} ${ramdisk_addr_r} ete
   setenv rdsize ${filesize}
   if load ${d} ${fdt_addr_r} eternalos/dtb/rk3568-anbernic-rg-ds.dtb; then
     fdt addr ${fdt_addr_r}; fdt resize 4096; fdt mknode / reserved-memory; fdt set /reserved-memory '#address-cells' <2>; fdt set /reserved-memory '#size-cells' <2>; fdt set /reserved-memory ranges; fdt mknode /reserved-memory ramoops@7ff00000; fdt set /reserved-memory/ramoops@7ff00000 compatible ramoops; fdt set /reserved-memory/ramoops@7ff00000 reg <0x0 0x7ff00000 0x0 0x100000>; fdt set /reserved-memory/ramoops@7ff00000 no-map; fdt set /reserved-memory/ramoops@7ff00000 record-size <0x20000>; fdt set /reserved-memory/ramoops@7ff00000 console-size <0x80000>; fdt set /reserved-memory/ramoops@7ff00000 pmsg-size <0x0>; fdt set /reserved-memory/ramoops@7ff00000 ftrace-size <0x0>
-    setenv bootargs rdinit=/init eternalos.file=eternalos/system-arm64.img eternalos.dir=eternalos eternalos.slot=a eternalos.wdt=1 console=ttyS2,1500000 console=tty0 loglevel=4 panic=5 fsck.mode=skip
+    setenv bootargs rdinit=/init eternalos.file=eternalos/system-arm64.img eternalos.dir=eternalos eternalos.slot=a eternalos.wdt=1 watchdog.handle_boot_enabled=0 console=ttyS2,1500000 console=tty0 loglevel=4 panic=5 fsck.mode=skip
     if test "${mode}" = wdt; then setenv bootargs ${bootargs} systemd.mask=kiosk.service; fi
     booti ${kernel_addr_r} ${ramdisk_addr_r}:${rdsize} ${fdt_addr_r}
   fi
