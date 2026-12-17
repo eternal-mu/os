@@ -18,11 +18,11 @@ typedef struct { const char *label, *icon, *desc; int page; } Home;
 static const Home home_items[NHOME] = {
     {"Display", "screen", "Screen fit, 3D resolution and the colour theme.", 0},
     {"Audio", "volume", "Sound quality and the microphone.", 1},
-    {"Controls", "games", "The overlay and its hotkey, fast forward, RetroAchievements.", 2},
-    {"Updates", "updates", "Update EternalOS, pick a channel, or go back a version.", 3},
+    {"Controls", "games", "Choose button shortcuts, adjust fast forward or set up RetroAchievements.", 2},
+    {"Updates", "updates", "Check for updates, install one or go back a version.", 3},
     {"Switch System", "swap", "Restart as another system.\nYour games and saves stay where they are.", PG_SWITCH},
-    {"Report a Problem", "report", "Collect the logs into one file for a bug report.", 4},
-    {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 5},
+    {"Report a Problem", "report", "Save a report on the card to share later.", 4},
+    {"Developer", "developer", "Advanced tools for connecting a computer to this device.", 5},
     {"About", "about", "Version, system files, licences and your save backups.", 6},
 };
 static const char *const page_icon[] = {"screen", "volume", "games", "updates", "report", "developer", "about", "report", "developer", "games"};
@@ -197,6 +197,12 @@ static void run_row(UI *u, int row)
     const char *cmd = sb_pages[m->page].rows[row].cmd;
     if (cmd && !strcmp(cmd, "ota.check")) m->update_available = 0;
     sbm_activate(m, row);
+    if (!m->failed && m->detail[0] && cmd && (!strcmp(cmd, "report.collect") || !strcmp(cmd, "report.last"))) {
+        char t[UI_TEXT];
+        snprintf(t, sizeof t, "Report saved on the card\n%.*s", (int)sizeof t - 32, m->detail);
+        ui_modal(u, t, 1, 0, M_INFO, 0);
+        return;
+    }
     if (cmd && !strcmp(cmd, "ota.check") && m->update_available) {
         char t[144];
         snprintf(t, sizeof t, "%s.\nChoose Install update to continue.", m->status);
@@ -222,7 +228,14 @@ static void activate_row(UI *u, int row)
     }
     if (r->kind == SB_ROW_ACTION && r->confirm) {
         char t[96];
-        snprintf(t, sizeof t, "%s?\n%s", r->label, r->cmd && strcmp(r->cmd, "ota.rollback") == 0 ? "EternalOS will restart." : "Are you sure?");
+        const char *hint = "";
+        if (!strcmp(r->cmd, "ota.rollback")) hint = "Restart to use the previous version. Games and saves are kept.";
+        else if (!strcmp(r->cmd, "report.collect")) hint = "Save logs and settings on the card. Review the file before sharing.";
+        else if (!strcmp(r->cmd, "dev.password.new") || !strcmp(r->cmd, "connect.password.new")) hint = "The old password will stop working.";
+        else if (!strcmp(r->cmd, "saves.import") || !strcmp(r->cmd, "saves.restore")) hint = "Your current saves will be backed up first.";
+        else if (!strncmp(r->cmd, "crashes.delete", 14)) hint = "Deleted reports cannot be recovered.";
+        else if (!strcmp(r->cmd, "crashes.send_all")) hint = "Send all waiting reports to the developers.";
+        snprintf(t, sizeof t, "%s?\n%s", r->label, hint);
         ui_modal(u, t, 0, 1, M_ACTION, row);
         return;
     }
@@ -268,7 +281,7 @@ static void commit_choice(UI *u)
         if (r->cmd && !strcmp(r->cmd, "ota.channel")) u->model.update_available = 0;
         pop(u);
     } else if (r->key && (strcmp(r->key, "ff.key") == 0 || strcmp(r->key, "overlay.hotkey") == 0))
-        ui_modal(u, "That combination is already in use.", 0, 0, M_INFO, 0);
+        ui_modal(u, "Those buttons are in use. Choose another shortcut.", 0, 0, M_INFO, 0);
     else
         ui_modal(u, u->model.status, 0, 0, M_INFO, 0);
 }
@@ -292,7 +305,7 @@ static void press_a(UI *u, int i)
         char t[80];
         others(u, o);
         if (!home_is_on(u, o[f->sel])) { char n[64]; home_needs(o[f->sel], n, sizeof n); ui_modal(u, n, 0, 0, M_INFO, 0); return; }
-        snprintf(t, sizeof t, "Switch to %s?\nSave your game first.", mode_label(o[f->sel]));
+        snprintf(t, sizeof t, "Switch to %s?\nSave your game first.\nOpen games will close.", mode_label(o[f->sel]));
         ui_modal(u, t, 0, 1, M_SWITCH, f->sel);
         return;
     }
@@ -306,7 +319,7 @@ static void press_b(UI *u)
         u->modal.on = 0;
         return;
     }
-    if (u->sp == 0) { ui_modal(u, "Close Settings and return\nto the EternalOS launcher?", 0, 1, M_CLOSE, 0); return; }
+    if (u->sp == 0) { ui_modal(u, "Close Settings and return\nto the menu?", 0, 1, M_CLOSE, 0); return; }
     pop(u);
 }
 
@@ -481,7 +494,7 @@ void ui_draw_top(const UI *u, uint16_t *fb)
         else if (u->modal.on) body = title;
         else if (kind == FR_HOME) body = home_items[f->sel].desc;
         else if (f->page == PG_SWITCH && !home_is_on(u, others_at(u, f->sel))) { static char need[64]; home_needs(others_at(u, f->sel), need, sizeof need); body = need; }
-        else if (f->page == PG_SWITCH) body = "Restart as another system. Save your game first:\nan open game closes without saving.";
+        else if (f->page == PG_SWITCH) body = "Save your game first. Switching systems closes the game without saving.";
         else if (kind == FR_CHOICE) body = sb_help[f->page][f->row];
         else body = sb_help[f->page][f->sel];
         widget_text_block(F11, 17, 61, 222, body, t->soft, 15, 0);

@@ -19,12 +19,16 @@ static int call(sb_model *m, sb_req *rq, char *reply, size_t cap)
     reply[0] = 0;
     m->failed = 1;
     if (n < 0) { setstatus(m, "Request too long", NULL); return 0; }
-    if (m->tr.roundtrip(m->tr.ctx, rq->buf, (size_t)n, reply, cap) != 0) { setstatus(m, "Cannot reach the system", NULL); return 0; }
+    if (m->tr.roundtrip(m->tr.ctx, rq->buf, (size_t)n, reply, cap) != 0) { setstatus(m, "Cannot reach the system. Reopen Settings and try again.", NULL); return 0; }
     if (!sb_reply_ok(reply)) {
         sb_reply_error(reply, err, sizeof err);
         sb_reply_message(reply, msg, sizeof msg);
         if (msg[0]) setstatus(m, "%s", msg);   /* the system's own sentence (RetroAchievements sign-in): never the raw code */
-        else setstatus(m, "Error: %s", err[0] ? err : "failed");
+        else if (!strcmp(err, "no_previous")) setstatus(m, "No earlier version is saved. Keep using this version.", NULL);
+        else if (!strcmp(err, "ota_unavailable")) setstatus(m, "Updates unavailable. Check your setup in EternalOS Connect.", NULL);
+        else if (!strcmp(err, "hbmenu_unavailable")) setstatus(m, "Launcher unavailable. Check your setup in EternalOS Connect.", NULL);
+        else if (!strcmp(err, "busy")) setstatus(m, "The system is busy. Try again in a moment.", NULL);
+        else setstatus(m, "Could not finish. Try again or report the problem.", NULL);
         return 0;
     }
     m->failed = 0;
@@ -83,7 +87,15 @@ static sbm_cache_entry *cache_slot(sb_model *m, const char *cmd)
 static const char *fetch(sb_model *m, const char *cmd)
 {
     sbm_cache_entry *e = cache_slot(m, cmd);
-    if (!simple(m, cmd, e->reply, SBM_REPLY)) e->reply[0] = 0;
+    /* The optional launcher must not replace the system update result or block the page. */
+    if (!strcmp(cmd, "hbmenu.status")) {
+        char status[sizeof m->status];
+        int failed = m->failed;
+        strcpy(status, m->status);
+        if (!simple(m, cmd, e->reply, SBM_REPLY)) e->reply[0] = 0;
+        strcpy(m->status, status);
+        m->failed = failed;
+    } else if (!simple(m, cmd, e->reply, SBM_REPLY)) e->reply[0] = 0;
     return e->reply;
 }
 
@@ -287,7 +299,8 @@ static void run_action(sb_model *m, const sb_row *r)
         setstatus(m, "Rolled back: restart to finish", NULL);
     } else if (r->field && sb_field(reply, r->field, m->detail, sizeof m->detail)) {
         setstatus(m, r->field[0] ? "Saved" : "Done", NULL);
-        if (strcmp(r->field, "path") == 0) snprintf(m->status, sizeof m->status, "Report saved");
+        if (strcmp(r->field, "path") == 0)
+            setstatus(m, m->detail[0] ? "Report saved" : "No report yet. Choose Collect logs first.", NULL);
     }
     load_page(m, 1);
 }
@@ -305,7 +318,7 @@ int sbm_poll_update(sb_model *m)
             setstatus(m, "Up to date", NULL);
         } else {
             m->failed = 1;
-            if (!sb_field(reply, "text", m->status, sizeof m->status)) setstatus(m, "The update failed.", NULL);
+            if (!sb_field(reply, "text", m->status, sizeof m->status)) setstatus(m, "Update failed. Check Wi-Fi and power, then try again.", NULL);
         }
     }
     m->update_in_progress = 0;

@@ -4,19 +4,19 @@
 #include "applet.h"
 
 static const Item home[] = {
-    {"Updates","Update the system, choose a release channel, or go back to the previous version.",-1},
+    {"Updates","Check for updates, install one or go back a version.",-1},
     {"Overlay","Save states, screenshots and quick options during a game.",-1},
     {"Screen","How each screen's picture fits the panel.",-1},
     {"Internal\nResolution","Render 3D games at a higher resolution than the original hardware.",-1},
-    {"Report a\nProblem","Send the developers a report with logs and screenshots. No game data or account details.",-1},
-    {"Developer","SSH access over USB or Wi-Fi, with a password made for this device.",-1},
+    {"Report a\nProblem","Send a report to the developers. You can leave out screenshots.",-1},
+    {"Developer","Advanced tools for connecting a computer to this device.",-1},
     {"About","Version, device, software licences, and your save backups.",-1}
 };
 
 /* Display order differs from schema order. Keep info rows in the model for descriptions. */
 static const Item menus[][10] = {
     [UPDATES] = {
-        {"Check for Updates","Look for a newer system version on the current channel.",5},
+        {"Check for Updates","Look for a newer version of EternalOS. This won't install it.",5},
         {"Update Channel","Stable gets tested releases.\nBeta gets new features sooner and may have bugs.",3},
         {"Automatic Updates","Download updates while the system is charging.\nYou are always asked before one is applied.",4},
         {"What's New","See what changed in the latest update.",2},
@@ -40,7 +40,7 @@ static const Item menus[][10] = {
         {"Appearance","Choose a colour theme for Settings and the overlay.",3}},
     [RESOLUTION] = {{"Internal Resolution","Render resolution.",0}},
     [REPORT] = {
-        {"Send Report","Type what went wrong, then send the logs and screenshots.\nGame names, Wi-Fi names and addresses are removed first.",0},
+        {"Send Report","Describe the problem and send the report.\nGame names, Wi-Fi names and addresses are removed first.",0},
         {"Category","What kind of problem this is.",1},
         {"Include Screenshots","Attach a picture of both screens from when this page opened.",2},
         {"Waiting to Send","Reports saved until Wi-Fi is on.",3}},
@@ -65,7 +65,7 @@ static const Item menus[][10] = {
         {"Export to Card","Write all your saves to transfer/saves-export.zip on the card.",6},
         {"Import from Card","Load saves from transfer/saves-import.zip on the card.\nYour current saves are kept in a backup first.",7},
         {"Crash Reports","Choose whether crashes and install errors are sent to the developers, and look at the ones waiting.",8},
-        {"Switch System","Restart as the DS, the DSi or the 3DS apps menu.\nYour games and saves stay where they are.",9}},
+        {"Switch System","Choose another system. Save your game before switching.",9}},
     [CRASHES] = {
         {"Crash Reports","Automatically sends them, asks you each time, or never sends. Names, paths and addresses are removed first.",0},
         {"Waiting for You","How many reports are waiting for you to send or delete.",1},
@@ -118,7 +118,7 @@ Item app_item(const Applet *a, int i)
         return (Item){sb_pages[SWITCH].rows[r].label,switch_help(!switch_off(a,i)),r};
     }
     if (a->page == UPDATES && i == 0 && a->install)
-        return (Item){"Install Update","An update is available. Install it now?",6};
+        return (Item){"Install Update","Save and close your game and plug in power before installing.",6};
     Item item = menus[a->page][i];
     if (!item.label) item.label = sb_pages[a->page].rows[item.model_row].label;
     return item;
@@ -307,7 +307,7 @@ static void activate(Applet *a, int confirmed)
     }
     if (a->choice) { save(a); return; }
     if (app_disabled(a,a->row)) {
-        message(a,a->page == SWITCH ? "Add its files in Connect\nto use this system." : a->page == CLASSIC ? "Not with Fill." : "Enable the overlay first.",0,ERROR_CUE);
+        message(a,a->page == SWITCH ? "Add its files in Connect\nto use this system." : a->page == CLASSIC ? "Choose Fit to use integer scaling." : "Enable the overlay first.",0,ERROR_CUE);
         return;
     }
     int row = app_item(a,a->row).model_row;
@@ -331,7 +331,12 @@ static void activate(Applet *a, int confirmed)
         return;
     }
     if (r->kind == SB_ROW_INFO) {
-        message(a,r->lazy && !strcmp(m->values[row],"-") ? "Check for updates first." : m->values[row],0,OK);
+        const char *value = m->values[row];
+        if (!strcmp(value,"-")) {
+            if (r->lazy) value = "Check for updates first.";
+            else if (!strcmp(r->cmd,"hbmenu.status")) value = "Launcher unavailable. Check your setup in EternalOS Connect.";
+        }
+        message(a,value,0,OK);
         return;
     }
     if (!confirmed) {
@@ -340,14 +345,19 @@ static void activate(Applet *a, int confirmed)
         if (a->page == OVERLAY && r->confirm) prompt = "Sign out of RetroAchievements?\nYou can sign in again later.";
         if (a->page == ABOUT && r->confirm) prompt = !strcmp(r->cmd,"saves.restore") ? "Restore a backup?\nYour current saves are kept\nin a backup first." :
             "Import saves from the card?\nYour current saves are kept\nin a backup first.";
+        if (a->page == CRASHES && r->confirm) {
+            if (!strcmp(r->cmd,"crashes.send_all")) prompt = "Send all waiting crash reports to the developers?";
+            else if (!strcmp(r->cmd,"crashes.delete_all")) prompt = "Delete all waiting crash reports?\nThis cannot be undone.";
+            else prompt = "Delete this crash report?\nThis cannot be undone.";
+        }
         if (a->page == SWITCH) {   /* a running game is closed by the switch: say so before it happens */
             static char ask[96];
-            snprintf(ask,sizeof ask,"Switch to %s?\nSave your game first.\nSettings closes now.",r->label);
+            snprintf(ask,sizeof ask,"Switch to %s?\nSave your game first.\nOpen games will close.",r->label);
             prompt = ask;
         }
         if (a->page == UPDATES) {
             if (r->confirm) prompt = "Roll back to the previous version?";
-            else if (!strcmp(r->cmd,"update.start")) prompt = "Install the update and restart?";
+            else if (!strcmp(r->cmd,"update.start")) prompt = "Install the update and restart?\nKeep power connected.";
             else if (!strcmp(r->cmd,"ota.check")) prompt = "Connect to the Internet and\ncheck for an update?";
         }
         if (prompt) { message(a,prompt,1,OPEN); return; }

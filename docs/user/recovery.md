@@ -25,13 +25,13 @@ If **Card storage not ready** keeps appearing, power off, check the card in a re
 
 ## An update fails
 
-The RG DS card has two system slots. EternalOS puts the update in the other slot and restarts. The bootloader goes back to the old version after up to three failed boot attempts. If it gets stuck on a black screen, hold Power until the device turns off, then power it on again so it can continue the boot attempts. If it still will not start, follow the steps above to check the card.
+EternalOS keeps your current version on the card while installing the update. It restarts and goes back to the old version after up to three failed boot attempts. If it gets stuck on a black screen, hold Power until the device turns off, then power it on again so it can continue the boot attempts. If it still will not start, follow the steps above to check the card.
 
-To return to a working previous version yourself, open **Settings → Updates → Roll Back** in 3DS or **Settings → Updates → Roll back** in DS and DSi. Restart to finish. The system slots share the same saves.
+To return to a working previous version yourself, open **Settings → Updates → Roll Back** from the DS menu, DSi Menu or 3DS HOME Menu. Restart to finish. Both versions use the same saves.
 
 ## Back up your saves
 
-1. In **Settings → About**, choose **Export to Card** in 3DS or **Export to card** in DS and DSi.
+1. In **Settings → About**, choose **Export to Card**.
 2. Power off. Put the card in a computer and copy `transfer/saves-export.zip` from the `ETERNALOS` drive to a safe place.
 
-To restore, put the ZIP at `transfer/saves-import.zip` on the `ETERNALOS` drive. Boot the device and choose **Import from Card** or **Import from card** under **Settings → About**. EternalOS backs up your current saves first. If you are using a computer with USB, you can also use **Export saves** and **Import saves…** on the EternalOS saves page.
+To restore, put the ZIP at `transfer/saves-import.zip` on the `ETERNALOS` drive. Boot the device and choose **Import from Card** under **Settings → About**. EternalOS backs up your current saves first. If you are using a computer with USB, you can also use **Export saves** and **Import saves…** on the EternalOS saves page.

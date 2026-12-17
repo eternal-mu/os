@@ -21,7 +21,7 @@ static int saves_backups, saves_cmds;
 static char ra_user[40], ra_pass[40], ra_seen_user[40], ra_seen_pass[40];
 static int ra_logins, ra_logouts, ra_fail;
 static int rep_shots = 1, rep_begins, rep_queued, rep_offline;
-static int hb_new = 1, hb_updates;
+static int hb_new = 1, hb_updates, hb_missing;
 static int install_requests, reboot_requests;
 static const char *install_phase = "downloading";
 static char home_cur[8] = "3ds", switched[8];   /* mode.current / the last mode.switch */
@@ -67,6 +67,7 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "update.start")) { install_requests++; snprintf(reply, cap, "{\"ok\":true,\"result\":{\"started\":true}}"); }
     else if (!strcmp(cmd, "update.status")) snprintf(reply, cap, "{\"ok\":true,\"result\":{\"phase\":\"%s\",\"error\":{\"text\":\"Save and close your game before updating.\"}}}", install_phase);
     else if (!strcmp(cmd, "update.reboot")) { reboot_requests++; snprintf(reply, cap, "{\"ok\":true,\"result\":{}}"); }
+    else if (!strcmp(cmd, "hbmenu.status") && hb_missing) snprintf(reply, cap, "{\"ok\":false,\"error\":\"hbmenu_unavailable\"}");
     else if (!strcmp(cmd, "hbmenu.status"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"installed\": \"v2.4.4\", \"summary\": \"%s\"}}", hb_new ? "v2.4.4, v2.4.5 ready" : "v2.4.5");
     else if (!strcmp(cmd, "hbmenu.update")) { hb_updates++; hb_new = 0; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"installed\": \"v2.4.5\", \"message\": \"Homebrew Launcher is now v2.4.5.\"}}"); }
@@ -307,6 +308,7 @@ static void walk(void)
     tap(5,OPEN); press(ACCEPT,BACK);
     app.row=0; for (int k=0;k<7;k++) press(DOWN,MOVE); CHECK(app.row==7);   /* the last Saves row by d-pad */
     press(DOWN,MOVE); CHECK(app.row==8); press(ACCEPT,OPEN); CHECK(app.page==CRASHES);   /* About > Crash Reports: a sub-page, no home tile */
+    tap(7,OPEN); CHECK(app.confirm && strstr(app.message,"Delete all")); press(CANCEL,BACK);
     press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* B returns to About, not Home */
     tap(8,OPEN); CHECK(app.page==CRASHES); press(CANCEL,BACK); CHECK(app.page==ABOUT);   /* and by touch */
     CHECK(app_count(&app)==10 && sb_npages==11);
@@ -406,7 +408,12 @@ int main(void)
     sbm_activate(&m, 1); CHECK(!strcmp(hot, "f12"));   /* dynamic choices from profile.reserved_keys */
     sbm_activate(&m, 1); CHECK(!strcmp(hot, "default"));
 
-    p = page_index("updates"); sbm_open_page(&m, p);
+    p = page_index("updates");
+    hb_missing = 1; sbm_open_page(&m, p);
+    CHECK(!m.failed && !*sbm_status(&m));
+    sbm_activate(&m, row_index(p, "Check for update"));
+    CHECK(!m.failed && strstr(sbm_status(&m), "0.4.0"));
+    hb_missing = 0; sbm_open_page(&m, p);
     r = row_index(p, "EternalOS version"); CHECK(!strcmp(sbm_row_value(&m, r), "0.3.0"));
     r = row_index(p, "Channel"); CHECK(!strcmp(sbm_row_value(&m, r), "Stable"));
     sbm_activate(&m, r); CHECK(!strcmp(channel, "beta") && !strcmp(sbm_row_value(&m, r), "Beta"));
@@ -429,7 +436,7 @@ int main(void)
     CHECK(hb_updates == 1 && !strncmp(sbm_detail(&m), "Homebrew Launcher is now v2.4.5.", 32));
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Homebrew Launcher")), "v2.4.5"));
     r = row_index(p, "Roll back"); answer_confirm = 0; calls = 0; sbm_activate(&m, r); CHECK(calls == 0 && !strcmp(sbm_status(&m), "Cancelled"));
-    answer_confirm = 1; sbm_activate(&m, r); CHECK(!strcmp(sbm_status(&m), "Error: no_previous"));
+    answer_confirm = 1; sbm_activate(&m, r); CHECK(!strcmp(sbm_status(&m), "No earlier version is saved. Keep using this version."));
 
     p = page_index("report"); rep_begins = 0; sbm_open_page(&m, p);
     CHECK(rep_begins == 1);                                                   /* screenshots are taken once, when the page opens */

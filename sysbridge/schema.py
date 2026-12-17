@@ -329,7 +329,7 @@ DS_PAGES = [
     ]},
     {"id": "report", "title": "Report a problem", "rows": [
         {"kind": "action", "cmd": "report.collect", "label": "Collect logs", "confirm": True, "show": "path",
-         "help": "Gather the system and emulator logs into one file. No game data, saves or system files."},
+         "help": "Save logs and settings to one file. Review it before sharing."},
         {"kind": "action", "cmd": "report.last", "label": "Where is my report?", "show": "path", "help": "Shows where the latest report file is."},
     ]},
     {"id": "developer", "title": "Developer", "rows": [
@@ -348,7 +348,7 @@ DS_PAGES = [
     {"id": "about", "title": "About", "rows": [
         {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version", "help": "The installed EternalOS release."},
         {"kind": "info", "cmd": "about.get", "field": "system", "label": "System", "help": "Name, language and the other settings of this system are in its own Settings."},
-        {"kind": "info", "cmd": "about.get", "field": "files", "label": "System files", "help": "Whether your own BIOS, firmware and NAND are in use, or the built-in ones. They stay on this card only."},
+        {"kind": "info", "cmd": "about.get", "field": "files", "label": "System files", "help": "See whether this system uses your own files or the built-in ones."},
         {"kind": "action", "cmd": "about.licences", "label": "Open-source licences", "show": "text", "help": "Open-source software and its licences."},
         {"kind": "info", "cmd": "saves.list", "field": "summary", "label": "Backups",
          "help": "Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept."},

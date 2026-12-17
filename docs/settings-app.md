@@ -141,7 +141,7 @@ llvmpipe to automate.
   banner, then the app. Screenshot: `docs/img/settings-app-vm-screen-fill.png` (Screen page, Top screen = Fill, the picture widened).
 - Live display: Azahar logs `ds-os: internal resolution Nx (auto)` as the controller steps 2 -> 3 -> 4 -> 3 -> 2 -> 1 under the slow
   software renderer, and `3x (3x)` after a fixed 3x is set. Screen modes apply on the 250 ms tick.
-- The Updates page shows `ota_unavailable` in the VM: the guest has no OTA release config, which is the sysbridge's own reply.
+- The VM has no OTA release config. Settings shows “Updates unavailable” when sysbridge replies `ota_unavailable`.
 - A title with no logo section makes HOME stop with a CardRemoved error at launch; the app's RSF uses makerom's built-in homebrew logo.
 
 ## RG DS device check

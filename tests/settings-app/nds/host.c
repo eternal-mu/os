@@ -282,11 +282,15 @@ int main(int argc, char **argv)
     CHECK(strcmp(rep, "select+r") == 0 || strcmp(rep, v) != 0, "ff.key never equals overlay.hotkey (%s vs %s)", rep, v);
 
     /* report: Collect Logs asks, then the bundle path is shown; Where Is My Report? answers with it */
+    ui_goto(&ui, 5, 1); press(&ui, K_A, 1);
+    CHECK(ui.modal.on && strstr(ui.modal.text, "Collect logs"), "empty report points to Collect logs");
+    shot(&ui, "report-empty");
+    press(&ui, K_A, 1);
     ui_goto(&ui, 5, 0); press(&ui, K_A, 1);
-    CHECK(ui.modal.on && ui.modal.cancel, "Collect Logs asks first");
+    CHECK(ui.modal.on && ui.modal.cancel && strstr(ui.modal.text, "before sharing"), "Collect Logs asks first");
     shot(&ui, "report-confirm");
     press(&ui, K_A, 1);
-    CHECK(ui.modal.on && ui.modal.top && strstr(ui.modal.text, "eternalos-report-") != NULL, "bundle path shown (%s)", ui.modal.text);
+    CHECK(ui.modal.on && ui.modal.top && strstr(ui.modal.text, "Report saved") && strstr(ui.modal.text, "eternalos-report-") != NULL, "bundle path shown (%s)", ui.modal.text);
     shot(&ui, "report-done");
     press(&ui, K_A, 1);
     ui_goto(&ui, 5, 1); press(&ui, K_A, 1);

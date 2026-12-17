@@ -61,9 +61,12 @@ class UserDocs(unittest.TestCase):
     def test_updates_and_recovery(self):
         channel = json.loads(read("devices/rgds/ota.json"))["channel_default"]
         self.assertIn(f"{channel.capitalize()} is the default", self.faq)
-        self.assertIn("System Settings → Other Settings → System Update", self.faq)
         self.assertIn("Settings → Updates", self.faq)
-        self.assertIn("Switch to 3DS to install", self.faq)
+        for doc in (self.faq, self.issues):
+            self.assertIn("DS menu, DSi Menu or 3DS HOME Menu", doc)
+            self.assertIn("**Check for updates**", doc)
+            self.assertIn("**Install update**", doc)
+            self.assertNotIn("Switch to 3DS to install", doc)
         self.assertIn("Settings → Updates → Roll Back", self.recovery)
         self.assertIn("Restart to finish", self.recovery)
         self.assertIn("boot attempts", self.recovery)
