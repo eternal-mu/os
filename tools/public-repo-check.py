@@ -86,7 +86,7 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=()):
     found = collections.OrderedDict()
 
     def add(kind, rule, path, commit, tree, detail=""):
-        if any(fnmatch.fnmatchcase(rule, a.get("rule", "*")) and fnmatch.fnmatchcase(path, a.get("path", "*")) for a in allow):
+        if rule != "jwt" and any(fnmatch.fnmatchcase(rule, a.get("rule", "*")) and fnmatch.fnmatchcase(path, a.get("path", "*")) for a in allow):
             return
         k = (kind, rule, path, detail)
         if k in found:

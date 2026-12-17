@@ -46,7 +46,7 @@ Expected effect on the same HOME-idle sample: about 30% of one core less (~7% of
 |---|---|---|
 | Boot | 9.19 s: kernel 2.53 s + userspace 6.66 s (`systemd-analyze`); `kiosk.service` starts at 9.1 s of uptime | `systemd-analyze`, `journalctl -o short-monotonic` |
 | Critical path | `NetworkManager.service` +2.35 s sits on it (`kiosk` waits on `systemd-user-sessions`, which waits on `network.target`); `eternalos-applets` 1.66 s, `user@1000` 1.2 s, `eternalos-music-sync` 0.73 s, `eternalos-games-sync` 0.62 s run beside it | `systemd-analyze blame`, `critical-chain` |
-| First HOME frame / mode-switch time | not measured (device handed over); D5, D6 | |
+| First HOME frame / mode-switch time | steady-state boot (clean rc card, 2026-12-17): kernel 2.73 s + userspace 6.84 s = 9.58 s; `kiosk` starts at 9.5 s; takeover +11 s, Azahar start +16 s, HOME's first service call (`fade`) +29 s, `home-frame` written right after (needs the RG DS `splash.conf`, section 7). Mode switch (`mode.switch`, first bright frame): ds<->dsi 6.5-8.5 s, dsi->3ds 15.1 s, ->twilight 7.9 s, the first ever DS->DSi 13.1 s (NAND copy); the reply itself returns in 0.2 s | section 7 (D5, D6) |
 | Python start-up | `import sysbridge` 34 ms on x86 (bare python 8 ms), `crashwatch` 14, `buttons` 16; about 5x on the A55, once per boot. Heaviest import is `urllib.request` (6 ms, via `ota.transfer`). Not worth lazy-loading | `python3 -X importtime` |
 | Memory | sysbridge 31 MB RSS, usbbridge `wifi.py` 25 MB, rescue 12 MB, NetworkManager 20 MB, Azahar 1.37 GB; 1.4 GB available, swap (zram) unused | `ps`, `free` |
 | SD card I/O | 79 MB written in the first 24 min (66 KB/s average, 1,109 write ops), 140 MB read; both partitions mounted `noatime` | `/proc/diskstats` |
@@ -96,3 +96,18 @@ Thread wake rates are from `voluntary_ctxt_switches` deltas over 20 s; the hot-t
 | D11 | Jack and polling after 2.5-2.7: plug and unplug headphones (route flips at once, no 0.3 s poll: sysbridge audio thread wakeups under 1/s idle); change volume and brightness from a hardware key and watch the 3DS HOME follow within 1 s; `strace -c -f -p <usbnet pid>` for 60 s shows no `execve` but the 12 `sleep`s | 2.5, 2.7, 2.6 |
 | D12 | Linked-aware scan and rfkill (2.9, 2.10): while connected, no `--rescan yes` for 5 min and no `rfkill` execs from sysbridge; open the 3DS Internet settings, the list appears at once; switch Wi-Fi off and on in Settings: status follows | 2.9, 2.10 |
 | D13 | `preflight` case R (qemu) with the new `eternalos-usbnet.sh`: the rescue listener and ssh on the USB link still answer, and `usbnet: ssh also on fe80:0:0:0:...%usb0` is in the serial log (needs the Mac, `devices/rgds/preflight.sh`) | 2.6 |
+
+## 7. e2e device measurements (2026-12-17, RG DS, teammate; single samples)
+
+Card built from main plus `eternalos-rgds-e2e-main` (clean pinned Azahar tree, preflight PASS 125), HOME idle after 60 s, Wi-Fi not joined.
+
+| What | Result |
+|---|---|
+| D5 boot to HOME | kernel 2.73 s + userspace 6.84 s = 9.58 s (before 9.19-9.3 s: within noise, the sysbridge/NetworkManager ordering change of 2.8 is not visible in the total); `kiosk` 9.5 s, Azahar start +16 s, HOME running +29 s (Azahar's own HOME load dominates, not systemd) |
+| D6 mode switch | see section 3 row; slowest is dsi->3ds 15 s (Azahar cold start), ds<->dsi 6.5-8.5 s (melonDS) |
+| D7 `cpu_clock_percentage` 100 vs 80 | **no effect**: Azahar 150.2% vs 150.6%, EmuThread 94.2 vs 94.6, temperature 73.3-73.9 vs 71.1-73.3 C. The setting does not slow HOME's emulation loop; leave it at 100 |
+| D7 `frame_limit` 100 vs 60 | Azahar 150.2% -> 109.0% (EmuThread 94 -> 68, VulkanWorker 26 -> 19), sway 14.0 -> 9.7%, about 4.5 C cooler. **It is an emulation speed cap**, so HOME animation runs at 60% speed: smoothness not judged by eye. Recommendation: do not ship a global cap; the lever is frame pacing (present only when HOME's scene changed, proposal 5.4), which needs an Azahar change |
+| D8 GPU governor `performance` | no effect: 151.3% vs 150.2%, the GPU was already at 800 MHz under `simple_ondemand`. Leave the governor alone |
+| HOME idle CPU (60 s) | Azahar 146% (EmuThread 92, VulkanWorker 25, mali-cmar 15), sysbridge 21% (own 15, children 6), sway 13%, NetworkManager 1.3%, wpa_supplicant 0.5%, dbus-daemon 1.1%, bench-mute 4.2%, bench-failsafe 1.2%, temp 68-69 C. `usbnet.sh` not in the top list now |
+| sysbridge motion | the DSU stream ran at 100 Hz and found no IMU (sysbridge 30% at HOME idle before): fixed with the split accel/gyro IIO devices, cached fds, a 5 s rescan and a 60 Hz tick: 18% then (own 15%). `docs/input.md` said nothing runs outside a motion game: untrue, Azahar always subscribes. Open: gate the stream on a motion game, or use IIO buffer mode |
+| `firstframe` | on a device with no `splash.conf` it probed the wrong grim output forever (24% of a core with the fade-marker fix, 1.9% before); with the RG DS `splash.conf` (DSI-2/DSI-1) it writes `home-frame` once and exits |

@@ -101,6 +101,9 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/parts
       - name: Build the card image and the OTA pieces
+        env:   # public client config (the project's anon key), set as Actions *variables*, not secrets; a release build refuses to run without them
+          ETERNALOS_REPORT_URL: ${{ vars.ETERNALOS_REPORT_URL }}
+          ETERNALOS_REPORT_ANON_KEY: ${{ vars.ETERNALOS_REPORT_ANON_KEY }}
         run: |
           set -euo pipefail
           STAGE="$RUNNER_TEMP/stage"

@@ -68,6 +68,12 @@ def png(w, h, rgb):
 for n in ('top', 'bottom'): open(sys.argv[1] + '/splash-' + n + '.png', 'wb').write(png(640, 480, (0x0B, 0x08, 0x14)))
 PY
 sed -i 's#/usr/share/eternalos/splash-#/etc/eternalos/splash-#' "$L/etc/eternalos/sway.conf"
+# firstframe (HOME-drawn marker -> OTA boot health) reads the first word as the grim output: the RG DS panels are DSI-2 (top) and DSI-1 (bottom), not the qemu Virtual-1.
+# The splash service stays masked below; only firstframe reads this file here. On a device HOME draws about 2800 non-black bytes at 6 % scale on DSI-2.
+cat > "$L/etc/eternalos/splash.conf" <<'SPLASH'
+DSI-2 640x480 0 0 /usr/share/eternalos/splash-top.bin
+DSI-1 640x480 0 1 /usr/share/eternalos/splash-bottom.bin
+SPLASH
 mkdir -p "$L/etc/systemd/system.conf.d"; printf '[Manager]\nRuntimeWatchdogSec=30\nRebootWatchdogSec=2min\n' > "$L/etc/systemd/system.conf.d/eternalos-watchdog.conf"   # systemd takes over the dw_wdt the initramfs armed
 # USB network + ssh + boot_ok for file mode (same gadget as ROCKNIX's /usr/bin/usbgadget: NCM, 1d6b:0104, 169.254.170.2/16 + fe80::2, udhcpd for the host),
 # so the bench lease and `ssh rgds-rocknix` reach our image the same way. Root login by key only; keys = ROCKNIX's /storage/.ssh/authorized_keys.

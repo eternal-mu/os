@@ -504,6 +504,17 @@ class Upload(unittest.TestCase):
         g.r.begin()
         self.assertEqual(g.r.send("bug", "", False)["state"], "sent")
 
+    def test_missing_endpoint_config_refuses_and_nothing_leaves(self):
+        for url, key in (("", "anon-key"), ("https://x.supabase.co", "")):
+            g = Rig(self)
+            g.r.url, g.r.key = url, key
+            g.r.begin()
+            self.assertEqual(g.r.send("bug", "", False)["state"], "refused", (url, key))
+            self.assertEqual(g.http.calls, [])
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(R.read_config(os.path.join(d, "none.json"))["url"], "")
+            self.assertEqual(R.read_config(os.path.join(d, "none.json"))["key"], "")
+
     def test_offline_queues_then_flush_sends(self):
         g = Rig(self)
         g.net_down = True

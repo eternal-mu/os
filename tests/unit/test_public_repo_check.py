@@ -76,6 +76,15 @@ class Scan(unittest.TestCase):
         self.assertEqual([h.path for h in hits], ["docs/b.md"])
         self.assertEqual(prc.scan_repo(r.d, allow=[{"rule": "*", "path": "*"}]), [])
 
+    def test_a_jwt_can_never_be_allowlisted(self):
+        jwt = "eyJ" + "a" * 20 + "." + "b" * 20 + "." + "c" * 20
+        r = Repo(); r.commit({"cfg/report.json": jwt})
+        self.assertEqual(kinds(prc.scan_repo(r.d, allow=[{"rule": "*", "path": "*"}, {"rule": "jwt", "path": "cfg/*"}])), ["secret"])
+
+    def test_shipped_allowlist_has_no_jwt_entry(self):
+        allow = json.load(open(os.path.join(os.path.dirname(TOOL), "public-repo-allow.json")))
+        self.assertEqual([a for a in allow if "jwt" in a.get("rule", "") or a.get("rule") == "*"], [])
+
     def test_extra_terms_serials_and_games(self):
         r = Repo(); r.commit({"t.json": '{"s": "0123456789abcdef", "g": "Example Game"}'})
         self.assertEqual(prc.scan_repo(r.d), [])

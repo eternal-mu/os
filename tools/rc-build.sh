@@ -56,7 +56,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
           T=$W/vm/tmp ARCH=arm64 STEPS=system image/build-all.sh && cp "$W/vm/out/system-arm64.img" "$W/vm/out/system-arm64.img.dpkg-status" "$W/input/"
       else
         tools/build-vm.sh up && tools/build-vm.sh sync && tools/build-vm.sh push "$W/twilight/" /work/twilight/
-        tools/build-vm.sh run "ARCH=arm64 STEPS=system image/build-all.sh" && tools/build-vm.sh pull /work/out/system-arm64.img "$W/input/" && tools/build-vm.sh pull /work/out/system-arm64.img.dpkg-status "$W/input/"
+        tools/build-vm.sh run "ETERNALOS_REPORT_URL=$(printf %q "${ETERNALOS_REPORT_URL:-}") ETERNALOS_REPORT_ANON_KEY=$(printf %q "${ETERNALOS_REPORT_ANON_KEY:-}") ETERNALOS_REPORT_REQUIRE=${ETERNALOS_REPORT_REQUIRE:-} ARCH=arm64 STEPS=system image/build-all.sh" && tools/build-vm.sh pull /work/out/system-arm64.img "$W/input/" && tools/build-vm.sh pull /work/out/system-arm64.img.dpkg-status "$W/input/"
         tools/build-vm.sh down
       fi;;
     card)
@@ -119,6 +119,9 @@ cmd_build() {
   fi
   case "$(uname -m)" in arm64|aarch64) ;; *) die "build needs an arm64 host (Azahar, melonDS and the system image are arm64; x86 Linux has no binfmt here): run it on the Mac";; esac
   cd "$HERE"
+  # bug-report endpoint (public client config, not repo content): env (CI: Actions variables ETERNALOS_REPORT_URL / ETERNALOS_REPORT_ANON_KEY) or ~/.config/eternalos-secrets/report.env
+  [ -z "${ETERNALOS_REPORT_URL:-}" ] && [ -f "$HOME/.config/eternalos-secrets/report.env" ] && eval "$(sed -n -E "s/^(ETERNALOS_REPORT_(URL|ANON_KEY))=[\"']?([^\"']*)[\"']?$/export \1='\3'/p" "$HOME/.config/eternalos-secrets/report.env")"
+  [ $REL = 1 ] && export ETERNALOS_REPORT_REQUIRE=1
   export ETERNALOS_WORK=$W ETERNALOS_AZ_VOLUME=eternalos-rc-azahar ETERNALOS_MELONDS_VOLUME=eternalos-rc-melonds
   [ $NATIVE = 1 ] || . host/mac/env.sh >/dev/null 2>&1 || true; export ETERNALOS_WORK=$W        # env.sh sets the Mac PATH (brew); our ETERNALOS_WORK wins
   for s in $steps; do
