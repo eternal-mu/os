@@ -57,7 +57,17 @@ Without `--image-packages` (a dry look at the lists) the bundle falls back to `d
 - The bundle holds the sources of every Debian binary in the image, including non-GPL ones (it is simpler to be exact than to filter); about the size of the card's Debian userland sources.
 - The snapshot index is checked against the snapshot's `Release` over HTTPS or HTTP from snapshot.debian.org; the `Release` signature is not verified by the tool (apt verifies it at image build).
 
-## On release (not decided)
+## On release
 
-Where the bundle goes (a GitHub release asset next to the image, or the R2 layout of section 3) is Kyle's later call. Until then the tool only
-writes a local directory.
+Decided (Kyle 2026-12-16, release home): the bundle is published in the public `eternal-mu/os` repo, as an asset of the same GitHub release as the card
+image it matches, so source and binary share a tag. `ci/github/release.yml` builds it with `--strict` on every release tag (`docs/ci.md`).
+
+- **Written offer / where users find it:** the release page lists `eternalos-source-<version>.tar.xz` with its `.sha256`, and the README's
+  Licence section points here. The bundle's own `SOURCES.md` says what each part is and how to rebuild. The source stays available for as long
+  as the binary release does (GPL-3.0 section 6; the kernel, U-Boot, Azahar, melonDS and TWiLight Menu++ are the copyleft parts).
+- **Our own code** is GPL-3.0-or-later (`LICENSE`, copyright The contributors); the `ours/` tree of the bundle is a copy of it at the
+  release tag, so the bundle is complete without cloning the repo.
+- **Proprietary pieces** (libmali, Rockchip DDR blob, Realtek firmware) are binaries redistributed unmodified; they are listed in
+  `licences/components.toml` with their licence texts and are not part of the source bundle.
+- **Bug-report endpoint:** not in the repo or the bundle; a release build injects it from `ETERNALOS_REPORT_URL` / `ETERNALOS_REPORT_ANON_KEY`.
+- Before the first release: run `python3 tools/public-repo-check.py .` and `tools/source-release.py ... --strict`; both must pass.
