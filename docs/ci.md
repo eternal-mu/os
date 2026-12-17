@@ -1,0 +1,98 @@
+# CI: releases by tag, and the host test suites (2026-12-16)
+
+Status: **pipeline built and proven on the staging repo `eternal-mu/docs` with a test tag** (fixture build, test key; see "What was proven").
+The full arm64 image build on a GitHub runner (`rc-build.sh build --release --native`) is written and unit-checked but **has not run on a real
+runner yet**. Moves to `eternal-mu/os` at release ("Move checklist").
+
+Source of truth for the workflows: `ci/github/` in this repo. `ci/github/sync.sh TARGET_DIR [--release-only]` installs them into a target repo's
+`.github/workflows/` (`--check` compares). The code the jobs run is in the repo too, so it is unit-tested: `ota/ci.py`, `tools/ci-release`
+(tests `tests/unit/test_ci_release.py`), `tools/rc-build.sh` (`build --release --native`, `check`; `tests/rc-build.sh`), `tools/source-release.py`.
+
+## Cutting a release: one tag, one click
+```
+git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1      # beta: prerelease + beta channel
+git tag v0.1.0        && git push origin v0.1.0             # stable: release + stable channel
+```
+Then open the run (Actions, `release`), check the "Manifest to approve" summary of the `build` job (version, build, sha256 of the system and boot
+pieces) and click **Review deployments, Approve** for the `release` environment. Nothing else. Any other tag is ignored (the `plan` job reports
+`kind=ignore` and every later job skips). Pushing the tag is the announcement-day action; to redo a failed release delete the GitHub release
+(`gh release delete vX --cleanup-tag` as needed) and push the tag again.
+
+`build` number (OTA ordering, `docs/ota.md`): `MAJOR*10_000_000 + MINOR*100_000 + PATCH*1000 + (beta N, or 999 for the stable)`; `0.1.0-beta.1` = 100001,
+`0.1.0` = 100999. Minor and patch must be below 100, N 1..998. It is above the rc builds (100 + n) the beta channel serves today.
+
+## Jobs (`release.yml`)
+| Job | Runner / environment | What it does | Secrets |
+|---|---|---|---|
+| `plan` | ubuntu-24.04 | tag -> kind, version, build, channel, GitHub environment (`ota/ci.py plan`) | none |
+| `build` | **ubuntu-24.04-arm** (free on public repos) | `tools/rc-build.sh build <v> --release --native` (Azahar, melonDS, applets, forwarder, ewdbd, TWiLight, system image via `image/build-all.sh` with sudo, card via `devices/rgds/card/build.sh`; card preflight must pass), then `rc-build.sh check` (sha256, xz, no PEM key in the card, `tools/release check`: no Nintendo or key files), then `tools/ci-release prepare`: OTA blobs named by sha256 and the **unsigned** channel manifest with absolute asset URLs. Prints the manifest summary to approve | none |
+| `source` | ubuntu-24.04, after `build` | `tools/source-release.py build --strict --image-packages <the image's dpkg status> --kernel-config <the card's kernel.config.card>` (the GPL source bundle, `docs/source-release.md`; both inputs come from the `build` job's `source-inputs` artifact, written by `rc-build.sh stage`), `sha256sum -c` on the bundle, `eternalos-source-<v>.tar.xz` + `.sha256`. Downloads are cached by the pin files | none |
+| `sign` | ubuntu-24.04, **environment `release`** (required reviewer) | after the reviewer approves: `tools/ci-release sign` checks the manifest says exactly the plan (channel, version, build, only this release's asset URLs named by sha256), signs the exact bytes with `OTA_SIGNING_KEY`, verifies the signature | `OTA_SIGNING_KEY`, only here |
+| `publish` | ubuntu-24.04, `contents: write` | `tools/ci-release publish`: prepares again and refuses unless the signed manifest is **byte-identical**; creates release `<tag>` (card image + sha256, source bundle + sha256, OTA blobs), then the channel release `ch-beta` / `ch-stable` with `manifest.json` + `.sig` last; then `tools/ci-release verify` downloads everything back and checks it with the device's own manifest parser (trust file of the repo), every blob's size and sha256 and both checksum files | `github.token` |
+
+Devices follow `https://github.com/<repo>/releases/download/ch-<channel>/manifest.json`; blob URLs in the manifest point at release `<tag>`.
+The OTA piece set is the system image plus the `rgds` boot piece (the card's `boot_a`), as `docs/release-rgds.md` "Release candidates".
+
+### Safety rules in the workflow
+- Triggers: **tag push only** for `release.yml`; `ci.yml` (push to main, pull requests) uses no secrets and a read-only token. No `pull_request_target`.
+- `permissions: {}` at the top, each job names only what it needs. Actions pinned to commit SHAs (comment has the tag). The two environments only
+  accept deployments from tags matching `v*`.
+- The signing key is a secret of the `release` environment: only a job that waits for the reviewer's approval can read it, and only the step
+  that signs has it in its environment. `ci.sign` also refuses the wrong key for the run: a test run signs with the **test key only** and refuses any key the
+  image trusts; a real run signs only with a key listed in `stage/overlay/etc/eternalos/ota-pubkeys` (so the release image trusts what signed it).
+- The approved artifact is what ships: the signed manifest must equal what `publish` prepares from the build job's blobs.
+- Artifacts of a public repo are public: the `cleanup` job deletes the run's artifacts at the end (retention is 1 day anyway). Logs of a public repo are public too: no `set -x`, builds write to a file and print step markers only, no listings of the source.
+- No Nintendo files, ever: the image build excludes them, `rc-build.sh check` runs `tools/release check` (forbidden names and key material) over every
+  piece, and CI never receives 3DS files (there is no private input; the build reads only pinned public sources).
+
+## Test tags (`vX.Y.Z-citest.N`, staging only)
+`v0.0.0-citest.N` is accepted only where the repo variable `ALLOW_CITEST=1` is set (docs now; **never set in the real repo**, where the tag is ignored).
+It runs the same jobs with: environment **`release-test`** (no reviewer, secret = the public TEST seed), release channel name `ch-citest` (never
+`ch-stable` / `ch-beta`), and a **fixture** build (tiny stand-in files from `tools/ci-release fixture`, no image build). Because the fixture has no real image,
+there is no dpkg status or kernel config to pin the source bundle with, so a test tag's source bundle is built **without `--strict`**. That switch is test-only and
+marked (the workflow prints `TEST-ONLY non-strict source bundle`); only `kind=citest` and `kind=gatetest` get `strict=0` (unit-tested), and every beta and stable
+tag builds with `--strict` and the real inputs, failing the release if a Debian source is unpinned or the kernel config is missing.
+
+`v0.0.0-gatetest.N` (same `ALLOW_CITEST` rule) is the **approval-gate test**: fixture files, but the real `release` environment, so the `sign` job
+waits for the reviewer. `ci.sign` refuses kind `gatetest` outright (no key, test or real, is ever used), so approving it would only fail the job: cancel the run
+instead. Last checked 2026-12-16, see "What was proven".
+
+## Where the key lives, and rotation
+- Private key: GitHub environment secret `OTA_SIGNING_KEY` of `release` (64 hex digits, an ed25519 seed), plus one local copy
+  `~/.config/eternalos-secrets/ota-signing-key` (mode 600, Linux dev machine) from which it was uploaded. **Back that file up offline** (password manager
+  attachment, an encrypted USB stick): GitHub never shows a secret again, and a lost key means a key-rotation release signed by nothing the devices trust is impossible. Never in the repo.
+- Public key: `stage/overlay/etc/eternalos/ota-pubkeys` (in every release image). Test key: `ota/testkey.py`, never trusted by an image (unit test).
+- Rotation follows `docs/ota.md` "Key rotation": generate with `tools/ota-make-release keygen --out ~/.config/eternalos-secrets/ota-signing-key-2`, put the new public key
+  **below** the old one in `ota-pubkeys`, ship a release signed with the old key, later switch the secret: `gh secret set OTA_SIGNING_KEY --env release < new-key-file`.
+- A leaked key: remove the secret at once (`gh secret delete OTA_SIGNING_KEY --env release`), then follow the leaked-key paragraph of `docs/ota.md`.
+
+## Staging (now) and the move checklist (release day)
+Now: the workflow runs in **`eternal-mu/docs`** (public) and checks out the private source with a **read-only deploy key** (repo secret `ETERNALOS_SOURCE_KEY`; the key
+is on `eternal-mu/os`), at the ref in repo variable `SOURCE_REF`. Repo variables `SOURCE_REPO`, `SOURCE_REF`, `ALLOW_CITEST`; environments `release`
+(required reviewer `likeich`, tags `v*` only, secret `OTA_SIGNING_KEY` = real key) and `release-test` (no reviewer, TEST key).
+
+Move to `eternal-mu/os` on release day:
+1. History audit done (`docs/release-rgds.md` row 14) and the repo public (free runners for the arm64 build and environment reviewers need a public repo on the free plan).
+2. `ci/github/sync.sh <eternalos checkout>` (installs `release.yml` and `ci.yml`), commit, push to `main`.
+3. Settings, Environments: create **`release`** (required reviewer = the release owner, deployment tags `v*`) and add secret `OTA_SIGNING_KEY`
+   (`gh secret set OTA_SIGNING_KEY --env release -R eternal-mu/os < ~/.config/eternalos-secrets/ota-signing-key`). Do **not** create `release-test` or the variables
+   `SOURCE_REPO`, `SOURCE_REF`, `ALLOW_CITEST` there, and no `ETERNALOS_SOURCE_KEY` (the real repo builds itself with the built-in token).
+4. Point devices at the real repo. `docs/ota.md` "Hosting" names `eternal-mu/docs` in the device's `ota.json` `manifest_url`; the first image that trusts and follows
+   `eternal-mu/os` must ship **from the old channel first**: cut a last release on the docs staging channel whose `ota.json` points at the new manifest URLs, wait until
+   installs have moved, then cut the first release in the real repo (a device only follows the URL it has).
+5. Clean up staging: delete the deploy key (`gh repo deploy-key delete <id> -R eternal-mu/os`), `gh secret delete ETERNALOS_SOURCE_KEY -R eternal-mu/docs`, the docs variables,
+   environments and `.github/workflows/release.yml`, and the test releases (`ch-citest`, `v0.0.0-citest.*`).
+6. Cut the first real tag (`v0.1.0-beta.1`), approve, and check the `verify` step in the summary.
+
+## What was proven (staging `eternal-mu/docs`, 2026-12-16)
+- **Pipeline, test tag `v0.0.0-citest.3`** ([run 49922380398](https://github.com/eternal-mu/docs/actions/runs/49922380398), 6m38s, all six jobs green, environment `release-test`, test key):
+  the release held the OTA system and boot blobs named by sha256, the card image and its `.sha256`, and the 636 MB source bundle with its `.sha256`; `ch-citest` held `manifest.json` + `.sig`.
+  Checked from outside the workflow: the manifest parses with the device's own parser (`ota.manifest.parse`, test public key, channel `beta`, device `rgds`), both blobs match
+  size and sha256, the card checksum passes, the source bundle's tarball checksum and its own `sha256sums` pass. Earlier runs (`citest.1`, `.2`) found and fixed two bugs: the
+  `verify` step's failure was hidden by `| tee` (now `defaults.run.shell: bash` = pipefail, and a unit test drives `verify` against a fake `gh`) and a wrong manifest key in it.
+- **Approval gate, `v0.0.0-gatetest.2`** ([run 49920896964](https://github.com/eternal-mu/docs/actions/runs/49920896964)): `plan`, `build` and `source` green, then `sign` sat in status
+  `waiting` on environment `release` (pending deployment, reviewer `likeich`, zero steps run so the key was never loaded). Cancelled by the test, never approved.
+- Not proven: the real arm64 image build on a runner (`rc-build.sh build --release --native`, runner disk and the 6 h job limit are the open risks), a `--strict` source bundle
+  from a real image's dpkg status, and a real-key signing (never done in a test).
+- Re-run after merging main (`citest.5`, [run 49928491357](https://github.com/eternal-mu/docs/actions/runs/49928491357), green): the retro-cores pins made `source-release.py` fail on a relative submodule url (`../Arqulators.git`); fixed in `fetch_git` (remote origin set first, unit-tested). The non-strict test bundle is now 1.1 GB; **a strict bundle adds all Debian source packages and a release asset is limited to 2 GiB** (the publish step fails before upload if it is over): watch it on the first real beta, split the bundle if needed.
+- Cleanup: test releases, tags and artifacts were deleted after each run (assets in a public repo are public: the test source bundle holds our `ours/` files, kept up for minutes only).

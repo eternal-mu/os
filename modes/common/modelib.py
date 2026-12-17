@@ -1,6 +1,9 @@
 """DS/DSi mode layer: config generator for melonDS and the mode-switch logic. Pure functions plus a small Switch driver with an
 injectable controller, so tests need neither a VM nor a running emulator. No Nintendo files, names or paths live here."""
 import json, os, re, sys
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path: sys.path.insert(0, _HERE)
+import padmap
 
 RA_HARDCORE_ALLOWED = False   # mirrors sysbridge/schema.py RA_HARDCORE_ALLOWED (a test keeps them equal): softcore only in this release
 
@@ -226,6 +229,23 @@ def azahar_ff_ini(settings, profile):
     return "\n".join(out) + "\n"
 
 
+def azahar_device_ini(profile):
+    """qt-config.ini fragment from the device profile's `azahar` block ({section: {key: value}}): per-device Azahar defaults, e.g. the RG DS's
+    background shader building and fast shader math (Kyle 2026-12-16: HOME lagged). Bools become true/false; a bad section, key or value is skipped."""
+    blk = profile.get("azahar") if isinstance(profile, dict) else None
+    if not isinstance(blk, dict): return ""
+    out = []
+    for sec, kv in blk.items():
+        if not isinstance(kv, dict) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 ]*", str(sec)): continue
+        lines = []
+        for k, v in kv.items():
+            val = ("true" if v else "false") if isinstance(v, bool) else str(v)
+            if not re.fullmatch(r"[A-Za-z0-9_\\]+", str(k)) or "\n" in val or "\r" in val: continue
+            lines += [f"{k}\\default=false", f"{k}={val}"]
+        if lines: out += ([""] if out else []) + [f"[{sec}]"] + lines
+    return "\n".join(out) + "\n" if out else ""
+
+
 STOCK_MOTION = "engine:motion_emu,update_period:100,sensitivity:0.01,tilt_clamp:90.0"   # Azahar's own default motion device
 DSU_ADDRESS, DSU_PORT = "127.0.0.1", 26760   # sysbridge's motion server (sysbridge/motion.py)
 
@@ -250,6 +270,26 @@ def azahar_motion_ini(settings, profile, base=None):
     return "\n".join(out) + "\n"
 
 
+PAD_BUTTONS = {"a": "A", "b": "B", "x": "X", "y": "Y", "l": "L", "r": "R", "select": "Select", "start": "Start", "up": "Up", "down": "Down", "left": "Left", "right": "Right"}
+
+
+def azahar_pad_ini(profile, base=None, sysfs="/sys/class/input"):
+    """qt-config.ini fragment for input profile 1: the device's built-in pad (profile `pad`, modes/common/padmap.py) as SDL bindings on the grabbed pad's clone,
+    the circle pad from the stick. "" when the profile has no pad or the node is missing (the VM keeps Azahar's keyboard defaults).
+    `base` = the config it is merged into: without a profile array yet (first boot) the array size is added so Azahar reads profile 1."""
+    pad = padmap.pad_for(profile, sysfs)
+    if not pad or not pad["buttons"]: return ""
+    k = "profiles\\1\\"
+    out = ["[Controls]"]
+    if base is not None and "profiles\\size=" not in base: out.append("profiles\\size=1")
+    for key, role in PAD_BUTTONS.items():
+        if role in pad["buttons"]:
+            out += [f"{k}button_{key}\\default=false", f"{k}button_{key}=engine:sdl,guid:{pad['guid']},port:0,button:{pad['buttons'][role]}"]
+    st = pad["stick"]
+    if st: out += [f"{k}circle_pad\\default=false", f"{k}circle_pad=engine:sdl,guid:{st['guid']},port:0,axis_x:{st['axis_x']},axis_y:{st['axis_y']},deadzone:0.100000"]
+    return "\n".join(out) + "\n"
+
+
 def merge_ini(base, frag):
     """Qt ini merge: every key of `frag` replaces the same key in the same section of `base` (added at the section's end, or a new section)."""
     def parse(t):
@@ -262,12 +302,13 @@ def merge_ini(base, frag):
         return secs
     b, f = parse(base), parse(frag)
     for sec, lines in f.items():
+        lines = list(dict.fromkeys(lines))   # a section named twice in `frag` (motion + pad) repeats its shared lines once
         keys = {l.split("=", 1)[0] for l in lines}
         b[sec] = [l for l in b.get(sec, []) if l.split("=", 1)[0] not in keys] + lines
     return "".join((f"[{k}]\n" if k else "") + "".join(l + "\n" for l in v) + ("\n" if k else "") for k, v in b.items())
 
 
-def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True, onboarding=False, firmware=None, panels=None):
+def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True, onboarding=False, firmware=None, panels=None, sysfs="/sys/class/input"):
     """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values.
     home_native=False: HOME leaves for another home (return_plan), so the DSi power-button hotkey stays unbound and the keeper handles the key.
     onboarding=True: this home is running its own first-run (docs/native-onboarding.md): melonDS leaves the guest's settings alone.
@@ -339,7 +380,11 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     for k, v in modes["input"]["keyboard"].items(): c[f"{I}Keyboard.{k}"] = v
     if mode in modes["input"]["hotkeys"] and home_native:
         for k, v in modes["input"]["hotkeys"][mode].items(): c[f"{I}Keyboard.{k}"] = v
-    if ((profile or {}).get("inputs") or {}).get("gamepad"):
+    pad = padmap.pad_for(profile, sysfs)   # the device's own pad (RG DS): indices read from the live nodes, not the DualSense table below
+    if pad:
+        for k, v in pad["buttons"].items(): c[f"{I}Joystick.{k}"] = v
+        c[f"{I}JoystickID"] = pad["joy_index"]
+    elif ((profile or {}).get("inputs") or {}).get("gamepad"):
         for k, v in modes["input"]["gamepad"].items():
             if not k.startswith("_"): c[f"{I}Joystick.{k}"] = v
     # fast forward: hold key (Keyboard.HK_FastForward, hold) and target speed

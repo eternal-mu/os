@@ -288,7 +288,8 @@ class FileService:
         if u.checked and not final:
             return
         try:
-            if u.check.header(u.comps[-1].rsplit(".", 1)[-1] if "." in u.comps[-1] else "", lambda o, n: os.pread(u.fd, n, o), u.size) is None:
+            extra = (u.comps,) if getattr(u.check, "wants_path", False) else ()   # a check that needs the slot (usbbridge/artcheck.py)
+            if u.check.header(u.comps[-1].rsplit(".", 1)[-1] if "." in u.comps[-1] else "", lambda o, n: os.pread(u.fd, n, o), u.size, *extra) is None:
                 u.checked = True
             elif final:  # the whole file is here and the rules still want more bytes
                 from .gamecheck import Refusal

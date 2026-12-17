@@ -1,4 +1,4 @@
-"""Blender 5.2, run with -- OUTDIR [render|mask]. Build the Fold from fold.svg, the HOME
+"""Blender 5.2, run with -- OUTDIR [render|mask|home|home-video|plain]. Build the Fold from fold.svg, the HOME
 loop and the boot poses. The open pose reproduces the SVG; see geometry.py."""
 import math
 from pathlib import Path
@@ -14,6 +14,7 @@ import geometry  # noqa: E402
 args = sys.argv[sys.argv.index('--') + 1:]
 out = Path(args[0]).resolve()
 out.mkdir(parents=True, exist_ok=True)
+PLAIN = 'plain' in args          # the HOME banner without the title (the forwarders'): Fold centred, no title plane
 fold = geometry.Fold()
 GRADIENTS = geometry.gradients()
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -116,7 +117,7 @@ for frame in geometry.HOME_FRAMES:
         R, t = rigid(REST[obj], verts)
         worst = max(worst, np.abs(REST[obj] @ R.T + t - verts).max() / UNIT)
         obj.rotation_quaternion = Matrix(R.tolist()).to_quaternion()
-        obj.location = Vector(t * HOME_SCALE) + Vector((0, 0, HOME_LIFT))
+        obj.location = Vector(t * HOME_SCALE) + Vector((0 if PLAIN else geometry.HOME_SHIFT, 0, HOME_LIFT))
         # Project into HOME's 40 x 24 perspective frustum. Retain 3 units
         # above and below the animated geometry for the status strips.
         for v in obj.data.vertices:
@@ -126,6 +127,40 @@ for frame in geometry.HOME_FRAMES:
         for prop in ('rotation_quaternion', 'location'):
             obj.keyframe_insert(data_path=prop, frame=frame)
 print(f'HOME rigid fit: worst vertex {worst:.2f} SVG units')
+
+
+def title_plane():
+    """assets/banner/title.png ("EternalOS Settings") on a plane facing HOME's camera, one texel per screen pixel,
+    right of the Fold. Alpha-blended; the glTF carries it as a static node beside the two animated panels."""
+    left, width, centre = geometry.TITLE_PX
+    px = geometry.HOME_PX
+    image = bpy.data.images.load(str(Path(__file__).resolve().parents[3] / 'assets/banner/title.png'))
+    image.pack()
+    tex_w, tex_h = image.size
+    mesh = bpy.data.meshes.new('title')
+    x0, x1 = (left - 200) / px, (left + width - 200) / px            # the plane covers `width` texels of the texture
+    z0, z1 = 1 - (centre + tex_h / 2 - 120) / px, 1 - (centre - tex_h / 2 - 120) / px
+    mesh.from_pydata([(x0, 0, z0), (x1, 0, z0), (x1, 0, z1), (x0, 0, z1)], [], [(0, 1, 2, 3)])
+    uv = mesh.uv_layers.new()
+    for j, (u, v) in zip(mesh.polygons[0].loop_indices, ((0, 0), (width / tex_w, 0), (width / tex_w, 1), (0, 1))):
+        uv.data[j].uv = (u, v)
+    mat = bpy.data.materials.new('title')
+    mat.use_nodes = True
+    mat.surface_render_method = 'BLENDED'
+    tree = mat.node_tree
+    tex = tree.nodes.new('ShaderNodeTexImage')
+    tex.image = image
+    bsdf = tree.nodes['Principled BSDF']
+    tree.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+    tree.links.new(tex.outputs['Alpha'], bsdf.inputs['Alpha'])
+    bsdf.inputs['Metallic'].default_value = 0
+    mesh.materials.append(mat)
+    obj = bpy.data.objects.new('title', mesh)
+    scene.collection.objects.link(obj)
+    return obj
+
+
+TITLE = None if PLAIN else title_plane()
 # HOME's frontal specular light clips the violet at studio roughness.
 for mat in bpy.data.materials:
     mat.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = .94
@@ -186,6 +221,8 @@ if 'home' in args or 'home-video' in args:
         scene.render.filepath = str(out/f'home{frame:03}.png')
         bpy.ops.render.render(write_still=True)
 if 'render' in args or 'mask' in args:
+    if TITLE:
+        TITLE.hide_render = True
     scene.camera.location = (0, -60, 0)
     scene.camera.data.type = 'ORTHO'
     scene.camera.data.ortho_scale = 32

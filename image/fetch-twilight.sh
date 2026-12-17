@@ -18,7 +18,7 @@ mkdir -p "$DEST"; find "${DEST:?}" -mindepth 1 -delete
 X=$(mktemp -d); "$Z" x -y -o"$X" "$AR" >/dev/null
 # the pack's top level is the card root: BOOT.NDS, _nds/, (roms/, hiya/ and other card-root dirs we do not use)
 [ -f "$X/BOOT.NDS" ] && [ -d "$X/_nds/TWiLightMenu" ] || { echo "TWiLight Menu++ pack has no BOOT.NDS or _nds/TWiLightMenu" >&2; exit 1; }
-cp -R "$X/BOOT.NDS" "$X/_nds" "$DEST/"   # not title/ (the DSi-menu install stub): the image guard forbids installed-title files and melonDS does not use it
+cp -R "$X/BOOT.NDS" "$X/_nds" "$DEST/"   # the pack's title/ (a DSi NAND install of the launcher) is not used and tools/release check refuses installed-title paths
 find "${X:?}" -mindepth 1 -delete; rmdir "$X"
 cat > "$DEST/README-GPL.txt" <<EOT
 TWiLight Menu++ $tag and nds-bootstrap $nb_tag are free software under the GNU GPL v3 (see licences/ on the card).

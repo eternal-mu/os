@@ -85,8 +85,8 @@ its kernel exactly (libmali's out-of-tree `mali_kbase.ko` makes that matter in p
 1. The boot loader chose the slot and passes `eternalos.slot=a|b` (qemu: `grub.cfg` reads `boot_slot` from `eternalos/grubenv`; RG DS:
    `boot.scr` reads `eternalos/env.txt`; both keep `boot_slot`, `boot_try`, `boot_ok` exactly as `docs/ota.md` "UBootEnv").
    Retry logic is in the loader script: `boot_ok=0` costs a try, at 0 tries the other slot is taken. Marking a boot good
-   (`boot_ok=1`) is the OTA engine's `BootControl` job; **not implemented here** (it needs a writer for the env file in the
-   system, grubenv or env.txt).
+   (`boot_ok=1`) is the OTA engine's `BootControl` job: RG DS `ota/bootctl.py` `UBootEnv` writes `eternalos/env.txt` (docs/ota.md); the qemu
+   test disk's grubenv writer is still not implemented.
 2. It loads the modules in `/etc/modules.load`, finds partitions by GPT name from `/sys/class/block/*/uevent` (`PARTNAME=`),
    mounts `system_<slot>` (squashfs, ro) as root, `boot_<slot>` ro at `/run/eternalos/boot`, `devpack.sqfs` ro at `/run/eternalos/devpack`,
    `data` at `/data`, binds `/data/var` and `/data/home`, binds the devpack's `modules`, `firmware`, `eternalos-gpu`, overlays
@@ -97,8 +97,8 @@ its kernel exactly (libmali's out-of-tree `mali_kbase.ko` makes that matter in p
 - Slots are `system_a/b` plus `boot_a/b`; the engine writes the inactive pair and flips one flag. A device whose boot
   piece did not change gets the active `boot_x` copied locally (the engine already does this).
 - `ota` needs `target(kind, slot)` = `/dev/disk/by-partlabel/{system,boot}_<slot>`; `kind: raw` fits both (squashfs and FAT image).
-- Open: the engine reads `booted()` from `/run/eternalos/slot` (written by the initramfs); `mark_successful` must write the
-  flag in the ESP (qemu grubenv: 1 KiB text block, `grub-editenv` format; RG DS: `eternalos/env.txt` plain `key=value`). Both files
+- The engine reads `booted()` from `/run/eternalos/slot` (written by the initramfs); `mark_successful` writes the flag in the ESP (RG DS:
+  `eternalos/env.txt` plain `key=value`, done in `UBootEnv`; qemu grubenv, 1 KiB text block, `grub-editenv` format: not implemented). Both files
   live on the shared `esp`, which the OTA never overwrites. The ESP itself (boot loader) is updated only by the installer or a
   separate, rare "boot loader" update.
 - Slot B is empty on the test disk (`SLOT_B=copy image/assemble-disk.sh` fills it with a copy to test a flip; flip not run).
@@ -129,6 +129,8 @@ a collision with the system apps (they hold 0, 2..12) makes it move the new titl
 So the service waits for `Launcher.dat` (size stable), stops `kiosk`, shifts every position of `Launcher.dat` up by one, writes the SD extdata (as HOME itself makes it: `icon`, `metadata`, an empty `Cache.dat` knowing our title, a zero `CacheD.dat`, a `SaveData.dat` with our title at position 0), starts `kiosk` again, and stamps `home_layout` in `eternalos-applets.json`. HOME therefore restarts once, a few seconds after its first frame, before anyone has touched it;
 a card where HOME already wrote its own layout gets the same shift patched in place. It is done once (the stamp), so the user's own moves are never undone, and the files are built from the slot/position tables only (no captured HOME bytes).
 Why this and not the alternatives: pre-writing the whole layout before HOME's first start needs `Launcher.dat`'s default (region and system-title dependent) and HOME re-creates every file whose `Cache.dat` it does not recognise; a pad-driven "move to first page" by synthetic input would be timing-fragile (HOME is slow under llvmpipe); installing the CIA first changes nothing (it was already installed first).
+**An updated applet keeps its old tile unless its icon-cache slot is emptied.** HOME shows the SMDH it cached per title (`CacheD.dat`, one 0x36C0-byte slot per slot of `Cache.dat`) and does not read the installed title again, so a card that was updated after the icon changed (to Fold, 2026-12-16) kept the old tile although the CIA's SMDH was right. `install_applets.py` therefore calls `home_layout.refresh_icons` after installing a changed build: it zeroes the slots of that title id only, with HOME not yet running (`Before=kiosk`); every other title's icon, the title list and the layout stay as HOME wrote them, and a file of an unexpected size is not written. HOME refills an empty slot from the installed title, the state `prime` leaves a new title in. Not device-checked yet.
+
 The tile is still a gift box on first sight (HOME's own "new software" wrapping; the wrapped flag lives in HOME state we do not write): D-pad left, A unwraps it to the icon, A opens the app. Unit tests: `tests/unit/test_home_layout.py`; VM check: `tests/applets-vm.sh` (tile on the first page by a purple-pixel probe against our own icon, then D-pad and A open the app).
 
 ## Sizes (arm64, this build)

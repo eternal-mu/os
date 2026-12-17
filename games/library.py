@@ -11,6 +11,7 @@ import fcntl
 import os
 import time
 
+from . import art as A
 from . import index as X
 from . import install as I
 from . import forwarder as F
@@ -19,17 +20,30 @@ PERMANENT = {"encrypted", "bad_file", "unsupported_title", "conflict"}   # retri
 
 
 class Library:
-    def __init__(self, storage, azahar_user, now=time.time, settle=2.0, log=None, forwarder_template=F.DEFAULT_TEMPLATE):
+    def __init__(self, storage, azahar_user, now=time.time, settle=2.0, log=None, forwarder_template=F.DEFAULT_TEMPLATE, art_dir=None):
         self.storage, self.now, self.settle = storage, now, settle
         self.log = log or (lambda m: print("eternalos-games: " + m, flush=True))
         self.games_root = os.path.join(storage, "games")
         self.state = os.path.join(storage, "state")
         self.path = os.path.join(self.state, "games.json")
         self.az = I.Azahar(azahar_user)
-        self.fw = F.Forwarders(storage, self.az, forwarder_template, log=self.log)
+        self.art_dir = art_dir or os.path.join(storage, "art")       # games/art.py: Connect's art for games that lack their own
+        self.fw = F.Forwarders(storage, self.az, forwarder_template, log=self.log, art_dir=self.art_dir)
 
     def games(self):
         return X.load(self.path)
+
+    def art_status(self, offset=0, limit=200, include_all=False):
+        """-> {games: [{id, system, title, missing: [slot...]}], total, slots}: the ART verb. A DS or 3DS game with an icon of its own misses nothing (its own art
+        always wins); every other game misses the slots the art root has no usable file for. By default only games that miss something, sorted by title."""
+        rows = []
+        for e in self.games().values():
+            own = e.get("system") in ("3ds", "ds", "dsi") and bool(e.get("icon"))
+            miss = [] if own else [s for s in A.SLOTS if s not in (e.get("art") or [])]
+            if miss or include_all:
+                rows.append({"id": e["id"], "system": e.get("system"), "title": e.get("title") or e["id"], "missing": miss})
+        rows.sort(key=lambda r: (r["title"].lower(), r["id"]))
+        return {"games": rows[offset:offset + limit], "total": len(rows), "slots": A.SLOTS}
 
     def layout_tiles(self):
         """{title id (int): folder name} for HOME's folders: every forwarder we own, and installed 3DS homebrew (the Homebrew folder)."""
@@ -73,6 +87,12 @@ class Library:
             for gid in sorted(new):
                 if gid in new:                                  # an install may supersede a later entry
                     self._install_one(new, gid, report)
+        for e in new.values():                                  # the art slots filled for each game; an arrival shows as a change and rebuilds the tile
+            have = A.present(self.art_dir, e["id"])
+            if have:
+                e["art"] = have
+            else:
+                e.pop("art", None)
         d = X.diff(old, new)
         d.update(report)
         X.save(self.path, new)

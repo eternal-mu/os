@@ -210,6 +210,9 @@ class DsuServer:
         return [(a, pkt) for a in subs]
 
 
+IDLE_WAIT_S = 1.0   # no subscriber: was 0.25 (docs/performance.md 5.5)
+
+
 class MotionService:
     """DsuServer on a UDP socket, loopback only, one daemon thread."""
 
@@ -236,7 +239,7 @@ class MotionService:
         nxt = time.monotonic()
         while not self.stop_flag.is_set():
             idle = not self.server.subs
-            wait = 0.25 if idle else max(0.0, nxt - time.monotonic())
+            wait = IDLE_WAIT_S if idle else max(0.0, nxt - time.monotonic())  # idle: a DSU packet wakes the select at once, the timer only serves stop()
             try:
                 if select.select([self.sock], [], [], wait)[0]:
                     data, addr = self.sock.recvfrom(256)

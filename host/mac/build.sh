@@ -5,8 +5,9 @@
 #   2. firmware + game from $ETERNALOS_PRIVATE        -> $ETERNALOS_WORK/userdata/azahar-emu      (tools/userdata.sh, same step as Linux build.sh)
 #   3. arm64 Debian rootfs (stage/Dockerfile with arm64 kernel/grub + sysbridge + Wi-Fi bits) -> $ETERNALOS_WORK/out/eternalos.img
 set -euo pipefail
+export COPYFILE_DISABLE=1   # macOS tar/cp would add ._* AppleDouble files to everything staged below
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd); source "$HERE/env.sh"
-JOBS=$(sysctl -n hw.performancecpu 2>/dev/null || sysctl -n hw.ncpu); ONLY=0
+JOBS=$(sysctl -n hw.performancecpu 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || nproc); ONLY=0
 while [ $# -gt 0 ]; do case $1 in --azahar-only) ONLY=1;; --jobs) JOBS=$2; shift;; esac; shift; done
 W=$ETERNALOS_WORK; mkdir -p $W/out $W/azahar-out $W/userdata $W/primed $W/shots
 
@@ -16,11 +17,11 @@ cp -R $REPO/devices $S/devices; cp -R $REPO/stage $S/stage
 cp -R $REPO/tools $S/tools; cp -R $REPO/azahar/patches $S/patches; cp -R $REPO/azahar/overlay $S/overlay; cp -R $HERE $S/host
 
 # 0. container runtime
-if ! colima status >/dev/null 2>&1; then
+if command -v colima >/dev/null && ! colima status >/dev/null 2>&1; then   # no colima (an arm64 Linux CI runner): docker is already the native engine
   colima start --vm-type vz --arch aarch64 --cpu "${COLIMA_CPU:-8}" --memory "${COLIMA_MEM:-12}" --disk "${COLIMA_DISK:-60}" \
     --mount "$W:w" --mount "$ETERNALOS_PRIVATE:ro"
 fi
-docker context use colima >/dev/null
+command -v colima >/dev/null && docker context use colima >/dev/null || true
 docker build -q -t eternalos-tools -f $HERE/Dockerfile.tools $HERE >/dev/null
 docker build -q -t eternalos-azahar-builder -f $HERE/Dockerfile.azahar $HERE >/dev/null
 
@@ -48,7 +49,7 @@ cp $W/azahar-out/runtime-packages.txt $X/; cp -R $REPO/stage/overlay $X/overlay;
 cp -R $REPO/modes $X/modes; find $X/modes -name __pycache__ -type d -prune -exec find {} -delete \;; mkdir -p $X/melonds; : > $X/melonds/runtime-packages.txt
 [ -x $W/melonds-out/melonDS ] && cp $W/melonds-out/melonDS $W/melonds-out/runtime-packages.txt $X/melonds/
 $REPO/third_party/ewdb/build.sh $X/ewdb arm64 >/dev/null; mkdir -p $X/usbbridge $X/games $X/saves $X/music $X/themes; cp -R $REPO/usbbridge/. $X/usbbridge/; cp -R $REPO/games/. $X/games/; cp -R $REPO/saves/. $X/saves/; cp -R $REPO/music/. $X/music/; cp -R $REPO/themes/. $X/themes/
-cp -R $REPO/sysbridge $X/sysbridge; cp -R $REPO/ota $X/ota; cp -R $REPO/tests/guest $X/tests-guest
+cp -R $REPO/sysbridge $X/sysbridge; find $S $X -name "._*" -type f -delete 2>/dev/null; find $S $X -name .DS_Store -type f -delete 2>/dev/null; cp -R $REPO/ota $X/ota; cp -R $REPO/tests/guest $X/tests-guest
 # screen map + boot splash for DEVICE (default qemu): sway.conf/screens.json/splash.conf, eternalos-splash binary, splash images
 docker run --rm -e DEVICE=${DEVICE:-qemu} -v $S:/repo:ro -v $X/overlay:/o eternalos-tools bash -c \
   'T=/repo/devices/$DEVICE.screens.toml; /repo/stage/splash/build.sh $T /o'

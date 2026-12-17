@@ -1,0 +1,10 @@
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
+upstream=pcsx
+repo=https://github.com/libretro/pcsx_rearmed
+commit=050995286239a066f7cfaf74900350b697161a80
+licence=GPL-2.0-or-later
+submodules=0
+build=make
+dir=.
+args="-f Makefile.libretro platform=unix ARCH=aarch64 DYNAREC=ari64"
+out=pcsx_rearmed_libretro.so

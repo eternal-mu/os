@@ -19,6 +19,7 @@ from saves.api import from_profile as saves_from_profile  # noqa: E402
 from themes.api import from_profile as themes_from_profile  # noqa: E402
 from usbbridge import gadget as G  # noqa: E402
 from usbbridge.files import FileService  # noqa: E402
+from usbbridge.artcheck import ART_CHECKS  # noqa: E402
 from usbbridge.gamecheck import GAME_CHECKS  # noqa: E402
 from music.check import MUSIC_CHECKS  # noqa: E402
 from usbbridge.service import MAX_CHUNK, Bridge  # noqa: E402
@@ -55,7 +56,7 @@ class GamesSync:
         self.lock, self.running, self.dirty = threading.Lock(), False, False
 
     def __call__(self, root, path, kind):
-        if root != "games":
+        if root not in ("games", "art"):    # art arriving rebuilds the tiles of games that had none
             return
         with self.lock:
             self.dirty = True
@@ -146,17 +147,19 @@ def storage_from_profile(profile):
 
 def make_bridge(profile, ota_path="/etc/eternalos/ota.json", transport="usb", manage_fn=None):
     roots = profile.get("usb_bridge", {}).get("roots", {})
-    hook = None
+    hook, art_fn = None, None
     if "games" in roots:
         from games.library import Library  # noqa: E402  (the card's storage is the parent of its games root: /storage/eternalos/games -> /storage/eternalos)
         g = profile.get("games", {})
-        hook = GamesSync(Library(g.get("storage") or os.path.dirname(os.path.realpath(roots["games"]["path"])),
-                                 g.get("azahar") or "/home/kiosk/.local/share/azahar-emu"), lambda m: print("eternalos-usbd: " + m, flush=True))
+        lib = Library(g.get("storage") or os.path.dirname(os.path.realpath(roots["games"]["path"])),
+                      g.get("azahar") or "/home/kiosk/.local/share/azahar-emu", art_dir=roots.get("art", {}).get("path"))
+        hook = GamesSync(lib, lambda m: print("eternalos-usbd: " + m, flush=True))
+        art_fn = lib.art_status if "art" in roots else None
     music = music_from_profile(profile)
     hook = chain(hook, MusicSync(music, lambda m: print("eternalos-usbd: " + m, flush=True)) if music else None)
     saves = saves_from_profile(profile, lambda: device_info(profile, ota_path)["os_version"])
-    return Bridge(FileService(roots, checks=dict(GAME_CHECKS, **MUSIC_CHECKS), on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK, saves=saves,
-                  homes_fn=homes_from_profile(roots), crash_fn=sysbridge_call, classic_fn=lambda: sysbridge_call("classic.bios"), music=music, transport=transport, manage_fn=manage_fn, themes=themes_from_profile(profile), storage=storage_from_profile(profile))
+    return Bridge(FileService(roots, checks=dict(GAME_CHECKS, **MUSIC_CHECKS, **ART_CHECKS), on_change=hook), lambda: device_info(profile, ota_path), MAX_CHUNK, saves=saves,
+                  homes_fn=homes_from_profile(roots), crash_fn=sysbridge_call, classic_fn=lambda: sysbridge_call("classic.bios"), music=music, transport=transport, manage_fn=manage_fn, themes=themes_from_profile(profile), storage=storage_from_profile(profile), art_fn=art_fn)
 
 
 def sysbridge_call(cmd, args=None, path="/run/sysbridge.sock", timeout=15):

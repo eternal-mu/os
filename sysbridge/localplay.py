@@ -248,8 +248,9 @@ class LocalPlay:
 class Service:
     """The UDP side: listens and beacons only while the setting is on (re-checked every `poll` seconds); binds failing never kills the loop."""
 
-    def __init__(self, lp, bind=("", PORT), targets=(("255.255.255.255", PORT),), poll=0.25, log=lambda *a: None):
+    def __init__(self, lp, bind=("", PORT), targets=(("255.255.255.255", PORT),), poll=0.25, log=lambda *a: None, idle_poll=None):
         self.lp, self.bind, self.targets, self.poll, self.log = lp, bind, list(targets), poll, log
+        self.idle_poll = idle_poll if idle_poll is not None else poll * 4  # while the setting is off: 1 s, not four wakes a second (docs/performance.md 5.5)
         self.sock, self._stop_ev, self.thread = None, threading.Event(), None
         self.listening = False
 
@@ -292,7 +293,7 @@ class Service:
                 self.lp.tick()
                 if not self.lp.enabled():
                     if self.sock: self._close()
-                    self._stop_ev.wait(self.poll); continue
+                    self._stop_ev.wait(self.idle_poll); continue
                 if not self.sock:
                     if time.monotonic() < retry or not self._open():
                         retry = time.monotonic() + 2.0

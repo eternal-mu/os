@@ -5,7 +5,7 @@
 The image carries each CIA beside its build manifest (settings-app/3ds/build.sh, ota/applets.py). A CIA is installed only when its sha256 is the
 manifest's, its ticket's title id is the manifest's, and that id is inside our unique-id range (settings-app/titles.conf). The data partition keeps the
 installed copy across an OTA slot swap; <user dir>/eternalos-applets.json remembers which sha256 is installed, so the next boot only installs again when
-the new system image ships a different build. Prints one `<title id> <result>` line per title. Exit 0 even when a title is refused: HOME must still start."""
+the new system image ships a different build (the install then also empties that title's slot in HOME's icon cache, home_layout.refresh_icons). Prints one `<title id> <result>` line per title. Exit 0 even when a title is refused: HOME must still start."""
 import json
 import os
 import sys
@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, ".."))   # ota/ sits beside tools/ in the repo and in /opt/eternalos
 from ota import applets  # noqa: E402
+import home_layout  # noqa: E402
 import install_app  # noqa: E402
 
 STAMP = "eternalos-applets.json"
@@ -45,6 +46,11 @@ def install_all(src, user):
                 res[tid] = "current"
             else:
                 install_app.install(user, cia, "sd")
+                # HOME keeps the icon it cached for the title: empty our slot so the new build's tile shows (HOME is not running yet: Before=kiosk)
+                try:
+                    home_layout.refresh_icons(user, [tid])
+                except Exception as e:  # noqa: BLE001  HOME must still start
+                    print(tid, "icon cache not refreshed:", e)
                 stamp[tid] = t["sha256"]
                 os.makedirs(user, exist_ok=True)
                 json.dump(stamp, open(stamp_path, "w"), indent=1, sort_keys=True)

@@ -216,6 +216,25 @@ class FastForward(unittest.TestCase):
         self.assertIn("turbo_limit=0", ml.azahar_ff_ini({"ff.speed": "unlimited"}, self.PROF))
         self.assertNotIn("KeySeq", ml.azahar_ff_ini({}, {"reserved_keys": ["f12"]}))
 
+    def test_azahar_device_ini(self):
+        """A device profile's `azahar` block (section -> key -> value) becomes non-default qt-config.ini keys; the RG DS turns on background
+        shader building and turns off accurate shader math (Kyle 2026-12-16: HOME lagged)."""
+        t = ml.azahar_device_ini({"azahar": {"Renderer": {"async_shader_compilation": True, "shaders_accurate_mul": False}}})
+        self.assertIn("[Renderer]\nasync_shader_compilation\\default=false\nasync_shader_compilation=true\n", t)
+        self.assertIn("shaders_accurate_mul\\default=false\nshaders_accurate_mul=false\n", t)
+        self.assertEqual(ml.azahar_device_ini({}), "")
+        self.assertEqual(ml.azahar_device_ini(None), "")
+        self.assertEqual(ml.azahar_device_ini({"azahar": "junk"}), "")
+        self.assertEqual(ml.azahar_device_ini({"azahar": {"Renderer": "junk", "UI": {"bad key": 1, "ok": "x\ny"}}}), "")   # no bad keys or newlines
+
+    def test_rgds_profile_speeds_up_azahar(self):
+        import json, os
+        prof = json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "devices", "rgds", "device.json")))
+        merged = ml.merge_ini("[Renderer]\nasync_shader_compilation=false\nshaders_accurate_mul=true\n", ml.azahar_ff_ini({}, prof) + ml.azahar_device_ini(prof))
+        self.assertIn("async_shader_compilation=true", merged); self.assertIn("shaders_accurate_mul=false", merged)
+        self.assertIn("turbo_limit=200", merged)
+        self.assertNotIn("async_shader_compilation=false", merged)
+
     def test_azahar_motion_ini(self):
         """3DS motion comes from sysbridge's local DSU server: the input profile's motion device is otherhook UDP on 127.0.0.1:26760 (docs/input.md)."""
         t = ml.azahar_motion_ini({}, {"motion": {"iio": "icm42607p"}})

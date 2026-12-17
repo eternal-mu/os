@@ -46,6 +46,7 @@ for id in $need; do grep -q "^pin $id " "$S" || die "SOURCES.txt has no entry fo
 T=$BUILD/srcset; clean_dir "$T"; V=eternalos-rgds-card-$VERSION-source; mkdir -p "$T/$V/rocknix" "$T/$V/card"
 (cd "$CACHE/rocknix" && while read -r _ p; do mkdir -p "$T/$V/rocknix/$(dirname "$p")"; cp "$p" "$T/$V/rocknix/$p"; done < "$CARD_DIR/rocknix-files.txt")
 cp -a "$CARD_DIR"/. "$T/$V/card/"; [ -f "$KCFG" ] && cp "$KCFG" "$T/$V/kernel.config.card"; cp "$S" "$T/$V/SOURCES.txt"
+[ -f "$KCFG" ] && cp "$KCFG" "$OUT/kernel.config.card"   # release output next to the image: tools/source-release.py --kernel-config takes it into the GPL bundle
 tar -C "$T" -cf - "$V" | zstd -q -19 -T0 -o "$OUT/$V.tar.zst" -f
 if [ "${THIRD_PARTY:-0}" = 1 ]; then
   (cd "$CACHE" && tar -cf "$OUT/third-party-sources-$VERSION.tar" "$(pin linux file)" "$(pin uboot file)" "$(pin tfa file)" "$(pin mali_kbase file)")

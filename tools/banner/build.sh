@@ -1,9 +1,14 @@
 #!/bin/bash
+# HOME banners from the Fold model (README.md). Run from the repo root with PYCGFX set.
+#   tools/banner/build.sh              assets/banner/settings.bnr: Fold left, "EternalOS Settings" right (the settings app)
+#   tools/banner/build.sh plain        assets/banner/fold.bnr: the Fold alone (the forwarders)
 set -euo pipefail
 : "${PYCGFX:?set PYCGFX to the pycgfx checkout}"
+variant=${1:-settings}
+case "$variant" in settings) out=assets/banner/settings.bnr; arg=;; plain) out=assets/banner/fold.bnr; arg=plain;; *) echo "usage: $0 [settings|plain]" >&2; exit 2;; esac
 tmp=$(mktemp -d)
 trap 'find "${tmp:?}" -depth -delete' EXIT
-blender -b --factory-startup --python-exit-code 1 -P tools/brand/fold3d/model.py -- "$tmp"
+blender -b --factory-startup --python-exit-code 1 -P tools/brand/fold3d/model.py -- "$tmp" $arg
 python3 "$PYCGFX/main.py" "$tmp/home.glb" "$tmp/home.cgfx"
 test "$(wc -c < "$tmp/home.cgfx")" -le 524288
 grep -aq CANM "$tmp/home.cgfx"
@@ -20,4 +25,5 @@ else
     banner=(docker run --rm -v "$tmp:$tmp" eternalos-3ds-sdk bannertool)
 fi
 "${banner[@]}" makebanner -ci "$tmp/home.cgfx" -a "$tmp/silent.wav" -o "$tmp/banner.bnr"
-install -Dm644 "$tmp/banner.bnr" assets/banner/fold.bnr
+install -Dm644 "$tmp/banner.bnr" "$out"
+echo "$out: $(wc -c < "$out") bytes, CGFX $(wc -c < "$tmp/home.cgfx") of 524288"

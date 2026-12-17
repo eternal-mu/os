@@ -1,0 +1,47 @@
+# Host test suites on every push to main and every pull request (docs/ci.md). No secrets, read-only token, no deploy key: a fork PR runs exactly this.
+# Source of truth: ci/github/ci.yml in the EternalOS repo; installed by ci/github/sync.sh (the docs staging repo does not get this file).
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -y -qq build-essential python3-cryptography python3-pil squashfs-tools dosfstools xz-utils e2fsprogs mtools imagemagick >/dev/null
+      - name: Python suites (unit, sysbridge, modes)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover tests/unit 2>&1 | tail -n 15
+          python3 -m unittest discover -s sysbridge/tests 2>&1 | tail -n 5
+          python3 -m unittest discover -s modes/tests 2>&1 | tail -n 5
+      - name: Generated pages and user strings
+        run: |
+          python3 tools/gen-pages.py --check
+          python3 tools/check_user_strings.py
+      - name: C and C++ host tests (settings app, DS applets, games cart, Azahar and melonDS headers)
+        run: |
+          set -euo pipefail
+          bash tests/settings-app/run.sh
+          bash tests/settings-app/nds/run.sh "$RUNNER_TEMP/shots-nds"
+          bash tests/gamescart/run.sh "$RUNNER_TEMP/shots-games"
+          bash tests/azahar/run.sh
+          bash tests/melonds/run.sh
+      - name: Release tooling (rc-build.sh and the CI release steps)
+        run: bash tests/rc-build.sh

@@ -31,6 +31,7 @@ class Store:
     def __init__(self, path=None):
         self.path, self.lock, self.values = path, threading.Lock(), {k: d for k, (_, _, _, d) in KEYS.items()}
         self.readonly = False
+        self.rev = 1  # bumped by every accepted set(): lets a poller (Azahar's NetBridge) skip settings.all while nothing changed
         if path and os.path.exists(path):
             try:
                 doc = json.load(open(path))
@@ -65,6 +66,7 @@ class Store:
             extra = screen_coupling(self.values, key, v)
             self.values[key] = v
             self.values.update(extra)
+            self.rev += 1
             self._save()
 
     def _save(self):
