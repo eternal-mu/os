@@ -201,6 +201,25 @@ class Pruning(Base):
         self.assertEqual(open(os.path.join(sv, "DATA.BIN"), "rb").read(), b"save")
 
 
+class LoadIndex(Base):
+    def put(self, text):
+        os.makedirs(os.path.join(self.storage, "state"), exist_ok=True)
+        with open(os.path.join(self.storage, "state", "games.json"), "w") as f: f.write(text)
+
+    def test_reads_the_games_of_a_schema_1_index(self):
+        self.put(json.dumps({"schema": 1, "games": {A: {"id": A, "system": "psp"}}}))
+        self.assertEqual(list(pt.load_index(self.storage)), [A])
+
+    def test_missing_corrupt_or_foreign_means_empty(self):
+        self.assertEqual(pt.load_index(self.storage), {})
+        for t in ("", "{", "[]", json.dumps({"schema": 2, "games": {A: {}}}), json.dumps({"schema": 1, "games": []}), json.dumps({"schema": 1}), "\x00\xff"):
+            self.put(t); self.assertEqual(pt.load_index(self.storage), {}, t)
+
+    def test_entries_whose_id_does_not_match_their_key_are_dropped(self):
+        self.put(json.dumps({"schema": 1, "games": {A: {"id": B, "system": "psp"}, B: {"id": B, "system": "psp"}, C: 5}}))
+        self.assertEqual(list(pt.load_index(self.storage)), [B])
+
+
 class SafeNoOps(Base):
     def setUp(self):
         super().setUp()

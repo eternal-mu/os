@@ -216,7 +216,7 @@ class Config(unittest.TestCase):
         self.assertEqual(f["Network"]["EnableWlan"], "False")
 
     def test_network_hook_is_where_cross_home_wifi_plugs_in(self):
-        self.assertEqual(psphome.network_settings({"net.wifi": "x"}), {"EnableWlan": "False"})      # offline for now; the settings work replaces this one function
+        self.assertEqual(psphome.network_settings({"net.wifi": "x"}), {"EnableWlan": "False"})      # no link information: offline
 
     def test_volume_follows_the_system_volume(self):
         self.assertEqual(psphome.config_fragment({"audio.volume": 40}, None)["Sound"]["GameVolume"], "40")
@@ -233,6 +233,141 @@ class Config(unittest.TestCase):
             self.assertIn("InternalResolution = 2", out); self.assertIn("FirstRun = False", out)
             self.assertIn("RemoteDebuggerOnStartup = False", out); self.assertNotIn("RemoteDebuggerOnStartup = True", out)
             self.assertEqual(os.stat(p).st_mode & 0o077, 0)
+
+
+def hexs(b): return b.hex()
+
+
+def net_reply(ssid=b"HomeNet", auth=1, wpa_type=0, wpa=b"hunter2hunter2", wep=b""):
+    """What the patched PPSSPP's `net.take` answers for a saved connection (ppsspp/eternalos/net.h): every free-text field hex-encoded."""
+    return {"ok": True, "net": {"n": 1, "ssid": hexs(ssid), "auth": auth, "wpa_type": wpa_type, "wpa": hexs(wpa), "wep": hexs(wep)}}
+
+
+class NetworkSettings(unittest.TestCase):
+    def test_wlan_follows_the_real_link(self):
+        self.assertEqual(psphome.network_settings({}, linked=True), {"EnableWlan": "True"})
+        self.assertEqual(psphome.network_settings({}, linked=False), {"EnableWlan": "False"})
+        self.assertEqual(psphome.network_settings({}, linked=None), {"EnableWlan": "False"})
+        self.assertEqual(psphome.config_fragment({}, None, linked=True)["Network"], {"EnableWlan": "True"})
+
+    def test_a_wpa_connection_is_decoded(self):
+        r = psphome.decode_saved(net_reply(auth=2, wpa=b"hunter2hunter2")["net"])
+        self.assertEqual(r, {"ssid": "HomeNet", "security": "wpa2", "passphrase": "hunter2hunter2"})
+
+    def test_open_and_wep(self):
+        self.assertEqual(psphome.decode_saved(net_reply(auth=0, wpa=b"")["net"]), {"ssid": "HomeNet", "security": "open", "passphrase": ""})
+        self.assertEqual(psphome.decode_saved(net_reply(auth=1, wpa=b"", wep=b"abcde")["net"]), {"ssid": "HomeNet", "security": "wep", "passphrase": "abcde"})
+
+    def test_an_unknown_security_or_a_bad_record_is_not_joined(self):
+        for bad in (net_reply(auth=3)["net"], net_reply(auth=-1)["net"], net_reply(ssid=b"")["net"], net_reply(ssid=b"x" * 33)["net"],
+                    {"ssid": "zz", "auth": 2}, {}, None, [], "x", net_reply(auth=2, wpa=b"")["net"], net_reply(auth=1, wpa=b"", wep=b"")["net"]):
+            self.assertIsNone(psphome.decode_saved(bad), bad)
+
+    def test_wpa_hex_key_type(self):
+        key = b"a" * 64
+        self.assertEqual(psphome.decode_saved(net_reply(auth=2, wpa_type=1, wpa=key)["net"])["passphrase"], "a" * 64)
+
+    def test_a_saved_connection_calls_wifi_join_once(self):
+        calls, log = [], []
+        asked = []
+        def ctl(sock, line, timeout=3): asked.append(line); return net_reply(auth=2) if len(asked) == 1 else {"ok": True, "net": None}
+        join = lambda **kw: calls.append(kw) or {"ok": True, "result": {"slot": 1, "linked": True}}
+        self.assertEqual(psphome.network_tick("/s", join, log.append, ctl=ctl), "joined")
+        self.assertEqual(calls, [{"ssid": "HomeNet", "security": "wpa2", "passphrase": "hunter2hunter2", "connect": True}])
+        self.assertEqual(psphome.network_tick("/s", join, log.append, ctl=ctl), None)
+        self.assertEqual(len(calls), 1); self.assertEqual(asked, ["net.take", "net.take"])
+
+    def test_nothing_saved_means_nothing_joined(self):
+        calls = []
+        for r in ({"ok": True, "net": None}, None, {"ok": False, "error": "bad_command"}, {"ok": True}, {"ok": True, "net": 5}):
+            self.assertIsNone(psphome.network_tick("/s", lambda **kw: calls.append(kw), lambda m: None, ctl=lambda *a, **k: r))
+        self.assertEqual(calls, [])
+
+    def test_a_refused_join_is_reported_in_words_without_the_name_or_key(self):
+        log = []
+        join = lambda **kw: {"ok": False, "error": "bad_password"}
+        self.assertEqual(psphome.network_tick("/s", join, log.append, ctl=lambda *a, **k: net_reply(auth=2)), "refused")
+        self.assertEqual(psphome.network_tick("/s", lambda **kw: None, log.append, ctl=lambda *a, **k: net_reply(auth=2)), "refused")      # no daemon
+        text = " ".join(log)
+        self.assertIn("bad_password", text); self.assertNotIn("HomeNet", text); self.assertNotIn("hunter2", text)
+
+    def test_an_unusable_record_is_dropped_with_a_note_that_names_nothing(self):
+        log = []
+        self.assertEqual(psphome.network_tick("/s", lambda **kw: self.fail("joined"), log.append, ctl=lambda *a, **k: net_reply(auth=3)), "skipped")
+        self.assertNotIn("HomeNet", " ".join(log)); self.assertNotIn("hunter2", " ".join(log))
+
+    def test_the_key_is_never_written_to_disk_by_this_module(self):
+        import inspect
+        src = inspect.getsource(psphome.network_tick) + inspect.getsource(psphome.decode_saved)
+        for bad in ("open(", "json.dump(", "print("): self.assertNotIn(bad, src)
+
+    def test_tick_tells_the_emulator_when_the_link_changes(self):
+        sent = []
+        ctl = lambda sock, line, timeout=3: sent.append(line) or {"ok": True, "net": None}
+        st = {}
+        psphome.wlan_tick("/s", True, st, ctl=ctl); psphome.wlan_tick("/s", True, st, ctl=ctl); psphome.wlan_tick("/s", False, st, ctl=ctl); psphome.wlan_tick("/s", None, st, ctl=ctl)
+        self.assertEqual(sent, ["wlan on", "wlan off"])        # once per change; an unknown link changes nothing
+
+
+class UserSettings(unittest.TestCase):
+    def ini(self, text):
+        t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup)
+        p = os.path.join(t.name, "ppsspp.ini"); open(p, "w").write(text); return p
+
+    def test_nickname_and_language_are_read_from_the_ini(self):
+        p = self.ini("[SystemParam]\nNickName = Kyle_D\nGameLanguage = 4\n")
+        self.assertEqual(psphome.ini_read(p), {"nickname": "Kyle_D", "language": "de"})
+
+    def test_automatic_language_and_unmapped_languages_are_left_out(self):
+        for v in ("-1", "6", "9", "11", "x", ""): self.assertNotIn("language", psphome.ini_read(self.ini(f"[SystemParam]\nGameLanguage = {v}\n")), v)
+
+    def test_the_default_nickname_and_junk_are_left_out(self):
+        for n in ("PPSSPP", "", "ab", "x" * 17, "a b", "a\\b"): self.assertNotIn("nickname", psphome.ini_read(self.ini(f"[SystemParam]\nNickName = {n}\n")), n)
+
+    def test_missing_or_broken_files_read_as_nothing(self):
+        self.assertIsNone(psphome.ini_read("/nonexistent/ppsspp.ini"))
+        self.assertEqual(psphome.ini_read(self.ini("garbage\x00\xff")), {})
+
+    def test_the_sections_matter(self):
+        self.assertEqual(psphome.ini_read(self.ini("[General]\nNickName = Other\n[SystemParam]\nNickName = Real\n")), {"nickname": "Real"})
+
+    def test_time_zone_and_formats_seed_the_ini(self):
+        import datetime
+        f = psphome.system_param({"user.nickname": "Kyle_D", "time.zone": "Asia/Tokyo", "time.format": "12h", "date.format": "dmy"})
+        self.assertEqual(f, {"NickName": "Kyle_D", "TimeZone": "540", "DayLightSavings": "False", "ParamTimeFormat": "1", "ParamDateFormat": "2"})
+        self.assertEqual(psphome.zone_params("America/Chicago", datetime.datetime(2026, 7, 1, tzinfo=datetime.timezone.utc)), (-360, True))
+        self.assertEqual(psphome.zone_params("America/Chicago", datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)), (-360, False))
+        for bad in ("Mars/Base", "", None, 5): self.assertNotIn("TimeZone", psphome.system_param({"time.zone": bad}))
+        self.assertEqual(psphome.system_param({"time.format": "weird", "date.format": 1}), {})
+
+    def test_the_zone_is_read_back_only_when_the_xmb_offset_changed(self):
+        cur = {"time.zone": "America/Chicago"}
+        same = self.ini("[SystemParam]\nTimeZone = -360\nDayLightSavings = True\n")
+        self.assertNotIn("time.zone", psphome.ini_fields(same, cur))                 # what we wrote: nothing to report, Chicago keeps its daylight saving
+        moved = self.ini("[SystemParam]\nTimeZone = 540\n")
+        self.assertEqual(psphome.ini_fields(moved, cur)["time.zone"], "Etc/GMT-9")
+        self.assertEqual(psphome.ini_fields(self.ini("[SystemParam]\nTimeZone = 0\n"), cur)["time.zone"], "UTC")
+        for odd in ("330", "900", "-800", "x", ""): self.assertNotIn("time.zone", psphome.ini_fields(self.ini(f"[SystemParam]\nTimeZone = {odd}\n"), cur), odd)
+        self.assertNotIn("time.zone", psphome.ini_fields(moved, {}))                  # no zone known: never guess one
+        self.assertNotIn("time.zone", psphome.ini_fields(moved, {"time.zone": "Mars/Base"}))
+
+    def test_formats_are_read_back_as_store_values(self):
+        f = psphome.ini_fields(self.ini("[SystemParam]\nParamTimeFormat = 1\nParamDateFormat = 1\nNickName = Kyle_D\nGameLanguage = 0\n"), {})
+        self.assertEqual(f, {"time.format": "12h", "date.format": "mdy", "user.nickname": "Kyle_D", "user.language": "ja"})
+        self.assertEqual(psphome.ini_fields(self.ini("[SystemParam]\nParamTimeFormat = 7\nParamDateFormat = -1\n"), {}), {})
+        self.assertIsNone(psphome.ini_fields("/nonexistent/ppsspp.ini", {}))
+
+    def test_a_seed_followed_by_a_read_reports_nothing(self):
+        cur = {"user.nickname": "Kyle_D", "user.language": "de", "time.zone": "Europe/Berlin", "time.format": "24h", "date.format": "dmy"}
+        sp = psphome.system_param(cur)
+        p = self.ini("[SystemParam]\n" + "".join(f"{k} = {v}\n" for k, v in sp.items()))
+        self.assertEqual(psphome.ini_fields(p, cur), {k: v for k, v in cur.items() if k != "time.zone"})   # equal to the store's: homesync drops them as unchanged
+
+    def test_host_values_seed_the_ini(self):
+        f = psphome.config_fragment({"user.nickname": "Kyle_D", "user.language": "de"}, None)["SystemParam"]
+        self.assertEqual(f, {"NickName": "Kyle_D", "GameLanguage": "4"})
+        self.assertEqual(psphome.config_fragment({"user.nickname": "a b!", "user.language": "xx"}, None).get("SystemParam"), None)
+        self.assertEqual(psphome.config_fragment({}, None).get("SystemParam"), None)
 
 
 class ModeEntry(unittest.TestCase):
@@ -324,6 +459,52 @@ class RealRuntime(Scratch):
         self.assertTrue(os.path.isdir(ms))
         self.assertEqual(self.real.psp["argv"], psphome.argv(self.modes, self.nand, cfg, ms))
         self.assertEqual(self.real.psp["env"]["ETERNALOS_CTL"], f"{self.rt.RUN}/ppsspp.sock")
+
+    def put_index(self, *games):
+        os.makedirs(os.path.join(self.real.storage, "state"), exist_ok=True)
+        for rel in [g[1] for g in games]:
+            p = os.path.join(self.real.storage, "games", rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "wb").write(b"x")
+        with open(os.path.join(self.real.storage, "state", "games.json"), "w") as f:
+            json.dump({"schema": 1, "games": {g[0]: {"id": g[0], "system": "psp", "path": g[1], "title": g[2], "icon": None} for g in games}}, f)
+
+    def test_write_config_puts_the_index_psp_games_into_the_xmb_and_tells_ppsspp_where_the_games_are(self):
+        fake_install(None, self.nand); psphome.write_marker(self.nand, self.updater)
+        self.put_index(("0123456789abcdef", "PSP/cube.iso", "Cube Demo"))
+        self.real.write_config("psp", None)
+        _, ms = psphome.run_paths(self.modes)
+        self.assertTrue(os.path.isfile(os.path.join(ms, "PSP", "GAME", "EOS0123456789abcdef", "EBOOT.PBP")))
+        self.assertEqual(self.real.psp["env"]["ETERNALOS_GAMES"], os.path.join(self.real.storage, "games"))
+
+    def test_a_tile_failure_never_stops_the_home(self):
+        import psptiles
+        fake_install(None, self.nand); psphome.write_marker(self.nand, self.updater)
+        orig = psptiles.sync
+        def boom(*a, **k): raise OSError("disk full")
+        psptiles.sync = boom
+        try: self.real.write_config("psp", None)
+        finally: psptiles.sync = orig
+        self.assertIn("argv", self.real.psp)
+
+    def test_no_index_leaves_the_users_own_folders_alone(self):
+        fake_install(None, self.nand); psphome.write_marker(self.nand, self.updater)
+        _, ms = psphome.run_paths(self.modes)
+        mine = os.path.join(ms, "PSP", "GAME", "MINE"); os.makedirs(mine); open(os.path.join(mine, "EBOOT.PBP"), "wb").write(b"mine")
+        self.real.write_config("psp", None)
+        self.assertEqual(open(os.path.join(mine, "EBOOT.PBP"), "rb").read(), b"mine")
+
+    def test_the_ini_follows_the_real_link(self):
+        import sbclient
+        fake_install(None, self.nand); psphome.write_marker(self.nand, self.updater)
+        orig = sbclient.call
+        try:
+            sbclient.call = lambda cmd, *a, **k: {"ok": True, "result": {"linked": True}} if cmd == "wifi.status" else None
+            self.real.write_config("psp", None)
+            cfg, _ = psphome.run_paths(self.modes)
+            self.assertIn("EnableWlan = True", open(os.path.join(cfg, "ppsspp.ini")).read())
+            sbclient.call = lambda cmd, *a, **k: None
+            self.real.write_config("psp", None)
+            self.assertIn("EnableWlan = False", open(os.path.join(cfg, "ppsspp.ini")).read())
+        finally: sbclient.call = orig
 
     def test_start_runs_the_binary_with_the_env_and_logs_to_a_file_not_the_terminal(self):
         fake_install(None, self.nand); psphome.write_marker(self.nand, self.updater)

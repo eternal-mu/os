@@ -24,7 +24,7 @@ sys.path.insert(0, "/opt/eternalos/modes/common")
 import guestcfg  # noqa: E402
 from backends import WifiError  # noqa: E402
 
-HOMES = ("3ds", "ds", "dsi")
+HOMES = ("3ds", "ds", "dsi", "psp")     # psp: only in an image built with the PSP home (modes/common/psphome.py); no psp home in modes.json reads as nothing
 FIELDS = {"nickname": "user.nickname", "birthday": "user.birthday", "language": "user.language", "colour": "user.colour"}
 SECURITIES = ("open", "wep", "wpa", "wpa2")
 SLOTS = (1, 2, 3)
@@ -88,8 +88,9 @@ def _write_json(path, doc):
 
 
 class HomeSync:
-    def __init__(self, fb, store, state_path, join=None, log=None, spawn=None, now=time.time):
+    def __init__(self, fb, store, state_path, join=None, log=None, spawn=None, now=time.time, psp_ini=None):
         self.fb, self.store, self.path = fb, store, state_path
+        self.psp_ini = psp_ini                              # ppsspp.ini of the PSP home; None = from modes.json (_psp_path)
         self.join = join                                    # join(ssid, security, passphrase): the real one stores a slot and connects
         self.log = log or (lambda m: print(m, file=sys.stderr))
         self.spawn = spawn or (lambda fn: threading.Thread(target=fn, daemon=True).start())
@@ -141,11 +142,29 @@ class HomeSync:
         with open(path, "rb") as f:
             return f.read()
 
+    # ---- the PSP home (one adapter: its settings are ppsspp.ini, read by psphome.ini_fields; its Wi-Fi goes through the control socket, not here)
+    def _psp_path(self):
+        import modelib, psphome
+        return self.psp_ini or psphome.config_path(modelib.load_modes())
+
+    def _read_psp(self):
+        import psphome
+        path = self._psp_path()
+        cur = {}
+        for k in psphome.STORE.values():
+            try: cur[k] = self.store.get(k)
+            except KeyError: pass                               # a shared key this store does not have yet
+        fields = psphome.ini_fields(path, cur)
+        if fields is None: return None
+        fields = {k: v for k, v in fields.items() if k in cur}      # only keys this store has: the shared date/time rows appear here when the store grows them
+        return {"fields": fields, "aps": [], "mtime": os.stat(path).st_mtime}
+
     def _read(self, home, phase):
         """-> {"fields": {store key: value} or None, "aps": [access points], "mtime": float} or None when nothing could be read."""
         fb = self.fb
         out = {"fields": None, "aps": [], "mtime": 0.0}
         try:
+            if home == "psp": return self._read_psp()
             path, _ = fb._guest(home)
             if home == "3ds":
                 r = guestcfg.cfg_read(self._bytes(path))
@@ -175,7 +194,9 @@ class HomeSync:
     def _fields(r):
         f = r or {}
         v = {"nickname": f.get("nickname"), "birthday": f.get("birthday"), "language": f.get("language"), "colour": f.get("colour")}
-        return {FIELDS[k]: x for k, x in v.items() if x is not None}
+        out = {FIELDS[k]: x for k, x in v.items() if x is not None}
+        out.update({k: x for k, x in f.items() if "." in k and x is not None})      # already store keys (the PSP home's: zone, formats)
+        return out
 
     # ---- the sync ----
     def sync(self, home, phase="stop"):
@@ -230,8 +251,8 @@ class HomeSync:
     # ---- poll ----
     def _stamp(self, home):
         try:
-            return os.stat(self.fb._guest(home)[0]).st_mtime
-        except (OSError, ValueError):
+            return os.stat(self._psp_path() if home == "psp" else self.fb._guest(home)[0]).st_mtime
+        except (OSError, ValueError, KeyError, ImportError):
             return None
 
     def poll(self, home):

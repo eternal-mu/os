@@ -5,7 +5,7 @@ No Sony file is in the repo or the image. The firmware is the user's own updater
 firmware installer (the Firmware screen's code, run headless through ppsspp/patches) unpacks it into a private flash0/flash1 on the data partition. No key tooling.
 That install replaces a directory, so every step here refuses first: the updater is checked before anything is touched, the install runs in a stage beside
 the NAND, the stage must be complete before it takes the NAND's place, and a directory is only ever deleted when our own marker file is in it."""
-import json, os, shutil, socket, subprocess, time
+import json, os, re, shutil, socket, subprocess, time
 
 import modelib
 
@@ -219,15 +219,177 @@ def argv(modes, nand, cfg_dir, memstick):
     return [modes["ppsspp"]["binary"], "--vsh", f"--nand={nand}", f"--memstick={memstick}", f"--config={cfg_dir}/ppsspp.ini", "--fullscreen"]
 
 
-def env(modes, run):
-    """The patched PPSSPP's control socket and status file live in the run dir (docs/melonds-patch.md has the same protocol)."""
-    return {"ETERNALOS_RUN": run, "ETERNALOS_CTL": f"{run}/ppsspp.sock"}
+def env(modes, run, storage=None):
+    """The patched PPSSPP's control socket and status file live in the run dir (docs/melonds-patch.md has the same protocol). ETERNALOS_GAMES: the games folder
+    the XMB's game tiles name their game in (ppsspp/eternalos/tile.h)."""
+    e = {"ETERNALOS_RUN": run, "ETERNALOS_CTL": f"{run}/ppsspp.sock"}
+    if storage: e["ETERNALOS_GAMES"] = os.path.join(storage, "games")
+    return e
 
 
-def network_settings(settings):
-    """HOOK POINT for the cross-home network settings work: the [Network] keys of ppsspp.ini. Offline now (the XMB's own network items have nothing to
-    reach); the settings work replaces this one function to carry the device's Wi-Fi choices into the PSP network settings."""
-    return {"EnableWlan": "False"}
+def link_up(call):
+    """True/False from sysbridge's wifi.status (`call` is sbclient.call), None when it does not answer."""
+    r = call("wifi.status")
+    v = ((r or {}).get("result") or {}).get("linked") if isinstance(r, dict) and r.get("ok") else None
+    return v if isinstance(v, bool) else None
+
+
+def network_settings(settings, linked=None):
+    """The [Network] keys of ppsspp.ini: PPSSPP's own Wi-Fi follows the real link. Linked (sysbridge's wifi.status) turns EnableWlan on; down or unknown keeps it
+    off. Its infrastructure traffic then goes over the host's connection, so there is no separate PSP network to join: the XMB's Network Settings only
+    need to hand a saved connection to the device (network_tick) so the device itself can join it."""
+    return {"EnableWlan": "True" if linked is True else "False"}
+
+
+# ---- the XMB's Network Settings -> the device's Wi-Fi (docs/home-settings.md "Interface for the PSP home")
+SECURITY_OF_AUTH = {0: "open", 1: "wep", 2: "wpa2"}        # PSP registry auth_proto (/CONFIG/NETWORK/INFRASTRUCTURE/n); anything else (802.1x) is not joined
+SSID_MAX = 32
+
+
+def _unhex(v):
+    try: return bytes.fromhex(v) if isinstance(v, str) else None
+    except ValueError: return None
+
+
+def decode_saved(net):
+    """{"ssid", "security", "passphrase"} from the patched PPSSPP's `net.take` record (ppsspp/eternalos/net.h: free-text fields are hex), or None for anything
+    that is not a connection wifi.join can take. The key is only ever held in this return value."""
+    if not isinstance(net, dict): return None
+    ssid, wpa, wep = _unhex(net.get("ssid")), _unhex(net.get("wpa", "")), _unhex(net.get("wep", ""))
+    auth = net.get("auth")
+    if ssid is None or wpa is None or wep is None or isinstance(auth, bool) or auth not in SECURITY_OF_AUTH or not 1 <= len(ssid) <= SSID_MAX: return None
+    try: name = ssid.decode("utf-8")
+    except UnicodeDecodeError: return None
+    sec = SECURITY_OF_AUTH[auth]
+    if sec == "open": key = b""
+    elif sec == "wep": key = wep.rstrip(b"\0")
+    else: key = wpa.rstrip(b"\0")
+    try: pw = key.decode("ascii")
+    except UnicodeDecodeError: return None
+    if not pw.isprintable() or (sec == "wep" and len(pw) not in (5, 13, 10, 26)) or (sec == "wpa2" and not (8 <= len(pw) <= 64)): return None
+    return {"ssid": name, "security": sec, "passphrase": pw}
+
+
+def network_tick(sock, join, log=lambda m: None, ctl=None):
+    """One look at the PSP home for a connection saved in the XMB's Network Settings: asks the patched PPSSPP (`net.take`, once per save), and hands it to
+    `join(ssid=, security=, passphrase=, connect=True)` (sysbridge's wifi.join: a slot, then connect). -> "joined" | "refused" | "skipped" | None (nothing saved).
+    The passphrase goes from the control socket to `join` and nowhere else: no file, no log line, no return value. Logs name neither the network nor the key."""
+    r = (ctl or globals()["ctl"])(sock, "net.take")
+    net = r.get("net") if isinstance(r, dict) and r.get("ok") is True else None
+    if not isinstance(net, dict): return None
+    c = decode_saved(net)
+    if c is None:
+        log("psp: a saved network connection could not be used (open, WEP or WPA only)"); return "skipped"
+    try: rep = join(ssid=c["ssid"], security=c["security"], passphrase=c["passphrase"], connect=True)
+    except Exception: rep = None                                   # noqa: BLE001 (a failed call never stops the home)
+    if not isinstance(rep, dict) or rep.get("ok") is not True:
+        log("psp: connection not joined (%s)" % (rep.get("error") if isinstance(rep, dict) and rep.get("error") else "no answer")); return "refused"
+    return "joined"
+
+
+def wlan_tick(sock, linked, state, ctl=None):
+    """Tell the running PPSSPP when the real link changes (`wlan on|off`), once per change. `linked` None (unknown) changes nothing; `state` remembers the last answer."""
+    if linked is None or state.get("linked") == linked: return
+    r = (ctl or globals()["ctl"])(sock, "wlan on" if linked else "wlan off")
+    if isinstance(r, dict) and r.get("ok") is True: state["linked"] = linked
+
+
+# ---- shared settings: the store <-> ppsspp.ini's [SystemParam] (docs/home-settings.md; sysbridge/homesync.py reads it back through ini_fields)
+# Seeded before every start (config_fragment) and read back after it stops. Every store key is named here and nowhere else, so a rename of the shared keys
+# is one edit. Keys the store does not have (the date and time format rows, until the shared-settings work adds them) are left out of both directions.
+PSP_LANGUAGE = {0: "ja", 1: "en", 2: "fr", 3: "es", 4: "de", 5: "it"}      # the PSP ids the store's languages map to (the rest have no store value)
+TIME_FORMAT = {0: "24h", 1: "12h"}                                          # ParamTimeFormat
+DATE_FORMAT = {0: "ymd", 1: "mdy", 2: "dmy"}                                # ParamDateFormat: YYYYMMDD, MMDDYYYY, DDMMYYYY
+STORE = {"nickname": "user.nickname", "language": "user.language", "zone": "time.zone", "time": "time.format", "date": "date.format"}
+_NICK = re.compile(r"^[A-Za-z0-9_-]{3,16}$")                              # PPSSPP's own rule for a nickname it keeps
+
+
+def _ini_section(path, section):
+    try:
+        with open(path, errors="replace") as f: text = f.read()
+    except OSError:
+        return None
+    out, cur = {}, None
+    for ln in text.splitlines():
+        t = ln.strip()
+        if t.startswith("[") and t.endswith("]"): cur = t[1:-1]
+        elif cur == section and "=" in t: k, v = t.split("=", 1); out[k.strip()] = v.strip()
+    return out
+
+
+def _code(table, raw):
+    try: return table.get(int(raw))
+    except (TypeError, ValueError): return None
+
+
+def zone_params(zone, now=None):
+    """(standard offset in minutes, daylight saving on) of an IANA zone as the PSP keeps them (TimeZone and DayLightSavings), or None for an unknown zone."""
+    try:
+        import datetime, zoneinfo
+        t = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(zoneinfo.ZoneInfo(zone))
+        dst = t.dst() or datetime.timedelta(0)
+        return int((t.utcoffset() - dst).total_seconds() // 60), bool(dst)
+    except Exception:                                                     # noqa: BLE001 (unknown zone, no tz database)
+        return None
+
+
+def _zone_of_offset(minutes):
+    """A fixed zone for a whole-hour offset (Etc/GMT-6 is UTC+6), else None."""
+    if minutes % 60 or not -12 * 60 <= minutes <= 14 * 60: return None
+    h = minutes // 60
+    return "UTC" if h == 0 else "Etc/GMT%+d" % -h
+
+
+def ini_read(path):
+    """{"nickname", "language"} the user set in the PSP home, from ppsspp.ini's [SystemParam]; keys that are default, automatic, junk or have no store value are left out.
+    None when the file cannot be read."""
+    sec = _ini_section(path, "SystemParam")
+    if sec is None: return None
+    out = {}
+    if _NICK.match(sec.get("NickName", "")) and sec["NickName"] != "PPSSPP": out["nickname"] = sec["NickName"]
+    lang = _code(PSP_LANGUAGE, sec.get("GameLanguage"))
+    if lang: out["language"] = lang
+    return out
+
+
+def ini_fields(path, current=None):
+    """What the user set in the PSP home as store keys: {"user.nickname", "user.language", "time.zone", "time.format", "date.format"} (only those found). `current` is the store's
+    own values; the time zone is only reported when the XMB's offset differs from the standard offset of the store's zone (what we wrote), as a fixed whole-hour
+    zone: the PSP keeps an offset, not a place, so it never replaces a zone with the same offset. The area name and daylight saving are not read back."""
+    sec = _ini_section(path, "SystemParam")
+    if sec is None: return None
+    r = ini_read(path)
+    out = {STORE[k]: v for k, v in r.items()}
+    t, d = _code(TIME_FORMAT, sec.get("ParamTimeFormat")), _code(DATE_FORMAT, sec.get("ParamDateFormat"))
+    if t: out[STORE["time"]] = t
+    if d: out[STORE["date"]] = d
+    cur = (current or {}).get(STORE["zone"])
+    try: off = int(sec["TimeZone"])
+    except (KeyError, ValueError): off = None
+    mine = zone_params(cur) if isinstance(cur, str) else None
+    if off is not None and mine is not None and off != mine[0] and _zone_of_offset(off): out[STORE["zone"]] = _zone_of_offset(off)
+    return out
+
+
+def system_param(settings):
+    """ppsspp.ini's [SystemParam] from the store: name, language, zone (offset and daylight saving), time and date format; only the valid ones present."""
+    s = settings or {}
+    out = {}
+    n, lang = s.get(STORE["nickname"]), s.get(STORE["language"])
+    if isinstance(n, str) and _NICK.match(n) and n != "PPSSPP": out["NickName"] = n
+    for i, c in PSP_LANGUAGE.items():
+        if c == lang: out["GameLanguage"] = str(i)
+    z = zone_params(s.get(STORE["zone"])) if isinstance(s.get(STORE["zone"]), str) else None
+    if z: out["TimeZone"], out["DayLightSavings"] = str(z[0]), "True" if z[1] else "False"
+    for key, table, ini in (("time", TIME_FORMAT, "ParamTimeFormat"), ("date", DATE_FORMAT, "ParamDateFormat")):
+        for i, c in table.items():
+            if c == s.get(STORE[key]): out[ini] = str(i)
+    return out
+
+
+def config_path(modes):
+    """ppsspp.ini of the PSP home (what homesync reads back)."""
+    return os.path.join(run_paths(modes)[0], "ppsspp.ini")
 
 
 def _volume(settings):
@@ -235,27 +397,28 @@ def _volume(settings):
     return str(v) if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 100 else "100"
 
 
-def config_fragment(settings, profile):
+def config_fragment(settings, profile, linked=None):
     """ppsspp.ini keys this home sets (section -> key -> value); every other key stays the user's."""
-    return {"General": {"CheckForNewVersion": "False", "RemoteDebuggerOnStartup": "False", "FirstRun": "False", "AutoLoadSaveState": "0"},
+    sp = system_param(settings)
+    return {**({"SystemParam": sp} if sp else {}), "General": {"CheckForNewVersion": "False", "RemoteDebuggerOnStartup": "False", "FirstRun": "False", "AutoLoadSaveState": "0"},
             "Graphics": {"FullScreen": "True"},
             "Sound": {"GameVolume": _volume(settings)},
-            "Network": network_settings(settings)}
+            "Network": network_settings(settings, linked)}
 
 
-def write_config(path, settings, profile):
+def write_config(path, settings, profile, linked=None):
     """Merge our keys into the user's ppsspp.ini (0600, replaced whole)."""
     try:
         with open(path) as f: base = f.read()
     except OSError:
         base = ""
-    frag = "".join(f"[{s}]\n" + "".join(f"{k} = {v}\n" for k, v in kv.items()) for s, kv in config_fragment(settings, profile).items())
+    frag = "".join(f"[{s}]\n" + "".join(f"{k} = {v}\n" for k, v in kv.items()) for s, kv in config_fragment(settings, profile, linked).items())
     secs, cur = {}, None
     for ln in base.splitlines():
         t = ln.strip()
         if t.startswith("[") and t.endswith("]"): cur = t[1:-1]; secs.setdefault(cur, [])
         elif t and cur is not None: secs[cur].append(ln)
-    for s, kv in config_fragment(settings, profile).items():
+    for s, kv in config_fragment(settings, profile, linked).items():
         keep = [l for l in secs.get(s, []) if l.split("=", 1)[0].strip() not in kv]
         secs[s] = keep + [f"{k} = {v}" for k, v in kv.items()]
     os.makedirs(os.path.dirname(path), exist_ok=True)

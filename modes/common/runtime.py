@@ -2,7 +2,7 @@
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
 import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import dshardcore, modelib, psphome, retro, sbclient, twilight, wfc, workcopy
+import dshardcore, modelib, psphome, psptiles, retro, sbclient, twilight, wfc, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -236,7 +236,7 @@ class Real(modelib.Controller):
         home = ((r or {}).get("result") or {}).get("home")
         if home: sbclient.call("firstboot.onboard_sync", home=home, timeout=60)
 
-    SETTINGS_HOME = {"3ds": "3ds", "hb": "3ds", "ds": "ds", "dsi": "dsi", "twilight": "dsi"}   # the settings files a mode runs on; retro has none
+    SETTINGS_HOME = {"3ds": "3ds", "hb": "3ds", "ds": "ds", "dsi": "dsi", "twilight": "dsi", "psp": "psp"}   # the settings files a mode runs on; retro has none
 
     def settings_sync(self, phase, mode=None):
         """sysbridge reads back what the user changed in a home's own settings and joins a Wi-Fi connection saved in a DS/DSi menu (docs/home-settings.md).
@@ -411,10 +411,14 @@ class Real(modelib.Controller):
         """ppsspp.ini (ours merged into the user's, 0600), the memory stick folder and the command; the control socket and status file go in the run dir."""
         cfg, ms = psphome.run_paths(self.modes)
         for d in (cfg, ms, f"{self.storage}/eternalos/log"): os.makedirs(d, exist_ok=True)
-        psphome.write_config(f"{cfg}/ppsspp.ini", sbclient.settings(), modelib.load_profile())
+        psphome.write_config(f"{cfg}/ppsspp.ini", sbclient.settings(), modelib.load_profile(), linked=psphome.link_up(sbclient.call))
+        try:     # the Games index's PSP titles as XMB tiles, read when the XMB starts (modes/common/psptiles.py); never stops the home
+            r = psptiles.sync(ms, self.storage, psptiles.load_index(self.storage), log=self.log)
+            if r["added"] or r["updated"] or r["removed"]: self.log(f"psp: tiles +{len(r['added'])} ~{len(r['updated'])} -{len(r['removed'])}")
+        except Exception as e: self.log(f"psp: tiles not updated ({type(e).__name__})")   # noqa: BLE001
         self._mkdir_run(RUN)
         self._own_tree(cfg); self._own_tree(ms)
-        self.psp = {"argv": psphome.argv(self.modes, psphome.nand_dir(self.modes), cfg, ms), "env": psphome.env(self.modes, RUN)}
+        self.psp = {"argv": psphome.argv(self.modes, psphome.nand_dir(self.modes), cfg, ms), "env": psphome.env(self.modes, RUN, self.storage)}
 
     def arrange_psp(self, wait=20):
         """PPSSPP's one window on the main (upper) screen, fullscreen by sway; the lower screen stays black. A single-screen device: the one screen. Returns the windows found."""

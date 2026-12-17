@@ -76,6 +76,17 @@ def pbp_sections(b):
     return {"sfo": b[o[0]:o[1]], "icon": b[o[1]:o[2]], "data": b[o[6]:o[7]]}
 
 
+def load_index(storage):
+    """The Games index's {id: entry} from <storage>/state/games.json (schema 1); a missing, corrupt or foreign-schema file, or a non-object entry, is dropped
+    (games/index.py reads the same file; this module does not import it so it runs in the mode manager)."""
+    try:
+        with open(os.path.join(storage, "state", "games.json")) as f: d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(d, dict) or d.get("schema") != 1 or not isinstance(d.get("games"), dict): return {}
+    return {k: v for k, v in d["games"].items() if isinstance(v, dict) and v.get("id") == k}
+
+
 def clean_title(title, fallback):
     t = "".join(c for c in (title or "") if c.isprintable() and c not in "\r\n\t").strip()
     t = t.encode("utf-8")[:MAX_TITLE].decode("utf-8", "ignore").strip()
