@@ -1,6 +1,6 @@
 """The games index: what is on the card, one entry per game, read by every home (3DS HOME forwarders, the DSi Menu importer, the DS Games cart).
 
-Card layout (docs/ds-dsi-integration.md, sysbridge/firstboot.py TREE): <storage>/games/{3ds,ds,dsi}/<file>; the index lives in
+Card layout (docs/ds-dsi-integration.md, sysbridge/firstboot.py TREE): <storage>/games/{3ds,ds,dsi}/<file> (and games/other/<x>.rpx: Other homebrew, games/other.py); the index lives in
 <storage>/state/games.json (schema 1) with icons as PNGs in <storage>/state/games-icons/<id>.png.
 
 Game id: the first 16 hex digits of sha256("eternalos-game-v1" + size(u64 LE) + sampled bytes). Files up to 8 MiB are hashed whole; bigger ones by their
@@ -9,7 +9,7 @@ game wherever it sits or whatever it is called. Sampling means two different fil
 a source is deleted only after install.verify() proved the installed bytes (full sha256) from disk. Each file's id, title and icon are cached by
 (path, size, mtime_ns) in the previous index, so only new or changed files are read.
 
-Entry: {id, system: 3ds|ds|dsi or a classic system ID (games/consoles.py, also needs_bios), path: "3ds/x.3ds" | null (3DS game installed and its file removed), size, mtime_ns, title, icon: "games-icons/<id>.png" | null,
+Entry: {id, system: 3ds|ds|dsi|other or a classic system ID (games/consoles.py, also needs_bios), path: "3ds/x.3ds" | null (3DS game installed and its file removed), size, mtime_ns, title, icon: "games-icons/<id>.png" | null,
         homebrew: bool (header heuristic, rule in games/fmt.py; .3dsx always: indexed, never installed),
         added, played (epoch seconds | null), install: {state: installed|error|unsupported, ...} (3ds only)}
         install.installed also carries title_id, contents, ticket (games.install's record: what uninstall may remove)."""
@@ -22,7 +22,8 @@ import tempfile
 from . import consoles, fmt
 
 SCHEMA = 1
-SYSTEMS = {"3ds": {"3ds", "cci", "cxi", "app", "cia", "3dsx"}, "ds": {"nds", "srl"}, "dsi": {"nds", "dsi", "srl"}}
+SYSTEMS = {"3ds": {"3ds", "cci", "cxi", "app", "cia", "3dsx"}, "ds": {"nds", "srl"}, "dsi": {"nds", "dsi", "srl"}, "other": {"rpx"}}
+CARD_SYSTEMS = ("3ds", "ds", "dsi")   # the folders every card has; games/other appears with the first Other game
 WHOLE, HEAD, SAMPLES, BLOCK = 8 << 20, 1 << 20, 32, 64 << 10
 VOLATILE = {"added", "played", "mtime_ns"}
 
