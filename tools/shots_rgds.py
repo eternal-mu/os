@@ -8,6 +8,17 @@ import subprocess
 from PIL import Image
 from shots_vm import Skip
 
+# Read-only audit. Keep this independent of the hardware capture/cleanup path.
+NICKNAME = r"""
+import json
+from pathlib import Path
+p = Path("/run/showcase-source/settings.json")
+if not p.exists():
+    p = Path("/var/lib/eternalos/settings.json")
+doc = json.loads(p.read_text())
+print(json.dumps(doc.get("values",doc)["user.nickname"]))
+"""
+
 # Executed by the already locked SSH client, against the image's own sysbridge.
 REMOTE = r"""
 import sys, os, json, subprocess, shutil
@@ -26,13 +37,6 @@ def quiet():
 def run():
     if not Path("/run/eternalos/boot/eternalos/bench-mute").exists():
         sys.exit(3)
-    if action == "deny":
-        p = Path("/run/showcase-source/settings.json")
-        if not p.exists():
-            p = Path("/var/lib/eternalos/settings.json")
-        doc = json.loads(p.read_text())
-        print(json.dumps(doc.get("values",doc)["user.nickname"]))
-        return
     # All four binds must refer to the clean image-time profile, including
     # Azahar's data. A marker alone cannot authorize a capture.
     root = Path("/run/showcase")
@@ -92,9 +96,9 @@ finally:
 
 def remote(action, *args):
     # Only constant code and catalog tokens are sent. Never echo device output on error.
-    code = f"action, args = {action!r}, {args!r}\n" + REMOTE
+    code = NICKNAME if action == "deny" else f"action, args = {action!r}, {args!r}\n" + REMOTE
     p = subprocess.run(
-        ["ssh", "-oBatchMode=yes", "-oConnectTimeout=6", "rgds-rocknix", "python3 -"],
+        ["ssh", "-oBatchMode=yes", "-oConnectTimeout=6", "rgds-rocknix", "python3 -B -"],
         input=code.encode(),
         capture_output=True,
         timeout=150,

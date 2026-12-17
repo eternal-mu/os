@@ -13,7 +13,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import shots_privacy as privacy
-from shots_vm import VM, Skip
+from shots_vm import VM, Skip, tiles_match
 
 import shots as runner
 
@@ -108,6 +108,76 @@ class Shots(unittest.TestCase):
         self.assertEqual(im.size, (720, 240))
         self.assertEqual(im.getpixel((400, 0)), (0, 0, 255))
         self.assertGreater(runner.compose(pair, "device").height, 480)
+
+    def test_home_row_requires_three_expected_icons(self):
+        im = Image.new("RGB", (640, 480), "gray")
+        row = [(0.24, 0.65, "settings"), (0.5, 0.65, "camera"), (0.77, 0.65, "sound")]
+        for (x, y, _), color in zip(row, [(105, 61, 201), (254, 218, 143), (124, 194, 252)]):
+            cx, cy = round(x * im.width), round(y * im.height)
+            im.paste(color, (cx - 30, cy - 30, cx + 30, cy + 30))
+        self.assertTrue(tiles_match(im, row))
+        im.paste((223, 222, 222), (290, 282, 350, 342))
+        self.assertFalse(tiles_match(im, row))
+        im.paste((215, 206, 134), (290, 282, 350, 342))
+        self.assertFalse(tiles_match(im, row))
+
+    def test_dsi_firmware_only_neutralizes_copy(self):
+        with patch.object(sys, "path", [str(ROOT / "modes/common"), *sys.path]):
+            import guestcfg
+            import showcase_profile
+
+        fw = bytearray(b"X" * 0x20000)
+        offset = len(fw) - 0x200
+        fw[0x20:0x22] = (offset // 8).to_bytes(2, "little")
+        fw[offset:] = guestcfg.fw_user_make("Original") * 2
+        with tempfile.TemporaryDirectory() as d:
+            source = Path(d) / "original"
+            copy = Path(d) / "copy"
+            source.write_bytes(fw)
+            showcase_profile.firmware(source, copy, dsi=True)
+            result = copy.read_bytes()
+            self.assertEqual(source.read_bytes(), fw)
+            self.assertEqual(result[offset - 0xA00 : offset], bytes(0xA00))
+            self.assertEqual(guestcfg.fw_read(result)["nickname"], "EternalOS")
+
+    def test_home_layout_failure_prevents_further_taps(self):
+        vm = VM(Path("/tmp"))
+        with (
+            patch.object(vm, "panel", return_value=None),
+            patch.object(vm, "arrange_home", side_effect=Skip("unknown grid")) as arrange,
+            patch("shots_vm.ocr", return_value="EternalOS Settings Open"),
+        ):
+            for _ in range(2):
+                with self.assertRaises(Skip):
+                    vm.unwrap()
+            arrange.assert_called_once()
+
+    def test_dsi_only_taps_recognized_system_tiles_and_checks_profile(self):
+        vm = VM(Path("/tmp"))
+        labels = ["Warning – Health and Safety", "Game Card", "DSi Camera", "DSi Sound"]
+        for nickname in ("EternalOS", "Other"):
+            with (
+                patch.object(vm, "panel", return_value=None),
+                patch.object(vm, "tap") as tap,
+                patch("shots_vm.ocr", side_effect=labels + [nickname, "DSi Sound"]),
+            ):
+                if nickname == "EternalOS":
+                    self.assertEqual(vm.dsi_menu(), (None, None))
+                else:
+                    with self.assertRaises(Skip):
+                        vm.dsi_menu()
+                self.assertEqual(tap.call_count, 3)
+
+    def test_nickname_check_is_separate_from_hardware_actions(self):
+        rgds = runner.shots_rgds
+        with patch.object(
+            rgds.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=b'"fixture"')
+        ) as run:
+            self.assertEqual(rgds.denylist(), ["fixture"])
+        self.assertEqual(run.call_args.kwargs["input"], rgds.NICKNAME.encode())
+        self.assertNotIn("write", rgds.NICKNAME)
+        self.assertNotIn("sbclient", rgds.NICKNAME)
+        self.assertIn("python3 -B -", run.call_args.args[0])
 
     def test_dsi_needs_verified_image_before_switch(self):
         vm = VM(Path("/tmp"))

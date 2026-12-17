@@ -7,6 +7,16 @@ from pathlib import Path
 import guestcfg
 
 
+def firmware(source, target, *, dsi=False):
+    fw = bytearray(source.read_bytes())
+    off = guestcfg.fw_user_offset(fw)
+    # DSi also has three extended slots before the legacy wireless records.
+    start = off - (0xA00 if dsi else 0x400)
+    fw[start:off] = bytes(off - start)
+    fw[off : off + 0x200] = guestcfg.fw_user_make("EternalOS") * 2
+    target.write_bytes(fw)
+
+
 def build(tree, ds):
     nand = tree / "home/kiosk/.local/share/azahar-emu/nand"
     titles = nand / ("0" * 32) / "title"
@@ -27,11 +37,10 @@ def build(tree, ds):
     target.mkdir()
     for name in ("bios7.bin", "bios9.bin"):
         shutil.copyfile(ds / name, target / name)
-    fw = bytearray((ds / "firmware.bin").read_bytes())
-    off = guestcfg.fw_user_offset(fw)
-    fw[off - 0x400 : off] = bytes(0x400)
-    fw[off : off + 0x200] = guestcfg.fw_user_make("EternalOS") * 2
-    (target / "firmware.bin").write_bytes(fw)
+    firmware(ds / "firmware.bin", target / "firmware.bin")
+    dsi = tree / "system/dsi"
+    if dsi.is_dir():
+        firmware(Path("/dsi/firmware.bin"), dsi / "firmware.bin", dsi=True)
     (tree / "showcase").write_text("EternalOS\n")
 
 

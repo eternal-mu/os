@@ -22,18 +22,19 @@ docker run --rm --network none -v "$PWD/settings-app:/work:ro" -v "$dir:/stage" 
 curl -fsSL --max-time 90 https://github.com/devkitPro/3ds-hbmenu/releases/download/v2.4.4/3ds-hbmenu-v2.4.4.zip -o "$dir/launcher.zip"
 unzip -p "$dir/launcher.zip" boot.3dsx > "$dir/boot.3dsx"
 echo "ee0759707f87bf16d17c5dbe3332d1c5f57bc80b27ef7eaf375b20fb7ec7aefb  $dir/boot.3dsx" | shasum -a 256 -c -
-# Only accept a separately provisioned, factory-reset DSi image with a reviewed digest.
-if [ -n "${SHOWCASE_DSI:-}" ]; then
-    echo "${SHOWCASE_NAND_SHA256:?}  $SHOWCASE_DSI/nand.bin" | shasum -a 256 -c -
-    mkdir "$dir/dsi"
-    cp "$SHOWCASE_DSI"/{bios7i.bin,bios9i.bin,firmware.bin,nand.bin} "$dir/dsi/"
+dsi=()
+melon=${ETERNALOS_MELON_SRC:-$work/shared/melonds-src/src}
+if [ -f "$system/dsi/nand.bin" ] && [ -f "$system/dsi/firmware.bin" ] && \
+   [ -f "$system/dsi/bios7i.bin" ] && [ -f "$system/dsi/bios9i.bin" ] && \
+   [ -f "$melon/DSi_NAND.cpp" ]; then
+    dsi=(-v "$system/dsi:/dsi:ro" -v "$melon:/melon:ro")
 fi
 for part in boot-qemu-arm64 esp-qemu-arm64 system-arm64; do
     cp "$images/$part.img" "$dir/"
 done
 docker run --rm --network none -v "$PWD:/src:ro" -v "$dir:/work/out" \
     -v "$inputs/fixes/sysdata:/keys:ro" -v "$inputs/america:/cia:ro" \
-    -v "$system/ds:/ds:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 \
+    -v "$system/ds:/ds:ro" ${dsi[@]+"${dsi[@]}"} -w /src -e PYTHONDONTWRITEBYTECODE=1 \
     "${SHOWCASE_BUILDER:-eternalos-rgds-card}" bash -eu -c '
     mkdir -p /work/tmp /work/tree/system/3ds/{firmware,sysdata}
     U=/work/tree/home/kiosk/.local/share/azahar-emu
@@ -46,13 +47,13 @@ docker run --rm --network none -v "$PWD:/src:ro" -v "$dir:/work/out" \
     done
     python3 tools/install_cias.py "$U/nand" /work/tmp/*.cia
     cp /cia/0004003000008F02.cia /work/tree/system/3ds/firmware/
+    if [ -d /dsi ]; then bash tools/showcase-dsi.sh; fi
     PYTHONPATH=modes/common python3 tools/showcase_profile.py /work/tree /ds
     mkdir -p "$U/sdmc/3ds/Settings"
     cp /work/out/Settings.3dsx "$U/sdmc/3ds/Settings/"
     cp /work/out/boot.3dsx /work/tree/
     cp -r /work/out/cart /work/tree/
     cp modes/common/guestcfg.py tools/showcase_guest.py /work/tree/
-    if [ -d /work/out/dsi ]; then cp -r /work/out/dsi /work/tree/system/; fi
     chown -R 1000:1000 /work/tree/home /work/tree/system /work/tree/cart /work/tree/boot.3dsx
     mke2fs -q -t ext4 -L eternalos-data -d /work/tree /work/out/data-private.img 1600M
     RAW_ONLY=1 T=/work/out bash image/assemble-disk.sh
