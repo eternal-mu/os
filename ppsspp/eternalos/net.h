@@ -37,11 +37,20 @@ inline std::string HexOf(const std::string &s) {
 
 class NetNotes {
 public:
+	/// SR-17: writes are taken only while the XMB runs (its Network Settings is the one place a person saves a connection). A game that writes the same
+	/// registry keys is ignored, and leaving the XMB drops what was half written, so a title cannot finish a connection the XMB started.
+	void SetAccepting(bool on) {
+		std::lock_guard<std::mutex> l(mu_);
+		if (on == accepting_) return;
+		accepting_ = on;
+		if (!on) conns_.clear();
+	}
 	/// A registry write. `str`: the raw bytes of a STR/BIN value, `num`: an INT value.
 	void Set(std::string_view path, std::string_view name, int num, const std::string &str, int64_t nowMs) {
 		const int n = NetConnIndex(path);
 		if (n < 0) return;
 		std::lock_guard<std::mutex> l(mu_);
+		if (!accepting_) return;
 		Conn &c = conns_[n];
 		auto upTo = [&](size_t max) { std::string v = str.substr(0, max); const size_t z = v.find('\0'); return z == std::string::npos ? v : v.substr(0, z); };
 		if (name == "ssid") c.ssid = upTo(64);
@@ -70,6 +79,7 @@ public:
 private:
 	struct Conn { std::string ssid, wpa, wep; int auth = 0, wpaType = 0; int64_t lastMs = 0; bool dirty = false; };
 	std::mutex mu_;
+	bool accepting_ = false;
 	std::map<int, Conn> conns_;
 };
 

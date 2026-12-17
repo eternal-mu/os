@@ -7,7 +7,7 @@ That install replaces a directory, so every step here refuses first: the updater
 the NAND, the stage must be complete before it takes the NAND's place, and a directory is only ever deleted when our own marker file is in it."""
 import json, os, re, shutil, socket, subprocess, time
 
-import modelib, retro
+import modelib, retro, safeio
 
 MIB = 1024 * 1024
 MIN_UPDATER, MAX_UPDATER = 1 * MIB, 256 * MIB      # a real updater is tens of MiB; this only catches an empty, truncated or wrong file
@@ -438,11 +438,7 @@ def write_config(path, settings, profile, linked=None):
         keep = [l for l in secs.get(s, []) if l.split("=", 1)[0].strip() not in kv]
         secs[s] = keep + [f"{k} = {v}" for k, v in kv.items()]
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write("".join(f"[{s}]\n" + "".join(l + "\n" for l in ls) + "\n" for s, ls in secs.items()))
-    os.replace(tmp, path)
+    safeio.write_atomic(path, "".join(f"[{s}]\n" + "".join(l + "\n" for l in ls) + "\n" for s, ls in secs.items()).encode("utf-8"), mode=0o600, suffix=".tmp")   # SR-16: no write through a planted link
     return path
 
 

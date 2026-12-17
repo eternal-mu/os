@@ -476,6 +476,7 @@ void Tick(ScreenManager *sm) {
 	if (g_quit.exchange(false)) { System_ExitApp(); return; }
 	if (const int w = g_wlanReq.exchange(0)) g_Config.bEnableWlan = (w == 1);   // PPSSPP's own Wi-Fi follows the device's link
 	g_inXmb = PSP_CoreParameter().fileToStart.GetFilename() == "vshmain.prx";
+	GlobalNet().SetAccepting(g_inXmb);   // SR-17: only the XMB's Network Settings saves a connection (net.h)
 	TickKeys();
 	Observe();
 	RunSleepJobs();

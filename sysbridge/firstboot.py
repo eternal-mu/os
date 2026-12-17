@@ -27,6 +27,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 for _d in (os.path.join(_HERE, "..", "modes", "common"), "/opt/eternalos/modes/common"):
     if os.path.isdir(_d) and _d not in sys.path:
         sys.path.append(_d)
+import safeio  # noqa: E402
 import crashwatch  # noqa: E402  (failures become crash reports: docs/crash-reports.md)
 import guestcfg  # noqa: E402  (modes/common/guestcfg.py: the homes' own settings files, docs/native-onboarding.md)
 import homes  # noqa: E402  (modes/common/homes.py: the one list of which home needs which files)
@@ -671,15 +672,7 @@ class FirstBoot:
             raise OSError("the work copy is the user's own file")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         new = not os.path.exists(path)
-        tmp = path + ".eternalos-tmp"
-        try:
-            with open(tmp, "wb") as f:
-                f.write(data)
-            os.replace(tmp, path)
-        except BaseException:      # a full card: no half file left to eat the space that remains
-            try: os.unlink(tmp)
-            except OSError: pass
-            raise
+        safeio.write_atomic(path, data, mode=0o644 if new else None)   # a full card leaves no half file; a planted link at the temp name is never followed (SR-16)
         if new:
             _give(os.path.dirname(path), None, os.lchown)  # Azahar and melonDS run as the session user
 

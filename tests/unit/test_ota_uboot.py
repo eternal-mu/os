@@ -12,6 +12,14 @@ from ota.api import build_bootctl  # noqa: E402
 from ota.bootctl import UBootEnv  # noqa: E402
 from ota.errors import OtaError  # noqa: E402
 
+def _rd(path):
+    with open(path) as f: return f.read()
+
+
+def _wr(path, text):
+    with open(path, "w") as f: f.write(text)
+
+
 T = {"system_a": "/dev/p/sa", "system_b": "/dev/p/sb", "boot_a": "/dev/p/ba", "boot_b": "/dev/p/bb"}
 
 
@@ -26,11 +34,12 @@ class Base(unittest.TestCase):
         self.cmds = []
 
     def set(self, text, booted="a"):
-        open(self.env, "w").write(text)
-        open(self.slot_file, "w").write(booted + "\n")
+        with open(self.env, "w") as f: f.write(text)
+        with open(self.slot_file, "w") as f: f.write(booted + "\n")
 
     def vars(self):
-        return dict(l.split("=", 1) for l in open(self.env).read().splitlines() if "=" in l)
+        with open(self.env) as f: text = f.read()
+        return dict(l.split("=", 1) for l in text.splitlines() if "=" in l)
 
     def bc(self, **kw):
         kw.setdefault("env_path", self.env); kw.setdefault("slot_file", self.slot_file); kw.setdefault("cmdline", lambda: "quiet")
@@ -49,7 +58,7 @@ class Reads(Base):
         self.assertEqual(self.bc(cmdline=lambda: "console=tty0 eternalos.slot=b quiet").booted(), "b")
         with self.assertRaises(OtaError):
             self.bc(cmdline=lambda: "quiet").booted()
-        open(self.slot_file, "w").write("zz")
+        _wr(self.slot_file, "zz")
         with self.assertRaises(OtaError):
             self.bc(cmdline=lambda: "quiet").booted()
 
@@ -105,7 +114,7 @@ class Writes(Base):
         b = self.bc()
         with self.assertRaises(OtaError):
             b.mark_unbootable("a")
-        self.assertEqual(open(self.env).read(), "boot_slot=a\nboot_try=3\nboot_ok=1\n")  # untouched
+        self.assertEqual(_rd(self.env), "boot_slot=a\nboot_try=3\nboot_ok=1\n")  # untouched
         b.mark_unbootable("b")
         self.assertEqual((self.vars()["bad_b"], self.vars()["ok_b"]), ("1", "0"))
         self.assertTrue(b.is_unbootable("b"))
@@ -116,15 +125,15 @@ class Writes(Base):
         self.assertEqual(self.vars()["future_flag"], "xyz")
 
     def test_bad_slot_names_are_refused_before_any_write(self):
-        before = open(self.env).read()
+        before = _rd(self.env)
         for fn in (lambda b: b.set_active("c"), lambda b: b.set_active(""), lambda b: b.set_active(None), lambda b: b.mark_unbootable("../x"),
                    lambda b: b.mark_successful("")):
             with self.assertRaises(OtaError):
                 fn(self.bc())
-        self.assertEqual(open(self.env).read(), before)
+        self.assertEqual(_rd(self.env), before)
 
     def test_a_failed_write_leaves_the_old_file_and_no_temp(self):
-        before = open(self.env).read()
+        before = _rd(self.env)
         real = os.replace
         os.replace = lambda s, d: (_ for _ in ()).throw(OSError("read-only file system"))
         try:
@@ -132,7 +141,7 @@ class Writes(Base):
                 self.bc().set_active("b")
         finally:
             os.replace = real
-        self.assertEqual(open(self.env).read(), before)
+        self.assertEqual(_rd(self.env), before)
         self.assertEqual(os.listdir(os.path.dirname(self.env)), ["env.txt"])
 
     def test_refuses_to_write_where_there_is_no_eternalos_directory(self):
@@ -173,10 +182,10 @@ class Mounting(Base):
                 raise OtaError("bootctl_failed", "mount: no such device")
             return ""
         b = self.bc(esp_dev="/dev/x", mountpoint=os.path.join(self.d, "esp"), runner=failing)
-        before = open(self.env).read()
+        before = _rd(self.env)
         with self.assertRaises(OtaError):
             b.set_active("b")
-        self.assertEqual(open(self.env).read(), before)
+        self.assertEqual(_rd(self.env), before)
 
 
 class Config(unittest.TestCase):
@@ -189,7 +198,7 @@ class Config(unittest.TestCase):
 
     def test_the_cards_ota_json_names_the_four_partitions_and_the_esp(self):
         import json
-        c = json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "devices/rgds/card/bootctl.json")))
+        c = json.loads(_rd(os.path.join(os.path.dirname(__file__), "..", "..", "devices/rgds/card/bootctl.json")))
         self.assertEqual(c["type"], "uboot")
         self.assertEqual({k: v.rsplit("/", 1)[1] for k, v in c["targets"].items()}, {k: k for k in T})
         self.assertTrue(all(v.startswith("/dev/disk/by-partlabel/") for v in c["targets"].values()))
@@ -200,7 +209,7 @@ class Config(unittest.TestCase):
         root = os.path.join(os.path.dirname(__file__), "..", "..", "devices/rgds")
         out = os.path.join(tempfile.mkdtemp(prefix="otacfg-"), "ota.json")
         subprocess.run([sys.executable, os.path.join(root, "card/ota-config.py"), os.path.join(root, "ota.json"), os.path.join(root, "card/bootctl.json"), out], check=True)
-        got, base = json.load(open(out)), json.load(open(os.path.join(root, "ota.json")))
+        got, base = json.loads(_rd(out)), json.loads(_rd(os.path.join(root, "ota.json")))
         self.assertEqual(got["bootctl"]["type"], "uboot")
         self.assertEqual({k: v for k, v in got.items() if k != "bootctl"}, {k: v for k, v in base.items() if k != "bootctl" and not k.startswith("_")})
         self.assertIsInstance(build_bootctl(got["bootctl"]), UBootEnv)  # what sysbridge does with it

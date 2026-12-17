@@ -43,7 +43,14 @@ def login(user, password, host=HOST, timeout=20):
 
 def save(directory, user, token):
     """token.json written 0600 from the first byte, through a temp file and a rename: a crash never leaves half a token."""
+    created = not os.path.isdir(directory)
     os.makedirs(directory, exist_ok=True)
+    up = os.stat(os.path.dirname(os.path.abspath(directory)))   # sysbridge is root; the emulators read and replace this file as the session user, who owns the folder above
+    if created:
+        try:
+            os.chown(directory, up.st_uid, up.st_gid)
+        except OSError:
+            pass
     path, tmp = os.path.join(directory, "token.json"), os.path.join(directory, "token.json.tmp")
     try:
         os.unlink(tmp)
@@ -51,6 +58,10 @@ def save(directory, user, token):
         pass
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
+        try:
+            os.fchown(f.fileno(), up.st_uid, up.st_gid)
+        except OSError:
+            pass
         f.write(json.dumps({"user": user, "token": token}, separators=(",", ":")) + "\n")
     os.replace(tmp, path)
 

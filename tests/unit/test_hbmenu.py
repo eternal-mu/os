@@ -164,13 +164,21 @@ class Update(Base):
         self.assertEqual(self.err(self.h.update), "unsafe"); self.assertEqual(open(self.t + "/victim", "rb").read(), b"keep")
 
     def test_two_updates_at_once_second_is_busy(self):
-        gate, inside = threading.Event(), threading.Event()
+        # The first update waits inside fetch() until released; the thread's own outcome is recorded and joined with no short timeout: a 10 s join
+        # that gave up under load left boot.3dsx unwritten (cur() None) while the update thread was still running.
+        gate, inside, out = threading.Event(), threading.Event(), {}
         class Slow(FakeSource):
             def fetch(s, ent, limit):
-                inside.set(); gate.wait(10); return super().fetch(ent, limit)
-        self.h.source = Slow(self.src.ent, self.v2); th = threading.Thread(target=self.h.update); th.start()
-        self.assertTrue(inside.wait(10)); self.assertEqual(self.err(self.h.update), "busy"); gate.set(); th.join(10)
-        self.assertEqual(self.cur(), self.v2)
+                inside.set(); gate.wait(120); return super().fetch(ent, limit)
+        def first():
+            try: out["r"] = self.h.update()
+            except Exception as e: out["e"] = e
+        self.h.source = Slow(self.src.ent, self.v2); th = threading.Thread(target=first); th.start()
+        try:
+            self.assertTrue(inside.wait(120)); self.assertEqual(self.err(self.h.update), "busy")
+        finally:
+            gate.set(); th.join(120)
+        self.assertFalse(th.is_alive()); self.assertNotIn("e", out); self.assertEqual(self.cur(), self.v2)
 
 
 class Rollback(Base):
