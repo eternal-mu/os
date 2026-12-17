@@ -13,7 +13,12 @@
  *        probe <output> <x> <y> <w> <h> the strips, in output-local logical pixels (after "peep 1")
  * The logo animation clock starts when the logo first becomes opaque (a fresh unfold after the fade-out) and keeps running, so the
  * Fold loops for as long as the new emulator takes. stdin EOF or 150 s without a command fades out and exits: the logo
- * never stays up on its own. Exit codes: 2 usage, 3 no layer shell, 4 no panel matched, 5 no wayland. */
+ * never stays up on its own. Exit codes: 2 usage, 3 no layer shell, 4 no panel matched, 5 no wayland.
+ *
+ * `eternalos-transition --poweroff [still]` is the power-off screen (eternalos-poweroff.service, stage/overlay/usr/local/bin/eternalos-poweroff):
+ * no stdin driver. The logo fades in over the desktop in the open pose, holds, then dims to black over POWEROFF_FADE_MS (ease-out);
+ * `still` (reduced motion) shows the logo at once and cuts to black. When black is up the parent exits 0 (the stop job moves on) and a
+ * forked child keeps the surfaces mapped, without repainting, until the compositor's display dies. It never fades back to the desktop. */
 #define _GNU_SOURCE
 #include "motion.h"
 #include <errno.h>
@@ -29,6 +34,11 @@
 #define PEEP_W 64
 #define IDLE_LIMIT_US 150000000LL
 #define QUIT_LIMIT_US 3000000LL
+#define POWEROFF_FADE_MS 600
+#define POWEROFF_IN_MS 200
+#define POWEROFF_HOLD_MS 150
+#define POWEROFF_GIVE_UP_US 3000000LL
+#define POWEROFF_POSE_MS 1500   /* open pose, no glint: draw()'s clock parked after the unfold */
 
 struct surf {
     struct panel p;
@@ -41,7 +51,7 @@ struct surf {
     uint32_t *data[2];
     int busy[2];
     uint32_t w, h;
-    int configured, pending_frame, last_a, peep_x[2], peep_y[2];
+    int configured, pending_frame, last_a, last_k, peep_x[2], peep_y[2];
     uint32_t *patch;
     struct wl_callback *cb;
 };
@@ -57,6 +67,9 @@ static int nsurfs;
 static double fade_from, fade_to, cur;
 static int64_t fade_t0, fade_ms, anim_start, last_cmd;
 static int peep_on, announced_fade = -1, faded_sent = 1, quitting, exiting;
+static int poweroff_mode, po_still, po_held;   /* po_held: black is up everywhere; the child only keeps the surfaces mapped */
+static double dimv;                              /* 0 = the logo as drawn, 1 = black; scales colour only, alpha stays cur */
+static int64_t po_t0, po_start, dim_t0;
 
 static double ease_out(double u) { u = 1 - u; return 1 - u * u * u; }
 
@@ -121,11 +134,14 @@ static void pick_peeps(struct surf *s) {
 static void render(struct surf *s, uint32_t *dst, double alpha, int ms) {
     int a = (int)(alpha * 256 + .5);
     if (a > 256) a = 256;
+    int k = (int)(alpha * (1 - dimv) * 256 + .5);                /* colour weight: a, less the power-off dim */
+    if (k > a) k = a;
     int w = s->w, h = s->h, pw = s->p.width, ph = s->p.height;
     int px0 = (w - pw) / 2, py0 = (h - ph) / 2;
     if (a == 0) { memset(dst, 0, (size_t)w * h * 4); return; }
-    uint32_t bg = (a * 255 >> 8) << 24 | (a * 12 >> 8) << 16 | (a * 12 >> 8) << 8 | (a * 18 >> 8);
+    uint32_t bg = (a * 255 >> 8) << 24 | (k * 12 >> 8) << 16 | (k * 12 >> 8) << 8 | (k * 18 >> 8);
     for (int i = 0; i < w * h; i++) dst[i] = bg;
+    if (poweroff_mode) ms = POWEROFF_POSE_MS;
     int phase = ms % 3400;
     draw(&s->p, s->patch, s->p.bottom ? ms : (phase < 2200 ? phase : 3400 - phase));
     for (int y = 0; y < ph && y + py0 < h; y++) {
@@ -133,7 +149,7 @@ static void render(struct surf *s, uint32_t *dst, double alpha, int ms) {
         for (int x = 0; x < pw; x++) {
             if (x + px0 < 0 || x + px0 >= w) continue;
             uint32_t c = s->patch[y * pw + x];
-            uint32_t r = (c >> 16 & 255) * a >> 8, g = (c >> 8 & 255) * a >> 8, b = (c & 255) * a >> 8;
+            uint32_t r = (c >> 16 & 255) * k >> 8, g = (c >> 8 & 255) * k >> 8, b = (c & 255) * k >> 8;
             dst[(y + py0) * w + x + px0] = (a * 255 >> 8) << 24 | r << 16 | g << 8 | b;
         }
     }
@@ -151,6 +167,7 @@ static void paint(struct surf *s) {
     int64_t now = now_us();
     render(s, s->data[i], cur, anim_start ? (int)((now - anim_start) / 1000) : 0);
     s->last_a = (int)(cur * 256 + .5);
+    s->last_k = (int)(cur * (1 - dimv) * 256 + .5);
     s->busy[i] = 1;
     wl_surface_attach(s->ws, s->buf[i], 0, 0);
     wl_surface_damage_buffer(s->ws, 0, 0, s->w, s->h);
@@ -163,6 +180,7 @@ static void paint(struct surf *s) {
 static void frame_done(void *d, struct wl_callback *cb, uint32_t t) {
     struct surf *s = d;
     wl_callback_destroy(cb); s->cb = NULL;
+    if (po_held) return;                                          /* black is final: no more frames, the last buffer stays up */
     paint(s);
 }
 
@@ -191,14 +209,19 @@ static void ls_configure(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t ser
 static void ls_closed(void *d, struct zwlr_layer_surface_v1 *ls) { fprintf(stderr, "transition: layer surface closed\n"); exit(0); }
 static const struct zwlr_layer_surface_v1_listener ls_l = { ls_configure, ls_closed };
 
+static void command_fade(int v, long ms) {
+    int64_t now = now_us();
+    fade_from = cur; fade_to = v ? 1 : 0; fade_t0 = now; fade_ms = ms > 1 ? ms : 1; faded_sent = 0; announced_fade = v;
+    if (v) anim_start = 0;
+    if (!v && peep_on) peep_on = 0;
+}
+
 static void command(char *line) {
     char *nl = strchr(line, '\n'); if (nl) *nl = 0;
     int v; long ms; int64_t now = now_us();
     last_cmd = now;
     if (sscanf(line, "fade %d %ld", &v, &ms) == 2) {
-        fade_from = cur; fade_to = v ? 1 : 0; fade_t0 = now; fade_ms = ms > 1 ? ms : 1; faded_sent = 0; announced_fade = v;
-        if (v) anim_start = 0;                        /* each fade to the logo starts a fresh unfold once it is opaque */
-        if (!v && peep_on) peep_on = 0;
+        command_fade(v, ms);                          /* each fade to the logo starts a fresh unfold once it is opaque */
     } else if (sscanf(line, "peep %d", &v) == 1) {
         peep_on = v && cur >= 1;
         if (peep_on)
@@ -209,8 +232,36 @@ static void command(char *line) {
     } else if (!strcmp(line, "quit")) exiting = 1;
 }
 
+static void poweroff_tick(int64_t now) {
+    int ready = nsurfs > 0;
+    for (int i = 0; i < nsurfs; i++) if (!surfs[i].configured) ready = 0;
+    if (ready && !po_start) {
+        po_start = now;
+        if (po_still) { cur = fade_to = 1; fade_ms = 0; }
+        else command_fade(1, POWEROFF_IN_MS);
+    }
+    if (po_start && !dim_t0 && now - po_start >= (po_still ? 400 : POWEROFF_IN_MS + POWEROFF_HOLD_MS) * 1000LL) dim_t0 = now;
+    if (dim_t0) {
+        double u = po_still ? 1 : (double)(now - dim_t0) / (POWEROFF_FADE_MS * 1000.);
+        dimv = ease_out(u > 1 ? 1 : u);
+    }
+    int black = dim_t0 && dimv >= 1;
+    for (int i = 0; i < nsurfs; i++) if (surfs[i].last_k != 0 || !surfs[i].last_a) black = 0;
+    if (black || now - po_t0 > POWEROFF_GIVE_UP_US) {
+        /* A compositor that never mapped us in time must not hold the stop job: leave regardless. */
+        if (!black) fprintf(stderr, "transition: --poweroff gave up waiting for the panels\n");
+        po_held = 1;
+        fflush(stdout);
+        pid_t pid = fork();
+        if (pid != 0) _exit(0);
+        setsid();
+        for (int i = 0; i < 3; i++) { int fd = open("/dev/null", O_RDWR); if (fd >= 0) { dup2(fd, i); if (fd > 2) close(fd); } }
+    }
+}
+
 static void tick(void) {
     int64_t now = now_us();
+    if (poweroff_mode && !po_held) poweroff_tick(now);
     double u = fade_ms ? (double)(now - fade_t0) / (fade_ms * 1000.) : 1;
     if (u > 1) u = 1;
     cur = fade_from + (fade_to - fade_from) * ease_out(u);
@@ -220,7 +271,7 @@ static void tick(void) {
         for (int i = 0; i < nsurfs; i++) if (surfs[i].last_a != (int)(cur * 256 + .5)) all = 0;
         if (all) { printf("faded %d\n", announced_fade); fflush(stdout); faded_sent = 1; if (quitting && announced_fade == 0) exiting = 1; }
     }
-    if (!quitting && now - last_cmd > IDLE_LIMIT_US) {
+    if (!quitting && !poweroff_mode && now - last_cmd > IDLE_LIMIT_US) {
         fprintf(stderr, "transition: no command for 150 s, fading out\n");
         quitting = 1; fade_from = cur; fade_to = 0; fade_t0 = now; fade_ms = 250; faded_sent = 0; announced_fade = 0; peep_on = 0;
     }
@@ -230,6 +281,9 @@ static void tick(void) {
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     struct panel panels[2] = {0};
+    int po = argc > 1 && !strcmp(argv[1], "--poweroff");
+    if (po) { poweroff_mode = 1; po_still = argc > 2 && !strcmp(argv[2], "still"); argc = 1; }
+    po_t0 = now_us();
     const char *conf = argc > 1 ? argv[1] : getenv("ETERNALOS_SPLASH_CONF") ?: "/etc/eternalos/splash.conf";
     int np = load_panels(conf, panels);
     struct wl_display *dpy = wl_display_connect(NULL);
@@ -254,7 +308,7 @@ int main(int argc, char **argv) {
         }
     if (!nsurfs) { fprintf(stderr, "transition: no output matches %s\n", conf); return 4; }
     last_cmd = now_us();
-    int ready_sent = 0, eof = 0;
+    int ready_sent = 0, eof = poweroff_mode;
     char inbuf[256]; size_t inlen = 0;
     fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
     while (!exiting) {

@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Sample both heads over QMP screendump while the guest powers off or reboots, and prove no console text frame appears.
+usage: poweroffwatch.py <qmp.sock> <outdir> [seconds=8] [interval=0.1]     (the caller triggers the shutdown right after starting this)
+Each sample is classified: desktop (HOME still up), logo (void-coloured, bright pixels only in the centre column), black, or TEXT.
+TEXT = any bright pixel (max channel > 120) in the outer 22% left/right or the top 12% of a frame that is mostly dark: console text starts
+at the top-left, the logo and its fade never leave the centre. Exit 1 on any TEXT sample, or when no logo/black sample was seen at all.
+Writes <outdir>/strip.webp (every sample, both heads, downscaled) and <outdir>/classes.txt."""
+import os, sys, time
+sys.path.insert(0, os.path.dirname(__file__)); from qmp import Q
+sock, out = sys.argv[1:3]; dur = float(sys.argv[3]) if len(sys.argv) > 3 else 8; step = float(sys.argv[4]) if len(sys.argv) > 4 else 0.1
+os.makedirs(out, exist_ok=True); q = Q(sock)
+
+def shot(head):
+    p = f'{out}/_h{head}.ppm'
+    if 'error' in q.cmd('screendump', filename=p, format='ppm', device='gpu0', head=head): return None
+    for _ in range(40):
+        if os.path.exists(p) and os.path.getsize(p) > 100: break
+        time.sleep(0.01)
+    try: d = open(p, 'rb').read()
+    except OSError: return None
+    os.remove(p); return d
+
+def classify(d):
+    i = d.index(b'255\n') + 4; w, h = map(int, d[:i].split()[1:3]); body = d[i:]
+    dark = bright_edge = bright = n = 0
+    for y in range(0, h, 3):
+        row = body[y * w * 3:(y + 1) * w * 3]
+        for x in range(0, w, 5):
+            m = max(row[x * 3:x * 3 + 3]); n += 1
+            dark += m < 40
+            if m > 120:
+                bright += 1
+                if x < w * .22 or x > w * .78 or y < h * .12: bright_edge += 1
+    if dark / n < .75: return 'desktop'
+    if bright_edge: return 'TEXT'
+    return 'logo' if bright > n * .002 else 'black'
+
+def main():
+    t0 = time.time(); rows = []; saved = []
+    while time.time() - t0 < dur:
+        for h in (0, 1):
+            d = shot(h)
+            if not d: continue
+            c = classify(d); t = time.time() - t0; rows.append((t, h, c))
+            p = f'{out}/s{len(rows):03d}_h{h}.ppm'; open(p, 'wb').write(d); saved.append((p, c, t, h))
+        time.sleep(max(0, step - 0.02))
+    open(f'{out}/classes.txt', 'w').write(''.join(f'{t:.2f} head{h} {c}\n' for t, h, c in rows))
+    try:
+        from PIL import Image, ImageDraw
+        keep = saved[::max(1, len(saved) // 24)][:24]; tw = 160; th = 100
+        sheet = Image.new('RGB', (tw * 6, (th + 12) * ((len(keep) + 5) // 6)), (40, 40, 40)); dr = ImageDraw.Draw(sheet)
+        for k, (p, c, t, h) in enumerate(keep):
+            im = Image.open(p).convert('RGB'); im.thumbnail((tw, th)); x, y = k % 6 * tw, k // 6 * (th + 12)
+            sheet.paste(im, (x, y)); dr.text((x + 2, y + th), f'{t:.1f}s h{h} {c}', fill=(255, 255, 0))
+        sheet.save(f'{out}/strip.webp', quality=70)
+    except ImportError: pass
+    for p, *_ in saved: os.remove(p)
+    seen = {c for _, _, c in rows}
+    print('classes seen:', ' '.join(sorted(seen)), f'({len(rows)} samples)')
+    if 'TEXT' in seen: print('FAIL console text on a panel'); return 1
+    if not seen & {'logo', 'black'}: print('FAIL no logo or black frame seen'); return 1
+    print('PASS no text frame'); return 0
+sys.exit(main())
