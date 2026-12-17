@@ -1,0 +1,7 @@
+{
+  "profile": 1,
+  "name": "deck",
+  "display_name": "Steam Deck (x86-64 development host)",
+  "_note": "The x86-64 board the Other home (Other) is developed on. `capabilities` gates homes that need the hardware (modes.json `requires`); the RG DS profile has none, so it never lists the Other home.",
+  "capabilities": ["other-home"]
+}

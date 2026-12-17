@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""eternalos-mode <3ds|ds|dsi|hb> [--game FILE]   stop the running emulator cleanly, write the next mode's config, start it.
+"""eternalos-mode <3ds|ds|dsi|hb|other> [--game FILE]   stop the running emulator cleanly, write the next mode's config, start it.
    eternalos-mode applet                       open the running DS/DSi mode's Settings applet (a direct-booted cart; closing it returns to the menu)
    eternalos-mode ds                           (no --game) boots the EternalOS Games cart, DS mode's home, when installed; --no-cart starts the firmware menu
    eternalos-mode status                       JSON: last mode, what runs, missing user files per mode
@@ -113,7 +113,7 @@ def _arrange(modes, mode, real):
 def switch_with_transition(mode, game, modes, real, storage, missing, origin=None):
     """fade out -> logo while the next system starts -> fade into it (modes/common/transition.py). The first-frame wait is bounded by
     transition.timeout_s; past it the default system starts under the same logo (like --boot does for missing files)."""
-    cfg = modes.get("transition", {}); overlay = runtime.Overlay(cfg, windows={"retro": modes["retroarch"]["app_id"]})   # a classic game is ready when its window is mapped, not when its first frame is lit
+    cfg = modes.get("transition", {}); overlay = runtime.Overlay(cfg, windows={"retro": modes["retroarch"]["app_id"], **({"other": modes["other"]["app_id"]} if modes.get("other") else {})})   # a classic game is ready when its window is mapped, not when its first frame is lit
     def go(m, g):
         def attempt():
             since = time.time()

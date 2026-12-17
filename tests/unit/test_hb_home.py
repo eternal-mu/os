@@ -27,7 +27,7 @@ class Base(unittest.TestCase):
 
 class Entry(unittest.TestCase):
     def test_modes_json_has_the_hb_home_last_and_standalone(self):
-        self.assertEqual([m for m in MODES["modes"] if not MODES["modes"][m].get("game_only")], ["3ds", "ds", "dsi", "hb", "twilight"])   # retro is a game-only mode, not a home
+        self.assertEqual([m for m in MODES["modes"] if not MODES["modes"][m].get("game_only")], ["3ds", "ds", "dsi", "hb", "twilight", "other"])   # retro is a game-only mode, not a home; other is capability-gated (homes.status)
         m = MODES["modes"]["hb"]
         self.assertEqual((m["label"], m["emulator"], m["process"]), ("3DS apps", "azahar", "azahar"))
         self.assertEqual(m["launch"][-1], "hb"); self.assertTrue(m["standalone"]); self.assertEqual(m["files"], {"launcher": "hbmenu/boot.3dsx"})

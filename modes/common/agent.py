@@ -12,7 +12,7 @@ Exits when melonDS is gone for 10 s (the session supervisor takes over)."""
 import json, os, select, struct, subprocess, sys, time, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import dshardcore, modelib, runtime, sbclient
+import otherhome, dshardcore, modelib, runtime, sbclient
 
 MODES = modelib.load_modes()
 MEL = MODES["melonds"]
@@ -47,8 +47,15 @@ def focus_window():
     runtime.swaymsg(f'[app_id="{MEL["app_id"]}" title="^melonDS"] focus')
 
 
+def other_patched():
+    """The status file of the patched Other (other/patches/0006), when it is fresh and belongs to a running Other."""
+    c = MODES.get("other") or {}
+    return otherhome.read_status(f"{runtime.RUN}/other-status.json", pids=lambda: runtime.pids(c.get("process", "Other")))
+
+
 def emulator_process(info):
-    """The process this session's keeper watches: RetroArch while an older-console game or a hardcore DS or DSi game runs, else melonDS."""
+    """The process this session's keeper watches: Other in the Other home, RetroArch while an older-console game or a hardcore DS or DSi game runs, else melonDS."""
+    if (MODES["modes"].get(info.get("mode")) or {}).get("emulator") == "other": return MODES["other"]["process"]
     return MODES["retroarch"]["process"] if (MODES["modes"].get(info.get("mode")) or {}).get("game_only") or info.get("engine") == "retroarch" else MEL["process"]
 
 
@@ -97,12 +104,18 @@ class Agent:
         return None
 
     # ---- jobs
+    def self_beating(self, info):
+        """The patched emulator beats from its own loop (a hung one must stop the beats): melonDS, and Other in the Other home. Else this process stands in for it."""
+        ep = emulator_process(info)
+        if ep == MODES.get("other", {}).get("process"): return bool(other_patched())
+        return ep == MEL["process"] and bool(patched())
+
     def beat(self):
         info = launch_info()
         ps = runtime.pids(emulator_process(info))
         if any(runtime.alive(p) for p in ps):
             self.gone_since = None
-            if time.time() - self.last_beat >= 3 and (emulator_process(info) != MEL["process"] or not patched()): self.last_beat = time.time(); sbclient.call("app.beat")
+            if time.time() - self.last_beat >= 3 and not self.self_beating(info): self.last_beat = time.time(); sbclient.call("app.beat")
             return True
         self.gone_since = self.gone_since or time.time()
         return time.time() - self.gone_since < 10
