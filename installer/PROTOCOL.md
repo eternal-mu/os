@@ -26,17 +26,20 @@ Replies echo `seq`; reply cmd is `request | 0x80`, or `0xFF` for an error: `code
 
 Entries: **raw** = write `size` bytes at byte `offset` of the target block device (the OS image, offset 0). **file** =
 create `path` (relative, no `..`) under the files root (the loader's data partition, mounted once the raw
-entries are written). The installer's plan paths are paths on the ETERNALOS volume (`system/3ds/...`, `lib/cardpath.mjs`; docs/firstboot.md "The card"), exactly `size` bytes.
+entries are written). File chunks go to an exclusive `.eternalos-install-*` temporary name beside the destination.
+The loader reserves that prefix in plan paths. The installer's plan paths are paths on the ETERNALOS volume (`system/3ds/...`, `lib/cardpath.mjs`; docs/firstboot.md "The card"), exactly `size` bytes.
 
 Rules the loader enforces: payload CRC checked before anything is written (`BAD_CRC`: the host just resends); raw
 extents must fit the target (`TOO_BIG`, before any write); paths are validated (`BAD_PATH`); a chunk may start only at
 or before the entry's committed count (`GAP` carries the committed count in `aux`; a resend of data it already holds is
 acknowledged without a rewrite); `END_ENTRY` fsyncs, drops the page cache and re-reads the entry from the medium,
-comparing CRC32 with the plan (`VERIFY`: the entry restarts from zero); `DONE` refuses unless every entry is complete.
+comparing CRC32 with the plan (`VERIFY`: the entry restarts from zero). For a file entry it also verifies the exact
+length, then renames it onto the destination before acknowledging completion. `DONE` refuses unless every entry is complete.
 
 **Resume.** The committed counts live in the loader's RAM, keyed by the CRC32 of the plan bytes. Sending the same BEGIN
 again returns them, so a page reload, a new browser tab or a pulled cable continues from the last acknowledged chunk.
-If the loader itself restarted, the counts are zero and everything is sent again (writes are idempotent).
+If the loader itself restarted, the counts are zero and everything is sent again (writes are idempotent). An abandoned
+temporary file is never resumed by a fresh loader or used as a destination.
 
 **Windows (loader).** The loader answers the Microsoft OS 1.0 string descriptor (`MSFT100`, vendor code `0xCD`) and the
 extended compat ID descriptor `WINUSB`, so Windows 8.1+ binds its inbox WinUSB driver by itself; checked in the VM test
