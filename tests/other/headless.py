@@ -31,8 +31,10 @@ def two_windows(cfg):
 
 class Home:
     """One Other run on its own Xvfb display. `state` keeps Other's config and data between runs (a menu restart, a new run); `run` is the control dir."""
-    def __init__(self, binary, store, work, display=":77", size="2200x800x24", extra_env=None, settings=None, region="US"):
-        self.bin, self.store, self.work, self.display, self.size = binary, store, work, display, size
+    def __init__(self, binary, store, work, display=None, size="2200x800x24", extra_env=None, settings=None, region="US"):
+        self.bin, self.store, self.work, self.size = binary, store, work, size
+        display = display or ":%d" % (100 + os.getpid() % 100)
+        self.display = display
         self.run = os.path.join(work, "run"); os.makedirs(self.run, exist_ok=True)
         self.sock = os.path.join(self.run, "other.sock")
         self.env = dict(os.environ, DISPLAY=display, **otherhome.env(store, self.run), **(extra_env or {}))

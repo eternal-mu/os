@@ -51,7 +51,7 @@ int main(int argc, char** argv)
 		SwitchGate::Guard again(gate);
 		CHECK(again);                                    // released with the guard
 	}
-	// patch 0008: input injection verbs. `press` holds GamePad buttons, `tap` touches the GamePad screen (0..1 of its width and height), for a short time
+	// patch 0009: input injection verbs. `press` holds GamePad buttons, `tap` touches the GamePad screen (0..1 of its width and height), for a short time
 	{
 		auto c = ParseCtl("press a");
 		CHECK(c.t == CtlCmd::T::Press && c.buttons == 0x8000u && c.ms == 150);
