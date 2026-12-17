@@ -26,13 +26,14 @@ static const Item menus[][10] = {
     [OVERLAY] = {
         {"Overlay","Allow the overlay to open during games.",0},
         {"Hotkey","Press these buttons together during a game to open the overlay.",1},
-        {"Account","Your RetroAchievements account and progress in the running game.",2},
-        {"Sign In","Sign in once with your RetroAchievements username and password.\nOnly a login token is kept, never the password.",3},
-        {"Sign Out","Forget this account on this card.",4},
-        {"Achievements","Track RetroAchievements in DS, DSi and classic console games.\nTakes effect when the game starts.",5},
-        {"Hardcore (DS, DSi)","DS and DSi games started from the Games list play in the RetroArch core.\nNo loading states, cheats, rewind or slow motion.",6},
-        {"Hardcore (classic)","For classic console games: no loading saved states, cheats, rewind or slow motion.\nTurning it on restarts the game.",7},
-        {"Classic Consoles","Settings for older console games: screen, smoothing and saving.",10}},
+        {"Lid Closes Game","Closing the handheld puts the game in sleep mode, as on a real DS or 3DS.",2},
+        {"Account","Your RetroAchievements account and progress in the running game.",3},
+        {"Sign In","Sign in once with your RetroAchievements username and password.\nOnly a login token is kept, never the password.",4},
+        {"Sign Out","Forget this account on this card.",5},
+        {"Achievements","Track RetroAchievements in DS, DSi and classic console games.\nTakes effect when the game starts.",6},
+        {"Hardcore (DS, DSi)","DS and DSi games started from the Games list play in the RetroArch core.\nNo loading states, cheats, rewind or slow motion.",7},
+        {"Hardcore (classic)","For classic console games: no loading saved states, cheats, rewind or slow motion.\nTurning it on restarts the game.",8},
+        {"Classic Consoles","Settings for older console games: screen, smoothing and saving.",11}},
     [SCREEN] = {
         {"Upper Screen","How the upper screen's picture fits the panel. Matched sets both screens.",0},
         {"Lower Screen","How the lower screen's picture fits the panel.",1},
@@ -146,7 +147,7 @@ int app_count(const Applet *a)
             if (!a->model.home_hide[r] && (!a->model.home_cur[0] || !sb_pages[SWITCH].rows[r].val || strcmp(sb_pages[SWITCH].rows[r].val,a->model.home_cur))) n++;
         return n;
     }
-    if (!a->choice) return (int[]){7,9,4,1,4,10,10,8,0,5,7}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
+    if (!a->choice) return (int[]){7,10,4,1,4,10,10,8,0,5,7}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
