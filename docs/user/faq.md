@@ -2,7 +2,7 @@
 
 ## What is EternalOS?
 
-EternalOS runs from a microSD card on the Anbernic RG DS. It boots straight into the real DS menu, DSi Menu or 3DS HOME Menu using your own console's system files. Choose your starting menu in EternalOS Connect. Name, language, time and Wi-Fi networks are shared across the menus. Your stock system stays as it is.
+EternalOS runs from a microSD card on the Anbernic RG DS. It boots straight into the real DS menu, DSi Menu or 3DS HOME Menu using system files you dump from your own console. Choose your starting menu in EternalOS Connect. Name, language, time and Wi-Fi networks are shared across the menus. Your stock system stays as it is.
 
 ## What do I need to supply?
 
@@ -10,7 +10,7 @@ Use your own system files and games. Choose a starting system in EternalOS Conne
 
 - **DS:** Put `system/ds/bios7.bin`, `system/ds/bios9.bin` and `system/ds/firmware.bin` on the card.
 - **DSi:** Use the two DS BIOS files above, plus `system/dsi/bios7i.bin`, `system/dsi/bios9i.bin`, `system/dsi/firmware.bin` and `system/dsi/nand.bin`.
-- **3DS:** Put your keys and system software under `system/3ds/`. Connect checks the folder before copying.
+- **3DS:** Put your console keys in `system/3ds/sysdata/aes_keys.txt` and your HOME Menu packages (`.cia`) in `system/3ds/firmware/`. Connect checks the folder before copying.
 <!-- home:psp -->
 - **PSP menu (optional):** Pick your own PSP system update file (`EBOOT.PBP`) in Connect with your other files, and Connect copies it to `system/psp/EBOOT.PBP` on the `ETERNALOS` drive. To do it by hand, copy the file to that path. Without it the other menus work as usual and the PSP menu stays off.
 <!-- /home:psp -->
@@ -54,10 +54,10 @@ PSP games keep their saves in the PSP menu's own memory stick folder on the card
 
 ## Does it have achievements?
 
-RetroAchievements are available for DS, DSi and classic console games. Add your RetroAchievements login under **Settings → Controls** in the DS Menu or DSi Menu, or **Settings → Overlay** in the 3DS HOME Menu.
+RetroAchievements are available for DS, DSi and classic console games. Add your RetroAchievements login under **Settings → Controls** in the DS menu or DSi Menu, or **Settings → Overlay** in the 3DS HOME Menu.
 
 <!-- home:psp -->
-PSP games track achievements too, with the same sign-in, so there is nothing to enter again. The **Hardcore** row covers DS, DSi and PSP games. In hardcore you cannot load a saved state.
+PSP games track achievements too, with the same RetroAchievements login, so there is nothing to enter again. The **Hardcore** row covers DS, DSi and PSP games. In hardcore you cannot load a saved state.
 <!-- /home:psp -->
 
 ## Does Wi-Fi play work?
@@ -95,6 +95,3 @@ Open **Settings → Report a Problem**.
 
 Power off and remove the EternalOS card. See [Recovery](recovery.md).
 
-## Do my settings carry over between systems?
-
-Yes. Settings you change in any home carry over to the handheld and the other homes: your name, birthday, language, the time and your saved Wi-Fi networks. Change one in the DS menu, the DSi Menu or the 3DS HOME Menu, or in EternalOS Settings, and the others show it the next time you switch.
