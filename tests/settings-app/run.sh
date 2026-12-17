@@ -7,7 +7,9 @@ python3 "$H/tools/gen-pages.py" --check || { echo "FAIL pages_gen.c is stale: ru
 CF="-std=c99 -Wall -Wextra -Werror -I$S"
 ${CC:-cc} $CF "$H/tests/settings-app/sbproto_test.c" "$S/sbproto.c" -o "$T/a"
 "$T/a"
-${CC:-cc} $CF "$H/tests/settings-app/model_test.c" "$S/applet.c" "$S/draw.c" "$S/model.c" "$S/sbproto.c" "$S/pages_gen.c" -o "$T/b"
+# the model test also drives the Other row, which only a ETERNALOS_OTHER=1 build has (the committed pages_gen.c is the default build's: no such row)
+python3 "$H/tools/gen-pages.py" --with-other "$T/pages_other.c"
+${CC:-cc} $CF "$H/tests/settings-app/model_test.c" "$S/applet.c" "$S/draw.c" "$S/model.c" "$S/sbproto.c" "$T/pages_other.c" -o "$T/b"
 "$T/b"
 ${CC:-cc} $CF "$H/tests/settings-app/slider_test.c" "$S/applet.c" "$S/model.c" "$S/sbproto.c" -o "$T/c"
 "$T/c"
