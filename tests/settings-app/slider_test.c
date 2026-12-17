@@ -9,7 +9,7 @@ static const sb_row slider = {
     .kind=SB_ROW_SETTING, .key="display.brightness", .vtype=SB_V_INT, .min=1, .max=100, .step=1
 };
 const sb_page sb_pages[] = {
-    [SCREEN] = {"screen","Screen",&slider,1}
+    [SCREEN] = {"screen","Screen",&slider,1,NULL}
 };
 const int sb_npages = SCREEN+1;
 const char *app_next_text(const char *s) { (void)s; assert(0); return NULL; }
