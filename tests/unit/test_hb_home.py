@@ -27,7 +27,7 @@ class Base(unittest.TestCase):
 
 class Entry(unittest.TestCase):
     def test_modes_json_has_the_hb_home_last_and_standalone(self):
-        self.assertEqual([m for m in MODES["modes"] if not MODES["modes"][m].get("game_only")], ["3ds", "ds", "dsi", "hb", "twilight"])   # retro is a game-only mode, not a home
+        self.assertEqual([m for m in MODES["modes"] if not MODES["modes"][m].get("game_only")], ["3ds", "ds", "dsi", "hb", "twilight", "psp"])   # retro is a game-only mode, not a home
         m = MODES["modes"]["hb"]
         self.assertEqual((m["label"], m["emulator"], m["process"]), ("3DS apps", "azahar", "azahar"))
         self.assertEqual(m["launch"][-1], "hb"); self.assertTrue(m["standalone"]); self.assertEqual(m["files"], {"launcher": "hbmenu/boot.3dsx"})
@@ -46,7 +46,7 @@ class Entry(unittest.TestCase):
 class Status(Base):
     def test_enabled_when_the_factory_launcher_is_there(self):
         self.factory_launcher(); h, r = self.st()
-        self.assertEqual([x["id"] for x in r["homes"]], ["3ds", "ds", "dsi", "hb", "twilight"])
+        self.assertEqual([x["id"] for x in r["homes"]], ["3ds", "ds", "dsi", "hb", "twilight", "psp"])
         self.assertEqual((h["hb"]["label"], h["hb"]["enabled"], h["hb"]["missing"]), ("3DS apps", True, []))
 
     def test_off_without_a_launcher_and_names_the_role(self):
@@ -103,7 +103,7 @@ class Cli(Base):
         self.assertNotEqual(r.returncode, 0); self.assertIn("off", r.stderr); self.assertIn("launcher", r.stderr)
 
     def test_status_lists_hb(self):                 # what `eternalos-mode status` prints under "homes"
-        self.assertEqual([h["id"] for h in modelib.homes_status(self.modes, self.t)], ["3ds", "ds", "dsi", "hb", "twilight"])
+        self.assertEqual([h["id"] for h in modelib.homes_status(self.modes, self.t)], ["3ds", "ds", "dsi", "hb", "twilight", "psp"])
 
 
 class Bridge(unittest.TestCase):

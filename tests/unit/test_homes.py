@@ -31,7 +31,7 @@ class Status(Base):
     def test_shape_has_no_required_flag(self):
         h, r = self.st()
         self.assertEqual(sorted(r), ["homes", "items", "modes", "ready"])
-        self.assertEqual([x["id"] for x in r["homes"]], ["3ds", "ds", "dsi", "hb", "twilight"])
+        self.assertEqual([x["id"] for x in r["homes"]], ["3ds", "ds", "dsi", "hb", "twilight", "psp"])
         self.assertEqual(sorted(r["homes"][0]), ["enabled", "id", "label", "missing"])
 
     def test_none_present(self):
@@ -43,15 +43,15 @@ class Status(Base):
     def test_all_present(self):
         put_3ds(self.sys); put_ds(self.sys); put_dsi(self.sys)
         h, r = self.st()
-        self.assertTrue(r["ready"]); self.assertTrue(all(x["enabled"] and not x["missing"] for k, x in h.items() if k != "hb"))   # hb needs the image's launcher (test_hb_home.py)
+        self.assertTrue(r["ready"]); self.assertTrue(all(x["enabled"] and not x["missing"] for k, x in h.items() if k not in ("hb", "psp")))   # psp is opt-in and never needed; hb needs the image's launcher (test_hb_home.py)
 
     def test_only_3ds(self):
         put_3ds(self.sys); h, r = self.st()
-        self.assertTrue(r["ready"]); self.assertEqual({k: v["enabled"] for k, v in h.items()}, {"3ds": True, "ds": False, "dsi": False, "hb": False, "twilight": False})
+        self.assertTrue(r["ready"]); self.assertEqual({k: v["enabled"] for k, v in h.items()}, {"3ds": True, "ds": False, "dsi": False, "hb": False, "twilight": False, "psp": False})
 
     def test_only_ds(self):
         put_ds(self.sys); h, r = self.st()
-        self.assertTrue(r["ready"]); self.assertEqual({k: v["enabled"] for k, v in h.items()}, {"3ds": False, "ds": True, "dsi": False, "hb": False, "twilight": False})
+        self.assertTrue(r["ready"]); self.assertEqual({k: v["enabled"] for k, v in h.items()}, {"3ds": False, "ds": True, "dsi": False, "hb": False, "twilight": False, "psp": False})
         self.assertEqual(h["dsi"]["missing"], ["bios9i", "bios7i", "firmware", "nand"])   # the DS BIOS is shared
 
     def test_only_dsi_files_is_not_enough_without_the_ds_bios(self):
@@ -113,7 +113,7 @@ class Phase(Base):
         f = fb.FirstBoot(self.t + "/fb.json", roots=[self.sys], storage=self.t + "/eternalos", need_mount=False)
         h = f.homes()
         self.assertEqual(sorted(h), ["homes", "ready"]); self.assertTrue(h["ready"])
-        self.assertEqual({x["id"]: x["enabled"] for x in h["homes"]}, {"3ds": False, "ds": True, "dsi": False, "hb": False, "twilight": False})
+        self.assertEqual({x["id"]: x["enabled"] for x in h["homes"]}, {"3ds": False, "ds": True, "dsi": False, "hb": False, "twilight": False, "psp": False})
         put_3ds(self.sys); self.assertTrue(f.homes()["homes"][0]["enabled"])           # recomputed each call: no reboot
         from usbbridge import usbd
         fn = usbd.homes_from_profile({"system": {"path": self.sys}})
@@ -134,7 +134,7 @@ class ModeCli(Base):
     def test_status_lists_homes(self):
         put_ds(self.sys)
         hs = modelib.homes_status(MODES, self.t)    # what `eternalos-mode status` prints under "homes"
-        self.assertEqual([h["enabled"] for h in hs], [False, True, False, False, False])     # 3DS apps is off here: no launcher in the test image
+        self.assertEqual([h["enabled"] for h in hs], [False, True, False, False, False, False])     # 3DS apps is off here: no launcher in the test image
 
     def test_validate_refuses_with_the_roles(self):
         with self.assertRaises(modelib.SwitchError) as e: modelib.validate("dsi", MODES, None, lambda m: ["nand"])
@@ -162,10 +162,10 @@ class BridgeVerb(Base):
         svc = FileService({"system": {"path": self.sys}})
         b = Bridge(svc, lambda: {}, homes_fn=usbd.homes_from_profile({"system": {"path": self.sys}}))
         r = json.loads(b.handle(CMD["HOMES"], b"{}"))
-        self.assertEqual((r["ready"], [h["enabled"] for h in r["homes"]]), (False, [False, False, False, False, False]))
+        self.assertEqual((r["ready"], [h["enabled"] for h in r["homes"]]), (False, [False, False, False, False, False, False]))
         put_ds(self.sys)                                    # what a bridge copy into the `system` root leaves behind
         r = json.loads(b.handle(CMD["HOMES"], b"{}"))
-        self.assertEqual((r["ready"], [h["enabled"] for h in r["homes"]]), (True, [False, True, False, False, False]))
+        self.assertEqual((r["ready"], [h["enabled"] for h in r["homes"]]), (True, [False, True, False, False, False, False]))
         from usbbridge.wire import ProtocolError
         with self.assertRaises(ProtocolError): Bridge(svc, lambda: {}).handle(CMD["HOMES"], b"{}")
 

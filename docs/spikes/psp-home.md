@@ -61,3 +61,15 @@ Estimate: **3 work step** (provision+mode, tiles+index, control/overlay/touch), 
 ## Reproduce
 
 `docs/spikes/psp-vita-scripts/`: `psp-runui.sh` (Firmware screen driven by keys, fake `zenity`), `psp-runvsh-keys.sh` (boots `--vsh`, injects keys, saves PPSSPP's screenshot), `psp-perf.sh` (CPU samples), `psp-mkpbp.py` (homebrew PBP builder). Paths assume `~/private/psp-spike` and `~/private/psp-vita`.
+
+## Run 1 results (provision, mode, control, Close, overlay)
+
+Built behind `ETERNALOS_PSP=1` only. A default image has no PSP home, no PPSSPP and no mention in user docs (`tests/unit/test_psp_gate.py`).
+
+- Build: `ppsspp/build.sh` pins v2.0.1 (`ppsspp/PIN`), applies `ppsspp/patches/` strictly, copies `ppsspp/eternalos/` into `UI/eternalos`, builds in a Debian trixie container (podman on the Deck). Outputs `PPSSPPSDL`, `PPSSPPHeadless` and `assets`.
+- Firmware: `modes/common/psphome.py` stages the user's own updater with PPSSPP's own installer (`PPSSPPHeadless --install-firmware`), requires a complete tree, then swaps it in with rollback. It only deletes a directory that carries its marker or is empty.
+- Control: `ppsspp/eternalos/` is a one-line socket (`status`, `ping`, `quit`, `overlay open|close|toggle`), a status file, `app.beat` and `mode.switch`/`mode.return` to sysbridge, and the overlay popup (Resume, Close, Switch to <home>). Host test: `tests/ppsspp/ctl_test.cpp`.
+- Deck proof (nested headless gamescope, Vulkan): updater installs, second start is a no-op, XMB runs at 60 fps with no disc toast, every control verb answers, the overlay opens and closes, `quit` exits the process. Captures are in `~/private/psp-home-shots/` only.
+- Not run: the arm64 VM, and the whole mode manager chain on a real image (no sysbridge in the nested session, so the Switch rows were not shown).
+- Hook point for cross-home network settings: `psphome.network_settings`.
+- Note for run 2: the disc-read-error toast is suppressed for every run with `ETERNALOS_RUN` set, so real disc errors are hidden too.
