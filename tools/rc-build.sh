@@ -37,7 +37,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
     retroarch) RA_WORK="$W/retroarch" retroarch/build.sh;;                      # RetroArch + the pinned libretro cores (retroarch/cores/*.pin) -> $W/retroarch/out; builds the builder image the next step reuses
     mupen64plus) M64_WORK="$W/mupen64plus" mupen64plus/build.sh;;              # N64 (stock Mupen64Plus) -> $W/mupen64plus/out; needs the retroarch step's builder image
     ctrapp) settings-app/3ds/build.sh "$W/app";;                               # eternalos-settings.cia + manifest (the release check vouches for it)
-    ndsapps) settings-app/nds/build.sh "$W/applets";;
+    ndsapps) settings-app/nds/build.sh "$W/applets" && gamescart/build.sh "$W/applets";;   # settings applets + the Games carts: the SR-05 mailbox gate serves only carts in the image applet folder
     forwarder) forwarder/build.sh "$W/fwd";;
     ewdb) third_party/ewdb/build.sh "$W/ewdb" arm64;;
     twilight) image/fetch-twilight.sh "$W/twilight";;
@@ -49,7 +49,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
         # a release image carries every component: build-system.sh treats the optional ones as absent when their dir is missing, so a part that was not built
         # (or not downloaded from its CI job) would silently ship an image without it. Refuse instead.
         if [ $REL = 1 ]; then
-          for f in azahar-out/azahar melonds-out/melonDS retroarch/out/retroarch mupen64plus/out/mupen64plus applets/eternalos-settings-ds.nds app/eternalos-settings.cia fwd/forwarder.tpl ewdb/ewdbd-arm64 twilight/BOOT.NDS; do
+          for f in azahar-out/azahar melonds-out/melonDS retroarch/out/retroarch mupen64plus/out/mupen64plus applets/eternalos-settings-ds.nds applets/eternalos-games-ds.nds applets/eternalos-games-dsi.nds app/eternalos-settings.cia fwd/forwarder.tpl ewdb/ewdbd-arm64 twilight/BOOT.NDS; do
             [ -e "$W/$f" ] || die "release image: missing $W/$f (a build part did not run or its output was not restored)"; done
           ls "$W"/retroarch/out/cores/*.so >/dev/null 2>&1 || die "release image: no libretro cores in $W/retroarch/out/cores"
           export RETROARCH_DIR=$W/retroarch/out MUPEN64PLUS_DIR=$W/mupen64plus/out
