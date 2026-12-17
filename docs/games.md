@@ -65,4 +65,4 @@ The sync also keeps one forwarder title per DS/DSi file and per `.3dsx` (`games/
 (VM, needs the image harness). Synthetic content only: `tests/guest/mkcart.py`, `tests/unit/ciahelp.py`.
 
 
-Older-console games (NES, SNES, Game Boy, GBA, Genesis, PC Engine, N64, PlayStation, PSP, Saturn, Dreamcast) are detected from any `games/` sub-folder other than `3ds`, `ds` and `dsi`: `docs/classic-consoles.md`.
+Older-console games listed in [Classic consoles](classic-consoles.md) are detected from any `games/` sub-folder other than `3ds`, `ds` and `dsi`: `docs/classic-consoles.md`.
