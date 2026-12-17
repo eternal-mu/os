@@ -23,7 +23,13 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "Common/File/Path.h"
+#include "Common/Input/InputState.h"
+#include "Common/Input/KeyCodes.h"
+#include "Common/System/NativeApp.h"
 #include "Common/System/Request.h"
+#include "Core/System.h"
+#include "UI/MiscScreens.h"
 #include "Core/Config.h"
 #include "Common/System/System.h"
 #include "Common/UI/PopupScreens.h"
@@ -35,7 +41,7 @@
 namespace EternalOS {
 namespace {
 
-struct Home { std::string id, label; };
+struct Home { std::string id, label; bool enabled = true; };
 
 std::atomic<bool> g_run{false}, g_quit{false}, g_overlayOpen{false};
 std::atomic<int> g_wlanReq{0}; // 0 none, 1 on, 2 off (applied on the main thread)
@@ -47,7 +53,10 @@ int g_srv = -1;
 
 std::mutex g_mu; // guards g_homes and the job queue
 std::vector<Home> g_homes;
-std::deque<std::string> g_jobs;
+struct Job { std::string line; int timeoutMs; bool closeOnRefuse; };
+std::deque<Job> g_jobs;
+std::deque<std::string> g_keys; // key names tapped by the lower screen, applied by the main thread (guarded by g_mu)
+std::atomic<bool> g_inXmb{false}, g_rescanReq{false}, g_homesNow{false}; // the XMB (vshmain) is what runs; a rescan was asked; read the home list now
 std::condition_variable g_cv;
 
 int64_t EpochMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
@@ -80,13 +89,13 @@ std::string SbRoundTrip(const std::string &line, int timeoutMs) {
 	return out;
 }
 
-void Post(const std::string &line) {
+void Post(const std::string &line, int timeoutMs = 3000, bool closeOnRefuse = false) {
 	std::lock_guard<std::mutex> l(g_mu);
-	if (g_jobs.size() < 8) g_jobs.push_back(line); // a stuck sysbridge never builds a backlog
+	if (g_jobs.size() < 8) g_jobs.push_back({line, timeoutMs, closeOnRefuse}); // a stuck sysbridge never builds a backlog
 	g_cv.notify_one();
 }
 
-/// homes.status -> {id,label} of every enabled home except this one. gason parses in place, so work on a copy.
+/// homes.status -> {id,label,enabled} of every home except this one (a home without its files is listed, greyed). gason parses in place, so work on a copy.
 void RefreshHomes() {
 	std::string r = SbRoundTrip(R"({"id":1,"cmd":"homes.status"})", 800);
 	if (r.empty()) return;
@@ -108,7 +117,7 @@ void RefreshHomes() {
 					else if (!strcmp(f->key, "label") && f->value.getTag() == JSON_STRING) label = f->value.toString();
 					else if (!strcmp(f->key, "enabled")) enabled = f->value.getTag() == JSON_TRUE;
 				}
-				if (enabled && id != "psp" && ValidMode(id)) homes.push_back({id, label.empty() ? id : label});
+				if (id != "psp" && ValidMode(id)) homes.push_back({id, label.empty() ? id : label, enabled});
 			}
 		}
 	}
@@ -137,6 +146,10 @@ std::string Handle(const CtlCmd &c) {
 	case CtlCmd::T::Quit: g_quit = true; return Reply(true);
 	case CtlCmd::T::NetTake: return GlobalNet().Take(EpochMs());
 	case CtlCmd::T::Wlan: g_wlanReq = c.wlan ? 1 : 2; return Reply(true);
+	case CtlCmd::T::Key: { std::lock_guard<std::mutex> l(g_mu); if (g_keys.size() < 16) g_keys.push_back(c.key); return Reply(true); }
+	case CtlCmd::T::Rescan:
+		if (!g_inXmb) return Reply(true, R"(,"rescanning":false,"why":"game")");   // a title runs: the XMB lists the folder when the title exits
+		g_rescanReq = true; return Reply(true, R"(,"rescanning":true)");
 	case CtlCmd::T::Overlay: g_overlayReq = c.overlay > 0 ? 2 : c.overlay < 0 ? 3 : 1; return Reply(true);
 	default: return BadCommand();
 	}
@@ -175,13 +188,17 @@ void JobsThread() {
 	int64_t seenToggles = -1, lastFrames = -1;
 	auto nextBeat = std::chrono::steady_clock::now(), nextPoll = nextBeat, nextHomes = nextBeat;
 	while (g_run) {
-		std::string job;
+		Job job;
 		{
 			std::unique_lock<std::mutex> l(g_mu);
 			g_cv.wait_for(l, std::chrono::milliseconds(75), [] { return !g_jobs.empty() || !g_run; });
 			if (!g_jobs.empty()) { job = g_jobs.front(); g_jobs.pop_front(); }
 		}
-		if (!job.empty()) { SbRoundTrip(job, 3000); continue; }
+		if (!job.line.empty()) {
+			const std::string r = SbRoundTrip(job.line, job.timeoutMs);
+			if (job.closeOnRefuse && SwitchRefused(r)) g_overlayReq = 3;   // refused: back to what was running
+			continue;
+		}
 		const auto now = std::chrono::steady_clock::now();
 		if (now >= nextBeat) {
 			nextBeat = now + std::chrono::seconds(3);
@@ -196,7 +213,7 @@ void JobsThread() {
 			int64_t t = 0;
 			if (ParseToggles(SbRoundTrip(R"({"id":1,"cmd":"overlay.state"})", 300), t) && ToggleRose(seenToggles, t)) g_overlayReq = 1;
 		}
-		if (now >= nextHomes) { nextHomes = now + std::chrono::seconds(10); RefreshHomes(); }
+		if (now >= nextHomes || g_homesNow.exchange(false)) { nextHomes = now + std::chrono::seconds(10); RefreshHomes(); }
 	}
 }
 
@@ -223,11 +240,44 @@ protected:
 		resume->SetFocus(FocusFlags::CAUSE_FORCED);
 		col->Add(new Choice("Close"))->OnClick.Add([](EventParams &) { Post(ReturnRequest()); });
 		for (const Home &h : HomesCopy()) {
-			const std::string mode = h.id;
-			col->Add(new Choice("Switch to " + h.label))->OnClick.Add([mode](EventParams &) { Post(SwitchRequest(mode)); });
+			const std::string mode = h.id, label = h.label;
+			Choice *row = col->Add(new Choice("Switch to " + label));
+			if (!h.enabled) {   // its files are missing: greyed, with the way to add them (the other overlays do the same)
+				row->SetEnabled(false);
+				col->Add(new TextView(kMissingHomeHelp, ALIGN_LEFT, true, new LinearLayoutParams(Margins(8, 0, 0, 4))));
+				continue;
+			}
+			// "Switch to X?" first, like the other overlays; Yes asks sysbridge (5 s) and a refusal closes the overlay
+			row->OnClick.Add([this, mode, label](EventParams &) {
+				screenManager()->push(new PromptScreen(Path(), SwitchConfirmTitle(label) + "\n" + kSwitchConfirmBody, "Switch", "Cancel", [mode](bool yes) {
+					if (yes) Post(SwitchRequest(mode), kSwitchTimeoutMs, true);
+				}));
+			});
 		}
 	}
 };
+
+// ---- the lower screen's touch zones (modes/common/pspbottom.py): a tapped pad button goes to the same input path a keyboard key takes (PPSSPP's default
+// map: Z cross, X circle, A square, S triangle, Q/W the shoulders, Space start, Enter select, arrows), 100 ms down, on the main thread.
+int KeyCodeOf(const std::string &k) {
+	static const struct { const char *n; int c; } t[] = {{"cross", NKCODE_Z}, {"circle", NKCODE_X}, {"square", NKCODE_A}, {"triangle", NKCODE_S}, {"l", NKCODE_Q}, {"r", NKCODE_W},
+		{"select", NKCODE_ENTER}, {"start", NKCODE_SPACE}, {"up", NKCODE_DPAD_UP}, {"down", NKCODE_DPAD_DOWN}, {"left", NKCODE_DPAD_LEFT}, {"right", NKCODE_DPAD_RIGHT}};
+	for (const auto &e : t) if (k == e.n) return e.c;
+	return 0;
+}
+std::vector<std::pair<int, int64_t>> g_release; // key code, frame to let go
+
+void TickKeys() {
+	const int64_t f = g_frames;
+	for (size_t i = 0; i < g_release.size();) {
+		if (f >= g_release[i].second) { NativeKey(KeyInput(DEVICE_ID_KEYBOARD, (InputKeyCode)g_release[i].first, KeyInputFlags::UP)); g_release.erase(g_release.begin() + i); }
+		else ++i;
+	}
+	std::deque<std::string> keys;
+	{ std::lock_guard<std::mutex> l(g_mu); keys.swap(g_keys); }
+	for (const std::string &k : keys)
+		if (const int c = KeyCodeOf(k)) { NativeKey(KeyInput(DEVICE_ID_KEYBOARD, (InputKeyCode)c, KeyInputFlags::DOWN)); g_release.push_back({c, f + 6}); }
+}
 
 } // namespace
 
@@ -260,11 +310,15 @@ void Tick(ScreenManager *sm) {
 	++g_frames;
 	if (g_quit.exchange(false)) { System_ExitApp(); return; }
 	if (const int w = g_wlanReq.exchange(0)) g_Config.bEnableWlan = (w == 1);   // PPSSPP's own Wi-Fi follows the device's link
+	g_inXmb = PSP_CoreParameter().fileToStart.GetFilename() == "vshmain.prx";
+	TickKeys();
+	if (g_rescanReq.exchange(false) && g_inXmb && !g_overlay) System_PostUIMessage(UIMessage::REQUEST_GAME_RESET);   // the XMB boots again and lists the Games tiles that changed
 	const int req = g_overlayReq.exchange(0);
 	if (!req || !sm) return;
 	if (g_overlay) {
 		if (req != 2) g_overlay->Close();
 	} else if (req != 3) {
+		g_homesNow = true;   // the Switch rows show the homes as they are now
 		sm->push(new OverlayScreen());
 	}
 }

@@ -2,6 +2,8 @@
 // protocol as the melonDS patch (docs/melonds-patch.md). Pure functions, no PPSSPP dependency, host-tested (tests/ppsspp/ctl_test.cpp).
 //   status    the same object as ppsspp-status.json      ping    {"ok":true}      quit    close the window (the main thread does it)
 //   overlay toggle|open|close    the Resume / Close / switch-home popup over the screen
+//   key <name>  tap a pad button (cross circle square triangle l r select start up down left right): the lower screen's touch zones
+//   rescan      boot the XMB again so it lists the Games tiles that changed (answers rescanning:false while a title runs)
 //   net.take    a connection saved in the XMB's Network Settings, once (net.h)      wlan on|off    PPSSPP's own Wi-Fi follows the device's link
 // Anything else is {"ok":false,"error":"bad_command"}. `caps` lists only what this build does.
 #pragma once
@@ -11,13 +13,21 @@
 
 namespace EternalOS {
 
-constexpr const char* kCaps = R"(["status","ping","quit","overlay","net.take","wlan"])";
+constexpr const char* kCaps = R"(["status","ping","quit","overlay","net.take","wlan","key","rescan"])";
 
 struct CtlCmd {
-	enum class T { Bad, Status, Ping, Quit, Overlay, NetTake, Wlan } t = T::Bad;
+	enum class T { Bad, Status, Ping, Quit, Overlay, NetTake, Wlan, Key, Rescan } t = T::Bad;
+	std::string key; ///< Key: the button name (ValidKey)
 	int overlay = 0; ///< 0 toggle, 1 open, -1 close
 	bool wlan = false; ///< Wlan: on
 };
+
+/// The pad buttons the lower screen can tap (the XMB needs nothing else).
+inline bool ValidKey(const std::string &k) {
+	for (const char *n : {"cross", "circle", "square", "triangle", "l", "r", "select", "start", "up", "down", "left", "right"})
+		if (k == n) return true;
+	return false;
+}
 
 inline CtlCmd ParseCtl(const std::string &line) {
 	std::istringstream in(line);
@@ -29,6 +39,8 @@ inline CtlCmd ParseCtl(const std::string &line) {
 	if (verb == "status" && a.empty()) c.t = CtlCmd::T::Status;
 	else if (verb == "ping" && a.empty()) c.t = CtlCmd::T::Ping;
 	else if (verb == "quit" && a.empty()) c.t = CtlCmd::T::Quit;
+	else if (verb == "rescan" && a.empty()) c.t = CtlCmd::T::Rescan;
+	else if (verb == "key" && ValidKey(a)) { c.t = CtlCmd::T::Key; c.key = a; }
 	else if (verb == "net.take" && a.empty()) c.t = CtlCmd::T::NetTake;
 	else if (verb == "wlan" && (a == "on" || a == "off")) { c.t = CtlCmd::T::Wlan; c.wlan = a == "on"; }
 	else if (verb == "overlay" && (a == "toggle" || a == "open" || a == "close")) {
@@ -65,6 +77,13 @@ inline bool ValidMode(const std::string &m) {
 	return true;
 }
 inline std::string SwitchRequest(const std::string &mode) { return R"({"id":1,"cmd":"mode.switch","mode":")" + mode + R"("})"; }
+/// The Switch rows ask first and answer within the time the other overlays use (melonds/eternalos/overlay_qt.cpp, azahar's eternalos_overlay.cpp).
+constexpr int kSwitchTimeoutMs = 5000;
+constexpr const char *kSwitchConfirmBody = "Your games and saves stay where they are.";
+constexpr const char *kMissingHomeHelp = "Add its files in EternalOS Connect";
+inline std::string SwitchConfirmTitle(const std::string &label) { return "Switch to " + label + "?"; }
+/// A sysbridge answer that is not `"ok":true` (a refusal, no answer, anything unreadable) leaves the overlay to be closed: back to what was running.
+inline bool SwitchRefused(const std::string &reply) { return reply.find(R"("ok":true)") == std::string::npos; }
 inline const char *ReturnRequest() { return R"({"id":1,"cmd":"mode.return"})"; }
 
 /// `"toggles":N` of an `overlay.state` reply; false when absent or not a plain number.
