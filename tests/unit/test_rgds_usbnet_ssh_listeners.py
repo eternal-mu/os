@@ -190,5 +190,23 @@ class FailsafeIsBenchOnly(unittest.TestCase):
         self.assertEqual(users, ["devices/rgds/boot/tryboot.sh"])
 
 
+class KeyDirIsNotUnderTheSharedRunDir(unittest.TestCase):
+    """2026-12-17 (rgds-home-for-kyle): dropbear refuses key auth when a directory above its -D dir is group/other-writable. The layer's tmpfiles
+    rule makes /run/eternalos 0777 (the kiosk user writes there), so the key dir under it ("/run/eternalos must be owned by root, and not writable by
+    group or others") locked port 22 out on a booted card. The key dir lives under a root-only parent instead."""
+
+    def test_authorized_keys_dir_is_outside_run_eternalos(self):
+        text = SCRIPT.read_text()
+        self.assertNotRegex(text, r"/run/eternalos/ssh\b")
+        dirs = re.findall(r"dropbear\b[^\n]*?-D\s+(\S+)", text)
+        self.assertTrue(dirs)
+        for d in dirs:
+            self.assertFalse(d.startswith("/run/eternalos/"), d)
+
+    def test_the_shared_run_dir_is_still_world_writable(self):
+        rule = (SCRIPT.parent.parent / "layer/etc/tmpfiles.d/eternalos-runtime.conf").read_text()
+        self.assertRegex(rule, r"d /run/eternalos 0777")   # why the key dir cannot live there
+
+
 if __name__ == "__main__":
     unittest.main()
