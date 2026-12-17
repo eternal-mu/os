@@ -11,7 +11,7 @@ static int fails, runs;
 static char appearance[16]="dark";
 static char top[16] = "fit", bot[16] = "fit", integer_scale[8] = "false", res[8] = "auto", hot[16] = "default", channel[8] = "stable";
 static int overlay = 0, auto_upd = 1;
-static int calls;
+static int calls, fail_get;
 static int answer_confirm = 1;
 static int ssh_usb = 1, ssh_wifi = 0, adb_usb = 0;
 static char ssh_pw[16] = "k7m3q9xt4pwd";
@@ -38,6 +38,11 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
                  "\"screen.bottom.mode\": \"%s\", \"screen.integer\": %s, \"ui.appearance\": \"%s\", \"gfx.resolution\": \"%s\", "
                  "\"dev.ssh.usb\": %s, \"dev.ssh.wifi\": %s, \"dev.adb.usb\": %s, \"localplay.enabled\": false}}}", overlay ? "true" : "false", hot, top, bot, integer_scale, appearance, res,
                  ssh_usb ? "true" : "false", ssh_wifi ? "true" : "false", adb_usb ? "true" : "false");
+    else if (!strcmp(cmd, "settings.get")) {
+        sb_field(req, "key", k, sizeof k);
+        if (fail_get || strcmp(k, "ui.appearance")) goto bad;
+        snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"key\": \"ui.appearance\", \"value\": \"%s\"}}", appearance);
+    }
     else if (!strcmp(cmd, "settings.set")) {
         sb_field(req, "key", k, sizeof k); sb_field(req, "value", v, sizeof v);
         if (!strcmp(k, "screen.top.mode")) { if (strcmp(v, "fit") && strcmp(v, "fill") && strcmp(v, "matched")) goto bad; strcpy(top, v); }
@@ -174,6 +179,7 @@ static void input(Input key, int x, int y, Cue expected)
 static void press(Input key, Cue expected) { input(key,0,0,expected); }
 static void tap(int index, Cue expected)
 {
+    while (!app.choice && !app.message && !app_box(&app,index).h) app_input(&app,app.row<index ? DOWN : UP,0,0);   /* a row outside the list window: scroll to it first */
     Box b = app_box(&app,index);
     input(TOUCH,b.x+b.w/2,b.y+b.h/2,expected);
 }
@@ -184,6 +190,33 @@ static void choices(int index)
     for (int i=0; i<app_count(&app); i++) tap(i,MOVE);
     input(TOUCH,50,228,BACK);
 }
+/* The system theme reaches an open applet: read at start, then re-read every APP_THEME_POLL_MS (the quick overlay or another applet may change it). */
+static void theme_follows(void)
+{
+    strcpy(appearance,"light");
+    app_start(&app,(sb_transport){fake,NULL},(sb_ui){NULL,NULL,NULL},record);
+    CHECK(app.light);                              /* light at start */
+    strcpy(appearance,"dark");
+    CHECK(app_tick(&app,5000)==1 && !app.light);   /* changed elsewhere while open: restyles on the next poll */
+    strcpy(appearance,"light");
+    int before = calls;
+    CHECK(app_tick(&app,5400)==0 && !app.light && calls==before);   /* inside the interval: no request, no change */
+    CHECK(app_tick(&app,6000)==1 && app.light);
+    CHECK(app_tick(&app,7000)==0 && app.light);    /* unchanged: nothing to report */
+    fail_get = 1;
+    strcpy(appearance,"dark");
+    CHECK(app_tick(&app,8000)==0 && app.light && !app.message && !*app.model.status);   /* a failed poll keeps the look and shows no error */
+    fail_get = 0;
+    app.page = SCREEN; app.choice = 1; app.pending = 1;
+    CHECK(app_tick(&app,9000)==1 && !app.light && app.choice && app.pending==1);   /* an open choice is not disturbed */
+    app.choice = 0;
+    app.offline = APP_UNAVAILABLE;
+    strcpy(appearance,"light");
+    before = calls;
+    CHECK(app_tick(&app,12000)==0 && calls==before);   /* not connected: no polling */
+    strcpy(appearance,"dark");
+}
+
 static void walk(void)
 {
     ra_logins=ra_logouts=0;
@@ -250,7 +283,7 @@ static void walk(void)
     tap(6,OPEN); press(ACCEPT,OK); CHECK(!strcmp(ssh_pw,"n3wp4ssw0rd2")); press(ACCEPT,OK);
     tap(7,OK); press(ACCEPT,OK);
     /* Developer > Connect over Wi-Fi: a sub-page (no home tile): both addresses, the password once, a new one asks first; B returns to Developer */
-    CHECK(app_count(&app)==10);   /* the page's row limit (21 px rows above the Back strip): no more rows here */
+    CHECK(app_count(&app)==10);   /* ten rows scroll in the five-row window */
     tap(9,OPEN); CHECK(app.page==CONNECT && app_count(&app)==5);
     tap(1,OK); CHECK(!strcmp(app.message,"http://eternalos.local:8731")); press(ACCEPT,OK);
     tap(2,OK); CHECK(!strcmp(app.message,"http://192.168.1.23:8731")); press(ACCEPT,OK);
@@ -419,6 +452,7 @@ int main(void)
     p = page_index("about"); sbm_open_page(&m, p);
     CHECK(!strcmp(sbm_row_value(&m, 1), "qemu-vm"));
     walk();
+    theme_follows();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

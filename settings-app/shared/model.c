@@ -382,3 +382,17 @@ void sbm_activate(sb_model *m, int row)
     }
     sbm_adjust(m, row, 1);
 }
+
+int sbm_get(sb_model *m, const char *key, char *out, size_t cap)
+{
+    char buf[160], reply[256], status[sizeof m->status];   /* a settings.get reply is one short value */
+    int failed = m->failed, ok;
+    sb_req rq;
+    memcpy(status,m->status,sizeof status);
+    sb_req_begin(&rq,buf,sizeof buf,m->next_id++,"settings.get");
+    sb_req_str(&rq,"key",key);
+    ok = call(m,&rq,reply,sizeof reply) && sb_field(reply,"value",out,cap);
+    memcpy(m->status,status,sizeof status);
+    m->failed = failed;
+    return ok;
+}

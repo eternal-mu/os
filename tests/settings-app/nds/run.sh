@@ -23,7 +23,5 @@ for mode in ds dsi; do
     grep -q "^return " "$T/$mode/ran" || { echo "FAIL Close did not send mode.return ($mode)"; exit 1; }
     kill "$BR"; BR=
 done
-if command -v magick >/dev/null; then
-    for f in "$SHOTS"/*.ppm; do magick "$f" "${f%.ppm}.png" && rm "$f"; done
-fi
+python3 "$H/tests/settings-app/shots.py" png "$SHOTS"
 echo "screenshots: $SHOTS"

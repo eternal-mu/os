@@ -9,25 +9,12 @@
 #include <unistd.h>
 
 #include "sbproto.h"
+#include "../sockrt.h"
 #include "ui.h"
 
-static int fd, checks, failed;
+static int checks, failed;
 static const char *outdir, *modename;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failed++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
-
-static int rt(void *ctx, const char *req, size_t n, char *reply, size_t cap)
-{
-    size_t got = 0;
-    (void)ctx;
-    if (write(fd, req, n) != (ssize_t)n || write(fd, "\n", 1) != 1) return 1;
-    while (got + 1 < cap) {
-        char c;
-        if (read(fd, &c, 1) != 1) return 2;
-        if (c == '\n') { reply[got] = 0; return 0; }
-        reply[got++] = c;
-    }
-    return 3;
-}
 
 static sb_transport tr = {rt, NULL};
 
@@ -100,10 +87,43 @@ static void theme_shots(UI *u)
         snprintf(nm, sizeof nm, "page-%s", page_name[p]);
         shot(u, nm);
     }
+    for (p = 0; p < NHOMEPAGES; p++) {   /* every row focused (a long page scrolls to it), and every setting's choice page */
+        const sb_page *pg = &sb_pages[p];
+        int r;
+        for (r = 0; r < pg->nrows; r++) {
+            ui_goto(u, page_item[p], r);
+            snprintf(nm, sizeof nm, "%s-row-%d", page_name[p], r);
+            shot(u, nm);
+            if (pg->rows[r].kind != SB_ROW_SETTING) continue;
+            press(u, K_A, 1);
+            if (u->st[u->sp].row == r) { snprintf(nm, sizeof nm, "%s-choice-%d", page_name[p], r); shot(u, nm); }
+            press(u, K_B, 1);
+        }
+    }
     ui_goto(u, 4, 0); shot(u, "page-switch");
     ui_goto(u, 4, 0); press(u, K_A, 1); shot(u, "switch-confirm");
     ui_goto(u, 0, -1); press(u, K_B, 1); shot(u, "close-confirm");
     ui_goto(u, 0, 0); press(u, K_DOWN, 1); press(u, K_A, 1); shot(u, "choice-lower-screen");
+}
+
+/* No English label runs into its value, or past the row: the row is 236 px wide; the DS look puts a 15 px icon and 6 px gap before the label, 8 px padding each side
+ * (the DSi look has no icon). Choice rows need room for the 'chosen' dot (8 + 4 + 7). Every value a row can show from a fixed list is measured. */
+static void labels_fit(void)
+{
+    static const char *const status[] = {"Nothing waiting", "No backups yet.", "Not signed in", "None", "Wi-Fi is off"};
+    int p, r, c, room = 236 - 8 - 8 - 15 - 6;
+    for (p = 0; p < sb_npages; p++)
+        for (r = 0; r < sb_pages[p].nrows; r++) {
+            const sb_row *row = &sb_pages[p].rows[r];
+            int lw = gfx_text_w(F11, row->label);
+            CHECK(lw <= room, "page %s row '%s': label is %d px, room %d", sb_pages[p].id, row->label, lw, room);
+            for (c = 0; c < row->nchoices; c++) {
+                CHECK(lw + 10 + gfx_text_w(F10, row->choice_labels[c]) <= room, "page %s row '%s': value '%s' does not fit beside it", sb_pages[p].id, row->label, row->choice_labels[c]);
+                CHECK(gfx_text_w(F11, row->choice_labels[c]) <= room - 12, "page %s: choice '%s' runs under the chosen dot", sb_pages[p].id, row->choice_labels[c]);
+            }
+            if (row->kind == SB_ROW_INFO) for (c = 0; c < (int)(sizeof status / sizeof *status); c++)
+                CHECK(lw + 10 + gfx_text_w(F10, status[c]) <= room, "page %s row '%s': status '%s' does not fit beside it", sb_pages[p].id, row->label, status[c]);
+        }
 }
 
 static void roundtrips(UI *u)
@@ -151,6 +171,7 @@ int main(int argc, char **argv)
     CHECK(ui_init(&ui, tr, strcmp(modename, "dsi") == 0) == 0, "connects to sysbridge");
     CHECK(strcmp(ui.cur, modename) == 0, "mode.current = %s (got %s)", modename, ui.cur);
     CHECK(strcmp(ui.version, "0.5.0") == 0, "version from about.get (%s)", ui.version);
+    labels_fit();
     roundtrips(&ui);
 
     /* the overlay hotkey and the fast-forward key never match: choosing the other's value is refused with a message */
@@ -231,10 +252,22 @@ int main(int argc, char **argv)
         CHECK(ui.light == theme, "ui.appearance read at start (%d)", theme);
         theme_shots(&ui);
     }
+    /* the theme changes under an open applet (the overlay, the 3DS applet): the next poll restyles it */
+    memset(&ui, 0, sizeof ui);
+    ui_init(&ui, tr, strcmp(modename, "dsi") == 0);
+    raw("{\"id\":1,\"cmd\":\"settings.set\",\"key\":\"ui.appearance\",\"value\":\"dark\"}", rep, sizeof rep);
+    ui_init(&ui, tr, strcmp(modename, "dsi") == 0);
+    ui.dirty = 0;
+    CHECK(ui_poll_theme(&ui) == 0 && !ui.light && !ui.dirty, "poll with nothing changed");
+    raw("{\"id\":1,\"cmd\":\"settings.set\",\"key\":\"ui.appearance\",\"value\":\"light\"}", rep, sizeof rep);
+    CHECK(ui_poll_theme(&ui) == 1 && ui.light && ui.dirty, "a theme change elsewhere restyles the open applet");
+    CHECK(ui_poll_theme(&ui) == 0 && ui.light, "poll again: unchanged");
+    raw("{\"id\":1,\"cmd\":\"settings.set\",\"key\":\"ui.appearance\",\"value\":\"dark\"}", rep, sizeof rep);
     /* choosing Appearance in the applet changes the applet's own theme at once */
     memset(&ui, 0, sizeof ui);
     ui_init(&ui, tr, strcmp(modename, "dsi") == 0);
-    pick(&ui, 0, 4, 1, 0);
+    CHECK(ui.light == 0, "starts dark");
+    CHECK(pick(&ui, 0, 5, 1, 0), "Appearance row opens its choices");   /* Display row 5 */
     CHECK(ui.light == 1, "Appearance Light applies immediately");
     printf("%s: %d checks, %d failed\n", modename, checks, failed);
     return failed ? 1 : 0;

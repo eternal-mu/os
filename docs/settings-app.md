@@ -75,6 +75,23 @@ Boot mode (DSi/DS) is hidden until those modes exist. `screen.swap` (panel swap)
   under 72 %; a level that failed within 30 s of being entered is not retried for 120 s. Steps 1x-4x, starts at 2x.
 - **Report a problem.** Category, screenshots toggle and Send Report (note on the keyboard): a scrubbed bundle is uploaded anonymously or queued until Wi-Fi is up. Screens are captured when the page opens (`open: report.begin` in the schema). Details in `docs/bug-reports.md`. `report.collect` (a local tar.gz) remains for support.
 
+## Layout, theme and checks (3DS applet)
+- **One list grid** (`settings-app/shared/applet.h`, `app_box`): rows are 30 px tall on a 36 px pitch, 256 px wide at x=32, five visible between the
+  top margin (y=14) and the tab strip (y=214); a short list is centred. A page with more rows scrolls with the focus (About, Developer, Overlay, Crash
+  reports, Classic consoles, Updates); a scroll bar shows in the card's right margin and a tap in that margin steps up or down. Updates and Report keep
+  their hero button pinned on top and scroll the three rows under it. Choice lists show five options and scroll the same way. Nothing is squeezed to fit.
+- **Colours** come from one palette, `settings-app/shared/palette.h` (RGB, dark and light), used by the 3DS applet (`draw.c`), the DS/DSi applets (`theme.h`
+  includes it) and the Games cart. No page code has a colour of its own. `tests/settings-app/palette_test.c` checks text >= 4.5:1 on every surface it is
+  drawn on in both themes (disabled text >= 3:1, focus ring >= 3:1). The fill colour `violet` is #7E50F0 (white text 4.9:1), a little deeper than the
+  Qt overlay's #8B5CF6 (4.2:1 with white); the Qt overlay and `mockups/` keep theirs.
+- **The theme reaches an open applet.** `ui.appearance` (`dark`|`light`, sysbridge store) is read at start, when Appearance is saved, and again about
+  once a second while the applet runs (`app_tick` in 3DS `main.c`, `ui_poll_theme` in the DS/DSi `main.c`), so a change made in the quick overlay or in
+  another applet restyles an open applet within a second. A failed poll changes nothing and shows no error.
+- **Checks.** `tests/settings-app/layout_test.c` (grid, window, scrolling, touch gutter, label + value fit), `palette_test.c` (contrast),
+  `model_test.c` (`theme_follows`), `render3ds.c`: renders every page, row, choice and message of the 3DS applet in both themes against a real sysbridge
+  (`tests/settings-app/nds/fake_bridge.py`) and fails on an overflowing static string; PNGs land in `results/private/settings-app/` (a directory
+  argument to `run.sh` changes it). The DS/DSi host test does the same for both looks (`tests/settings-app/nds/run.sh`, label widths included).
+
 ## Layers (what a future DS/DSi build shares)
 ```
 settings-app/shared/   portable C99, no console SDK      <- a DS/DSi build includes this directory
@@ -82,6 +99,7 @@ settings-app/shared/   portable C99, no console SDK      <- a DS/DSi build inclu
   draw.c               drawing, glyph metrics, wrapping and pagination
   pagemodel.h          row/page types
   pages_gen.c          GENERATED from sysbridge/schema.py (pages, labels, ranges, choices)
+  palette.h            the one colour palette, dark and light (also the DS/DSi applets and the Games cart)
   model.c/.h           page engine: load values, toggle/cycle/step, run actions, confirm + prompt hooks (sb_ui)
   sbproto.c/.h         request/reply codec (JSON lines), host-unit-tested
   sbtransport.h        the seam: one request line -> one reply line

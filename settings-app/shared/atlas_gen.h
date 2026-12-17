@@ -924,7 +924,3 @@ static const Sprite card = {593,339,30,30};
 static const Sprite pill = {625,339,24,24};
 static const Sprite dot = {651,339,18,18};
 static const Sprite wash = {671,339,183,82};
-static const Palette themes[] = {
- {0xff120C0C,0xff231B1A,0xff2F2423,0xffF8F4F4,0xffB5A3A3,0xff705E5D,0xffF5A4B9,0xffF65C8B,0xffF5A4B9,0xff231B1A,0xffF8F4F4,0xffFFFFFF},
- {0xffF8F4F4,0xffFFFFFF,0xffF5EBED,0xff120C0C,0xff6A5655,0xffB5A3A3,0xffE8446D,0xffF65C8B,0xffF5A4B9,0xff231B1A,0xffF8F4F4,0xffFFFFFF},
-};

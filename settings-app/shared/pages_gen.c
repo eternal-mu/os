@@ -89,7 +89,7 @@ static const sb_row rows_6[] = {
 static const char *const ch_7_0[] = {"automatic", "ask", "never"};
 static const char *const cl_7_0[] = {"Automatically", "Ask each time", "Never"};
 static const sb_row rows_7[] = {
-    {SB_ROW_SETTING, "Send crash reports automatically", "reports.auto", SB_V_STR, 0, 0, 1, ch_7_0, cl_7_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_SETTING, "Send crash reports", "reports.auto", SB_V_STR, 0, 0, 1, ch_7_0, cl_7_0, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_INFO, "Waiting for you", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.status", NULL, "waiting_text", NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_INFO, "Next report", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.status", NULL, "next", NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_ACTION, "View details", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "crashes.show", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},

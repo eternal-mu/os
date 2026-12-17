@@ -121,6 +121,7 @@ int main(void)
             app_input(&app,i,tp.px,tp.py);
             break;
         }
+        app_tick(&app,(unsigned)osGetTime());   /* the system theme may change under an open applet */
         time_t now=time(NULL);
         if (now!=last) {
             last=now;

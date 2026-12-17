@@ -51,6 +51,15 @@ static void refresh_basics(UI *u)
     if (call(u, "mode.current", NULL, NULL, r, sizeof r)) sb_field(r, "mode", u->cur, sizeof u->cur);
 }
 
+int ui_poll_theme(UI *u)
+{
+    char v[16];
+    if (!sbm_get(&u->model, "ui.appearance", v, sizeof v) || (strcmp(v, "light") == 0) == u->light) return 0;
+    u->light = !u->light;
+    u->dirty = 1;
+    return 1;
+}
+
 static void ui_modal(UI *u, const char *text, int top, int cancel, int what, int arg)
 {
     snprintf(u->modal.text, sizeof u->modal.text, "%.*s", (int)sizeof u->modal.text - 1, text);
