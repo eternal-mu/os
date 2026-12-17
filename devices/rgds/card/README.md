@@ -16,7 +16,7 @@ tests/preflight/run.sh                    # preflight tests on a fixture image (
 | Step | Script | What | Output (`out/rgds-card/` or the `eternalos-rgds-card-build` volume) |
 |---|---|---|---|
 | 1 | `Dockerfile` | Debian 13 builder, pinned by digest | image `eternalos-rgds-card` |
-| 2 | `fetch.sh` + `pincheck.sh` | every URL of `pins.txt` + the files of `rocknix-files.txt`, sha256 checked, mismatch = failure | `cache/` |
+| 2 | `fetch.sh` + `pincheck.sh` | every URL of `pins.txt` (retries, `mirrors.txt` fallbacks) + the files of `rocknix-files.txt`, sha256 checked, mismatch = failure | `cache/` |
 | 3 | `uboot.sh` | TF-A v2.15.0 bl31, U-Boot v2026.01 (`quartz64-a-rk3566_defconfig` + 2 patches), Rockchip DDR blob into `idbloader.img` | `idbloader.img`, `u-boot.itb`, `uboot-rgds.bin` (SD LBA 64..32767) |
 | 4 | `kernel.sh` | kernel.org 7.3.5 + 50 ROCKNIX patches (dry run first), RG DS DTS, panel driver, pinned `.config` (no-drift check), `mali_kbase` | `Image`, `dtb/`, modules, `kernel.config.card`, `kver` |
 | 5 | `gpu.sh` | libmali g29p1 from the pinned mirror (meson, ROCKNIX's two patches) + Arm EULA | `usr/lib/eternalos-gpu/`, EULA |

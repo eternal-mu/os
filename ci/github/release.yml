@@ -87,8 +87,8 @@ jobs:
           [ "$MODE" = fixture ] || sudo apt-get install -y -qq mmdebstrap rsync fdisk gdisk u-boot-tools grub-efi-arm64-bin grub-common cpio zstd busybox-static kmod qemu-utils python3-cryptography python3-pil gcc libc6-dev pkg-config exfatprogs jq >/dev/null
           if [ "$MODE" != fixture ] && [ ! -e /usr/share/keyrings/debian-archive-trixie-automatic.gpg ]; then
             # Ubuntu 24.04's debian-archive-keyring predates Debian 13: mmdebstrap could not verify trixie. Take Debian's current keyring package (https, from Debian's own pool).
-            K=$(mktemp -d); f=$(curl -fsSL https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/ | grep -oE 'debian-archive-keyring_[0-9.]+_all\.deb' | sort -uV | tail -1)
-            curl -fsSL -o "$K/k.deb" "https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/$f" && sudo dpkg -i "$K/k.deb" >/dev/null; echo "debian-archive-keyring: $f"
+            K=$(mktemp -d); f=$(curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 60 https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/ | grep -oE 'debian-archive-keyring_[0-9.]+_all\.deb' | sort -uV | tail -1)
+            curl -fsSL --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 20 --max-time 120 -o "$K/k.deb" "https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/$f" && sudo dpkg -i "$K/k.deb" >/dev/null; echo "debian-archive-keyring: $f"
           fi
       - name: Free runner disk
         if: needs.plan.outputs.mode == 'full'
@@ -310,9 +310,11 @@ jobs:
         run: tools/ci-release verify --repo "$GITHUB_REPOSITORY" --tag "$TAG" --channel-tag "$CTAG" --channel "$CHANNEL" --kind "$KIND" --version "$V" --build "$BUILD" | tee -a "$GITHUB_STEP_SUMMARY"
 
   cleanup:
-    # Artifacts of a public repo are downloadable by any signed-in user: drop this run's as soon as the run is over (success, failure or a rejected approval).
-    needs: [plan, build, source, sign, publish]
-    if: always() && needs.plan.outputs.kind != 'ignore'
+    # Artifacts of a public repo are downloadable by any signed-in user: drop this run's as soon as the run is over (success or a rejected approval).
+    # NOT when a build job (plan, parts, build, source) failed or was cancelled: then the part artifacts stay (retention 1 day) so "Re-run failed jobs"
+    # can redo just the failed job from them (docs/ci.md). A failure after the build (sign, publish) still cleans up: nothing to re-run from there.
+    needs: [plan, parts, build, source, sign, publish]
+    if: always() && needs.plan.outputs.kind != 'ignore' && !contains(fromJSON('["failure","cancelled"]'), needs.parts.result) && !contains(fromJSON('["failure","cancelled"]'), needs.build.result) && !contains(fromJSON('["failure","cancelled"]'), needs.source.result)
     runs-on: ubuntu-24.04
     permissions:
       actions: write

@@ -1,0 +1,9 @@
+# Fallback sources for pins.txt rows: id | url. fetch.sh tries the pin's own url first (4 tries, backoff), then each mirror here in order;
+# the sha256 of pins.txt is checked on every path, so a mirror is never trusted, only used. The linux-firmware mirror is the kernel-firmware
+# GitLab project (the same repo as git.kernel.org's linux-firmware.git, same commit 439daf499f3a8ecc7117f9737aa22e245c82902d), added after git.kernel.org timed out on the
+# GitHub runner (v0.0.0-fulltest.7, 2026-12-17).
+fw-rtw8821c|https://gitlab.com/kernel-firmware/linux-firmware/-/raw/439daf499f3a8ecc7117f9737aa22e245c82902d/rtw88/rtw8821c_fw.bin
+fw-bt8821cs|https://gitlab.com/kernel-firmware/linux-firmware/-/raw/439daf499f3a8ecc7117f9737aa22e245c82902d/rtl_bt/rtl8821cs_fw.bin
+fw-bt-config|https://gitlab.com/kernel-firmware/linux-firmware/-/raw/439daf499f3a8ecc7117f9737aa22e245c82902d/rtl_bt/rtl8761b_config.bin
+fw-licence|https://gitlab.com/kernel-firmware/linux-firmware/-/raw/439daf499f3a8ecc7117f9737aa22e245c82902d/LICENSES/LICENCE.rtlwifi-firmware.txt
+fw-whence|https://gitlab.com/kernel-firmware/linux-firmware/-/raw/439daf499f3a8ecc7117f9737aa22e245c82902d/WHENCE

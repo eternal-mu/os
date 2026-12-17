@@ -8,7 +8,7 @@ C=${RCHEEVOS_CACHE:-$HOME/.cache/eternalos/rcheevos}; mkdir -p "$C"
 TB=$C/rcheevos-$rcheevos_tag.tar.gz
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 if [ ! -f "$TB" ] || [ "$(sha "$TB")" != "$rcheevos_sha256" ]; then
-  curl -fsSL "https://github.com/RetroAchievements/rcheevos/archive/refs/tags/$rcheevos_tag.tar.gz" -o "$TB.part" && mv "$TB.part" "$TB"
+  python3 -I "$HERE/../tools/fetch_pinned.py" "$TB" "$rcheevos_sha256" "https://github.com/RetroAchievements/rcheevos/archive/refs/tags/$rcheevos_tag.tar.gz" || { echo "rcheevos tarball download failed" >&2; exit 1; }
 fi
 [ "$(sha "$TB")" = "$rcheevos_sha256" ] || { echo "rcheevos tarball sha256 mismatch (pinned $rcheevos_sha256)" >&2; exit 1; }
 mkdir -p "$DEST"; find "${DEST:?}" -mindepth 1 -delete

@@ -76,5 +76,31 @@ class WorkflowDrift(unittest.TestCase):
                 self.assertNotIn("OTA_SIGNING_KEY", body.replace("OTA_SIGNING_KEY is not", ""), os.path.basename(f))
 
 
+
+class FetchResilience(unittest.TestCase):
+    def test_cleanup_keeps_the_artifacts_when_a_build_job_failed(self):
+        job = re.search(r"^  cleanup:\n(.*?)(?=^  \w+:\n|\Z)", read("ci", "github", "release.yml"), re.M | re.S).group(1)
+        cond = re.search(r"^    if: (.+)$", job, re.M).group(1)
+        for j in ("parts", "build", "source"):
+            self.assertIn(f"needs.{j}.result", cond, f"cleanup must not delete the artifacts when {j} failed (Re-run failed jobs needs them)")
+        self.assertRegex(job, r"needs: \[[^\]]*\bparts\b")
+
+    def test_every_pinned_download_goes_through_the_shared_helper(self):
+        for rel in (("devices", "rgds", "card", "fetch.sh"), ("melonds", "fetch-rcheevos.sh"), ("image", "fetch-twilight.sh")):
+            src = read(*rel)
+            self.assertIn("fetch_pinned.py", src, "/".join(rel)); self.assertNotRegex(src, r"\bcurl\b[^\n]*(-o|-O)\b", "/".join(rel) + " downloads with bare curl")
+
+    def test_firmware_mirrors_cover_every_firmware_pin_at_the_same_commit(self):
+        pins = {l.split("|")[0]: l.split("|") for l in read("devices", "rgds", "card", "pins.txt").splitlines() if l and not l.startswith("#")}
+        mirrors = {}
+        for l in read("devices", "rgds", "card", "mirrors.txt").splitlines():
+            if l and not l.startswith("#"): i, u = l.split("|"); mirrors[i] = u
+        self.assertEqual(sorted(mirrors), sorted(i for i in pins if i.startswith("fw-")))
+        commit = re.search(r"\?id=([0-9a-f]{40})", pins["fw-whence"][3]).group(1)
+        for i, u in mirrors.items():
+            self.assertTrue(u.startswith("https://gitlab.com/kernel-firmware/linux-firmware/-/raw/" + commit + "/"), i)
+            self.assertEqual(u.rsplit("/", 1)[1].split("?")[0], pins[i][3].split("?")[0].rsplit("/", 1)[1], i)
+
+
 if __name__ == "__main__":
     unittest.main()

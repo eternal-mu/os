@@ -17,7 +17,8 @@ import argparse, fnmatch, hashlib, json, lzma, os, re, shutil, subprocess, sys, 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.realpath(os.path.join(HERE, ".."))
-sys.path.insert(0, REPO)
+sys.path.insert(0, REPO); sys.path.insert(0, HERE)
+from fetch_pinned import fetch, retry, http_fetch, ShaMismatch   # tools/: retries, mirrors, sha256
 from ota import publish   # the release guards: forbidden file names, private key material
 
 HEX64, HEX40 = re.compile(r"^[0-9a-f]{64}$"), re.compile(r"^[0-9a-f]{40}$")
@@ -133,15 +134,18 @@ def fetch_tarball(s, cache, offline):
         os.remove(dest)
     if offline: raise SystemExit("source-release: %s is not in the cache and --offline is set" % s["name"])
     os.makedirs(os.path.dirname(dest), exist_ok=True); part = dest + ".part"
-    with urllib.request.urlopen(urllib.request.Request(s["url"], headers={"User-Agent": "source-release"}), timeout=120) as r, open(part, "wb") as f:
-        shutil.copyfileobj(r, f)
-    got = sha256_file(part)
-    if s["sha256"] is not None and got != s["sha256"]:
-        os.remove(part); raise SystemExit("source-release: %s sha256 %s, pinned %s" % (s["name"], got, s["sha256"]))
+    if s["sha256"] is None:   # unpinned (non-strict) source: retried, nothing to verify against
+        retry(lambda: http_fetch(s["url"], part, 120))
+    else:
+        try: fetch(dest, s["sha256"], [s["url"]], timeout=120); return dest
+        except ShaMismatch as e: raise SystemExit("source-release: %s" % e)
     os.replace(part, dest); return dest
 
 
 def git(*a, cwd=None): subprocess.run(["git", *a], cwd=cwd, check=True, stdout=subprocess.DEVNULL)
+
+
+def git_net(*a, cwd=None): retry(lambda: git(*a, cwd=cwd), errors=(subprocess.CalledProcessError,))   # fetch / submodule update: the network ones
 
 
 def fetch_git(s, cache, offline):
@@ -151,10 +155,10 @@ def fetch_git(s, cache, offline):
     w = tempfile.mkdtemp(prefix="srcrel-", dir=cache)
     try:
         git("init", "-q", w); git("remote", "add", "origin", s["url"], cwd=w)   # relative submodule urls (../Name.git) resolve against it
-        git("fetch", "-q", "--depth", "1", s["url"], s["commit"], cwd=w); git("checkout", "-q", "FETCH_HEAD", cwd=w)
+        git_net("fetch", "-q", "--depth", "1", s["url"], s["commit"], cwd=w); git("checkout", "-q", "FETCH_HEAD", cwd=w)
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=w, capture_output=True, text=True, check=True).stdout.strip()
         if head != s["commit"]: raise SystemExit("source-release: %s fetched %s, pinned %s" % (s["url"], head, s["commit"]))
-        if s.get("submodules"): git("-c", "protocol.file.allow=never", "submodule", "update", "-q", "--init", "--recursive", "--depth", "1", cwd=w)
+        if s.get("submodules"): git_net("-c", "protocol.file.allow=never", "submodule", "update", "-q", "--init", "--recursive", "--depth", "1", cwd=w)
         part = dest + ".part"
         cmd = "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --exclude=.git -cf - . | gzip -n -9 > %s" % shlex_q(part)
         subprocess.run(cmd, shell=True, cwd=w, check=True); os.replace(part, dest)

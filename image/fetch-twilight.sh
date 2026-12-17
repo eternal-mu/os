@@ -10,7 +10,7 @@ C=${TWILIGHT_CACHE:-$HOME/.cache/eternalos/twilight}; mkdir -p "$C"
 AR=$C/TWiLightMenu-DSi-$tag.7z
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 if [ ! -f "$AR" ] || [ "$(sha "$AR")" != "$sha256" ]; then
-  curl -fsSL "https://github.com/DS-Homebrew/TWiLightMenu/releases/download/$tag/TWiLightMenu-DSi.7z" -o "$AR.part" && mv "$AR.part" "$AR"
+  python3 -I "$(dirname "$0")/../tools/fetch_pinned.py" "$AR" "$sha256" "https://github.com/DS-Homebrew/TWiLightMenu/releases/download/$tag/TWiLightMenu-DSi.7z" || { echo "TWiLight Menu++ pack download failed" >&2; exit 1; }
 fi
 [ "$(sha "$AR")" = "$sha256" ] || { echo "TWiLight Menu++ pack sha256 mismatch (pinned $sha256)" >&2; exit 1; }
 Z=$(command -v 7zz || command -v 7z || command -v 7za) || { echo "needs 7z (p7zip-full / 7zip)" >&2; exit 1; }
