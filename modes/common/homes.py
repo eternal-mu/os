@@ -14,11 +14,27 @@ RANGES = {"nand": (128 * MIB, 512 * MIB), "launcher": (64 * 1024, 8 * MIB)}
 MODES_JSON = ("/opt/eternalos/modes/modes.json", os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modes.json"))
 
 
+def _clean(doc):
+    """doc if it has the shape the rest of this file reads (modes: {id: {files/image_files: {role: str path}}}), else None. Entries that are
+    not objects, and file maps that are not str -> str, are dropped: a wrong-shape file is a missing file, never an exception."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("modes"), dict): return None
+    out = dict(doc); out["modes"] = {}
+    for hid, m in doc["modes"].items():
+        if not isinstance(m, dict): continue
+        m = dict(m)
+        for k in ("files", "image_files"):
+            v = m.get(k)
+            if v is not None: m[k] = {r: p for r, p in v.items() if isinstance(r, str) and isinstance(p, str)} if isinstance(v, dict) else {}
+        out["modes"][hid] = m
+    return out
+
+
 def load_modes(path=None):
     for p in ([path] if path else MODES_JSON):
         try:
-            with open(p) as f: return json.load(f)
+            with open(p) as f: doc = _clean(json.load(f))
         except (OSError, ValueError): continue
+        if doc is not None: return doc
     return {"modes": {"3ds": {"label": "3DS"}}}
 
 

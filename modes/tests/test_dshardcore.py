@@ -358,6 +358,31 @@ class Window(Base):
                           '[app_id="retroarch"] resize set 640 960', '[app_id="retroarch"] move absolute position 0 0'])
 
 
+class WrongShapeStatus(Base):
+    """launch.json / melonds-status.json that parse but are not the object the keeper reads: the keeper keeps its defaults, never raises."""
+    def test_launch_info_defaults_for_wrong_shapes(self):
+        import agent, runtime
+        old = runtime.RUN; runtime.RUN = self.run
+        try:
+            os.makedirs(self.run, exist_ok=True)
+            for junk in ("[]", "null", "7", '"x"', "{}", '{"mode": 5}', '{"mode": null, "game": 3}'):
+                open(self.run + "/launch.json", "w").write(junk)
+                info = agent.launch_info()
+                self.assertIsInstance(info["mode"], str, junk)
+                agent.state_file(info, self.storage)
+        finally: runtime.RUN = old
+
+    def test_patched_status_of_the_wrong_shape_is_none(self):
+        import agent, runtime
+        old = runtime.RUN; runtime.RUN = self.run
+        try:
+            os.makedirs(self.run, exist_ok=True)
+            for junk in ("[]", "null", "7", '{"ts": "x"}', '{"ts": null, "pid": []}'):
+                open(self.run + "/melonds-status.json", "w").write(junk)
+                self.assertIsNone(agent.patched(), junk)
+        finally: runtime.RUN = old
+
+
 class SideDoors(Base):
     """While a hardcore RetroArch session runs, nothing of ours may load a state, poke memory, replay input or resume a save: the keeper's state keeper, the
     deep-sleep save, the control channel (RetroArch's network commands are off in the config, above) and the overlay rows."""

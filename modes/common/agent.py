@@ -21,8 +21,11 @@ KEY_B = 48
 
 
 def launch_info():
-    try: return json.load(open(f"{runtime.RUN}/launch.json"))
-    except (OSError, ValueError): return {"mode": "ds", "game": None, "title_id": "ds"}
+    try: info = json.load(open(f"{runtime.RUN}/launch.json"))
+    except (OSError, ValueError): info = None
+    if not isinstance(info, dict) or not isinstance(info.get("mode"), str): return {"mode": "ds", "game": None, "title_id": "ds"}
+    if not isinstance(info.get("game"), str): info = dict(info, game=None)
+    return info
 
 
 def state_file(info, storage):
@@ -34,6 +37,7 @@ def patched():
     """The status file of the patched melonDS (melonds/eternalos/eternalos_hooks.cpp), when it is fresh and belongs to a running melonDS."""
     try: st = json.load(open(f"{runtime.RUN}/melonds-status.json"))
     except (OSError, ValueError): return None
+    if not isinstance(st, dict) or not isinstance(st.get("ts", 0), (int, float)): return None
     if time.time() * 1000 - st.get("ts", 0) > 5000 or st.get("pid") not in runtime.pids(MEL["process"]): return None
     return st
 

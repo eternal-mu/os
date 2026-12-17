@@ -57,8 +57,9 @@ class FirstFrame(unittest.TestCase):
         The fade marker (HOME's first service call logged) is the same signal."""
         os.unlink(self.run + "/splash-done"); open(self.run + "/azahar-start", "w").close(); open(self.run + "/fade", "w").close()
         self.set_frame(GOOD)
-        p = self.start(FF_FADE_GRACE="1"); time.sleep(0.4); self.assertFalse(self.marker(), "looked before the fade grace")
+        t0 = time.monotonic(); p = self.start(FF_FADE_GRACE="2", FF_WAIT_FOR="60")
         self.assertEqual(p.wait(60), 0); self.assertTrue(self.marker())
+        self.assertGreaterEqual(time.monotonic() - t0, 1.0, "looked before the fade grace")   # SECONDS counts whole seconds: 2 s of grace is at least 1 s of wall time
 
     def test_no_splash_and_no_fade_yet_does_not_look(self):
         os.unlink(self.run + "/splash-done"); open(self.run + "/azahar-start", "w").close(); self.set_frame(GOOD)

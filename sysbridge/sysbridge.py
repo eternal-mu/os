@@ -91,6 +91,7 @@ class Bridge:
         self._switch_lock, self._switch_proc = threading.RLock(), None   # one eternalos-mode at a time (_run_mode)
         self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
         self.licences_dir = licences_dir
+        self.modes_file = "/opt/eternalos/modes/modes.json"
         self.localplay = localplay  # localplay.LocalPlay (built from the store and Wi-Fi below when not given; docs/local-play.md)
         self.ra = ra or RaAccount()  # ra.py: the 3DS applet's RetroAchievements rows (the DS applets' go to melonDS)
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
@@ -275,12 +276,12 @@ class Bridge:
         """Roles only, never paths: "yours" when every system file the running DS/DSi mode needs is on the card, else "built-in"."""
         mode = self._running_mode()
         try:
-            with open("/opt/eternalos/modes/modes.json") as f:
+            with open(self.modes_file) as f:
                 m = json.load(f)
             need = (m["modes"].get(mode) or {}).get("files") or {}
             base = m.get("storage", "/storage") + "/eternalos/system/"
             return "yours" if need and all(os.path.exists(base + p) for p in need.values()) else "built-in"
-        except (OSError, ValueError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return "built-in"
 
     def licences(self):
@@ -292,6 +293,7 @@ class Bridge:
                 text = f.read().rstrip("\n")
         except (OSError, ValueError):
             return {"licences": [], "text": "The licence list is not installed on this system."}
+        items = [e for e in items if isinstance(e, dict)] if isinstance(items, list) else []
         return {"licences": [{k: e.get(k) for k in ("id", "name", "version", "licence")} for e in items], "text": text}
 
     def _check_hotkeys(self, key, v):
