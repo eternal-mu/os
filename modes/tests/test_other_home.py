@@ -40,6 +40,7 @@ class ModesJson(unittest.TestCase):
     def test_the_binary_and_process_are_declared_once(self):
         self.assertTrue(MODES["other"]["binary"].startswith("/opt/other/"))
         self.assertEqual(MODES["other"]["process"], W["process"])
+        self.assertEqual(W["process"], "other")      # Other names its own process in lower case (pgrep -x on the Deck): `Other` would never match a running one
 
     def test_no_nintendo_file_names_are_shipped_as_defaults(self):
         txt = json.dumps(MODES["modes"]["other"])
@@ -351,11 +352,11 @@ class KeeperGate(Tmp):
         self.run = os.path.join(self.t, "run"); os.makedirs(self.run)
         self._old = runtime.RUN; runtime.RUN = self.run
         self.addCleanup(lambda: setattr(runtime, "RUN", self._old))
-        self._pids = runtime.pids; runtime.pids = lambda name: [4242] if name == "Other" else []
+        self._pids = runtime.pids; runtime.pids = lambda name: [4242] if name == MODES["other"]["process"] else []
         self.addCleanup(lambda: setattr(runtime, "pids", self._pids))
 
     def test_the_watched_process_is_other_in_the_other_home(self):
-        self.assertEqual(self.agent.emulator_process({"mode": "other"}), "Other")
+        self.assertEqual(self.agent.emulator_process({"mode": "other"}), "other")
         self.assertEqual(self.agent.emulator_process({"mode": "3ds"}), MODES["melonds"]["process"])
 
     def test_stock_other_gets_the_stand_in_beat_a_patched_one_beats_itself(self):

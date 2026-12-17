@@ -41,7 +41,7 @@
                    "games": {"ds": "eternalos/games/ds", "dsi": "eternalos/games/dsi"}, "saves": {"ds": "eternalos/saves/ds", "dsi": "eternalos/saves/dsi"}}
     },
     "other": {
-      "label": "Other", "emulator": "other", "process": "Other", "app_id": "info.other.Other", "menu": "Other Menu",
+      "label": "Other", "emulator": "other", "process": "other", "app_id": "info.other.Other", "menu": "Other Menu",
       "requires": ["other-home"], "optional": true, "mlc": "other/mlc01", "games": [],
       "_note": "The Other Menu on Other (other/, modes/common/otherhome.py, docs/spikes/other-other-menu.md). Only a device whose profile lists `other-home` (an x86-64 board with Vulkan) shows it: the RG DS never does. The firmware is the user's own mlc01 tree at eternalos/system/other/mlc01 (never in the image or the repo); it is the writable store, so saves stay theirs. It never makes setup ready (optional)."
     },
@@ -65,7 +65,7 @@
     "bin": "/usr/local/bin/eternalos-transition", "azahar_log": "/home/kiosk/.local/share/azahar-emu/log/azahar_log.txt"
   },
   "other": {
-    "binary": "/opt/other/bin/Other", "process": "Other", "app_id": "info.other.Other",
+    "binary": "/opt/other/bin/Other", "process": "other", "app_id": "info.other.Other",
     "_note": "Pinned Other plus other/patches (other/build.sh), installed under /opt/other. Its control line and status file are $ETERNALOS_RUN/other.sock and other-status.json (other/patches/0006)."
   },
   "melonds": {

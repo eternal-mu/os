@@ -50,7 +50,7 @@ def focus_window():
 def other_patched():
     """The status file of the patched Other (other/patches/0006), when it is fresh and belongs to a running Other."""
     c = MODES.get("other") or {}
-    return otherhome.read_status(f"{runtime.RUN}/other-status.json", pids=lambda: runtime.pids(c.get("process", "Other")))
+    return otherhome.read_status(f"{runtime.RUN}/other-status.json", pids=lambda: runtime.pids(c.get("process", "other")))
 
 
 def emulator_process(info):

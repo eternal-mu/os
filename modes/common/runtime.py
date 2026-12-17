@@ -442,7 +442,7 @@ class Real(modelib.Controller):
         elif m["emulator"] == "other":
             dshardcore.end_session(RUN)
             os.makedirs(RUN, exist_ok=True)
-            run = " ".join(shlex.quote(x) for x in watched("Other", list(self.other_argv)))
+            run = " ".join(shlex.quote(x) for x in watched("other", list(self.other_argv)))
             e = " ".join(f"{k}={shlex.quote(v)}" for k, v in self.other_env.items())
             log = f"{self.storage}/eternalos/log/other.log"
             cmd = f"env {e} {run} >> {shlex.quote(log)} 2>&1"
