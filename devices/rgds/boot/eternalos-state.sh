@@ -3,6 +3,14 @@
 # ROCKNIX's kernel has no USER_NS (no uid-mapped binds) and its files are root-owned, so we never chown them: the state is copied once, on the device,
 # into our own data dir (/data/azahar = /storage/eternalos/data/azahar, chown'ed 1000:1000 there) and that copy is bound over the kiosk user's Azahar dir.
 # Nothing here goes into the image, the repo or a log. Re-run safe: an existing copy is kept (our own saves live in it).
+# `state.sh own` (kiosk ExecStartPre, root): /storage is ext4 here, so the directories first boot made as root (saves, games/<system>, art, ...) would refuse the kiosk user's mkdir
+# (eternalos-mode: PermissionError on saves/dsi). Hand the directories down to depth 2 to the kiosk user. Never data/ (private) or system/ (firmware), never a file, never recursive.
+if [ "${1:-}" = own ]; then
+  R=${ETERNALOS_OWN_ROOT:-/storage/eternalos}; O=${ETERNALOS_OWN_UID:-1000}
+  [ -d "$R" ] || exit 0
+  find "$R" -mindepth 1 -maxdepth 2 -type d ! -user "$O" ! -path "$R/data" ! -path "$R/data/*" ! -path "$R/system" ! -path "$R/system/*" 2>/dev/null | while IFS= read -r d; do chown "$O:$O" "$d"; done
+  exit 0
+fi
 U=/home/kiosk/.local/share/azahar-emu
 D=/data/azahar
 SRC=/storage/.config/azahar
