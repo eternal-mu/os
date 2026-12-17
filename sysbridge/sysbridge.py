@@ -641,6 +641,12 @@ class Bridge:
 def make_server(path, bridge):
     class H(socketserver.StreamRequestHandler):
         def handle(self):
+            try:
+                self._serve()
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # client reset mid-read (e.g. Azahar after a suspend): not an error, no traceback
+
+        def _serve(self):
             for line in self.rfile:
                 rid = None
                 try:
