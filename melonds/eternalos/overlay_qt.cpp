@@ -645,7 +645,7 @@ void OverlayWindow::DrawBottom(QPainter& p, const Style& s, const Palette& pal, 
             const bool chosen = i == m.Selected();
             Pill(p, b, 11, chosen ? C(pal.violet) : C(pal.surface2));
             QString label = m.GetMode() == Mode::Slots
-                                ? QStringLiteral("Slot %1 \u00B7 %2").arg(i + 1).arg(m.Slots()[i].used ? QString::fromStdString(m.Slots()[i].when) : QStringLiteral("Empty"))
+                                ? QStringLiteral("State %1 \u00B7 %2").arg(i + 1).arg(m.Slots()[i].used ? QString::fromStdString(m.Slots()[i].when) : QStringLiteral("Empty"))
                                 : cheats ? QStringLiteral("%1  %2").arg(m.Cheats()[i].on ? QStringLiteral("ON ") : QStringLiteral("OFF")).arg(QString::fromStdString(m.Cheats()[i].name))
                                          : QString::fromStdString(r.choices[i].label);
             const bool grey = m.GetMode() == Mode::Choice && r.choices[i].disabled; // a home without its files

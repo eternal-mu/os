@@ -29,13 +29,13 @@ static void launch(Cart *c)
 {
     if (c->gm.sel < 0) return;
     if (gm_launch(&c->gm, c->gm.sel) == 0) c->starting = 1, c->dirty = 1;   /* the session replaces this app in a moment: just wait */
-    else modal(c, "Could not start that game.");
+    else modal(c, "Could not start the game.\nCheck the game file in EternalOS Connect and try again.");
 }
 
 static void settings(Cart *c)
 {
     if (gm_open_settings(&c->gm) == 0) c->starting = 1, c->dirty = 1;
-    else modal(c, "Settings is not installed.");
+    else modal(c, "Could not open Settings.\nRestart EternalOS and try again.");
 }
 
 static int can_play(const Cart *c) { return c->gm.state == GM_READY && c->gm.sel >= 0; }
@@ -194,7 +194,10 @@ void cart_draw_bottom(const Cart *c, uint16_t *fb)
         }
     } else {
         char lines[6][96];
-        const char *msg = m->state == GM_EMPTY ? "No games yet.\nAdd games with EternalOS Connect:\ncopy them to the games folder." : "Cannot reach the system.\nClose the cart and try again.";
+        const char *msg = "Cannot reach the system.\nClose the cart and try again.";
+        if (m->state == GM_EMPTY)
+            msg = c->dsi ? "Copy games to games/ds or games/dsi on the ETERNALOS drive.\nThen reopen Games."
+                         : "Copy games to games/ds on the ETERNALOS drive.\nThen reopen Games.";
         int n = widget_wrap(F11, msg, 200, lines, 6), i, y0 = 14 + (140 - n * 15) / 2;
         gfx_rrect(14, 14, 228, 140, 8, t->surface, 255);
         gfx_rring(14, 14, 228, 140, 8, 1, t->line, 255);

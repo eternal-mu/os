@@ -28,7 +28,7 @@ LABELS = {"display.brightness.top": "Upper brightness", "display.brightness.bott
 
 NATIVE_FIRST = [
     {"id": "resume", "kind": "primary", "label": "Resume", "icon": "resume", "help": "Close the overlay and continue.", "src": "native"},
-    {"id": "state.save", "kind": "slots", "label": "Save state", "icon": "states", "help": "Save progress in one of the slots.", "src": "native"},
+    {"id": "state.save", "kind": "slots", "label": "Save state", "icon": "states", "help": "Save this moment so you can return to it later.", "src": "native"},
     {"id": "state.load", "kind": "slots", "label": "Load state", "icon": "load", "help": "Continue from a saved moment.", "src": "native"},
     {"id": "state.delete", "kind": "slots", "label": "Delete state", "icon": "states", "help": "Erase a saved state.", "src": "native"},
     {"id": "cheats", "kind": "cheats", "label": "Cheats", "icon": "settings", "help": "Turn this game's cheat codes on or off.", "src": "native"},

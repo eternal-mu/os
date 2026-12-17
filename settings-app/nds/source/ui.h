@@ -29,9 +29,9 @@ typedef struct {
 
 /* `dsi` picks the look (0 = DS, 1 = DSi). Connects to sysbridge; returns 0 when it answered. */
 int ui_init(UI *u, sb_transport tr, int dsi);
-/* Re-reads the system theme (ui.appearance), which another applet or the overlay may have changed under an open applet; call about once a second.
- * 1 = it changed (the applet is marked dirty). A failed read changes nothing and shows nothing. */
-int ui_poll_theme(UI *u);
+/* Polls an active update, otherwise re-reads the system theme (ui.appearance), which another applet or the overlay may have changed under an open applet; call about once a second.
+ * 1 = it changed (the applet is marked dirty). A failed theme read changes nothing. */
+int ui_poll(UI *u);
 /* One input. For K_TOUCH, (x,y) is the stylus position on the lower screen. */
 void ui_key(UI *u, UiKey k, int x, int y);
 void ui_draw_top(const UI *u, uint16_t *fb);

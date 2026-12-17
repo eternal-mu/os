@@ -2,15 +2,15 @@
 
 ## What is EternalOS?
 
-EternalOS runs from a microSD card on the Anbernic RG DS. It can start in the real 3DS HOME Menu, DS menu or DSi Menu, from your own console's system files, depending on how you set up the card. Your stock system stays as it is.
+EternalOS runs from a microSD card on the Anbernic RG DS. It boots straight into the real HOME Menu of the 3DS, DSi or DS using your own console's system files. Choose your starting menu in EternalOS Connect. Your stock system stays as it is.
 
 ## What do I need to supply?
 
 Use your own system files and games. Choose a starting system in EternalOS Connect. You can add the other systems later. On a computer, look for the drive labeled `ETERNALOS`.
 
-- **3DS:** Put your keys and system software under `system/3ds/`. Connect checks the folder before copying.
 - **DS:** Put `system/ds/bios7.bin`, `system/ds/bios9.bin` and `system/ds/firmware.bin` on the card.
 - **DSi:** Use the two DS BIOS files above, plus `system/dsi/bios7i.bin`, `system/dsi/bios9i.bin`, `system/dsi/firmware.bin` and `system/dsi/nand.bin`.
+- **3DS:** Put your keys and system software under `system/3ds/`. Connect checks the folder before copying.
 
 EternalOS comes with its own software and open-source parts. You provide the console files from your own hardware.
 
@@ -18,9 +18,9 @@ EternalOS comes with its own software and open-source parts. You provide the con
 
 Use these folders on the `ETERNALOS` drive.
 
-- `games/3ds` for `.3ds`, `.cci`, `.cxi`, `.app`, `.cia` and `.3dsx`. Use decrypted cartridge images.
 - `games/ds` for `.nds` and `.srl`.
 - `games/dsi` for `.dsi`, `.nds` and `.srl`.
+- `games/3ds` for `.3ds`, `.cci`, `.cxi`, `.app`, `.cia` and `.3dsx`. Use decrypted cartridge images.
 
 Put older console games in `games` or in subfolders such as `games/PSP`. Use `.iso` or `.cso` for PSP. PlayStation needs a BIOS in `system/bios/ps1/`, and Saturn needs one in `system/bios/saturn/`. A BIOS is optional for GBA (`system/bios/gba/`) and Dreamcast (`system/bios/dc/`).
 
@@ -36,7 +36,7 @@ DS and DSi each have their own Settings app and EternalOS Games list. DSi can st
 
 ## Does it have achievements?
 
-RetroAchievements are available for DS, DSi and classic console games. Sign in under **Settings → Overlay** in 3DS or **Settings → Controls** in DS and DSi. 3DS games have no achievements.
+RetroAchievements are available for DS, DSi and classic console games. Sign in under **Settings → Controls** in DS or DSi, or **Settings → Overlay** in 3DS.
 
 ## Does online play work?
 
@@ -44,16 +44,18 @@ Wi-Fi works for setup and updates. Local play between EternalOS devices and onli
 
 ## How do updates work?
 
-Open **Settings → Updates**. Choose Stable or Beta under **Update Channel** in 3DS or **Channel** in DS and DSi. Beta is the default on the RG DS.
+In the DS menu, DSi Menu or 3DS HOME Menu, open **EternalOS Settings → Updates**. Save and close any game and plug in power first.
 
-Switch to 3DS to install an update. Plug in power, then use **System Settings → Other Settings → System Update**. EternalOS installs updates into a second system slot. See [Recovery](recovery.md) if an update fails.
+Choose **Check for updates**. If a newer version is available, choose **Install update** and confirm. Leave power connected until EternalOS restarts. See [Recovery](recovery.md) if an update fails.
+
+Under **Update Channel**, choose **Stable** for tested releases or **Beta** to try changes sooner. Beta is the default on the RG DS.
 
 ## How do I report a bug?
 
 Open **Settings → Report a Problem**.
 
-- In 3DS, pick a category, choose whether to include screenshots, then select **Send Report** and enter a note. EternalOS gives you a report code. If the network is down, the report can be queued for later. EternalOS removes game names, Wi-Fi names and addresses from the logs. You can send a report without an account.
 - In DS or DSi, choose **Collect logs**. Use **Where is my report?** to see the saved file's location. The archive contains raw logs and settings. Review it before sharing.
+- In 3DS, pick a category, choose whether to include screenshots, then select **Send Report** and enter a note. EternalOS gives you a report code. If the network is down, the report can be queued for later. EternalOS removes game names, Wi-Fi names and addresses from the logs. You can send a report without an account.
 
 ## How do I go back to the stock system?
 

@@ -90,7 +90,8 @@ against a fake runner; neither has run on hardware.
    Result `available` with version, notes, sizes (system size only if the system differs; boot size only if changed).
    An HTTPS certificate date failure reports `clock` (052-0904) and asks the user to set the date and time. TLS certificate
    verification stays enabled.
-   Both install menus use `update.start`. Sysbridge checks battery and disk space, refuses while a game is open, and
+   EternalOS Settings in the DS menu, DSi Menu and 3DS HOME Menu offers **Install update** after **Check for updates** finds a release.
+   Confirmation starts `update.start`, the same path as System Update. Settings polls `update.status` and requests `update.reboot` only at `reboot_required`. Sysbridge checks battery and disk space, refuses while a game is open, and
    backs up saves before starting the install. See [System Update](system-update.md).
 2. **download + write** (resumable): the inactive slot is marked unbootable/invalid first. Raw blobs stream **straight into
    the inactive slot** (no staging space needed on a small data partition). State records the byte offset; a resume
