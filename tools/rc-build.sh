@@ -7,7 +7,7 @@
 #                                                                        manifest with the TEST key, creates the prerelease, downloads it back and verifies.
 #
 # <rc> is like 0.1.0-rc0; the release tag is eternalos-rgds-<rc>. rc1 = the same two commands with 0.1.0-rc1.
-# Env: RC_WORK (default ~/eternalos/rc/<rc>, private, wiped by `clean`), RC_STAGE (default /Users/Shared/eternalos-rc/<rc>), RC_VM_PORT (default 2293),
+# Env: RC_WORK (default ~/eternalos/rc/<rc>, private, wiped by `clean`), RC_STAGE (default /Users/Shared/eternalos-rc/<rc>), RC_VM_PORT (default 2293; SEED_PORT, default 8765, the VM's cloud-init seed server: set both when another VM runs),
 #      RC_REPO (default eternal-mu/docs), RC_BUILD_BASE (OTA build number = base + rc number, default 100: above what the beta channel serves).
 # Nothing of the user's (system files, ROMs, keys) is read or written: the image carries none, and `publish` refuses an artifact that does.
 set -euo pipefail
@@ -48,6 +48,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
         tools/build-vm.sh up && tools/build-vm.sh sync && tools/build-vm.sh push "$W/twilight/" /work/twilight/
         tools/build-vm.sh run "ETERNALOS_REPORT_URL=$(printf %q "${ETERNALOS_REPORT_URL:-}") ETERNALOS_REPORT_ANON_KEY=$(printf %q "${ETERNALOS_REPORT_ANON_KEY:-}") ETERNALOS_REPORT_REQUIRE=${ETERNALOS_REPORT_REQUIRE:-} ARCH=arm64 STEPS=system image/build-all.sh" && tools/build-vm.sh pull /work/out/system-arm64.img "$W/input/" && tools/build-vm.sh pull /work/out/system-arm64.img.dpkg-status "$W/input/"
         tools/build-vm.sh down
+        [ -s "$W/input/system-arm64.img" ] || die "the system step pulled no image (builder VM up/ssh failed?): see the log above"
       fi;;
     card)
       mkdir -p out/rgds-card/input && cp "$W/input/system-arm64.img" out/rgds-card/input/system-arm64.img

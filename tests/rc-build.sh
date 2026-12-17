@@ -106,4 +106,8 @@ sed -i 's/0.1.0-rc0/0.1.0-beta.2/' "$R/rgds-card-0.1.0-beta.2.img.xz.sha256"
 "$RC" check 0.1.0-beta.2 --release --stage "$R" >"$W/o" 2>&1 && ok "check passes a good release stage" || { bad "check on a good stage"; tail -5 "$W/o"; }
 "$RC" check 0.1.0-beta.2 --stage "$R" >/dev/null 2>&1 && bad "check without --release took a beta name" || ok "check needs --release for a beta name"
 "$RC" check 0.1.0-beta.2 --release --stage "$W/nonexistent" >/dev/null 2>&1 && bad "check on a missing stage" || ok "check refuses a missing stage"
+# --- the builder VM must not collide with another session's VM: the cloud-init seed server port is settable, and a system step that pulled no image fails the build
+grep -q 'SEED_PORT=${SEED_PORT:-8765}' "$HERE/tools/build-vm.sh" && grep -q 'http.server "$SEED_PORT"' "$HERE/tools/build-vm.sh" && grep -q 'http://10.0.2.2:$SEED_PORT/' "$HERE/tools/build-vm.sh" \
+  && ok "build-vm.sh: the seed server port is SEED_PORT (default 8765)" || bad "build-vm.sh hardcodes the seed server port"
+grep -q 'system-arm64.img" ] || die' "$RC" && ok "rc-build: the system step dies when no image was pulled" || bad "rc-build: a failed system step is not noticed"
 [ $fail = 0 ] && echo "ALL PASS" || echo "FAILED"; exit $fail
