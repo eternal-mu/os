@@ -154,7 +154,7 @@ a pinned **Debian 13 container** (`devices/rgds/card/Dockerfile`, `podman` or `d
 | gap + loader (LBA 0..32767) | 16 MiB |
 | `esp` | 64 MiB |
 | `boot_a`, `boot_b` | 256 MiB each (piece 78 MB) = 512 MiB |
-| `system_a`, `system_b` | 320 MiB each (system 244 MB + slack, rounded to 16 MiB) = 640 MiB; add about 120 MiB per slot for melonDS and its settings applet. **Check the real size at build time**, formula image + 64 MiB rounded to 16 MiB. |
+| `system_a`, `system_b` | 320 MiB each (system 244 MB + slack, rounded to 16 MiB) = 640 MiB; add about 120 MiB per slot for melonDS and its settings applet. **Check the real size at build time**, formula image + 512 MiB rounded to 16 MiB. |
 | `data` | image ships 512 MiB ext4 `eternalos-data`; first boot grows it to the card (needs `growpart`/`resize2fs` in the initramfs or a first-boot unit: not in `image/` today) |
 | total image | about 1.9 GiB raw; `.img.xz` about 350-400 MB (squashfs and the firmware are already compressed; the empty data compresses to nothing) |
 

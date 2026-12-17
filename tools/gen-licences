@@ -83,7 +83,7 @@ def generate(comps, per, out, texts_dir):
         "Open-source licences of the software on this card.\n"
         "index.txt lists every component; <component>/INFO.txt says where it comes from and holds its licence text.\n"
         "Debian packages keep their own text in /usr/share/doc/<package>/copyright on the system image.\n"
-        "Source code for the GPL parts is offered with each release.\n")
+        "Source code for the GPL parts is offered with each release: https://github.com/eternal-mu/os/releases\n")
 
 
 def main(argv=None):

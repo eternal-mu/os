@@ -42,7 +42,7 @@ if want gpt; then
   lastend=$(awk 'NR>1{e=$2+$3; if(e>m)m=e} END{print m}' "$W/pt"); [ "$lastend" -le "$LAST" ] && [ "$LAST" -lt "$DISK_SECT" ] && ok "no partition runs past the disk (last usable LBA $LAST, disk $DISK_SECT sectors)" || bad "a partition runs past the end of the image"
   [ "$(pnum games)" = 7 ] && [ "$(pstart games)" = "$(awk 'NR>1{print $2}' "$W/pt" | sort -n | tail -1)" ] && ok "games is partition 7 and the last one on the disk (first boot grows it)" || bad "games is not the last partition"
   [ "$(pt "$(pnum games)" 5)" = EBD0A0A2-B9E5-4433-87C0-68B6B72699C7 ] && ok "games has the Microsoft basic data type (Windows/macOS mount it)" || bad "games type GUID is not basic data"
-  [ "$(pt "$(pnum data)" 3)" = $((2048*2048)) ] && ok "data is a fixed 2 GiB" || bad "data is $(pt "$(pnum data)" 3) sectors, want 4194304 (2 GiB)"
+  [ "$(pt "$(pnum data)" 3)" = $((4096*2048)) ] && ok "data is a fixed 4 GiB" || bad "data is $(pt "$(pnum data)" 3) sectors, want 8388608 (4 GiB)"
 fi
 # ---- loader (not in --no-nonfree images: nothing to boot without the Rockchip DDR blob)
 if want loader; then
