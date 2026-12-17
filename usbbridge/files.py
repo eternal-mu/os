@@ -316,14 +316,17 @@ class FileService:
             raise _err("TOO_BIG", "past the declared size")
         if offset + len(data) <= u.committed:
             return u.committed  # a resend of data already held
-        data = data[u.committed - offset:]
+        data = memoryview(data)[u.committed - offset:]
+        written = 0
         try:
-            n = os.pwrite(u.fd, data, u.committed)
+            while written < len(data):
+                n = os.pwrite(u.fd, data[written:], u.committed + written)
+                if n == 0:
+                    raise _err("IO", "short write")
+                written += n
         except OSError as e:
             raise _err("NO_SPACE" if e.errno == errno.ENOSPC else "IO", e.strerror or "write")
-        if n != len(data):
-            raise _err("IO", "short write")
-        u.committed += n
+        u.committed += written
         if not u.checked:
             self._gate(h, u, final=False)
         return u.committed

@@ -41,6 +41,17 @@ export async function checkFiles(rawItems) {
   }
 
   const keep = items.filter((i) => i.path === R.keyFile.path || fw.includes(i) || R.optionalDirs.some((d) => i.path.startsWith(d + '/')));
+  const utf8 = new TextEncoder();
+  for (const { path } of keep) {
+    const target = R.destPrefix + path;
+    const parts = target.split('/');
+    const name = parts.pop();
+    // The running bridge reserves five bytes in the final component for .part.
+    if (utf8.encode(target).length > 1024 || utf8.encode(name).length > 250 ||
+        parts.some((part) => utf8.encode(part).length > 255)) {
+      problems.push(`File path is too long: ${path}`);
+    }
+  }
   const plan = problems.length ? [] : keep.map((i) => ({ kind: KIND.FILE, path: R.destPrefix + i.path, size: i.size, blob: i.file }));
   return { ok: problems.length === 0, problems, plan, counts: { files: keep.length, bytes: keep.reduce((a, i) => a + i.size, 0) } };
 }

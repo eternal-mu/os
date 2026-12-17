@@ -18,8 +18,13 @@ grow() {
   [ "$num" = 7 ] || { say "games is partition $num, not 7: not growing"; return 0; }
   # only a factory-fresh volume (no files at all) is recreated at the new size; anything else is left alone
   mkdir -p /run/eternalos/g && mount -t exfat -o ro "$DEV" /run/eternalos/g 2>/dev/null || { say "cannot mount games read-only: not growing"; return 0; }
-  n=$(ls -A /run/eternalos/g | wc -l); umount /run/eternalos/g
-  [ "$n" = 0 ] || { say "games already holds files: not growing"; touch "$MARK" 2>/dev/null; return 0; }
+  if ! contents=$(find /run/eternalos/g -mindepth 1 -maxdepth 1 -printf x -quit); then
+    umount /run/eternalos/g
+    say "cannot check whether games is empty: not growing"
+    return 0
+  fi
+  umount /run/eternalos/g || { say "cannot unmount games after checking: not growing"; return 0; }
+  [ -z "$contents" ] || { say "games already holds files: not growing"; touch "$MARK" 2>/dev/null; return 0; }
   sfdisk --relocate gpt-bak-std "$disk" || say "could not move the backup GPT header (continuing)"
   echo ", +" | sfdisk -q --no-reread -N 7 "$disk" || { say "sfdisk failed: games not grown"; return 0; }
   partx -u "$disk" 2>/dev/null || blockdev --rereadpt "$disk" 2>/dev/null || true

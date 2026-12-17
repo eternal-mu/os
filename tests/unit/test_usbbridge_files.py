@@ -1,9 +1,11 @@
 """File service of the USB bridge: root scoping, path refusal, resumable put, and the destructive paths (delete,
 overwrite). Written before usbbridge/files.py (TDD)."""
+import errno
 import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from usbbridge.files import FileService  # noqa: E402
@@ -104,6 +106,27 @@ class DeletePaths(Base):
 
 
 class PutPaths(Base):
+    def test_partial_write_then_full_card_can_retry_without_publishing(self):
+        path = "User data é.bin"
+        original = self.write(self.saves, path, b"original")
+        data = b"replacement"
+        h, _ = self.svc.put_begin("saves", path, len(data), crc32(data), overwrite=True)
+        write = os.pwrite
+
+        def fill_card(fd, chunk, offset):
+            if offset == 0:
+                return write(fd, chunk[:3], offset)
+            raise OSError(errno.ENOSPC, "disk full")
+
+        with patch("usbbridge.files.os.pwrite", side_effect=fill_card):
+            self.assertEqual(code(self.svc.put_chunk, h, 0, data), ERR["NO_SPACE"])
+
+        self.assertEqual(rd(original), b"original")
+        self.assertEqual(code(self.svc.put_end, h), ERR["BAD_STATE"])
+        self.assertEqual(self.svc.put_chunk(h, 0, data), len(data))
+        self.svc.put_end(h)
+        self.assertEqual(rd(original), data)
+
     def test_put_roundtrip_creates_parents_and_renames_from_part(self):
         data = os.urandom(5000)
         h, c = self.svc.put_begin("saves", "a/b/s.sav", len(data), crc32(data), False)

@@ -52,6 +52,22 @@ test('the folder name picked by the user is stripped (webkitRelativePath style)'
   assert.equal((await checkFiles(items)).ok, true);
 });
 
+test('system-file plans preserve names with spaces and Unicode and refuse oversized paths', async (t) => {
+  const d = tmp(); makeTree(d);
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const items = await readTree(d);
+  const file = new Blob(['sample']);
+  const validName = 'sdmc/My ' + 'é'.repeat(121) + '.bin';
+  const valid = await checkFiles([...items, { path: validName, size: file.size, file }]);
+  assert.equal(valid.ok, true);
+  assert.ok(valid.plan.some((entry) => entry.path === 'system/3ds/' + validName));
+  for (const path of ['sdmc/' + 'é'.repeat(124) + '.bin', 'sdmc/' + ('a'.repeat(210) + '/').repeat(5) + 'a.bin']) {
+    const result = await checkFiles([...items, { path, size: file.size, file }]);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.plan, []);
+  }
+});
+
 test('refusals', async () => {
   const cases = {
     'missing key file': (d) => fs.rmSync(path.join(d, 'sysdata/aes_keys.txt')),

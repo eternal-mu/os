@@ -209,6 +209,31 @@ class Home(T):
 
 
 class StorageScript(unittest.TestCase):
+    def test_grow_requires_successful_inspection_and_unmount(self):
+        script = Path(__file__).resolve().parents[2] / "devices/rgds/card/overlay/etc/eternalos/storage.sh"
+        grow = script.read_text().split("\ngrow() {", 1)[1].split("\ngrow\n", 1)[0]
+        stub = """
+say() { :; }
+cat() { echo 7; }
+readlink() { echo /fake/card; }
+mkdir() { :; }
+mount() { :; }
+ls() { [ "$FAILED_STEP" != inspect ]; }
+find() { [ "$FAILED_STEP" != inspect ]; }
+umount() { [ "$FAILED_STEP" != unmount ]; }
+sfdisk() { echo "partition editor called"; return 1; }
+partx() { :; }
+mkfs.exfat() { :; }
+exfatlabel() { :; }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            for step in ("inspect", "unmount", ""):
+                with self.subTest(step=step):
+                    run = subprocess.run(["bash", "-uc", stub + "\ngrow() {" + grow + "\ngrow"],
+                                         env=dict(os.environ, FAILED_STEP=step, DEV="/fake/card", MARK=tmp + "/mark"),
+                                         check=True, capture_output=True, text=True)
+                    self.assertEqual("partition editor called" in run.stdout, step == "")
+
     def test_the_boot_script_makes_the_same_folder_set_as_firstboot(self):
         """devices/rgds/card/overlay/etc/eternalos/storage.sh makes the folders on every boot (it is what a grown or fresh card gets); it must not lag behind firstboot.TREE."""
         import re
