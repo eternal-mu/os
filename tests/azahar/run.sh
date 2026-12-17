@@ -16,6 +16,8 @@ ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$D/core/eternalos" "$H/tests/azahar/loca
 "$T/h"
 ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$D/core/eternalos" "$H/tests/azahar/net_poll_test.cpp" -o "$T/n"
 ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$D/core/hle/service/eternalos" "$H/tests/azahar/eternalos_sb_policy_test.cpp" -o "$T/p"
+${CXX:-c++} -std=c++20 -Wall -Wextra -I"$D/core/eternalos" "$H/tests/azahar/sb_guest_test.cpp" -o "$T/g"
+"$T/g"
 "$T/p"
 "$T/n"
 

@@ -31,6 +31,7 @@ import extras  # noqa: E402
 import localplay as localplay_mod  # noqa: E402
 import lpemu  # noqa: E402
 import crashes  # noqa: E402
+import guestpolicy  # noqa: E402
 import crashwatch  # noqa: E402
 import report  # noqa: E402
 import overlay  # noqa: E402
@@ -666,7 +667,17 @@ def make_server(path, bridge):
                 rid = None
                 try:
                     req = json.loads(line)
+                    via = None
+                    if isinstance(req, dict) and "via" in req:  # a guest's line, wrapped by the emulator (guestpolicy.py)
+                        via = req["via"]
+                        if via not in guestpolicy.GUESTS or not isinstance(req.get("line"), str):
+                            raise ValueError("bad_request")
+                        req = json.loads(req["line"])
+                        if not isinstance(req, dict):
+                            raise ValueError("bad_request")
                     rid = req.get("id")
+                    if via and guestpolicy.refused(req):
+                        raise WifiError("not_from_guest")
                     out = {"v": API, "id": rid, "ok": True, "result": bridge.handle(req)}
                 except WifiError as e:
                     out = {"v": API, "id": rid, "ok": False, "error": e.code}

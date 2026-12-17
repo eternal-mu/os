@@ -35,6 +35,13 @@ class Policy(unittest.TestCase):
         self.assertLess(ask, s.index("SbRoundTrip("))
         self.assertIn("owner_process", s)
 
+    def test_the_line_goes_to_sysbridge_as_a_guests_line(self):
+        """Defense in depth (sysbridge/guestpolicy.py): the guest's text is wrapped, never sent bare."""
+        s = open(os.path.join(SB, "eternalos_sb.cpp")).read()
+        self.assertIn('#include "core/eternalos/sb_guest.h"', s)
+        self.assertRegex(s, r'SbRoundTrip\(\s*EternalOS::GuestEnvelope\("3ds", a->request\)')
+        self.assertNotRegex(s, r'SbRoundTrip\(a->request')
+
 
 if __name__ == "__main__":
     unittest.main()

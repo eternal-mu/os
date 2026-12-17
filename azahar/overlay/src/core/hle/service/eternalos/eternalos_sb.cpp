@@ -9,6 +9,7 @@
 #include "core/core_timing.h"
 #include "core/eternalos/display.h"
 #include "core/eternalos/sb_client.h"
+#include "core/eternalos/sb_guest.h"
 #include "core/hle/ipc_helpers.h"
 #include "core/hle/kernel/hle_ipc.h"
 #include "core/hle/kernel/process.h"
@@ -80,7 +81,7 @@ void ETERNALOS_SB::Request(Kernel::HLERequestContext& ctx) {
     ctx.RunAsync(
         [a](Kernel::HLERequestContext&) {
             if (!a->bad)
-                a->reply = EternalOS::SbRoundTrip(a->request, kTimeoutMs);
+                a->reply = EternalOS::SbRoundTrip(EternalOS::GuestEnvelope("3ds", a->request), kTimeoutMs);
             return 0;
         },
         [a](Kernel::HLERequestContext& ctx) {

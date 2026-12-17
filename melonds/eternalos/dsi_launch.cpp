@@ -1,4 +1,5 @@
 // EternalOS DSi Menu launch hook: see dsi_launch.h and docs/ds-dsi-applets.md section 1.
+#include <atomic>
 #include "dsi_launch.h"
 
 #include <QFile>
@@ -129,6 +130,7 @@ struct DsiLaunch::Impl
 {
     EmuInstance* ei;
     NDS* armedFor = nullptr;
+    std::atomic<const void*> bootedFor{nullptr}; ///< the console whose ROM Tick() direct-booted from the map (one of ours): the mailbox gate asks
 
     struct Region { u64 start, end; int title; bool tmd; }; // title: index into titles (any NAND title, ours or not)
     struct Title { u32 cat, lo; int entry = -1; double lastTmd = -1e9, lastApp = -1e9; };
@@ -229,6 +231,7 @@ struct DsiLaunch::Impl
         QString err;
         bool ok = ei->eternalosBootROM(QString::fromStdString(e.path), err);
         cfg.SetBool("Emu.DirectBoot", db);
+        bootedFor = ok ? static_cast<const void*>(ei->getNDS()) : nullptr;
         if (ok && ei->getNDS()) ei->getNDS()->Start();
         else Log("eternalos: DSi title boot failed: %s\n", err.toStdString());
     }
@@ -237,6 +240,7 @@ struct DsiLaunch::Impl
 DsiLaunch::DsiLaunch(EmuInstance* ei) : d(std::make_unique<Impl>(ei)) {}
 DsiLaunch::~DsiLaunch() = default;
 void DsiLaunch::Tick() { d->Tick(); }
+bool DsiLaunch::BootedOwnTitle(const void* nds) const { return nds && d->bootedFor.load() == nds; }
 
 // ---- the NAND CLI (tools/dsi-import calls it; it never runs the emulator) ----
 

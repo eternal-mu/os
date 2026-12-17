@@ -158,9 +158,16 @@ class Context:
 
 # --- HTTP ---
 
+# SR-08: the page is the Connect app and nothing else. Scripts and styles only from this origin (the build has no inline script or style block; Lit sets
+# style="..." attributes, hence style-src-attr), pictures also from data:/blob: (screenshots), the WebSocket only back to the device, no plugins,
+# no frames, no forms, no <base>. Checked by tests/unit/test_wifi_hardening.py, and in a browser when the page changes.
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; "
+       "font-src 'self'; worker-src 'self' blob:; manifest-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
 def _reply(sock, status, headers=None, body=b"", head_only=False):
     h = {"Content-Length": str(len(body)), "Connection": "close", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache",
-         "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"}
+         "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Content-Security-Policy": CSP}
     h.update(headers or {})
     out = "HTTP/1.1 %d %s\r\n" % (status, REASONS.get(status, "Status")) + "".join("%s: %s\r\n" % kv for kv in h.items()) + "\r\n"
     try:

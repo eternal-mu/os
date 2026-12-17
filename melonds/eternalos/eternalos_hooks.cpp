@@ -45,9 +45,11 @@
 
 #include "core/eternalos/overlay_json.h"
 #include "core/eternalos/sb_client.h"
+#include "core/eternalos/sb_guest.h"
 #include "ctl.h"
 #include "hw_map.h"
 #include "mailbox.h"
+#include "mailbox_gate.h"
 #include "overlay_qt.h"
 #include "ra_hooks.h"
 
@@ -365,6 +367,11 @@ struct Hooks::Impl {
         g_pb = held;
     }
 
+    /// The mailbox serves only our own applets (mailbox_gate.h): the ROM launch.json names (the launcher writes it, the guest cannot), or the one the DSi Menu tile booted.
+    bool MailboxAllowed(melonDS::NDS* nds) {
+        return RomMayUseSysbridge(LaunchField("game"), EnvOr("ETERNALOS_APPLETS_DIR", "/usr/share/eternalos/applets")) || dsi_launch.BootedOwnTitle(nds);
+    }
+
     void PumpMailbox(melonDS::NDS* nds) {
         {
             std::string line;
@@ -382,6 +389,13 @@ struct Hooks::Impl {
         std::string req;
         if (port.Poll(nds->MainRAM, nds->MainRAMMask + 1, req)) {
             ++mbx_requests;
+            if (!MailboxAllowed(nds)) { // SR-05: not one of our applets (docs/security-review.md): answered, never forwarded, not even ra.*
+                std::fill(req.begin(), req.end(), '\0');
+                port.Reply(nds->MainRAM, nds->MainRAMMask + 1, R"({"v":1,"ok":false,"error":"refused"})");
+                ++mbx_served;
+                mbx_bound = port.Bound(), mbx_off = port.Offset(), mbx_rejected = port.Rejected();
+                return;
+            }
             std::string ra_reply;
             if (ra->Mailbox(req, ra_reply)) { // `ra.*`: answered here (the password must not reach sysbridge)
                 std::fill(req.begin(), req.end(), '\0');
@@ -392,7 +406,7 @@ struct Hooks::Impl {
             }
             // only the request line crosses to the worker; the guest's RAM is never touched off this thread
             jobs.Post([this, req = std::move(req)] {
-                std::string reply = SbRoundTrip(req, 5000);
+                std::string reply = SbRoundTrip(GuestEnvelope("ds", req), 5000); // wrapped: sysbridge refuses a guest the password and remote access
                 std::scoped_lock l{reply_m};
                 replies.push_back(std::move(reply));
             });

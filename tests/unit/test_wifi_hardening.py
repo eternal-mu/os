@@ -95,3 +95,58 @@ class PasswordLength(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ContentSecurityPolicy(unittest.TestCase):
+    """SR-08: the page the device serves carries a CSP, and the shipped Connect app loads under it (no inline script, handler or style block)."""
+    ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+
+    def setUp(self):
+        self.r = Rig()
+
+    def tearDown(self):
+        self.r.close()
+
+    def policy(self):
+        st, h, _ = self.r.get("/")
+        self.assertEqual(st, 200)
+        self.assertIn("content-security-policy", h)
+        return {d.split()[0]: d.split()[1:] for d in h["content-security-policy"].split(";") if d.strip()}
+
+    def test_the_page_and_its_files_and_errors_carry_it(self):
+        for path in ("/", "/app.js", "/nope.js", "/../x"):
+            st, h, _ = self.r.get(path)
+            self.assertIn("content-security-policy", h, path)
+
+    def test_scripts_only_from_this_origin_and_nothing_loads_by_default(self):
+        p = self.policy()
+        self.assertEqual(p["default-src"], ["'none'"])
+        self.assertEqual(p["script-src"], ["'self'"])
+        self.assertNotIn("'unsafe-inline'", p["script-src"] + p.get("script-src-elem", []))
+        self.assertNotIn("'unsafe-eval'", " ".join(sum(p.values(), [])))
+        self.assertEqual(p["base-uri"], ["'none'"])
+        self.assertEqual(p["form-action"], ["'none'"])
+        self.assertEqual(p["frame-ancestors"], ["'none'"])
+        self.assertEqual(p["object-src"] if "object-src" in p else ["'none'"], ["'none'"])
+        for d, v in p.items():  # no scheme-wide or wildcard source except the websocket back to the device
+            if d != "connect-src":
+                self.assertFalse({"*", "http:", "https:", "ws:", "wss:"} & set(v), d)
+
+    def test_the_websocket_goes_back_to_the_device_only(self):
+        c = self.policy()["connect-src"]
+        self.assertIn("'self'", c)
+        self.assertNotIn("*", c)
+
+    def test_the_shipped_connect_app_loads_under_it(self):
+        import re
+        html = open(os.path.join(self.ROOT, "connect", "index.html"), encoding="utf-8").read()
+        self.assertEqual(re.findall(r"<script\b(?![^>]*\bsrc=)[^>]*>", html), [], "no inline script")
+        self.assertEqual(re.findall(r"<style\b", html), [], "no style block")
+        self.assertEqual(re.findall(r"\son[a-z]+\s*=", html), [], "no inline event handler")
+        self.assertEqual(re.findall(r"javascript:", html), [])
+        for url in re.findall(r"""(?:src|href)=["']([^"']+)["']""", html):
+            self.assertFalse(re.match(r"(?:[a-z]+:)?//|[a-z]+:", url), "loads from outside: " + url)
+        js = open(os.path.join(self.ROOT, "connect", "app.js"), encoding="utf-8").read()
+        self.assertNotRegex(js, r"\beval\(|new Function\(", "no eval: the policy has no 'unsafe-eval'")
+        for rel in re.findall(r"""(?:src|href)=["']([^"':]+)["']""", html):
+            self.assertTrue(os.path.exists(os.path.join(self.ROOT, "connect", rel)), rel)
