@@ -47,6 +47,7 @@ RELEASE_PIECES = [
 ]
 # what only the bench path may carry (USB gadget + ssh, rescue, ROCKNIX state copy, selftests, bench flags, core hook, usb0 NetworkManager rule)
 BENCH_ONLY = [
+    "etc/eternalos/firstboot.json",
     "etc/eternalos/usbnet.sh",
     "etc/systemd/system/eternalos-usbnet.service",
     "etc/eternalos/rescue/rescue.py",
@@ -69,6 +70,7 @@ BENCH_ONLY = [
     "etc/systemd/system/eternalos-bench-report.service",
     "etc/NetworkManager/conf.d/90-eternalos-usb.conf",
     "etc/eternalos/rescue/report.py",
+    "etc/eternalos/rescue/crashwatch.py",   # report.py imports it: without it rescue `logs`/`status` answer "scrubber missing"
 ] + ["etc/systemd/system/multi-user.target.wants/eternalos-%s.service" % n for n in ("usbnet", "rescue", "state", "bench-mute", "bench-hostkey", "bench-failsafe", "bench-report")]
 
 
@@ -250,6 +252,13 @@ class SharedLayer(unittest.TestCase):
                 self.assertEqual(os.readlink(a), os.readlink(b), p)
             else:
                 self.assertEqual(open(a, "rb").read(), open(b, "rb").read(), p)
+
+    def test_bench_volume_is_a_plain_directory_not_a_mount(self):
+        """File mode (ROCKNIX-hosted one-shot) has no exFAT ETERNALOS volume: /storage/eternalos is a directory on the bind-mounted ext4 /storage.
+        Without need_mount=false first boot says "Card storage not ready" (2026-12-17, fulltest.17). The release card keeps the strict default."""
+        c = json.load(open(os.path.join(self.bench, "etc/eternalos/firstboot.json")))
+        self.assertEqual(c["storage"], {"path": "/storage/eternalos", "need_mount": False})
+        self.assertNotIn("etc/eternalos/firstboot.json", tree(self.rel))
 
     def test_bench_only_extras_are_exactly_the_bench_list(self):
         extra = tree(self.bench) - tree(self.rel)

@@ -2,7 +2,7 @@
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
 import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import otherhome, dshardcore, homes, modelib, pspbottom, psphome, psptiles, retro, sbclient, twilight, wfc, workcopy
+import otherhome, dshardcore, homes, modelib, pspbottom, psphome, psptiles, retro, sbclient, swapview, twilight, wfc, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -502,9 +502,12 @@ class Real(modelib.Controller):
         if self._ds_hardcore(mode): return self._write_ds_hardcore(mode, game)
         self._finish_ds_hardcore()      # a crashed hardcore run left RetroArch's save behind: home before melonDS opens the game
         settings = sbclient.settings()
-        dual = outputs() >= 2
-        text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual,
-                                        profile=modelib.load_profile(), panels=modelib.load_panels(), home_native=self.native_home, onboarding=self.onboarding, firmware=self.firmware)
+        n_out, prof = outputs(), modelib.load_profile()
+        dual = n_out >= 2
+        view = swapview.start_view() if swapview.active(load_screens(), n_out, prof) else None   # one-screen device: top screen first, a key flips (swapview.py)
+        if view: sbclient.call("settings.set", key="screen.swap", value=swapview.reset_swap_value())
+        text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual, view=view,
+                                        profile=prof, panels=modelib.load_panels(), home_native=self.native_home, onboarding=self.onboarding, firmware=self.firmware)
         d = f"{env['XDG_CONFIG_HOME']}/melonDS"
         for p in (d, modelib.state_dir(self.storage, mode), f"{self.storage}/eternalos/saves/{mode}", f"{self.storage}/eternalos/log", *([f"{self.storage}/eternalos/dsi-sd"] if mode == "dsi" else [])): self._mkdir(p)
         with open(f"{d}/melonDS.toml", "w") as f: f.write(text)

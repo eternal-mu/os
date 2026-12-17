@@ -4,9 +4,10 @@
 # screens.json "touch.udev": the controllers share one name and sway identifier (RG DS), so a udev rule per I2C path (LIBINPUT_IGNORE_DEVICE on the
 # top one, tools/screens_conf.py) leaves sway one device to map. The udev WL_OUTPUT property alone does NOT map it in sway 1.10.1 (a tap on the
 # bottom panel landed across both outputs), so the mapping is an explicit `map_to_output` on the identifier; `ignore` is never used in udev mode.
+# A one-screen map (RP5) has no .bottom: the one controller drives the one panel (.top.output).
 S=${ETERNALOS_SCREENS:-/etc/eternalos/screens.json}
 udev=$(jq -r '.touch.udev // false' $S)
-bottom_out=$(jq -r .bottom.output $S); bottom_touch=$(jq -r .touch.bottom $S)
+bottom_out=$(jq -r '.bottom.output // .top.output' $S); bottom_touch=$(jq -r .touch.bottom $S)
 if [ "$1" = --check ]; then   # prints "INPUTS ignored=<n disabled>/<n listed>" (the mapping itself is proven by tapping; sway does not report it)
   swaymsg -t get_inputs -r | jq -r --arg b "$bottom_touch" --argjson ign "$(jq -c .touch.ignore $S)" '
     "INPUTS ignored=\([.[] | select(.name as $n | $ign | index($n)) | select(.libinput.send_events=="disabled")] | length)/\($ign | length)"'

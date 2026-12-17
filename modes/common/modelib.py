@@ -4,6 +4,7 @@ import json, os, re, sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path: sys.path.insert(0, _HERE)
 import padmap
+import swapview
 
 RA_HARDCORE_ALLOWED = True    # mirrors sysbridge/schema.py RA_HARDCORE_ALLOWED (a test keeps them equal): DS and DSi hardcore runs in the RA-approved melonDS DS core (modes/common/dshardcore.py)
 
@@ -231,6 +232,11 @@ def azahar_ff_ini(settings, profile):
     return "\n".join(out) + "\n"
 
 
+def azahar_view_ini(screens, n_outputs, profile):
+    """qt-config.ini fragment for a one-screen device (swapview.active): SingleScreen layout showing the top screen; "" everywhere else (the RG DS keeps its own layout)."""
+    return swapview.azahar_ini(swapview.start_view()) if swapview.active(screens, n_outputs, profile) else ""
+
+
 def azahar_device_ini(profile):
     """qt-config.ini fragment from the device profile's `azahar` block ({section: {key: value}}): per-device Azahar defaults, e.g. the RG DS's
     background shader building and fast shader math (Kyle 2026-12-16: HOME lagged). Bools become true/false; a bad section, key or value is skipped."""
@@ -310,10 +316,11 @@ def merge_ini(base, frag):
     return "".join((f"[{k}]\n" if k else "") + "".join(l + "\n" for l in v) + ("\n" if k else "") for k, v in b.items())
 
 
-def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True, onboarding=False, firmware=None, panels=None, sysfs="/sys/class/input"):
+def build_config(mode, modes, settings, storage=None, game=None, profile=None, renderer=None, dual=True, home_native=True, onboarding=False, firmware=None, panels=None, sysfs="/sys/class/input", view=None):
     """-> (melonDS.toml text, launch environment). `settings` = sysbridge settings.all values.
     home_native=False: HOME leaves for another home (return_plan), so the DSi power-button hotkey stays unbound and the keeper handles the key.
     onboarding=True: this home is running its own first-run (docs/native-onboarding.md): melonDS leaves the guest's settings alone.
+    view: "top"|"bottom" on a one-screen device (modes/common/swapview.py): one window showing that screen only, HK_SwapScreens bound. None = as before.
     firmware: DS mode only, the firmware file to open instead of the firmware copy (the online-service copy built on top of it, modes/common/wfc.py)."""
     storage = storage or modes.get("storage", "/storage")
     m, mel = modes["modes"][mode], modes["melonds"]
@@ -378,6 +385,7 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
         for k, v in window_screen_cfg(settings, w, panels, dual).items(): c[f"{I}{w}.{k}"] = v
         c[f"{I}{w}.ShowOSD"] = True
     c[I + "Window0.Enabled"], c[I + "Window1.Enabled"] = True, dual  # single output: one window with both screens
+    if view: c.update(swapview.melonds_keys(view))   # one-screen device: one screen full size, a key flips it
     # input from the device profile
     for k, v in modes["input"]["keyboard"].items(): c[f"{I}Keyboard.{k}"] = v
     if mode in modes["input"]["hotkeys"] and home_native:

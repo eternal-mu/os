@@ -68,6 +68,9 @@ cp "$HERE/devices/rgds/device.json" "$L/etc/eternalos/device.json"
 [ "$BENCH" = 1 ] || exit 0
 
 # ---------------------------------------------------------------------------------------------------- bench only (never in the release card)
+# File mode has no exFAT ETERNALOS volume: /storage/eternalos is a directory on ROCKNIX's ext4 /storage (bind-mounted), so first boot's files check must not demand a mount point
+# (without this: "Card storage not ready", fulltest.17). The release card keeps the strict default: its volume is a real mount.
+printf '{"storage": {"path": "/storage/eternalos", "need_mount": false}}\n' > "$L/etc/eternalos/firstboot.json"
 mkdir -p "$L/etc/systemd/system/multi-user.target.wants"
 # USB network + ssh + boot_ok for file mode (same gadget as ROCKNIX's /usr/bin/usbgadget: NCM, 1d6b:0104, 169.254.170.2/16 + fe80::2, udhcpd for the host),
 # so the bench lease and `ssh rgds-rocknix` reach our image the same way. Root login by key only; keys = ROCKNIX's /storage/.ssh/authorized_keys.
@@ -76,7 +79,7 @@ cp "$D/eternalos-usbnet.sh" "$L/etc/eternalos/usbnet.sh"; chmod 755 "$L/etc/eter
 printf '[Unit]\nDescription=EternalOS USB network gadget, ssh, boot_ok mark\nAfter=local-fs.target\n[Service]\nType=simple\nExecStart=/etc/eternalos/usbnet.sh\nRestart=no\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-usbnet.service"
 # rescue listener (sysbridge/rescue.py, stage/overlay/etc/systemd/system/eternalos-rescue.service): status/logs/reboot over the USB link on port 2222 in EVERY mode, even with
 # sysbridge, the kiosk or eternalos-ssh dead. The devpack carries its own copy (and the scrubber it imports) so an older shared system image cannot leave a boot without it.
-mkdir -p "$L/etc/eternalos/rescue"; cp "$HERE/sysbridge/rescue.py" "$HERE/sysbridge/report.py" "$L/etc/eternalos/rescue/"; chmod 755 "$L/etc/eternalos/rescue/rescue.py"
+mkdir -p "$L/etc/eternalos/rescue"; cp "$HERE/sysbridge/rescue.py" "$HERE/sysbridge/report.py" "$HERE/sysbridge/crashwatch.py" "$L/etc/eternalos/rescue/"; chmod 755 "$L/etc/eternalos/rescue/rescue.py"
 sed 's#/opt/eternalos/sysbridge/#/etc/eternalos/rescue/#' "$HERE/stage/overlay/etc/systemd/system/eternalos-rescue.service" > "$L/etc/systemd/system/eternalos-rescue.service"
 ln -sf /etc/systemd/system/eternalos-rescue.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-rescue.service"
 cp "$D/eternalos-state.sh" "$L/etc/eternalos/state.sh"; cp "$D/eternalos-selftest.sh" "$L/etc/eternalos/selftest.sh"; chmod 755 "$L/etc/eternalos/state.sh" "$L/etc/eternalos/selftest.sh"

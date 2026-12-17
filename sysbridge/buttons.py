@@ -18,8 +18,8 @@ import tomllib
 
 from schema import VOLUME_STEP
 
-ACTIONS = ("home", "power", "screenshot", "overlay", "volume_up", "volume_down", "mute")
-HOME_ACTIONS = ("screenshot", "overlay")  # what a held HOME, or HOME + a key, may trigger
+ACTIONS = ("home", "power", "screenshot", "overlay", "volume_up", "volume_down", "mute", "swap_screens")
+HOME_ACTIONS = ("screenshot", "overlay", "swap_screens")  # what a held HOME, or HOME + a key, may trigger
 DEFAULT_TIMING = {"power_long_ms": 1000, "home_hold_ms": 1000}
 FALLBACK = "qemu"
 
@@ -34,6 +34,7 @@ for _i in range(1, 11):
 CODES.update({"KEY_F11": 87, "KEY_F12": 88})
 for _i in range(1, 17):
     CODES["BTN_TRIGGER_HAPPY%d" % _i] = 703 + _i
+KEY_N = 49  # swap_screens: melonDS HK_SwapScreens is bound to N on a one-screen device (modes/common/swapview.py)
 KEY_B, KEY_V = 48, 47  # Azahar's default keyboard bindings: Home = B, Power = V
 
 
@@ -349,6 +350,10 @@ class Actions:
                 self.call({"cmd": "power.sleep"})
             elif name == "screenshot":
                 self.call({"cmd": "screenshot.take"})
+            elif name == "swap_screens":   # one-screen device: flip which DS screen is shown. screen.swap drives Azahar (its poll); melonDS flips on the key tap
+                v = self.call({"cmd": "settings.get", "key": "screen.swap"})["result"]["value"]
+                self.call({"cmd": "settings.set", "key": "screen.swap", "value": v is not True})
+                self.tap(KEY_N, 0.1)
             elif name == "overlay":
                 self.call({"cmd": "overlay.toggle"})
             elif name in ("volume_up", "volume_down"):
@@ -406,7 +411,7 @@ def main():
     prof = choose(profiles, present, did, log)
     log("buttons: profile %s (%s)%s" % (prof["id"], prof["name"], "" if prof["verified"] is True else " [%s]" % (prof["verified"] or "unverified")))
     mapper = Mapper(prof)
-    kb = Uinput("eternalos-system", [KEY_B, KEY_V])
+    kb = Uinput("eternalos-system", [KEY_B, KEY_V, KEY_N])
     actions = Actions(lambda r: bridge_call(a.socket, r), kb.tap, log)
     open_devs = {}  # path -> (fd, clone or None)
     feed = ConfirmFeed()

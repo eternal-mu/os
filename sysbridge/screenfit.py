@@ -13,10 +13,10 @@ EPS = 1e-9
 
 def panels_from_screens(d):
     """The two panels from the device's screens.json (devices/*.screens.toml: `mode`, `transform`, `size_mm`). {} when either is missing or bad:
-    Matched then behaves as Fit."""
+    Matched then behaves as Fit. A one-screen map (`one_screen`, no bottom panel) gives the top panel alone; Matched needs both, so it stays Fit there."""
     out = {}
     try:
-        for k in ("top", "bottom"):
+        for k in (("top",) if d.get("one_screen") is True and "bottom" not in d else ("top", "bottom")):
             s = d[k]
             w, h = (int(x) for x in s["mode"].split("x"))
             mw, mh = (float(x) for x in s["size_mm"])
