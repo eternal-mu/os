@@ -185,6 +185,20 @@ class Sync(Base):
         self.assertFalse(os.path.exists(self.title_dir(tid)))
         self.assertEqual(open(os.path.join(save, "score.sav"), "rb").read(), b"1234")
 
+    def test_installing_the_same_title_again_keeps_the_saves(self):
+        p = self.put("other/hello.rpx", rpx())
+        self.lib.sync()
+        tid = next(iter(self.lib.games().values()))["install"]["title_id"]
+        save = os.path.join(self.mlc, "usr", "save", tid[:8], tid[8:], "user", "common")
+        os.makedirs(save)
+        with open(os.path.join(save, "counter.txt"), "wb") as f: f.write(b"3")
+        os.unlink(p)
+        self.lib.sync()
+        self.put("other/hello.rpx", rpx())
+        self.lib.sync()
+        self.assertTrue(os.path.isdir(self.title_dir(tid)))
+        with open(os.path.join(save, "counter.txt"), "rb") as f: self.assertEqual(f.read(), b"3")
+
     def test_a_title_it_did_not_install_is_never_overwritten_or_removed(self):
         self.put("other/hello.rpx", rpx())
         gid = X.game_id(os.path.join(self.storage, "games", "other", "hello.rpx"))
