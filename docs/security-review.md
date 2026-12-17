@@ -34,4 +34,3 @@ Counts: critical 0, high 2 (both fixed), medium 6 (5 fixed, 1 accepted and docum
 ## Not done
 - The site's Playwright specs were not run (the device page was checked in Chromium, Firefox and WebKit with `tests/connect-browser/`); the site's 177 unit tests pass.
 - `tests/settings-app.sh` (VM, macOS host) was not run on this Linux host.
-- The hosted database was not queried; SR-16 is judged from the migrations.
