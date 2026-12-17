@@ -2,7 +2,7 @@
 
 ## Go back to your stock system
 
-1. Shut down EternalOS. From the 3DS HOME Menu, hold Power for about 1 second to open the power menu, then choose **Power Off**.
+1. Shut down EternalOS. From your HOME menu, hold Power for about 1 second to open the power menu, then choose **Power Off**.
 2. Remove the EternalOS microSD card.
 3. Power on to start the RG DS stock system from internal storage. If you used a separate card with the stock system, you can put it back before powering on.
 
