@@ -1,0 +1,16 @@
+# Screen map for the Retroid Pocket 5 (SM8250): ONE 1920x1080 panel. PREPARED BEFORE THE FIRST DEVICE RUN; read by tools/screens_conf.py at image build.
+# A file with only [top] is a one-screen device: tools/screens_conf.py writes "one_screen": true into screens.json, no second output, no bottom rules.
+# The DS family homes show one screen full size (4:3, centered, pillarboxed) and a button flips top and bottom (modes/common/swapview.py).
+# UNVERIFIED (docs/rp5.md section 3 fills them): the DRM connector name ("DSI-1" is the usual first DSI panel; read it from `swaymsg -t get_outputs`),
+# the mode, the transform (the panel may be physically portrait), and the touch controller's name. Two panel variants exist (docs/spikes/rp5-bringup.md section 2).
+# size_mm: 5.5" 16:9 from the published spec (about 121.7 x 68.5 mm), UNMEASURED.
+[top]
+output = "DSI-1"
+mode = "1920x1080"
+size_mm = [121.7, 68.5]
+transform = "normal"
+
+[touch]
+# The one touch controller drives the one panel. Name UNVERIFIED (placeholder until `evtest` / `swaymsg -t get_inputs` on the first boot).
+bottom = "UNVERIFIED-touch-name"
+ignore = []

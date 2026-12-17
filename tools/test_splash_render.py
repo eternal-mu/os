@@ -14,9 +14,9 @@ class SplashTest(unittest.TestCase):
                 splash_render.main(profile, root)
                 panels = load(profile)
                 conf = (Path(root) / 'etc/eternalos/splash.conf').read_text().splitlines()
-                self.assertEqual(len(conf), 2)
+                self.assertEqual(len(conf), 1 if panels['one_screen'] else 2)
                 size = 0
-                for i, name in enumerate(('top', 'bottom')):
+                for i, name in enumerate(('top',) if panels['one_screen'] else ('top', 'bottom')):
                     output, mode, rot, bottom, src = conf[i].split()
                     self.assertEqual((output, mode), (panels[name]['output'], panels[name]['mode']))
                     self.assertEqual(int(bottom), i)
