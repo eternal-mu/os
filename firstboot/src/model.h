@@ -24,11 +24,11 @@ struct Backend {
 
 enum class Mode { Install, Missing };
 enum class Key { Up, Down, Left, Right, A, B, X };
-enum class Kind { Primary, Pill, Tile, Opt, Key, KeyFn, KeyGo, Net };
+enum class Kind { Primary, Pill };
 
 struct Button {
     int i = 0; Kind kind = Kind::Pill; float x = 0, y = 0, w = 0, h = 0;
-    std::string text, value, icon, sub; bool dim = false, chosen = false;
+    std::string text, icon; bool dim = false;
 };
 struct Tab { char pos = 'l'; std::string label; char key = 'B'; };  // pos l, r, or f (full width)
 

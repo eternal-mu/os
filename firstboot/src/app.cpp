@@ -171,20 +171,11 @@ private:
         QColor fill = C(pal.surface), tc = ink; double rad = 11; int fs = 14; bool title = false; int wt = 500;
         switch (b.kind) {
         case Kind::Primary: fill = b.dim ? C(pal.surface2) : C(pal.violet); tc = b.dim ? dim : C(pal.onViolet); rad = 14; fs = 19; title = true; wt = 600; break;
-        case Kind::Opt: fill = b.chosen ? C(pal.violet) : C(pal.surface2); tc = b.chosen ? C(pal.onViolet) : soft; fs = 15; break;
-        case Kind::Key: case Kind::KeyFn: fill = b.kind == Kind::Key ? C(pal.surface2) : C(pal.surface3); rad = 7; fs = b.kind == Kind::Key ? 15 : 12; break;
-        case Kind::KeyGo: fill = C(pal.violet); tc = C(pal.onViolet); rad = 7; fs = 12; wt = 600; break;
-        case Kind::Tile: rad = 12; break;
         default: break;
         }
         if (focus) { pill(p, r.adjusted(-4, -4, 4, 4), rad + 4, C(pal.focus)); pill(p, r.adjusted(-2, -2, 2, 2), rad + 2, C(pal.bg)); }
         pill(p, r, rad, fill);
         const QString t = QString::fromStdString(b.text);
-        if (b.kind == Kind::Key || b.kind == Kind::KeyGo || (b.kind == Kind::KeyFn && (b.text == "space"))) { text(p, t, r, fs, tc, Qt::AlignCenter, false, wt); return; }
-        if (b.kind == Kind::KeyFn) { icon(p, b.text, {r.center().x() - 8.5, r.center().y() - 8.5, 17, 17}, tc); return; }
-        if (b.kind == Kind::Tile) { icon(p, b.icon, {r.center().x() - 12, r.top() + 8, 24, 24}, b.dim ? dim : icn); text(p, t, {r.left() + 4, r.top() + 34, r.width() - 8, 18}, 13, tc, Qt::AlignCenter, false, wt); return; }
-        if (b.kind == Kind::Opt) { text(p, t, {r.left() + 14, r.top(), r.width() - 100, r.height()}, fs, tc, Qt::AlignLeft | Qt::AlignVCenter, false, b.chosen ? 600 : 500); text(p, QString::fromStdString(b.value), {r.right() - 130, r.top(), 116, r.height()}, 12, tc, Qt::AlignRight | Qt::AlignVCenter); return; }
-        if (b.kind == Kind::Net) { icon(p, "wifi", {r.left() + 12, r.top() + 9, 18, 18}, icn); text(p, t, {r.left() + 39, r.top(), r.width() - 110, r.height()}, 15, tc, Qt::AlignLeft | Qt::AlignVCenter); text(p, QString::fromStdString(b.value), {r.right() - 60, r.top(), 48, r.height()}, 11, soft, Qt::AlignRight | Qt::AlignVCenter); if (!b.icon.empty()) icon(p, "lock", {r.right() - 80, r.top() + 10, 15, 15}, soft); return; }
         if (b.kind == Kind::Pill && !b.icon.empty()) { const QFont f; QFont ff; ff.setPixelSize(15); const double w = QFontMetrics(ff).horizontalAdvance(t) + 27; icon(p, b.icon, {r.center().x() - w / 2, r.center().y() - 9, 18, 18}, icn); text(p, t, {r.center().x() - w / 2 + 27, r.top(), w, r.height()}, 15, tc, Qt::AlignLeft | Qt::AlignVCenter, false, wt); (void)f; return; }
         if (b.kind == Kind::Primary && !b.icon.empty()) { QFont ff; ff.setPixelSize(19); const double w = QFontMetrics(ff).horizontalAdvance(t) + 28; icon(p, b.icon, {r.center().x() - w / 2, r.center().y() - 10, 20, 20}, b.dim ? dim : QColor(Qt::white)); text(p, t, {r.center().x() - w / 2 + 28, r.top(), w, r.height()}, fs, tc, Qt::AlignLeft | Qt::AlignVCenter, true, wt); return; }
         text(p, t, r, fs, tc, Qt::AlignCenter, title, wt);
