@@ -13,7 +13,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 WORK=${WORK:-$HOME/.cache/eternalos-build-vm}; OUT=${OUT:-$WORK/out}
-CPUS=${CPUS:-6}; MEM=${MEM:-9G}; DISK=${DISK:-8G}; PORT=${SSH_PORT:-2222}
+CPUS=${CPUS:-6}; MEM=${MEM:-9G}; DISK=${DISK:-8G}; PORT=${SSH_PORT:-2222}; SEED_PORT=${SEED_PORT:-8765}   # SEED_PORT: another session's VM may already serve its own seed (and key) on 8765
 BASE_URL=${BASE_URL:-https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-arm64.qcow2}
 BASE=$WORK/base-arm64.qcow2; DISKF=$WORK/builder.qcow2; KEY=$WORK/id_ed25519
 SSH=(ssh -i "$KEY" -p "$PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 build@127.0.0.1)
@@ -59,13 +59,13 @@ runcmd:
   - chown -R build:build /work
   - touch /var/lib/eternalos-ready
 U
-  python3 -m http.server 8765 --bind 127.0.0.1 -d "$seed" >/dev/null 2>&1 & local hp=$!
+  python3 -m http.server "$SEED_PORT" --bind 127.0.0.1 -d "$seed" >/dev/null 2>&1 & local hp=$!
   trap 'kill $hp 2>/dev/null || true' RETURN
   qemu-system-aarch64 -machine virt,gic-version=3 -accel "$(accel)" -cpu host -smp "$CPUS" -m "$MEM" -name eternalos-builder \
     -drive if=pflash,format=raw,readonly=on,file="$CODE" -drive if=pflash,format=raw,file="$WORK/vars.fd" \
     -drive file="$DISKF",if=virtio,format=qcow2,discard=unmap \
     -netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PORT-:22 -device virtio-net-pci,netdev=n0 \
-    -smbios "type=1,serial=ds=nocloud;s=http://10.0.2.2:8765/" \
+    -smbios "type=1,serial=ds=nocloud;s=http://10.0.2.2:$SEED_PORT/" \
     -display none -serial file:"$WORK/builder-serial.log" -daemonize -pidfile "$WORK/qemu.pid"
   echo -n "waiting for ssh "; for _ in $(seq 1 120); do "${SSH[@]}" true 2>/dev/null && break; echo -n .; sleep 3; done; echo
   "${SSH[@]}" 'while [ ! -e /var/lib/eternalos-ready ]; do sleep 2; done; mountpoint -q /work/tmp || sudo mount -t tmpfs -o size=6g tmpfs /work/tmp; sudo chown build:build /work/tmp'
