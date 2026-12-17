@@ -56,6 +56,7 @@ KEYS = {
     "time.dateformat": (str, None, None, "mdy"),     # month-day-year, day-month-year or year-month-day: same
     # overlay (read by the quick overlay, written by the settings app)
     "overlay.enabled": (bool, None, None, True),
+    "overlay.lid.close": (bool, None, None, True),    # RG DS: closing the lid closes the DS/3DS lid in the game (sleep mode); off = the system's own lid behavior
     "overlay.hotkey": (str, None, None, "default"),  # "default" = the device profile's first reserved key
     "ui.appearance": (str, None, None, "dark"),
     # screen layout and render resolution, applied live by the emulator
@@ -122,6 +123,8 @@ META = {
     "connect.wifi": {"label": "Connect over Wi-Fi", "page": "connect",
                      "help": "Manage this device from a browser on the same Wi-Fi: open the address shown here and enter the password. The connection is not encrypted, so use it only on a network you trust; the password is what protects it. Off by default."},
     "overlay.enabled": {"label": "Quick overlay", "page": "overlay", "help": "On by default."},
+    "overlay.lid.close": {"label": "Lid closes the game's lid", "page": "overlay",
+                          "help": "Closing the handheld puts the game in sleep mode, as on a real DS or 3DS. On by default."},
     "overlay.hotkey": {"label": "Hotkey", "page": "overlay", "choices_from": "profile.reserved_keys",
                        "help": "One of this device's reserved keys."},
     "screen.top.mode": {"label": "Top screen", "page": "screen", "choices": SCREEN_MODES, "help": SCREEN_MODE_HELP},
@@ -215,6 +218,7 @@ PAGES = [
     {"id": "overlay", "title": "Overlay", "rows": [
         {"kind": "setting", "key": "overlay.enabled"},
         {"kind": "setting", "key": "overlay.hotkey"},
+        {"kind": "setting", "key": "overlay.lid.close"},
         *ra_rows(),
         # Microphone for 3DS games (the DS applets list the same key on their Audio page) and motion controls (no effect on a device without an IMU: the page
         # model is compiled into the applet, so a row cannot be hidden per device yet).

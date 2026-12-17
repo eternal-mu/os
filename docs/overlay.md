@@ -57,6 +57,13 @@ Rule: a switch restarts the emulator, so it never happens over a running game. P
 
 Limit: the TWiLight safety state is written but nothing loads it back automatically yet (no resume marker); it is a net against a mis-press, not a resume feature.
 
+## Help line, restart row, lid (2026-12-17)
+- **Help line.** With the overlay open on a two-screen device, the screen without the controls shows the selected row's one-line `help` (`OverlayModel::Describe`). Strings live where the row is made: `sysbridge/overlay.py` for the shared rows, `melonds/eternalos/ds_rows.h` for the DS-only ones (Settings, Return to menu / DSi Menu, Achievements, lid). `tests/melonds/hooks_test.cpp` checks every DS row has a one-sentence line. PSP has one screen, so nothing is shown there.
+- **Restart game to apply.** A row flagged `restart` gets "Restart game to apply" right under it, only while its value differs from the one the game started with (`core/eternalos/row_extras.h`, `ApplyRestartRow`). It asks, then the frontend resets the game (`host.restart_game`). No quick row carries the flag yet, so nothing shows today; melonDS does the plumbing, Azahar and PSP only share the model.
+- **Lid.** Setting `overlay.lid.close` (default on; Settings > Overlay and a row in the overlay). On: the handheld's lid closes the DS/DSi lid in melonDS, which is what the guest reads (sleep mode in the game). Off: melonDS ignores the lid report and the system does what it did before. The row shows only when sysbridge `power.status` reports a lid (`DecideLid` in `row_extras.h`). Azahar (3DS lid) and PSP are not wired yet.
+- **What the RG DS reports.** From this repo only: `devices/rgds/buttons.toml` records the input node `gpio-keys-hall` with `SW_LID` (a switch, not a key), read from `/proc/bus/input/devices` on the device 2026-12-16; logind and `sysbridge/sleep.py` own it. The repo holds no device tree or kernel source, so the GPIO, polarity and whether logind suspends on it are not confirmed here. `sysbridge` does not report the lid in `power.status` yet, so the melonDS lid path stays idle until it does.
+- **RG DS steps (not run, no device).** (1) `evtest` the `gpio-keys-hall` node: closing the lid gives `SW_LID 1`, opening gives `0`. (2) `loginctl show-session` / `systemd-analyze cat-config systemd/logind.conf` for `HandleLidSwitch`: does the lid already suspend? (3) With a DS game running and the setting on, close the lid: the game sleeps, the system stays awake; open: it wakes. (4) Turn the setting off in the overlay: close the lid and get the same result as before this change (system sleep if logind suspends, nothing otherwise). (5) Confirm the row is on by default after a factory reset.
+
 ## How it is built
 | Piece | File | Notes |
 |---|---|---|
