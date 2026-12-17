@@ -2,7 +2,7 @@
 
 Everything here is invented: the bytes come from a keyed hash stream, so no file is derived from (or equal to) a real console file, and each
 file says so in plain ASCII ("FAKE ... NOT A REAL") right after the few bytes a structural check looks at. They have the right names, sizes
-and headers, which is all Connect (installer/site/lib/checkfiles.mjs, site/upstream/web src/lib/os/homes.ts) and the OS
+and headers, which is all Connect (installer/site/lib/checkfiles.mjs, the Connect site's homes.ts) and the OS
 (sysbridge/firstboot.py, modes/common/homes.py, usbbridge/gamecheck.py) ever look at: both check plausibility (name, size, header word, key-line shape), never a hash or a
 signature. So no test key or allowlist exists anywhere, and none is needed; `tests/unit/test_vh_guard.py` keeps it that way.
 

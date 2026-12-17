@@ -4,14 +4,14 @@ One command runs what a person does before the first start: the real Connect ins
 tester run it before Kyle does.
 
 ```
-tests/e2e/virtual-handheld.sh [--card <release tag | rgds-card-*.img.xz>] [--real-files <private dir>] [--site <site/upstream/web>] [--viewport 390x844] [--skip-vm] [--keep]
+tests/e2e/virtual-handheld.sh [--card <release tag | rgds-card-*.img.xz>] [--real-files <private dir>] [--site <Connect site source>] [--viewport 390x844] [--skip-vm] [--keep]
 ```
 
 The whole run is on the Mac (HVF, Playwright, and the card's exFAT volume mounted natively with `hdiutil`/`diskutil`; no FUSE, no Docker for the mount).
 On Linux (the Deck, CI) pass `--skip-vm`: the browser half (steps 1 to 3 and the Manage walk below) runs against a plain folder standing in for the mounted ETERNALOS volume (no root, no exFAT driver); the VM, the exFAT volume itself and steps 4 and 5 stay on the Mac.
 `--viewport WxH` sets the browser size (the screenshots are taken at 390x844 and 1280x900 before a release).
 Defaults: `--card v0.0.0-fulltest.14` (downloaded read-only from `eternal-mu/docs` and checked against the release's `.sha256`), `--site $VH_SITE`.
-`VH_SITE` is the CL repo's `site/upstream/web`. The harness runs `npm ci` and `npm run build:public` there if `dist-public` is missing (`--rebuild-site` forces it).
+`VH_SITE` is the CL repo's `<Connect site source>`. The harness runs `npm ci` and `npm run build:public` there if `dist-public` is missing (`--rebuild-site` forces it).
 Nothing is deployed and the site's own build is never changed: the install page's card pin moves only in a scratch copy of the build.
 Results go to `results/private/virtual-handheld/<time>/` (git-ignored): `results.md` (the table), `results.json`, browser screenshots (`install-*.png`, `connect-*.png`)
 and VM screen captures (`vm-*.png`, both panels side by side). Exit 1 on any FAIL. SKIP and INFO rows are not red.

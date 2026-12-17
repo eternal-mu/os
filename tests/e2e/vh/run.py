@@ -124,7 +124,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--card", default="v0.0.0-fulltest.14", help="release tag of eternal-mu/docs, or a path to a rgds-card-*.img.xz")
     ap.add_argument("--real-files", help="a private folder with ds/ dsi/ 3ds/ games/ (your own files); results stay in a private dir, nothing is copied into a repo")
-    ap.add_argument("--site", default=os.environ.get("VH_SITE"), help="the CL repo's site/upstream/web (built with npm run build:public); env VH_SITE")
+    ap.add_argument("--site", default=os.environ.get("VH_SITE"), help="the Connect site source folder (built with npm run build:public); env VH_SITE")
     ap.add_argument("--rebuild-site", action="store_true")
     ap.add_argument("--boot-pieces", default=os.environ.get("VH_BOOT_PIECES"), help="dir with esp-qemu-arm64.img + boot-qemu-arm64.img (default: rebuilt from this checkout, cached)")
     ap.add_argument("--out", help="results dir (default results/private/virtual-handheld/<time>)")
@@ -145,7 +145,7 @@ def main(argv=None):
     os.makedirs(a.work, exist_ok=True)
     homes = [h for h in a.homes.split(",") if h]
     if not a.site or not os.path.isfile(os.path.join(a.site, "package.json")):
-        raise SystemExit("--site <CL repo>/site/upstream/web (or VH_SITE) is required: the real Connect pages are built from it")
+        raise SystemExit("--site <Connect site source> (or VH_SITE) is required: the real Connect pages are built from it")
     env = dict(os.environ, PW_PACKAGE_JSON=os.path.join(os.path.abspath(a.site), "package.json"))
     cleanup = []
     try:
