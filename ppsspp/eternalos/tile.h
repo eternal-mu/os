@@ -56,9 +56,9 @@ inline std::string TileGameRel(const std::string &json, std::string_view dirName
 }
 
 /// The XMB's own "no disc in the drive" read error, and only that: the XMB is the thing booted (vshmain.prx, no game running), the failing block device is the
-/// empty drive (no file, or the shell itself) and it failed on the volume descriptor. A game's own read error (other reason, or a real image) shows.
+/// empty drive (no file, the stand-in name "nul" PPSSPP gives the empty drive, or the shell itself) and it failed on the volume descriptor. A game's own read error (other reason, or a real image) shows.
 inline bool IsNoDiscAtXmbStart(std::string_view reason, std::string_view loaderFilename, bool xmbBooted) {
-	return xmbBooted && reason == "Volume descriptor read failed" && (loaderFilename.empty() || loaderFilename == "vshmain.prx");
+	return xmbBooted && reason == "Volume descriptor read failed" && (loaderFilename.empty() || loaderFilename == "nul" || loaderFilename == "vshmain.prx");
 }
 
 /// The game a tile names: the absolute path under $ETERNALOS_GAMES from the marker in `tileDir` (PSP/GAME/EOS<id>), "" when this is not the EternalOS home ($ETERNALOS_RUN

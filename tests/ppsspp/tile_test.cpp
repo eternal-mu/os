@@ -27,6 +27,7 @@ int main() {
 	// the toast: only the XMB's own empty drive
 	CHECK(IsNoDiscAtXmbStart("Volume descriptor read failed", "", true));
 	CHECK(IsNoDiscAtXmbStart("Volume descriptor read failed", "vshmain.prx", true));
+	CHECK(IsNoDiscAtXmbStart("Volume descriptor read failed", "nul", true));                 // what the Deck run showed for the empty drive
 	CHECK(!IsNoDiscAtXmbStart("Volume descriptor read failed", "game.iso", true));          // a real image failing
 	CHECK(!IsNoDiscAtXmbStart("Volume descriptor read failed", "", false));                 // a game is running
 	CHECK(!IsNoDiscAtXmbStart("CSO decompression failed", "", true));
