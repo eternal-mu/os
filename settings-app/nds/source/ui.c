@@ -53,7 +53,7 @@ static void refresh_basics(UI *u)
 
 static void ui_modal(UI *u, const char *text, int top, int cancel, int what, int arg)
 {
-    snprintf(u->modal.text, sizeof u->modal.text, "%s", text);
+    snprintf(u->modal.text, sizeof u->modal.text, "%.*s", (int)sizeof u->modal.text - 1, text);
     u->modal.on = 1, u->modal.top = top, u->modal.cancel = cancel, u->modal.what = what, u->modal.arg = arg;
     u->dirty = 1;
 }
