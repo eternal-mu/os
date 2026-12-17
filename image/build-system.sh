@@ -38,7 +38,10 @@ for f in "$HERE"/devices/*/buttons.toml; do install -Dm644 "$f" "$X/opt/eternalo
 mkdir -p "$X/etc/systemd/logind.conf.d"; printf '[Login]\nHandlePowerKey=ignore\nHandlePowerKeyLongPress=ignore\n' > "$X/etc/systemd/logind.conf.d/eternalos.conf"
 mkdir -p "$X/opt/eternalos/settings-app" && cp "$HERE/settings-app/titles.conf" "$X/opt/eternalos/settings-app/"   # ota/applets.py reads the title-id range from here
 SPL=$T/splash-out; [ -d "$SPL" ] && sudo find "${SPL:?}" -mindepth 1 -delete; mkdir -p "$SPL"
-"$HERE/stage/splash/build.sh" "$HERE/devices/${SPLASH_DEVICE:-qemu}.screens.toml" "$SPL" >/dev/null
+if [ -n "${SPLASH_IN_DOCKER:-}" ]; then   # the builder is not Debian trixie (a GitHub Ubuntu runner has no libwlroots-0.18-dev): same script in stage/splash/Dockerfile's trixie image
+  docker build -q -t eternalos-splash-build -f "$HERE/stage/splash/Dockerfile" "$HERE/stage/splash" >/dev/null
+  docker run --rm -v "$HERE:/repo:ro" -v "$SPL:/out" eternalos-splash-build /repo/stage/splash/build.sh "/repo/devices/${SPLASH_DEVICE:-qemu}.screens.toml" /out >/dev/null
+else "$HERE/stage/splash/build.sh" "$HERE/devices/${SPLASH_DEVICE:-qemu}.screens.toml" "$SPL" >/dev/null; fi
 for f in usr/local/bin/eternalos-splash usr/local/bin/eternalos-transition usr/local/lib/eternalos-splash.so etc/eternalos/splash.conf usr/share/eternalos/splash-top.bin usr/share/eternalos/splash-bottom.bin; do install -Dm755 "$SPL/$f" "$X/$f"; done   # not screens.json/sway.conf: the device layer owns the screen map
 chmod 644 "$X/etc/eternalos/splash.conf" "$X"/usr/share/eternalos/splash-*.bin "$X/usr/local/lib/eternalos-splash.so"
 # bug-report endpoint: build config (ETERNALOS_REPORT_URL, ETERNALOS_REPORT_ANON_KEY; ETERNALOS_REPORT_REQUIRE=1 fails the build without them), never a file in the repo

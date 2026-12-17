@@ -1,8 +1,7 @@
 # CI: releases by tag, and the host test suites (2026-12-16)
 
-Status: **pipeline built and proven on the staging repo `eternal-mu/docs` with a test tag** (fixture build, test key; see "What was proven").
-The full arm64 image build on a GitHub runner (`rc-build.sh build --release --native`) is written and unit-checked but **has not run on a real
-runner yet**. Moves to `eternal-mu/os` at release ("Move checklist").
+Status: **pipeline built and proven on the staging repo `eternal-mu/docs` with a real full build** (`v0.0.0-fulltest.N`: every part built on GitHub's arm64 runners, the card image, OTA blobs and the strict, split source bundle published and verified; TEST key, never the real one; see "What was proven").
+Moves to `eternal-mu/os` at release ("Move checklist").
 
 Source of truth for the workflows: `ci/github/` in this repo. `ci/github/sync.sh TARGET_DIR [--release-only]` installs them into a target repo's
 `.github/workflows/` (`--check` compares). The code the jobs run is in the repo too, so it is unit-tested: `ota/ci.py`, `tools/ci-release`
@@ -13,7 +12,7 @@ Source of truth for the workflows: `ci/github/` in this repo. `ci/github/sync.sh
 git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1      # beta: prerelease + beta channel
 git tag v0.1.0        && git push origin v0.1.0             # stable: release + stable channel
 ```
-Then open the run (Actions, `release`), check the "Manifest to approve" summary of the `build` job (version, build, sha256 of the system and boot
+A day before, run the **warm** workflow once (see "Caches") so the Azahar and core compiles hit ccache: the release run then takes about 50 minutes instead of 60. Then open the run (Actions, `release`), check the "Manifest to approve" summary of the `build` job (version, build, sha256 of the system and boot
 pieces) and click **Review deployments, Approve** for the `release` environment. Nothing else. Any other tag is ignored (the `plan` job reports
 `kind=ignore` and every later job skips). Pushing the tag is the announcement-day action; to redo a failed release delete the GitHub release
 (`gh release delete vX --cleanup-tag` as needed) and push the tag again.
@@ -25,7 +24,8 @@ pieces) and click **Review deployments, Approve** for the `release` environment.
 | Job | Runner / environment | What it does | Secrets |
 |---|---|---|---|
 | `plan` | ubuntu-24.04 | tag -> kind, version, build, channel, GitHub environment (`ota/ci.py plan`) | none |
-| `build` | **ubuntu-24.04-arm** (free on public repos) | `tools/rc-build.sh build <v> --release --native` (Azahar, melonDS, applets, forwarder, ewdbd, TWiLight, system image via `image/build-all.sh` with sudo, card via `devices/rgds/card/build.sh`; card preflight must pass), then `rc-build.sh check` (sha256, xz, no PEM key in the card, `tools/release check`: no Nintendo or key files), then `tools/ci-release prepare`: OTA blobs named by sha256 and the **unsigned** channel manifest with absolute asset URLs. Prints the manifest summary to approve | none |
+| `parts` (4 jobs, parallel) | **ubuntu-24.04-arm** (`parts.yml`, reusable) | `tools/rc-build.sh build <v> --release --native --steps "<part>"`: **azahar** (Azahar + `azahar/patches`), **melonds** (melonDS + `melonds/patches`; both patch steps go through `tools/apply-patches.sh`, strict), **cores** (`retroarch/build.sh`: RetroArch and every pinned libretro core incl. the RA-approved melonDS DS core, then `mupen64plus/build.sh`), **apps** (settings apps for 3DS and DS, forwarder, ewdbd, TWiLight). Each packs its outputs as `part-<name>.tar.zst`. Full builds only (a fixture test tag skips it) | `ETERNALOS_SOURCE_KEY` (staging checkout only) |
+| `build` (the image job) | **ubuntu-24.04-arm** | downloads the four parts, `rc-build.sh build <v> --release --native --steps "system card stage"` (system image via `image/build-all.sh` with sudo; the splash is built in a Debian trixie container because the Ubuntu runner has no wlroots 0.18; card via `devices/rgds/card/build.sh`, preflight must pass; a release build refuses to start if any part's output is missing), then `rc-build.sh check` (sha256, xz, no PEM key in the card, `tools/release check`: no Nintendo or key files), then `tools/ci-release prepare`: OTA blobs named by sha256 and the **unsigned** channel manifest with absolute asset URLs. Prints the manifest summary to approve. Gets the bug-report build config from the Actions variables `ETERNALOS_REPORT_URL` / `ETERNALOS_REPORT_ANON_KEY` (public client config; a release build fails without them) | none |
 | `source` | ubuntu-24.04, after `build` | `tools/source-release.py build --strict --image-packages <the image's dpkg status> --kernel-config <the card's kernel.config.card>` (the GPL source bundle, `docs/source-release.md`; both inputs come from the `build` job's `source-inputs` artifact, written by `rc-build.sh stage`), `sha256sum -c` on the bundle, then `tar | xz` into one `eternalos-source-<v>.tar.xz` and `source-release.py split` into numbered parts of at most 1.9 GiB (`.tar.xz.001`, `.002` ...) + `SOURCES.sha256` + a README, `verify --deep`. The cut is what keeps a strict bundle past 2 GiB publishable: GitHub refuses a larger asset. Downloads are cached by the pin files | none |
 | `sign` | ubuntu-24.04, **environment `release`** (required reviewer) | after the reviewer approves: `tools/ci-release sign` checks the manifest says exactly the plan (channel, version, build, only this release's asset URLs named by sha256), signs the exact bytes with `OTA_SIGNING_KEY`, verifies the signature | `OTA_SIGNING_KEY`, only here |
 | `publish` | ubuntu-24.04, `contents: write` | `tools/ci-release publish`: prepares again and refuses unless the signed manifest is **byte-identical**; creates release `<tag>` (card image + sha256, every source part + `SOURCES.sha256` + README, OTA blobs; the job runs `source-release.py verify` on the downloaded parts first), then the channel release `ch-beta` / `ch-stable` with `manifest.json` + `.sig` last; then `tools/ci-release verify` downloads everything back and checks it with the device's own manifest parser (trust file of the repo), every blob's size and sha256 and every `*.sha256` file (the card's and `SOURCES.sha256`, which covers every part) | `github.token` |
@@ -53,9 +53,29 @@ there is no dpkg status or kernel config to pin the source bundle with, so a tes
 marked (the workflow prints `TEST-ONLY non-strict source bundle`); only `kind=citest` and `kind=gatetest` get `strict=0` (unit-tested), and every beta and stable
 tag builds with `--strict` and the real inputs, failing the release if a Debian source is unpinned or the kernel config is missing.
 
+`v0.0.0-fulltest.N` (same `ALLOW_CITEST` rule) is the **real-build test**: the same pipeline as a beta tag (all four parts, the image job, the **strict** source bundle) but in the `release-test` environment with the TEST key and channel `ch-citest`, so a test never touches `ch-beta`. It takes about the time of a release build. Delete its release and tags afterwards (`gh release delete v0.0.0-fulltest.N -R eternal-mu/docs --cleanup-tag -y`, and `ch-citest`).
+
 `v0.0.0-gatetest.N` (same `ALLOW_CITEST` rule) is the **approval-gate test**: fixture files, but the real `release` environment, so the `sign` job
 waits for the reviewer. `ci.sign` refuses kind `gatetest` outright (no key, test or real, is ever used), so approving it would only fail the job: cancel the run
 instead. Last checked 2026-12-16, see "What was proven".
+
+## Caches, runner facts and times
+- **Runner:** `ubuntu-24.04-arm` is free for public repos and the org has it (the staging runs below used it). 4 vCPU, 145 GB disk (about 110 GB free after a part), so disk is not a risk; the preinstalled dotnet/android toolchains are deleted at the start anyway. Docker is native arm64: no qemu, no cross compile (the RetroArch builder image installs the arm64 libraries as native ones).
+- **ccache:** the Azahar, melonDS and RetroArch/Mupen64Plus compiles use ccache in a docker volume. `parts.yml` creates that volume bound to `$RUNNER_TEMP/ccache` and restores/saves it with `actions/cache` (caps 2G, 1G, 2G). A cache made by a tag run is readable by that tag only, but a cache made on the **default branch** is readable by every tag: so run the **`warm`** workflow by hand (Actions, warm, Run workflow; `workflow_dispatch`, builds only, nothing is published or signed) a day before the release tag and after a pin change. A cold part build takes about 3 times as long as a warm one.
+- **Not cached** (all cheap): the Debian system image (mmdebstrap from one snapshot, pinned), the card, the source bundle downloads (cached by the pin files in the `source` job).
+- **Debian keyring:** Ubuntu 24.04's `debian-archive-keyring` predates Debian 13, so the image job installs Debian's current keyring package from `deb.debian.org` (https) when `debian-archive-trixie-automatic.gpg` is missing; mmdebstrap then verifies the snapshot's signed Release files against it.
+- **Times (staging, 2026-12-17, wall time per job):** cold (empty cache, `warm` run [49959459176](https://github.com/eternal-mu/docs/actions/runs/49959459176), 15m): parts azahar 12m19s, cores 14m45s, melonds 1m42s, apps 1m32s. Release-shaped run `v0.0.0-fulltest.6` ([49969350676](https://github.com/eternal-mu/docs/actions/runs/49969350676), 50m32s total, ccache warm): plan 7s; parts azahar 4m36s, cores 4m58s, melonds 1m47s, apps 2m22s (parallel, so 5m); **build (image job) 17m44s** (system image 95 s, card 876 s, checks and manifest the rest); **source (strict bundle) 21m14s**; sign 9s; publish 5m47s (uploads 2.8 GB and downloads it back to verify). A cold release run is about 10 minutes longer (the cores part). The job limit (355 min) is far away.
+
+## If the runner build fails on the day (fallback)
+First try the cheap thing: a failed job re-runs alone ("Re-run failed jobs"; the parts are independent, caches are warm). If a part needs a code fix, fix it on `main`, delete nothing, and push the tag again only if no release `<tag>` exists (`gh release delete vX --cleanup-tag` otherwise).
+
+If the GitHub runners themselves are the problem, the Mac builds the same assets with the same scripts and pins (`tools/rc-build.sh`, colima, qemu hvf):
+```
+tools/rc-build.sh build  0.1.0-beta.1 --release     # every step, stage under /Users/Shared/eternalos-rc/0.1.0-beta.1 (clean pinned trees, apply-patches strict)
+tools/rc-build.sh check  0.1.0-beta.1 --release --stage /Users/Shared/eternalos-rc/0.1.0-beta.1
+tools/rc-build.sh publish 0.1.0-rc<N> --stage <dir>  # the rc-style publisher: card image + OTA blobs as a prerelease `eternalos-rgds-<rc>`
+```
+**Open point (not solved here):** `publish` signs with the **TEST key** and uses rc names, so it cannot publish `v0.1.0-beta.1` on the `ch-beta` channel, and the real signing key must stay in the GitHub `release` environment only. Today, therefore, a Mac-built stage can be published as a test/stopgap prerelease, but the real beta channel manifest only comes out of this workflow after a reviewer approval. If the runners are down on the day, the options are to wait, or to give the workflow a "use this stage" input (the signed manifest would still be produced by `sign`); that is not built.
 
 ## Where the key lives, and rotation
 - Private key: GitHub environment secret `OTA_SIGNING_KEY` of `release` (64 hex digits, an ed25519 seed), plus one local copy

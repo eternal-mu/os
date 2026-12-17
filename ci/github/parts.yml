@@ -1,0 +1,108 @@
+# Reusable: the build parts of a EternalOS release, one arm64 runner each, in parallel (docs/ci.md). Called by release.yml (full builds) and warm.yml (ccache warm-up).
+# Each part runs `tools/rc-build.sh build <version> --release --native --steps "<its steps>"` and uploads its outputs as `part-<name>`; the image job of
+# release.yml downloads them all and builds the system image and the card from them. No secrets but the staging deploy key (checkout); nothing here signs or publishes.
+name: parts
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "release version the parts are built for (only names the work dir, a part's output does not depend on it)"
+        required: true
+        type: string
+      save-cache:
+        description: "save the ccache directories at the end (release.yml leaves it off because a tag's cache is readable by that tag only; warm.yml saves on the default branch, which every tag can read)"
+        required: false
+        type: boolean
+        default: false
+permissions: {}
+defaults:
+  run:
+    shell: bash
+env:
+  SRC_REPO: ${{ vars.SOURCE_REPO || github.repository }}
+  SRC_REF: ${{ vars.SOURCE_REF || github.ref }}
+
+jobs:
+  part:
+    name: part ${{ matrix.part }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: azahar,  steps: "azahar",                                     dirs: "azahar-out",                     ccache_volume: eternalos-ccache,            ccache_max: 2G}
+          - {part: melonds, steps: "melonds",                                    dirs: "melonds-out",                    ccache_volume: eternalos-ccache,            ccache_max: 1G}
+          - {part: cores,   steps: "retroarch mupen64plus",                      dirs: "retroarch/out mupen64plus/out",  ccache_volume: eternalos-retroarch-ccache,  ccache_max: 2G}
+          - {part: apps,    steps: "ctrapp ndsapps forwarder ewdb twilight",      dirs: "app applets fwd ewdb twilight",  ccache_volume: "",                       ccache_max: ""}
+    env:
+      V: ${{ inputs.version }}
+      STEPS: ${{ matrix.steps }}
+      DIRS: ${{ matrix.dirs }}
+      PART: ${{ matrix.part }}
+      VOL: ${{ matrix.ccache_volume }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ env.SRC_REF }}
+          ssh-key: ${{ secrets.ETERNALOS_SOURCE_KEY }}
+          persist-credentials: false
+      - name: Runner disk and tools
+        run: |
+          set -euo pipefail
+          df -h / | tail -1 | sed 's/^/disk before: /'
+          # preinstalled toolchains nothing here uses (constant paths)
+          for d in /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL; do
+            [ -d "$d" ] && sudo find "$d" -mindepth 1 -delete 2>/dev/null || true
+          done
+          df -h / | tail -1 | sed 's/^/disk after:  /'
+          sudo apt-get update -qq >/dev/null; sudo apt-get install -y -qq p7zip-full zstd >/dev/null
+      - name: ccache directory (bound into the docker volume the build scripts use)
+        if: matrix.ccache_volume != ''
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/ccache"; mkdir -p "$D"; printf 'max_size = %s\n' "${{ matrix.ccache_max }}" > "$D/ccache.conf"
+          # the build scripts run `docker volume create $VOL` (idempotent): creating it first with a bind driver puts the cache in a directory actions/cache can save
+          docker volume create --driver local --opt type=none --opt o=bind --opt "device=$D" "$VOL" >/dev/null
+      - name: ccache restore
+        if: matrix.ccache_volume != ''
+        id: cc
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-${{ matrix.part }}-${{ hashFiles('azahar/PIN', 'melonds/PIN', 'retroarch/PIN', 'retroarch/cores/*.pin', 'mupen64plus/*.pin') }}
+          restore-keys: ccache-${{ matrix.part }}-
+      - name: Build
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/rc-work"; L="$RUNNER_TEMP/build.log"; t0=$(date +%s)
+          # quiet on purpose: the log of a public repo is public; step markers always, the log's tail only when the build fails
+          if ! RC_WORK="$W" RC_STAGE="$RUNNER_TEMP/stage" tools/rc-build.sh build "$V" --release --native --steps "$STEPS" >"$L" 2>&1; then
+            grep -E '^(== |PASS|FAIL|rc-build:)' "$L" | tail -20; echo '--- tail of the build log ---'; tail -n 60 "$L" | cut -c1-240; exit 1
+          fi
+          grep -E '^== .* done in' "$L" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "part $PART: $(( $(date +%s) - t0 )) s wall" | tee -a "$GITHUB_STEP_SUMMARY"
+          df -h / | tail -1 | sed 's/^/disk after build: /'
+      - name: Pack the outputs
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rc-work"
+          for d in $DIRS; do [ -e "$d" ] || { echo "part $PART: missing output $d"; exit 1; }; done
+          mkdir -p "$RUNNER_TEMP/out"; sudo tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/out/part-$PART.tar.zst" $DIRS
+          ls -l "$RUNNER_TEMP/out" | awk 'NR>1{print $5, $9}'
+      - name: ccache save
+        if: always() && inputs.save-cache && matrix.ccache_volume != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-${{ matrix.part }}-${{ hashFiles('azahar/PIN', 'melonds/PIN', 'retroarch/PIN', 'retroarch/cores/*.pin', 'mupen64plus/*.pin') }}-${{ github.run_id }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-${{ matrix.part }}
+          path: ${{ runner.temp }}/out/part-${{ matrix.part }}.tar.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error

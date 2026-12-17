@@ -4,7 +4,7 @@
 # Source, ccache and the build tree stay under $ETERNALOS_WORK / docker volumes (outside the repo); `docker volume rm eternalos-melonds-build` frees the build tree.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/../host/mac/env.sh"; W=$ETERNALOS_WORK
-JOBS=$(sysctl -n hw.performancecpu 2>/dev/null || sysctl -n hw.ncpu)
+JOBS=$(sysctl -n hw.performancecpu 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || nproc)
 while [ $# -gt 0 ]; do case $1 in --jobs) JOBS=$2; shift;; esac; shift; done
 . "$HERE/PIN"
 mkdir -p $W/melonds-out; S=$W/melonds-ctx; mkdir -p $S; find "${S:?}" -mindepth 1 -delete; cp -R "$HERE/patches" $S/patches
@@ -13,8 +13,10 @@ mkdir -p $S/eternalos/core; cp "$HERE"/eternalos/* $S/eternalos/; cp -R "$HERE/.
 cp "$HERE/../azahar/overlay/src/citra_qt/eternalos_overlay_icons.h" $S/eternalos/
 "$HERE/fetch-rcheevos.sh" $S/eternalos/rcheevos # RetroAchievements client library (pinned in PIN, sha256-checked)
 cp "$HERE/container-build.sh" "$HERE/../tools/apply-patches.sh" $S/
-colima status >/dev/null 2>&1 || colima start --vm-type vz --arch aarch64 --cpu "${COLIMA_CPU:-8}" --memory "${COLIMA_MEM:-12}" --disk "${COLIMA_DISK:-60}" --mount "$W:w"
-docker context use colima >/dev/null
+if command -v colima >/dev/null; then   # no colima (an arm64 Linux CI runner, docs/ci.md): docker is already the native engine
+  colima status >/dev/null 2>&1 || colima start --vm-type vz --arch aarch64 --cpu "${COLIMA_CPU:-8}" --memory "${COLIMA_MEM:-12}" --disk "${COLIMA_DISK:-60}" --mount "$W:w"
+  docker context use colima >/dev/null
+fi
 docker build -q -t eternalos-melonds-builder -f "$HERE/Dockerfile" "$HERE" >/dev/null
 if [ ! -d $W/melonds-src/.git ]; then git init -q $W/melonds-src; git -C $W/melonds-src remote add origin "$repo"; fi
 git -C $W/melonds-src cat-file -e "$commit" 2>/dev/null || git -C $W/melonds-src fetch -q --depth 1 origin "$commit"

@@ -13,18 +13,20 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 NATIVE=0   # --native: the arm64 Linux host IS the builder (CI runner): no colima, no builder VM; image/build-all.sh runs here with sudo
-STEPS_ALL="clean azahar melonds ctrapp ndsapps forwarder ewdb twilight system card stage"
+STEPS_ALL="clean azahar melonds retroarch mupen64plus ctrapp ndsapps forwarder ewdb twilight system card stage"
 die() { echo "rc-build: $*" >&2; exit 1; }
 say() { echo "== $*"; }
 
 REL=0   # --release: <rc> is a release version (0.1.0, 0.1.0-beta.2) and not an rc name; CI (ci/github, docs/ci.md) uses it for build and check
 valid_rc() {
-  if [ "$REL" = 1 ]; then [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(beta|citest|gatetest)\.[0-9]+)?$ ]] || die "version must look like 0.1.0 or 0.1.0-beta.2, got '${1:-}'"
+  if [ "$REL" = 1 ]; then [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(beta|citest|fulltest|gatetest)\.[0-9]+)?$ ]] || die "version must look like 0.1.0 or 0.1.0-beta.2, got '${1:-}'"
   else [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]] || die "rc must look like 0.1.0-rc0, got '${1:-}'"; fi
 }
 # safe_dir <dir>: an absolute path at least 3 levels deep and not the home dir itself; guards every find -delete
 safe_dir() { local d=${1:?safe_dir needs a directory} min=${2:-3}; [[ "$d" == /* ]] || die "not absolute: $d"; [ "$(echo "$d" | tr -cd / | wc -c)" -ge "$min" ] || die "refusing a shallow path: $d"; [ "$d" != "${HOME:-/nonexistent}" ] || die "refusing \$HOME"; }
-wipe_dir() { local d=${1:?}; safe_dir "$d"; mkdir -p "$d"; find "${d:?}" -mindepth 1 -delete; }
+wipe_dir() { local d=${1:?}; safe_dir "$d"; mkdir -p "$d"
+  # --native (a CI runner): the image build runs as root through sudo and docker, so some scratch files are root-owned; delete those with sudo, same guarded path
+  find "${d:?}" -mindepth 1 -delete 2>/dev/null || { [ $NATIVE = 1 ] && sudo find "${d:?}" -mindepth 1 -delete; } || die "cannot empty $d"; }
 
 # ---------------------------------------------------------------------------------------------------------------- build
 build_step() { # name -> commands (run from the repo root, env prepared by cmd_build)
@@ -32,6 +34,8 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
     clean) wipe_dir "$W"; mkdir -p "$W/input" "$W/logs";;
     azahar) host/mac/build.sh --azahar-only;;                                  # clones azahar/PIN fresh into $W/azahar-src, applies azahar/patches, volume $ETERNALOS_AZ_VOLUME
     melonds) melonds/build.sh;;                                                # pinned melonds/PIN commit, fresh checkout -f into $W/melonds-src
+    retroarch) RA_WORK="$W/retroarch" retroarch/build.sh;;                      # RetroArch + the pinned libretro cores (retroarch/cores/*.pin) -> $W/retroarch/out; builds the builder image the next step reuses
+    mupen64plus) M64_WORK="$W/mupen64plus" mupen64plus/build.sh;;              # N64 (stock Mupen64Plus) -> $W/mupen64plus/out; needs the retroarch step's builder image
     ctrapp) settings-app/3ds/build.sh "$W/app";;                               # eternalos-settings.cia + manifest (the release check vouches for it)
     ndsapps) settings-app/nds/build.sh "$W/applets";;
     forwarder) forwarder/build.sh "$W/fwd";;
@@ -41,9 +45,17 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
       export WORK="$W/vm" OUT="$W/vm/out" SSH_PORT=$RC_VM_PORT AZAHAR_OUT="$W/azahar-out" MELONDS_OUT="$W/melonds-out" APP_CIA="$W/app/eternalos-settings.cia" \
              EWDB_OUT="$W/ewdb" APPLETS_OUT="$W/applets" FWD_OUT="$W/fwd"
       if [ $NATIVE = 1 ]; then   # CI: this arm64 Linux host is the builder (mmdebstrap and squashfs-tools installed, passwordless sudo); same script the VM runs
-        mkdir -p "$W/vm/tmp"
+        mkdir -p "$W/vm/tmp" "$W/input" "$W/logs"   # `clean` makes these on a one-host build; the CI image job starts from the downloaded parts
+        # a release image carries every component: build-system.sh treats the optional ones as absent when their dir is missing, so a part that was not built
+        # (or not downloaded from its CI job) would silently ship an image without it. Refuse instead.
+        if [ $REL = 1 ]; then
+          for f in azahar-out/azahar melonds-out/melonDS retroarch/out/retroarch mupen64plus/out/mupen64plus applets/eternalos-settings-ds.nds app/eternalos-settings.cia fwd/forwarder.tpl ewdb/ewdbd-arm64 twilight/BOOT.NDS; do
+            [ -e "$W/$f" ] || die "release image: missing $W/$f (a build part did not run or its output was not restored)"; done
+          ls "$W"/retroarch/out/cores/*.so >/dev/null 2>&1 || die "release image: no libretro cores in $W/retroarch/out/cores"
+          export RETROARCH_DIR=$W/retroarch/out MUPEN64PLUS_DIR=$W/mupen64plus/out
+        fi
         AZAHAR_DIR=$W/azahar-out MELONDS_DIR=$W/melonds-out APPLETS_DIR=$W/applets TWILIGHT_DIR=$W/twilight APP_DIR=$W/app FWD_DIR=$W/fwd EWDB_BIN=$W/ewdb/ewdbd-arm64 \
-          T=$W/vm/tmp ARCH=arm64 STEPS=system image/build-all.sh && cp "$W/vm/out/system-arm64.img" "$W/vm/out/system-arm64.img.dpkg-status" "$W/input/"
+          T=$W/vm/tmp ARCH=arm64 STEPS=system SPLASH_IN_DOCKER=1 image/build-all.sh 2>&1 | tee "$W/logs/system.log"; [ "${PIPESTATUS[0]}" = 0 ] || { echo "system image build failed; mmdebstrap log tail:"; tail -n 25 "$W/vm/tmp/mmdebstrap.log" 2>/dev/null; die "system image build failed"; } && cp "$W/vm/out/system-arm64.img" "$W/vm/out/system-arm64.img.dpkg-status" "$W/input/"
       else
         tools/build-vm.sh up && tools/build-vm.sh sync && tools/build-vm.sh push "$W/twilight/" /work/twilight/
         tools/build-vm.sh run "ETERNALOS_REPORT_URL=$(printf %q "${ETERNALOS_REPORT_URL:-}") ETERNALOS_REPORT_ANON_KEY=$(printf %q "${ETERNALOS_REPORT_ANON_KEY:-}") ETERNALOS_REPORT_REQUIRE=${ETERNALOS_REPORT_REQUIRE:-} ARCH=arm64 STEPS=system image/build-all.sh" && tools/build-vm.sh pull /work/out/system-arm64.img "$W/input/" && tools/build-vm.sh pull /work/out/system-arm64.img.dpkg-status "$W/input/"
@@ -53,7 +65,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
     card)
       mkdir -p out/rgds-card/input && cp "$W/input/system-arm64.img" out/rgds-card/input/system-arm64.img
       cp "$W/app/eternalos-settings.manifest.json" out/rgds-card/input/system-arm64.img.applets.json   # preflight accepts our settings-app CIA only by this same-build manifest
-      VERSION=$RC devices/rgds/card/build.sh 2>&1 | tee "$W/logs/card.log" | tail -5
+      JOBS=${JOBS:-$(n=$(nproc 2>/dev/null || sysctl -n hw.ncpu); echo $(( n < 6 ? n : 6 )))} VERSION=$RC devices/rgds/card/build.sh 2>&1 | tee "$W/logs/card.log" | tail -5
       grep -E '^(PASS|FAIL)  |^preflight:' "$W/logs/card.log" > "$W/logs/preflight.txt" || true
       grep -q '^preflight: all selected checks passed' "$W/logs/preflight.txt" && ! grep -q '^FAIL' "$W/logs/preflight.txt" || die "card preflight did not pass (see $W/logs/card.log)";;
     stage)
