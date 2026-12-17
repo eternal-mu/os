@@ -4,6 +4,7 @@
 // forgets it. Free text goes out hex-encoded, so no escaping is needed and nothing is logged. The key lives only in this process's memory and the reply on the
 // local control socket (0600 run dir). Pure functions, header-only (Core links without UI/), host-tested (tests/ppsspp/net_test.cpp).
 #pragma once
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -13,6 +14,7 @@
 namespace EternalOS {
 
 constexpr int64_t kNetQuietMs = 1500;
+inline int64_t NetNowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 /// `CONFIG/NETWORK/INFRASTRUCTURE/<n>` (with or without a leading slash) -> n, else -1.
 inline int NetConnIndex(std::string_view path) {
