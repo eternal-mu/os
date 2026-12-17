@@ -36,6 +36,9 @@ for d in "/" "/tmp" "$HOME"; do RC_WORK=$d "$RC" build 0.1.0-rc0 --dry-run >/dev
 RC_WORK=relative/dir "$RC" build 0.1.0-rc0 --dry-run >/dev/null 2>&1 && bad "accepted a relative work dir" || ok "refused a relative work dir"
 RC_STAGE=/ "$RC" build 0.1.0-rc0 --dry-run >/dev/null 2>&1 && bad "accepted stage dir /" || ok "refused stage dir /"
 
+# --- default work dir sits under the Colima mount (~/eternalos/work), not ~/eternalos/rc
+out=$(env -u RC_WORK RC_STAGE=$W/out/dflt "$RC" build 0.1.0-rc0 --dry-run 2>&1); case "$out" in *"work $HOME/eternalos/work/rc/0.1.0-rc0,"*) ok "default work dir is under ~/eternalos/work";; *) bad "default work dir: $out";; esac
+
 # --- build plan (dry run)
 out=$(RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run); r=$?
 [ $r = 0 ] && ok "build --dry-run exits 0" || bad "build --dry-run exit $r"

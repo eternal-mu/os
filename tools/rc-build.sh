@@ -7,7 +7,7 @@
 #                                                                        manifest with the TEST key, creates the prerelease, downloads it back and verifies.
 #
 # <rc> is like 0.1.0-rc0; the release tag is eternalos-rgds-<rc>. rc1 = the same two commands with 0.1.0-rc1.
-# Env: RC_WORK (default ~/eternalos/rc/<rc>, private, wiped by `clean`), RC_STAGE (default /Users/Shared/eternalos-rc/<rc>), RC_VM_PORT (default 2293; SEED_PORT, default 8765, the VM's cloud-init seed server: set both when another VM runs),
+# Env: RC_WORK (default ~/eternalos/work/rc/<rc>, private, wiped by `clean`), RC_STAGE (default /Users/Shared/eternalos-rc/<rc>), RC_VM_PORT (default 2293; SEED_PORT, default 8765, the VM's cloud-init seed server: set both when another VM runs),
 #      RC_REPO (default eternal-mu/docs), RC_BUILD_BASE (OTA build number = base + rc number, default 100: above what the beta channel serves).
 # Nothing of the user's (system files, ROMs, keys) is read or written: the image carries none, and `publish` refuses an artifact that does.
 set -euo pipefail
@@ -114,7 +114,7 @@ cmd_build() {
   local steps=$STEPS_ALL dry=0
   while [ $# -gt 0 ]; do case $1 in --steps) steps=$2; shift;; --dry-run) dry=1;; --release) REL=1;; --native) NATIVE=1;; *) die "unknown option $1";; esac; shift; done
   valid_rc "$RC"
-  W=${RC_WORK:-$HOME/eternalos/rc/$RC}; RC_STAGE=${RC_STAGE:-/Users/Shared/eternalos-rc/$RC}; RC_VM_PORT=${RC_VM_PORT:-2293}
+  W=${RC_WORK:-$HOME/eternalos/work/rc/$RC}; RC_STAGE=${RC_STAGE:-/Users/Shared/eternalos-rc/$RC}; RC_VM_PORT=${RC_VM_PORT:-2293}
   safe_dir "$W"; safe_dir "$RC_STAGE"
   for s in $steps; do [[ " $STEPS_ALL " == *" $s "* ]] || die "unknown step '$s' (steps: $STEPS_ALL)"; done
   if [ $dry = 1 ]; then
