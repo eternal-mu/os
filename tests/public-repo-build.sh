@@ -18,6 +18,8 @@ git -C "$source" config user.email "fixture@users.noreply.github.com"
 serial=SYNTHETIC-DEVICE-SERIAL-416
 printf '%s\n' "$serial" > "$source/device.txt"
 printf '%s==>DEVICE-SERIAL\n' "$serial" > "$rules"
+drops="$HOME/.config/eternalos-secrets/history-drop-paths.txt"
+printf 'dropdir\ndocs/dropped-file.txt\n' > "$drops"
 git -C "$source" add device.txt
 git -C "$source" commit -qm 'Add device notes'
 printf 'updated %s\n' "$serial" > "$source/device.txt"
@@ -83,6 +85,57 @@ exec "$ETERNALOS_TEST_REAL_GIT" "$@"
 SH
 chmod +x "$scratch/bin/git"
 (export PATH="$scratch/bin:$PATH"; assert_clean_build "$scratch/fallback.git")
+
+# Path exclusion: dropped paths vanish from every commit, everything else stays.
+dsource="$scratch/dsource"
+dorigin="$scratch/dorigin.git"
+git init -q -b main "$dsource"
+git -C "$dsource" config user.name "Rehearsal Fixture"
+git -C "$dsource" config user.email "fixture@users.noreply.github.com"
+mkdir -p "$dsource/dropdir/nested" "$dsource/docs" "$dsource/dropdirectory"
+printf 'old\n' > "$dsource/dropdir/a.txt"
+printf 'old\n' > "$dsource/dropdir/nested/b.txt"
+printf 'old\n' > "$dsource/docs/dropped-file.txt"
+printf 'keep\n' > "$dsource/docs/kept.txt"
+printf 'keep\n' > "$dsource/dropdirectory/sibling.txt"
+git -C "$dsource" add -A
+git -C "$dsource" commit -qm 'Add files, some to be dropped'
+find "$dsource/dropdir" -mindepth 1 -delete
+find "$dsource/dropdir" -maxdepth 0 -delete
+find "$dsource/docs/dropped-file.txt" -maxdepth 0 -delete
+printf 'two\n' > "$dsource/docs/kept.txt"
+git -C "$dsource" add -A
+git -C "$dsource" commit -qm 'Remove dropped paths at the tip'
+git clone -q --bare "$dsource" "$dorigin"
+git -C "$caller" remote set-url origin "$dorigin"
+
+assert_drops() {
+    local out=$1 commit
+    if ! build "$out"; then
+        cat "$scratch/build.log" >&2
+        exit 1
+    fi
+    test "$(git -C "$out" rev-list --count main)" = 2
+    for commit in $(git -C "$out" rev-list main); do
+        test -z "$(git -C "$out" ls-tree -r --name-only "$commit" | grep -E '^(dropdir/|docs/dropped-file\.txt$)' || true)"
+        git -C "$out" cat-file -e "$commit:docs/kept.txt"
+        git -C "$out" cat-file -e "$commit:dropdirectory/sibling.txt"
+    done
+    test "$(git -C "$out" show main:docs/kept.txt)" = two
+    test "$(git -C "$out" log --all --oneline -- dropdir docs/dropped-file.txt | wc -l)" = 0
+}
+
+assert_drops "$scratch/drops.git"
+(export PATH="$scratch/bin:$PATH"; assert_drops "$scratch/drops-fallback.git")
+
+printf 'dropdir\n/abs\n' > "$drops"
+reject "$scratch/bad-drops.git" 'drop list must contain relative literal paths'
+: > "$drops"
+reject "$scratch/empty-drops.git" 'drop list is missing or empty'
+find "$drops" -maxdepth 0 -delete
+reject "$scratch/missing-drops.git" 'drop list is missing or empty'
+printf 'dropdir\n' > "$drops"
+git -C "$caller" remote set-url origin "$origin"
 
 git -C "$source" checkout private-branch -- private.txt
 git -C "$source" commit -qm 'Accidentally add fixture to main'

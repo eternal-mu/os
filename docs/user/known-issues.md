@@ -19,7 +19,7 @@
 - **PlayStation and Saturn need your own BIOS files.** See the [FAQ](faq.md) for the folders.
 - **PSP packages in `.pbp` format do not show up.** Use `.iso` or `.cso`.
 - **A 3DS game may close unexpectedly.** Try starting it again from the HOME Menu.
-- **Online play is experimental.**
+- **Wi-Fi play is experimental.**
 
 ## Sleep and battery
 

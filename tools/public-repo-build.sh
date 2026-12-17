@@ -11,6 +11,10 @@ fail() {
 tools=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 rules="$HOME/.config/eternalos-secrets/history-replace.txt"
 [[ -f "$rules" && -r "$rules" && -s "$rules" ]] || fail 'replacement file is missing or empty'
+drops="$HOME/.config/eternalos-secrets/history-drop-paths.txt"
+[[ -f "$drops" && -r "$drops" && -s "$drops" ]] || fail 'drop list is missing or empty'
+python3 "$tools/public-repo-build-support.py" drops "$drops" > /dev/null 2>&1 ||
+    fail 'drop list must contain relative literal paths'
 origin=$(git remote get-url origin 2>/dev/null) || fail 'cannot resolve origin from the current repository'
 parent=$(cd -- "$(dirname -- "$1")" && pwd -P) || fail 'output parent must exist'
 out="$parent/$(basename -- "$1")"
@@ -34,18 +38,19 @@ git clone --quiet --mirror --single-branch --branch main --no-tags --no-local --
 source_head=$(git -C "$source" rev-parse HEAD)
 source_count=$(git -C "$source" rev-list --count HEAD)
 if git filter-repo --version >/dev/null 2>&1; then
-    git -C "$source" filter-repo --replace-text "$stage/rules" --replace-message "$stage/rules" \
+    git -C "$source" filter-repo --paths-from-file "$drops" --invert-paths --replace-text "$stage/rules" --replace-message "$stage/rules" \
         --prune-empty never --prune-degenerate never > "$stage/git.log" 2>&1 ||
         fail 'git filter-repo could not rewrite main'
 else
     export ETERNALOS_BUILD_SUPPORT="$tools/public-repo-build-support.py"
     export ETERNALOS_BUILD_RULES="$stage/rules"
+    export ETERNALOS_BUILD_DROPS="$drops"
     export ETERNALOS_BUILD_BLOB_CACHE="$stage/blob-cache"
     mkdir -- "$ETERNALOS_BUILD_BLOB_CACHE"
     # filter-branch expands the paths in its own filter shell.
     # shellcheck disable=SC2016
     FILTER_BRANCH_SQUELCH_WARNING=1 git -C "$source" filter-branch \
-        --index-filter 'python3 "$ETERNALOS_BUILD_SUPPORT" rewrite-index "$ETERNALOS_BUILD_RULES"' \
+        --index-filter 'python3 "$ETERNALOS_BUILD_SUPPORT" rewrite-index "$ETERNALOS_BUILD_RULES" "$ETERNALOS_BUILD_DROPS"' \
         --msg-filter 'python3 "$ETERNALOS_BUILD_SUPPORT" rewrite-message "$ETERNALOS_BUILD_RULES"' \
         -- refs/heads/main > "$stage/git.log" 2>&1 || fail 'git filter-branch could not rewrite main'
 fi
