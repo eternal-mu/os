@@ -30,6 +30,8 @@ import urllib.request
 import uuid
 import zipfile
 
+import crashwatch
+
 CATEGORIES = ["bug", "display", "controller", "wont_start", "crash", "other"]
 AUTO_CATEGORIES = ["crash", "error"]    # the automatic reports (crashes.py); the page never offers them
 KINDS = ["user", "crash", "error", "boot"]
@@ -45,9 +47,9 @@ CONSENT_TEXT_VERSION, CONSENT_TEXT_VERSION_AUTO = 1, 2
 WIRE_CATEGORY = {"error": "other"}  # the function's list (CL diagv2 CATEGORIES) has no `error`; the rest of ours are in it
 QUEUE_MAX_ITEMS, QUEUE_MAX_BYTES, QUEUE_MAX_AGE = 5, 60 * 1024 * 1024, 30 * 86400
 DEFAULT_URL = ""   # build config: tools/gen-report-config.py writes /etc/eternalos/report.json; without url and key the client refuses to upload
-_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
-CODE = re.compile(r"^KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$")
-_QUEUE_FILE = re.compile(r"^(KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4})\.(zip|json|txt|zip\.part)$")
+_ALPHABET = crashwatch.CODE_ALPHABET
+CODE = crashwatch.CODE
+_QUEUE_FILE = re.compile(r"^(" + crashwatch.CODE_BODY + r")\.(zip|json|txt|zip\.part)$")
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
