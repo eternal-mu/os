@@ -8,6 +8,8 @@ import subprocess
 import sys
 
 from backends import WifiError
+import safeio_path  # noqa: F401  (modes/common on sys.path)
+import safeio
 
 RA_DIR = os.environ.get("ETERNALOS_RA_DIR", "/storage/eternalos/ra")
 HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ra_login.py")
@@ -40,8 +42,7 @@ class Ra:
 
     def _user(self):
         try:
-            with open(self.token_path) as f:
-                d = json.load(f)
+            d = json.loads(safeio.read_bounded(self.token_path, 4096))   # the folder is the session user's (SR-18): no link, no pipe, no huge file (SR-19)
         except (OSError, ValueError):
             return None
         user, token = (d.get("user"), d.get("token")) if isinstance(d, dict) else (None, None)

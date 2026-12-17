@@ -27,6 +27,8 @@ from lid import LidSwitch  # noqa: E402
 from sleep import EmuLink, Marker, Sleeper  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
+import safeio_path  # noqa: E402,F401  (modes/common on sys.path)
+import safeio  # noqa: E402
 from ra import Ra as RaAccount  # noqa: E402
 import extras  # noqa: E402
 import localplay as localplay_mod  # noqa: E402
@@ -270,7 +272,7 @@ class Bridge:
     def launch_info(self):
         """<run dir>/launch.json, written by eternalos-mode for the game that runs now ({} when absent or unreadable)."""
         try:
-            with open(os.path.join(os.path.dirname(self.mode_file), "launch.json")) as f: d = json.load(f)
+            d = json.loads(safeio.read_bounded(os.path.join(os.path.dirname(self.mode_file), "launch.json"), 64 * 1024))
         except (OSError, ValueError): return {}
         return d if isinstance(d, dict) else {}
 
@@ -280,8 +282,7 @@ class Bridge:
                 return True
             launch = self.launch_info()
             try:
-                with open(self.mode_file) as f:
-                    mode = f.read().strip()
+                mode = safeio.read_bounded(self.mode_file, 64).decode("utf-8", "replace").strip()
             except OSError:
                 mode = launch.get("mode")
             if mode in ("ds", "dsi", "twilight"):
@@ -306,7 +307,7 @@ class Bridge:
 
     def _running_mode(self):
         try:
-            cur = open(self.mode_file).read().strip()
+            cur = safeio.read_bounded(self.mode_file, 64).decode("utf-8", "replace").strip()
         except OSError:
             cur = ""
         return cur if cur in MODES else self.store.get("session.mode")
@@ -890,7 +891,7 @@ def main():
     battery, backlight, ota = SysfsBattery(bat.get("path")), SysfsBacklight(bl.get("path")), ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA)
     def hardcore_now():   # the running game's launch.json (eternalos-mode): a hardcore RetroArch session saves no sleep state
         try:
-            with open("/run/eternalos/launch.json") as f: d = json.load(f)
+            d = json.loads(safeio.read_bounded("/run/eternalos/launch.json", 64 * 1024))
         except (OSError, ValueError): return False
         return isinstance(d, dict) and d.get("engine") == "retroarch" and d.get("hardcore") is True
     sleeper = Sleeper(store, battery, PowerCtl(), EmuLink(), Marker(a.resume_marker), backlight=backlight, hardcore=hardcore_now)

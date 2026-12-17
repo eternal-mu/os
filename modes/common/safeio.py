@@ -8,10 +8,10 @@ import os
 import stat
 
 
-def write_atomic(path, data, mode=None, suffix=".eternalos-tmp"):
+def write_atomic(path, data, mode=None, suffix=".eternalos-tmp", tmp=None):
     """Replace `path` with `data`: temp file in the same folder, fsync, rename. `mode`: the new file's mode (default: that of the file replaced, else 0644).
     Raises OSError and leaves `path` as it was on any failure."""
-    tmp = path + suffix
+    tmp = tmp or path + suffix
     old = None
     try:
         old = os.lstat(path)
@@ -20,15 +20,7 @@ def write_atomic(path, data, mode=None, suffix=".eternalos-tmp"):
     if old is not None and not stat.S_ISREG(old.st_mode):
         raise OSError("not a regular file: " + os.path.basename(path))
     want = mode if mode is not None else stat.S_IMODE(old.st_mode) if old is not None else 0o644
-    try:
-        st = os.lstat(tmp)
-    except FileNotFoundError:
-        st = None
-    if st is not None:
-        if stat.S_ISDIR(st.st_mode):
-            raise OSError("a folder is in the way of the temp file")
-        os.unlink(tmp)   # a link is removed itself, never followed
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    fd = create_temp(tmp)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
@@ -47,3 +39,32 @@ def write_atomic(path, data, mode=None, suffix=".eternalos-tmp"):
         except OSError:
             pass
         raise
+
+
+def read_bounded(path, limit=1 << 20):
+    """The bytes of a plain file of at most `limit` bytes, for root reading a file the session user can replace (SR-19). A link is not followed (O_NOFOLLOW),
+    a pipe or device is not waited on (O_NONBLOCK, then it must be a regular file) and a file over the limit is refused: OSError for all of them."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("not a regular file: " + os.path.basename(path))
+        if st.st_size > limit:
+            raise OSError("file too large: " + os.path.basename(path))
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise OSError("file too large: " + os.path.basename(path))
+    return data
+
+
+def create_temp(tmp):
+    """A new empty file at `tmp` (mode 0600) for a root writer to fill, then rename: what a planted link or file there was is removed first, never followed."""
+    try:
+        st = os.lstat(tmp)
+    except FileNotFoundError:
+        st = None
+    if st is not None:
+        if stat.S_ISDIR(st.st_mode):
+            raise OSError("a folder is in the way of the temp file")
+        os.unlink(tmp)   # a link is removed itself, never followed
+    return os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)

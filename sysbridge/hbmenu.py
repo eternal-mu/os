@@ -25,6 +25,9 @@ except ImportError:  # run from sysbridge/ on its own
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
     from ota.errors import OtaError
 
+import safeio_path  # noqa: E402,F401  (modes/common on sys.path)
+import safeio  # noqa: E402
+
 MAX_BYTES = 8 * 1024 * 1024
 MAGIC = b"3DSX"
 NAME = "hbmenu"
@@ -203,16 +206,8 @@ class Hbmenu:
         """tmp file next to `path`, fsynced, then os.replace: all or nothing."""
         tmp = os.path.join(os.path.dirname(path), "." + os.path.basename(path) + ".new")
         try:
-            with open(tmp, "wb") as f:
-                f.write(data)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, path)
+            safeio.write_atomic(path, data, tmp=tmp)   # the card folder is the session user's: a link planted at the temp name is never written through (SR-21)
         except OSError as e:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
             raise HbmenuError("write_failed", str(e))
 
     def _record(self, data, version):

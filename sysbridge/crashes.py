@@ -19,6 +19,8 @@ import time
 import zipfile
 
 import crashwatch
+import safeio_path  # noqa: F401  (modes/common on sys.path)
+import safeio
 import report as R
 
 DAY = 86400
@@ -30,6 +32,7 @@ LOG_LINES = 300
 SETTLE = 6                     # seconds to wait for systemd-coredump to finish writing before the summary is taken without a backtrace
 CHOICES = ["automatic", "ask", "never"]
 EVENT = re.compile(crashwatch.EVENT_NAME)
+EVENT_MAX = 64 * 1024   # an event is one small JSON line
 # systemd-coredump: core.<comm>.<uid>.<bootid>.<pid>.<usec>[.zst|.xz|.lz4]; the card's corehook: <t>-<comm>-<pid>-sig<N>.{core.gz,maps,status}
 CORE_SD = re.compile(r"^core\.[^./]{1,32}\.\d+\.[0-9a-f]{32}\.(?P<pid>\d+)\.\d+(?:\.(?:zst|xz|lz4|gz))?$")
 CORE_HOOK = re.compile(r"^\d+-[^/ ]{1,32}-(?P<pid>\d+)-sig\d+\.(?:core\.gz|maps|status)$")
@@ -305,7 +308,7 @@ class Crashes:
                 if not (EVENT.match(n) and os.path.isfile(p) and not os.path.islink(p)):
                     continue
                 try:
-                    ev = json.load(open(p))
+                    ev = json.loads(safeio.read_bounded(p, EVENT_MAX))   # the spool takes files from the session user: no link, no pipe, no huge file (SR-19)
                     if not isinstance(ev, dict) or ev.get("kind") not in ("crash", "error", "boot") or not isinstance(ev.get("process"), str):
                         raise ValueError("bad event")
                 except (OSError, ValueError):

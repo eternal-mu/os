@@ -31,6 +31,8 @@ import uuid
 import zipfile
 
 import crashwatch
+import safeio_path  # noqa: F401  (modes/common on sys.path)
+import safeio
 
 CATEGORIES = ["bug", "display", "controller", "wont_start", "crash", "other"]
 AUTO_CATEGORIES = ["crash", "error"]    # the automatic reports (crashes.py); the page never offers them
@@ -368,7 +370,7 @@ def read_config(path="/etc/eternalos/report.json"):
 def read_mode(path="/run/eternalos/mode"):
     """"3ds" | "ds" | "dsi": the running mode (written by the mode switch); 3ds when the file is absent."""
     try:
-        v = open(path).read().strip().lower()
+        v = safeio.read_bounded(path, 64).decode("utf-8", "replace").strip().lower()   # /run/eternalos is the session user's: no link, no pipe, no huge file (SR-19)
         if v == "twilight": return "dsi"     # TWiLight Menu++ is DSi mode on melonDS: reports (and their server) know three systems
         return v if v in MODES else "3ds"
     except OSError:

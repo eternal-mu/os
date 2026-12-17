@@ -21,6 +21,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import safeio_path  # noqa: E402,F401  (modes/common on sys.path)
+import safeio  # noqa: E402
 
 PORT = 2222
 RUN_DIR = "/run/eternalos-rescue"
@@ -211,7 +213,14 @@ def failsafe_verb(verb, args, flag=None, disarm=None):
         return "no failsafe armed (no bench flag on the card)\n"
     if verb == "disarm":
         os.makedirs(os.path.dirname(disarm), exist_ok=True)
-        open(disarm, "w").close()
+        try:
+            os.unlink(disarm)   # a link planted there is removed itself, never followed; /run/eternalos is the session user's (SR-21)
+        except FileNotFoundError:
+            pass
+        try:
+            safeio.write_atomic(disarm, b"")
+        except OSError as e:
+            return "could not disarm: %s\n" % e
         return "failsafe disarmed: this boot will not reboot itself\n"
     with open(flag, "w") as f:
         f.write("%d\n" % args[0])
