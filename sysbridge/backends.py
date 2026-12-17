@@ -1,4 +1,5 @@
 """sysbridge backends. Fake* run anywhere (tests, host dev); Real* drive the Linux guest."""
+import os
 import re
 import subprocess
 import threading
@@ -12,6 +13,9 @@ def link_level(enabled, linked, signal):
     if not enabled or not linked:
         return 0
     return 3 if signal >= 67 else 2 if signal >= 34 else 1
+
+
+RFKILL_SYS = "/sys/class/rfkill"
 
 
 class WifiError(Exception):
@@ -122,8 +126,9 @@ class NMWifi:
 
     STATUS_TTL = 3.0   # wifi.status is asked every second by the emulator; each uncached answer costs 2-4 forks (nmcli ~78 ms CPU each on the RG DS)
 
-    def __init__(self, runner=run, ifname=None, clock=time.monotonic):
+    def __init__(self, runner=run, ifname=None, clock=time.monotonic, rfkill_dir=None, net_dir="/sys/class/net"):
         self.run, self.ifname, self.last_slot, self.sleep, self.clock = runner, ifname, 0, time.sleep, clock
+        self.rfkill_dir, self.net_dir = rfkill_dir, net_dir   # rfkill_dir=RFKILL_SYS: read the block state from sysfs instead of forking `rfkill` (None: the command, tests)
         self._st, self._st_at = None, None   # the last status() answer and when it was taken
 
     def _changed(self):
@@ -144,17 +149,46 @@ class NMWifi:
                 return d[0]
         raise WifiError("failed")
 
+    def link_up(self):
+        """Associated: the interface's operstate is `up` (a sysfs read, no fork). False until the interface has been looked up, and when it cannot be read."""
+        if not self.ifname:
+            return False
+        try:
+            with open("%s/%s/operstate" % (self.net_dir, self.ifname)) as f:
+                return f.read().strip() == "up"
+        except OSError:
+            return False
+
     def _rfkill_target(self):
         """rfkill id of this interface's own radio (so a multi-radio box only blocks ours), else the whole 'wifi' class."""
         import glob
         try:
-            hits = glob.glob("/sys/class/net/%s/phy80211/rfkill*" % self._if())
+            hits = glob.glob("%s/%s/phy80211/rfkill*" % (self.net_dir, self._if()))
             return hits[0].rsplit("rfkill", 1)[1] if hits else "wifi"
         except WifiError:
             return "wifi"
 
+    def _rfkill_sysfs(self, t):
+        """[(soft, hard)] of the wlan radios (`t`: one rfkill id, or "wifi" for all) from /sys/class/rfkill/rfkillN/{type,soft,hard}; None when sysfs is not in use or absent."""
+        d = self.rfkill_dir
+        if not d or not os.path.isdir(d):
+            return None
+        names = ["rfkill" + t] if t != "wifi" else sorted(n for n in os.listdir(d) if n.startswith("rfkill"))
+        rows = []
+        for n in names:
+            try:
+                vals = [open(os.path.join(d, n, k)).read().strip() for k in ("type", "soft", "hard")]
+            except OSError:
+                continue
+            if vals[0] == "wlan":
+                rows.append((vals[1] == "1", vals[2] == "1"))
+        return rows
+
     def _blocked(self):
         t = self._rfkill_target()
+        rows = self._rfkill_sysfs(t)
+        if rows is not None:
+            return bool(rows) and all(soft or hard for soft, hard in rows)
         _, out, _ = self.run(["rfkill", "-n", "-o", "ID,TYPE,SOFT,HARD"] if t != "wifi" else ["rfkill", "-n", "-o", "TYPE,SOFT,HARD"], 10)
         rows = [l.split() for l in out.splitlines() if l.strip()]
         if t != "wifi":

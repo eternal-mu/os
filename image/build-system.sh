@@ -1,11 +1,12 @@
 #!/bin/bash
-# The shared read-only system image: Debian 13 + sway/cage + Azahar + overlay -> $OUT/system-$ARCH.img (squashfs, zstd).
+# The shared read-only system image: Debian 13 + sway/cage + Azahar + overlay -> $OUT/system-$ARCH.img (squashfs, zstd); DEV_TOOLS=1 adds image/packages-dev.txt (perf) and writes system-$ARCH-dev.img instead.
 # No kernel, boot loader or firmware in it (per-device boot pieces carry those; see docs/image.md).
 # Runs as a normal user with sudo on any Debian/Ubuntu host (the builder VM from tools/build-vm.sh); needs mmdebstrap, squashfs-tools.
 #   ARCH=arm64|amd64  AZAHAR_DIR=<dir with 'azahar' (arch-matching ELF) and runtime-packages.txt>  [MELONDS_DIR=<dir with melonDS + runtime-packages.txt>] [APPLETS_DIR=<dir with the DS/DSi settings applets>] [TWILIGHT_DIR=<dir from image/fetch-twilight.sh: the TWiLight Menu++ home>] [HBMENU_DIR=<dir with boot.3dsx + VERSION>] [APP_DIR=<dir with eternalos-settings.cia + .manifest.json>] [OVERLAY=stage/overlay] [FIRSTBOOT_BIN=<firstboot/build.sh output>] [OUT] [T]
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-ARCH=${ARCH:-arm64}; OUT=${OUT:-/work/out}; T=${T:-/work/tmp}; OVERLAY=${OVERLAY:-$HERE/stage/overlay}
+ARCH=${ARCH:-arm64}; IMG=system-$ARCH${DEV_TOOLS:+-dev}   # DEV_TOOLS=1: a dev image with perf (image/packages-dev.txt, docs/performance.md D9), written under another name so nothing that picks up system-$ARCH.img can ship it
+OUT=${OUT:-/work/out}; T=${T:-/work/tmp}; OVERLAY=${OVERLAY:-$HERE/stage/overlay}
 : "${APPLETS_DIR:=$([ -f /work/applets/eternalos-settings-ds.nds ] && echo /work/applets)}"   # optional: dir with eternalos-settings-{ds,dsi}.nds (settings-app/nds/build.sh output) and, optionally, eternalos-games-{ds,dsi}.nds (gamescart/build.sh output: DS mode's Games cart); installed read-only in /usr/share/eternalos/applets
 : "${HBMENU_DIR:=}"   # optional: dir with upstream's release boot.3dsx (unmodified, verified by tests/homebrew/verify-hbmenu.sh) and a VERSION file (tag, e.g. v2.4.4); installed read-only in /usr/share/eternalos/system/hbmenu, the factory copy of the 3DS apps home (the card copy and the signed-manifest updates shadow it)
 : "${MELONDS_DIR:=$([ -x /work/melonds-$ARCH/melonDS ] && echo /work/melonds-$ARCH)}"   # optional: dir with melonDS + runtime-packages.txt (melonds/build.sh output); without it the image has the mode scripts but no DS/DSi emulator
@@ -47,7 +48,7 @@ ln -s /opt/eternalos/modes/eternalos-mode "$X/usr/local/bin/eternalos-mode"; ln 
 # at /usr/share/eternalos/licences and storage.sh copies it to the ETERNALOS volume as licences/
 python3 "$HERE/tools/gen-licences" --out "$X/usr/share/eternalos/licences" --packages "$HERE/image/packages.txt" --packages "$AZAHAR_DIR/runtime-packages.txt" \
   ${MELONDS_DIR:+--packages "$MELONDS_DIR/runtime-packages.txt"} ${RETROARCH_DIR:+--packages "$RETROARCH_DIR/runtime-packages.txt"} ${MUPEN64PLUS_DIR:+--packages "$MUPEN64PLUS_DIR/runtime-packages.txt"} --pins "$HERE/devices/rgds/card/pins.txt"
-pk=$( (grep -v '^#' "$HERE/image/packages.txt"; cat "$AZAHAR_DIR/runtime-packages.txt"; [ -z "$MELONDS_DIR" ] || cat "$MELONDS_DIR/runtime-packages.txt"; [ -z "$RETROARCH_DIR" ] || cat "$RETROARCH_DIR/runtime-packages.txt"; [ -z "$MUPEN64PLUS_DIR" ] || cat "$MUPEN64PLUS_DIR/runtime-packages.txt") | tr ' ' '\n' | grep -v '^$' | sort -u | paste -sd, -)
+pk=$( (grep -v '^#' "$HERE/image/packages.txt"; [ -z "${DEV_TOOLS:-}" ] || grep -v '^#' "$HERE/image/packages-dev.txt"; cat "$AZAHAR_DIR/runtime-packages.txt"; [ -z "$MELONDS_DIR" ] || cat "$MELONDS_DIR/runtime-packages.txt"; [ -z "$RETROARCH_DIR" ] || cat "$RETROARCH_DIR/runtime-packages.txt"; [ -z "$MUPEN64PLUS_DIR" ] || cat "$MUPEN64PLUS_DIR/runtime-packages.txt") | tr ' ' '\n' | grep -v '^$' | sort -u | paste -sd, -)
 # hooks run inside the new root; overlay order: the repo's stage/overlay, then the shared-image overlay (fstab), Azahar, customize.sh
 # Debian comes from one snapshot.debian.org timestamp (image/debian-snapshot, also read by tools/source-release.py), so the GPL source bundle fetches the
 # sources of exactly these binaries. The image's dpkg status is kept beside it ($OUT/system-$ARCH.img.dpkg-status = source-release.py --image-packages).
@@ -67,9 +68,9 @@ sudo mmdebstrap --mode=root --aptopt='Acquire::Check-Valid-Until "false";' --var
   --customize-hook="cp '$HERE/stage/customize.sh' \"\$1/customize.sh\" && chroot \"\$1\" /customize.sh && rm \"\$1/customize.sh\"" \
   --customize-hook="chroot \"\$1\" systemctl enable sysbridge.service buttons.service eternalos-rescue.service NetworkManager.service && chroot \"\$1\" systemctl mask ModemManager.service NetworkManager-wait-online.service hostapd.service" \
   --customize-hook="mkdir -p \"\$1/data\" \"\$1/storage\" \"\$1/usr/lib/modules\" \"\$1/usr/lib/firmware\" \"\$1/usr/lib/eternalos-gpu\" && chroot \"\$1\" chown -R 1000:1000 /home/kiosk && chroot \"\$1\" apt-get clean && find \"\$1/var/lib/apt/lists\" -mindepth 1 -delete && rm -f \"\$1/etc/machine-id\" && : > \"\$1/etc/machine-id\"" \
-  --customize-hook="cp \"\$1/var/lib/dpkg/status\" '$OUT/system-$ARCH.img.dpkg-status'" \
+  --customize-hook="cp \"\$1/var/lib/dpkg/status\" '$OUT/$IMG.img.dpkg-status'" \
   trixie - "http://snapshot.debian.org/archive/debian/$SNAPSHOT/" 2>"$T/mmdebstrap.log" | \
-  mksquashfs - "$OUT/system-$ARCH.img" -tar -comp zstd -Xcompression-level 15 -b 256K -noappend -quiet -root-uid 0 -root-gid 0 -root-mode 755
-python3 "$HERE/tools/release" check ${APP_DIR:+--manifest "$APP_DIR/eternalos-settings.manifest.json"} "$OUT/system-$ARCH.img" || { rm -f "$OUT/system-$ARCH.img"; echo "image holds forbidden files (Nintendo data or keys): removed"; exit 1; }
-[ -z "${APP_DIR:-}" ] || cp "$APP_DIR/eternalos-settings.manifest.json" "$OUT/system-$ARCH.img.applets.json"   # the same-build manifest, beside the image: the card preflight and a release build check against it
-ls -l "$OUT/system-$ARCH.img"; sha256sum "$OUT/system-$ARCH.img" | tee "$OUT/system-$ARCH.img.sha256"
+  mksquashfs - "$OUT/$IMG.img" -tar -comp zstd -Xcompression-level 15 -b 256K -noappend -quiet -root-uid 0 -root-gid 0 -root-mode 755
+python3 "$HERE/tools/release" check ${DEV_TOOLS:+--allow-dev-tools} ${APP_DIR:+--manifest "$APP_DIR/eternalos-settings.manifest.json"} "$OUT/$IMG.img" || { rm -f "$OUT/$IMG.img"; echo "image holds forbidden files (Nintendo data or keys): removed"; exit 1; }
+[ -z "${APP_DIR:-}" ] || cp "$APP_DIR/eternalos-settings.manifest.json" "$OUT/$IMG.img.applets.json"   # the same-build manifest, beside the image: the card preflight and a release build check against it
+ls -l "$OUT/$IMG.img"; sha256sum "$OUT/$IMG.img" | tee "$OUT/$IMG.img.sha256"

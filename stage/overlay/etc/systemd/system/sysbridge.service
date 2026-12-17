@@ -1,6 +1,8 @@
 [Unit]
 Description=eternalos sysbridge (3DS HLE services <-> Linux system)
-After=dbus.service NetworkManager.service
+After=dbus.service
+# not After=NetworkManager.service (NetworkManager is enabled and starts beside us): sysbridge is Before=kiosk, so that put NetworkManager on HOME's critical path (docs/performance.md 5.6). Every Wi-Fi call already
+# retries (the interface lookup is redone until it answers, Azahar re-asks wifi.status every 3 s, the loops run every 5 s) and the first-boot Wi-Fi hook waits for it itself.
 Before=kiosk.service
 
 [Service]

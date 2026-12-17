@@ -33,21 +33,58 @@ case " $(cat /proc/cmdline) " in *" eternalos.selftest=1 "*) /etc/eternalos/self
 # when nothing has for 20 s, starts its own key-only dropbear bound to that address (never 0.0.0.0, which would clash with a listener on another address).
 # It also puts the address back if something (NetworkManager) removed it. Stays running: udhcpd and the checks live in this unit's cgroup.
 USBA=${ETERNALOS_USB_ADDR:-169.254.170.2}; [ -n "${TIF:-}" ] && USBA=10.0.2.15; UIF=${TIF:-$IF}
-listening() { ss -ltn 2>/dev/null | awk -v a="$USBA:22" '$4==a || $4=="0.0.0.0:22" || $4=="*:22" || $4=="[::]:22" {f=1} END{exit !f}'; }
+# --- no-fork checks begin (docs/performance.md 5.3: the 5 s loop forked ip, ss, awk, grep, tr: 22 s of child CPU in 19 min on the A55). Only shell builtins and reads of /sys and /proc;
+# tests/unit/test_rgds_usbnet_ssh_listeners.py runs this block against fake trees with every external tool trapped.
+NETD=${ETERNALOS_SYSNET:-/sys/class/net}; PNET=${ETERNALOS_PROCNET:-/proc/net}; H4=
+init_checks() { # H4: $USBA as /proc/net/tcp prints a listening address (little-endian hex), computed once
+  _o=$IFS; IFS=.; set -- $USBA; IFS=$_o; H4=$(printf '%02X%02X%02X%02X' "$4" "$3" "$2" "$1")
+}
+has_addr() { # $USBA is a local address and $UIF exists. fib_trie has no interface names; the address is ours alone, so that is the same check as ip addr show dev
+  [ -d "$NETD/$UIF" ] || return 1
+  _p=
+  while read -r a b c; do
+    case $a in "|--") _p=$b;; /32) [ "$_p" = "$USBA" ] && [ "$b $c" = "host LOCAL" ] && return 0;; esac
+  done < "$PNET/fib_trie"
+  return 1
+}
+listening() { # something LISTENs (state 0A) on :22 (0016) at the USB address or on every address, v4 or v6
+  while read -r _ l _ st _; do
+    [ "$st" = 0A ] && case $l in "$H4:0016"|00000000:0016) return 0;; esac
+  done < "$PNET/tcp"
+  [ -r "$PNET/tcp6" ] && while read -r _ l _ st _; do
+    [ "$st" = 0A ] && case $l in 00000000000000000000000000000000:0016) return 0;; esac
+  done < "$PNET/tcp6"
+  return 1
+}
+v6() { # 32 hex digits (if_inet6) -> V6 as eight groups without leading zeros (no :: compression, still a valid literal)
+  _h=$1; V6=
+  while [ -n "$_h" ]; do _g=${_h%"${_h#????}"}; _h=${_h#????}; _g=${_g#0}; _g=${_g#0}; _g=${_g#0}; V6=$V6${V6:+:}${_g:-0}; done
+}
+# the  pings ff02::1 on the link and connects to the address that ANSWERS: the kernel's EUI-64 link-local (fe80::80ba:1cff:fe92:78b1, from the gadget MAC), not our fe80::2.
+# So one key-only dropbear (v6 only, same host key and authorized_keys) on EVERY link-local address of the USB interface, started as each shows up. 2026-12-16 tries 2-3: listeners on
+# 169.254.170.2 and fe80::2 only, the gateway's SYN went to the EUI-64 address (refused, never logged) and the lease said "the ssh tunnel does not reach the device".
+ensure_ll6_listeners() {
+  while read -r a _ _ _ _ n; do
+    [ "$n" = "$UIF" ] || continue
+    case $a in fe80*) ;; *) continue;; esac
+    pf=/run/eternalos/dropbear6-$a.pid; _pid=
+    [ -f "$pf" ] && read -r _pid < "$pf"
+    { [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null; } && continue
+    v6 "$a"
+    dropbear -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -P "$pf" -p "[$V6%$UIF]:22" 2>/dev/kmsg && echo "usbnet: ssh also on $V6%$UIF" > /dev/kmsg
+  done < "$PNET/if_inet6"
+}
+# --- no-fork checks end
+init_checks
 bad=0
 while :; do
-  ip -4 -o addr show dev "$UIF" 2>/dev/null | grep -q " $USBA/" || { ip address add "$USBA/${ETERNALOS_USB_PLEN:-16}" dev "$UIF" 2>/dev/null; ip link set "$UIF" up 2>/dev/null; echo "usbnet: re-added $USBA on $UIF" > /dev/kmsg; }
-  # the  pings ff02::1 on the link and connects to the address that ANSWERS: the kernel's EUI-64 link-local (fe80::80ba:1cff:fe92:78b1, from the gadget MAC), not our fe80::2.
-  # So one key-only dropbear (v6 only, same host key and authorized_keys) on EVERY link-local address of the USB interface, started as each shows up. 2026-12-16 tries 2-3: listeners on
-  # 169.254.170.2 and fe80::2 only, the gateway's SYN went to the EUI-64 address (refused, never logged) and the lease said "the ssh tunnel does not reach the device".
-  for a6 in $(ip -6 -o addr show dev "$UIF" 2>/dev/null | grep " fe80:" | awk '{sub(/\/.*/,"",$4); print $4}'); do
-    pf=/run/eternalos/dropbear6-$(echo "$a6" | tr -c 'a-f0-9\n' _).pid
-    { [ -f "$pf" ] && kill -0 "$(cat "$pf")" 2>/dev/null; } || { dropbear -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -P "$pf" -p "[$a6%$UIF]:22" 2>/dev/kmsg && echo "usbnet: ssh also on $a6%$UIF" > /dev/kmsg; }
-  done
+  has_addr || { ip address add "$USBA/${ETERNALOS_USB_PLEN:-16}" dev "$UIF" 2>/dev/null; ip link set "$UIF" up 2>/dev/null; echo "usbnet: re-added $USBA on $UIF" > /dev/kmsg; }
+  ensure_ll6_listeners
   if listening; then bad=0
   else
     bad=$((bad+1))
-    if [ $bad -ge 4 ] && ! { [ -f /run/eternalos/dropbear.pid ] && kill -0 "$(cat /run/eternalos/dropbear.pid)" 2>/dev/null; }; then
+    _pid=; [ -f /run/eternalos/dropbear.pid ] && read -r _pid < /run/eternalos/dropbear.pid
+    if [ $bad -ge 4 ] && ! { [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null; }; then
       echo "usbnet: nothing listens on $USBA:22 after 20 s (ssh unit: $(systemctl is-active eternalos-ssh.service 2>&1)): own dropbear" > /dev/kmsg
       dropbear -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -P /run/eternalos/dropbear.pid -p "$USBA:22" 2>/dev/kmsg
     fi

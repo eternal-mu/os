@@ -53,6 +53,7 @@ def main(argv=None):
     b.add_argument("--force", action="store_true", help="allow a build number not above what the channel serves")
     b.add_argument("--manifest", help="applet build manifest, as for check")
     c = sub.add_parser("check"); c.add_argument("files", nargs="+")
+    c.add_argument("--allow-dev-tools", action="store_true", help="accept perf / py-spy in the image (a DEV_TOOLS=1 dev build; a release never passes this)")
     c.add_argument("--manifest", help="applet build manifest (settings-app/3ds/build.sh): our own CIAs of this build are accepted, nothing else named .cia is")
     v = sub.add_parser("verify"); v.add_argument("--trust", help="key file to check against (default: the repo trust store)"); v.add_argument("--out", default="dist"); v.add_argument("--channel", required=True, choices=mf.CHANNELS)
     p = sub.add_parser("publish"); p.add_argument("--out", default="dist"); p.add_argument("--channel", required=True, choices=mf.CHANNELS)
@@ -65,7 +66,7 @@ def main(argv=None):
             print(("created " if created else "exists ") + a.key + "\npublic key:", pub)
             return 0
         if a.c == "check":
-            probs = [x for f in a.files for x in publish.check_artifact(f, manifest=a.manifest)]
+            probs = [x for f in a.files for x in publish.check_artifact(f, manifest=a.manifest, allow_dev_tools=a.allow_dev_tools)]
             for x in probs:
                 print("FORBIDDEN:", x, file=sys.stderr)
             print("clean" if not probs else f"{len(probs)} problem(s)")
