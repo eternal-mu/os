@@ -506,9 +506,11 @@ class Onboarding(unittest.TestCase):
             runtime.Real.settings_sync(object.__new__(runtime.Real), "start", "twilight")
             runtime.Real.settings_sync(object.__new__(runtime.Real), "start", "hb")
             runtime.Real.settings_sync(object.__new__(runtime.Real), "start", "retro")
+            runtime.Real.settings_sync(object.__new__(runtime.Real), "start", "other")
         finally: sbclient.call = old
         self.assertEqual(got, [("homes.sync", {"phase": "stop", "timeout": 30}), ("homes.sync", {"phase": "start", "home": "dsi", "timeout": 30}),
-                               ("homes.sync", {"phase": "start", "home": "3ds", "timeout": 30})])    # a mode with no settings of its own asks for nothing
+                               ("homes.sync", {"phase": "start", "home": "3ds", "timeout": 30}),
+                               ("homes.sync", {"phase": "start", "home": "other", "timeout": 30})])    # a mode with no settings of its own asks for nothing
 
     def test_switch_syncs_after_the_stop_and_arms_the_target(self):
         calls = []
