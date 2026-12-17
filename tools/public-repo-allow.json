@@ -12,6 +12,7 @@
  {"rule": "private-key", "path": "tests/*"},
  {"rule": "email", "path": "tests/*"},
  {"rule": "email", "path": "installer/site/vendor/android-fastboot.LICENSE"},
+ {"rule": "email", "path": "docs/shots.md"},
  {"rule": "home-path", "path": "tests/*"},
  {"rule": "tailnet-*", "path": "tests/unit/test_public_repo_check.py"},
  {"rule": "name", "path": "tests/unit/test_public_repo_check.py"},
