@@ -213,6 +213,35 @@ class RaTest(unittest.TestCase):
         self.assertIn("ra.hardcore", [r.get("key") for r in schema.ra_rows(True)])
         self.assertEqual(len(schema.PAGES), 11)   # home stays 7 tiles + the Crash Reports, Switch System, Connect over Wi-Fi and Classic consoles sub-pages
 
+class TokenFileOwner(unittest.TestCase):
+    """The sign-in made from the 3DS applet is written by root (sysbridge), but melonDS and PPSSPP read it as the session user: the folder and the file go to
+    the owner of the folder above (the games partition, owned by the session user), or the DS, DSi and PSP homes would show signed out (SR-18)."""
+    def test_token_file_and_folder_follow_the_owner_of_the_folder_above(self):
+        import ra_login
+        t = tempfile.mkdtemp(prefix="ra-own-"); self.addCleanup(__import__("shutil").rmtree, t, True)
+        calls, real = [], (os.chown, os.fchown)
+        os.chown = lambda p, u, g, **k: calls.append(("dir", os.path.basename(str(p)), u, g))
+        os.fchown = lambda fd, u, g: calls.append(("file", None, u, g))
+        try:
+            ra_login.save(t + "/ra", "Kyle_1", "tok3n")
+        finally:
+            os.chown, os.fchown = real
+        up = os.stat(t)
+        self.assertIn(("dir", "ra", up.st_uid, up.st_gid), calls); self.assertIn(("file", None, up.st_uid, up.st_gid), calls)
+        self.assertEqual(os.stat(t + "/ra/token.json").st_mode & 0o777, 0o600)
+
+    def test_a_refused_chown_still_saves_the_token(self):
+        import ra_login
+        t = tempfile.mkdtemp(prefix="ra-own-"); self.addCleanup(__import__("shutil").rmtree, t, True)
+        real = (os.chown, os.fchown)
+        def deny(*a, **k): raise PermissionError()
+        os.chown = os.fchown = deny
+        try:
+            ra_login.save(t + "/ra", "Kyle_1", "tok3n")
+        finally:
+            os.chown, os.fchown = real
+        self.assertTrue(os.path.isfile(t + "/ra/token.json"))
+
 
 if __name__ == "__main__":
     unittest.main()
