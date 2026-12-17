@@ -45,6 +45,17 @@ class FirstFrame(unittest.TestCase):
         self.phase("home")   # the wizard finished, Azahar started, HOME draws
         self.assertEqual(p.wait(10), 0); self.assertTrue(self.marker())
 
+    def test_device_without_a_first_boot_client_has_no_phase_file_and_is_home(self):
+        """RG DS 2026-12-16 e2e: /opt/azahar/usr/bin/eternalos-firstboot is absent, eternalos-azahar never writes /run/eternalos/phase, so the probe
+        waited for phase=home for an hour (grim every second, ~2% of a core at HOME idle) and never wrote the marker. No phase file
+        once Azahar started (azahar-start) means there is no setup client: HOME."""
+        self.set_frame(GOOD); open(self.run + "/azahar-start", "w").close()
+        p = self.start(); self.assertEqual(p.wait(10), 0); self.assertTrue(self.marker())
+
+    def test_no_phase_file_before_azahar_started_is_not_home(self):
+        self.set_frame(GOOD)
+        p = self.start(FF_WAIT_FOR="1"); self.assertEqual(p.wait(10), 0); self.assertFalse(self.marker())
+
     def test_black_panel_in_phase_home_gives_up_without_a_marker(self):
         self.phase("home"); self.set_frame(BLACK)
         p = self.start(FF_HOME_FOR="1"); self.assertEqual(p.wait(10), 0); self.assertFalse(self.marker())
