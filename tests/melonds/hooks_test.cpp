@@ -284,12 +284,67 @@ static void test_return_row(const char* rows_json) {
     CHECK(ra.rows.back().id == "home.return" && ra.rows.back().cmd == "mode.return" && ra.rows[ra.rows.size() - 3].id == "ra.progress");
 }
 
+// Bottom-screen help: every row the DS overlay can show has one plain line, and the lid and restart rows add their own.
+static void test_help_restart_lid(const char* rows_json) {
+    std::ifstream f(rows_json);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    for (bool dsi : {false, true}) {
+        auto rs = ParseRows(ss.str());
+        AdaptRowsForDs(*rs, dsi);
+        ApplyLidRow(*rs, true);
+        ApplyRaRow(*rs, "Achievements 1/2");
+        for (const auto& r : rs->rows) CHECK(!r.help.empty() && r.help.back() == '.' && r.help.size() < 90);
+    }
+    // restart: nothing until a flagged setting differs from its value at game start; then one row right under it; back to the start value, gone
+    RowSet rs;
+    Row a; a.id = "a", a.kind = "toggle", a.src = "setting", a.key = "x.a", a.label = "A";
+    Row b = a; b.id = "b", b.key = "x.b", b.restart = true, b.label = "B";
+    Row c = a; c.id = "c", c.key = "x.c", c.label = "C";
+    rs.rows = {a, b, c};
+    const std::map<std::string, std::string> start = {{"x.a", "true"}, {"x.b", "false"}, {"x.c", "true"}};
+    auto now = start;
+    RowSet r1 = rs;
+    ApplyRestartRow(r1, start, now);
+    CHECK(r1.rows.size() == 3);
+    now["x.a"] = "false"; // changes live: no restart row
+    ApplyRestartRow(r1, start, now);
+    CHECK(r1.rows.size() == 3);
+    now["x.b"] = "true";
+    ApplyRestartRow(r1, start, now);
+    ApplyRestartRow(r1, start, now); // idempotent
+    CHECK(r1.rows.size() == 4 && r1.rows[2].id == "restart.game" && r1.rows[2].label == "Restart game to apply" && r1.rows[1].id == "b");
+    CHECK(!r1.rows[2].confirm.empty() && !r1.rows[2].help.empty() && r1.rows[2].src == "native");
+    now["x.b"] = "false";
+    ApplyRestartRow(r1, start, now);
+    CHECK(r1.rows.size() == 3);
+    OverlayModel m; // pressing it asks, then the frontend restarts
+    r1 = rs, now["x.b"] = "true", ApplyRestartRow(r1, start, now);
+    m.SetRows(r1);
+    for (auto& [k, v] : now) m.SetValue(k, v);
+    auto eff = m.TapRow(2);
+    CHECK(eff.empty() && m.GetMode() == OverlayModel::Mode::Modal);
+    eff = m.Press(Input::A);
+    CHECK(eff.size() == 1 && eff[0].type == Effect::Type::Native && eff[0].id == "restart.game");
+    // lid: the row only where the device reports a lid; on by default; the decision keeps system sleep when the setting is off
+    RowSet l;
+    ApplyLidRow(l, false);
+    CHECK(l.rows.empty());
+    ApplyLidRow(l, true);
+    ApplyLidRow(l, true);
+    CHECK(l.rows.size() == 1 && l.rows[0].id == "lid.close" && l.rows[0].kind == "toggle" && l.rows[0].key == "overlay.lid.close");
+    CHECK(DecideLid(true, true) == LidAction::GameLid);
+    CHECK(DecideLid(true, false) == LidAction::GameLid);
+    CHECK(DecideLid(false, true) == LidAction::SystemSleep);
+    CHECK(DecideLid(false, false) == LidAction::None);
+}
+
 int main(int argc, char** argv) {
     test_mailbox();
     test_guest_transport();
     test_maps();
     test_ctl();
-    if (argc > 1) test_rows(argv[1]), test_return_row(argv[1]), test_switch_row(argv[1]);
+    if (argc > 1) test_rows(argv[1]), test_return_row(argv[1]), test_switch_row(argv[1]), test_help_restart_lid(argv[1]);
     std::printf("%d checks, %d failed\n", runs, fails);
     return fails ? 1 : 0;
 }

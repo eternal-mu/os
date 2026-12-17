@@ -281,17 +281,17 @@ static void walk(void)
     tap(0,OPEN); press(UP,MOVE); press(ACCEPT,ON);
     choices(1);
     /* RetroAchievements rows end the Overlay page (the 3DS counterpart of the DS applets' Controls page): reachable by d-pad and by touch */
-    CHECK(app.page==OVERLAY && app_count(&app)==9);
-    app.row=0; for (int k=0;k<8;k++) press(DOWN,MOVE);
-    CHECK(app.row==8);
+    CHECK(app.page==OVERLAY && app_count(&app)==10);
+    app.row=0; for (int k=0;k<9;k++) press(DOWN,MOVE);
+    CHECK(app.row==9);
     press(DOWN,ERROR_CUE);
-    tap(2,OK); press(ACCEPT,OK);                          /* Account: the status line */
-    tap(5,OPEN); CHECK(app.choice); press(CANCEL,BACK);   /* Achievements on/off: a choice list */
+    tap(3,OK); press(ACCEPT,OK);                          /* Account: the status line */
+    tap(6,OPEN); CHECK(app.choice); press(CANCEL,BACK);   /* Achievements on/off: a choice list */
     CHECK(!ra_logins && !ra_logouts);                     /* no keyboard in the walk: Sign in cancels */
-    tap(3,BACK); CHECK(!ra_logins);
-    tap(4,OPEN); press(ACCEPT,OK); CHECK(ra_logouts==1);  /* Sign out asks first */
+    tap(4,BACK); CHECK(!ra_logins);
+    tap(5,OPEN); press(ACCEPT,OK); CHECK(ra_logouts==1);  /* Sign out asks first */
     press(ACCEPT,OK);
-    tap(8,OPEN); CHECK(app.page==CLASSIC && app_count(&app)==7);   /* Overlay > Classic Consoles: a sub-page, no home tile */
+    tap(9,OPEN); CHECK(app.page==CLASSIC && app_count(&app)==7);   /* Overlay > Classic Consoles: a sub-page, no home tile */
     CHECK(!app_disabled(&app,1));                                    /* Integer Scale is open with Fit (or nothing read yet) */
     { char keep[sizeof app.model.values[0]]; strcpy(keep,app.model.values[0]); strcpy(app.model.values[0],"Fill"); CHECK(app_disabled(&app,1) && !app_disabled(&app,0) && !app_disabled(&app,2)); strcpy(app.model.values[0],keep); }   /* ... and unavailable with Fill */
     press(CANCEL,BACK); CHECK(app.page==OVERLAY);                    /* B returns to Overlay, not Home */
@@ -561,9 +561,9 @@ int main(void)
     /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, after the overlay rows on the Overlay page (then Microphone and Motion controls); the Hardcore row (ra.hardcore, DS/DSi) and the classic one (ra.classic.hardcore) follow Achievements */
     sbm_init(&m, tr, ui); sbm_connect(&m);
     p = page_index("overlay"); sbm_open_page(&m, p);
-    CHECK(sb_pages[p].nrows == 11);
+    CHECK(sb_pages[p].nrows == 12);                                            /* Overlay, Hotkey, Lid closes the game's lid, then the rest */
     { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements", "Hardcore", "Hardcore (classic)" }; int k;
-      for (k = 0; k < 6; k++) CHECK(row_index(p, want[k]) == 2 + k); }
+      for (k = 0; k < 6; k++) CHECK(row_index(p, want[k]) == 3 + k); }
     { int q, n = 0; for (q = 0; q < sb_pages[p].nrows; q++) if (sb_pages[p].rows[q].key && !strcmp(sb_pages[p].rows[q].key, "ra.hardcore")) n++; CHECK(n == 1); }
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Account")), "Not signed in"));
     ra_logins = 0; sbm_activate(&m, row_index(p, "Sign in"));

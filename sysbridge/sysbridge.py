@@ -23,6 +23,7 @@ from dev import Dev  # noqa: E402
 from adb import Adb  # noqa: E402
 from connectwifi import Connect  # noqa: E402
 from hw import PowerCtl, Clock, FakeBattery, Mixer, Screenshot, SCREENSHOT_DIR, SysfsBacklight, SysfsBattery, load_profile  # noqa: E402
+from lid import LidSwitch  # noqa: E402
 from sleep import EmuLink, Marker, Sleeper  # noqa: E402
 from store import KEYS, SCHEMA, Store  # noqa: E402
 import ota_hook  # noqa: E402
@@ -90,7 +91,8 @@ class Bridge:
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, connect=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
                  mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, themes=None, games=None,
-                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None, localplay=None, screens=None, confirm=None):
+                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None, localplay=None, screens=None, confirm=None, lid=None):
+        self.lid = lid  # lid.LidSwitch or None: `power.status` carries `lid` when the device has a lid switch
         self.confirm = confirm  # confirm.Confirm or None: the physical confirmation for the commands that open a way in (SR-06; main() always wires it)
         self.panels = screenfit.panels_from_screens(screens)  # /etc/eternalos/screens.json: both panels' pixel and physical sizes, {} when unknown
         self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
@@ -361,7 +363,7 @@ class Bridge:
             t, lo, hi, d = _K[k]
             m = META.get(k, {})
             e = {"key": k, "type": {int: "int", bool: "bool", str: "str"}[t], "default": d, "label": m.get("label", k),
-                 "page": m.get("page"), "quick": bool(m.get("quick"))}
+                 "page": m.get("page"), "quick": bool(m.get("quick")), "restart": bool(m.get("restart"))}
             if t is int:
                 e["min"], e["max"] = lo, hi
             ch = (self._modes() if k == "session.mode" else None) or m.get("choices") or (["default"] + self.reserved_keys() if m.get("choices_from") else None)
@@ -697,7 +699,7 @@ class Bridge:
             if cmd == "connect.password.new":
                 return self.connect.rotate()
             if cmd == "power.status":
-                return self.battery.status()
+                return {**self.battery.status(), **(self.lid.status() if self.lid else {})}
             if cmd == "app.beat":  # frontend liveness; see supervisor.py
                 self.supervisor.beat()
                 return {}
@@ -903,7 +905,7 @@ def main():
     cf = confirm_mod.from_profile(prof)   # SR-06: the chord on the device; the keys come from buttons.py over a root-only socket
     confirm_mod.serve_input(confirm_mod.INPUT_SOCKET, cf)
     threading.Thread(target=confirm_mod.tick_loop, args=(cf,), daemon=True).start()
-    bridge = Bridge(wifi, scan_every=6, confirm=cf, firstboot=fbk, hbmenu=hbm, sleeper=sleeper, battery=battery, backlight=backlight,
+    bridge = Bridge(wifi, lid=LidSwitch(), scan_every=6, confirm=cf, firstboot=fbk, hbmenu=hbm, sleeper=sleeper, battery=battery, backlight=backlight,
                     mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, connect=connect, reports=reports, crash=crash,
                     profile=prof, screens=screens, report=report_src,
                     screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),

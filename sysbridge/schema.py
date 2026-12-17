@@ -3,7 +3,7 @@ tools/gen-pages.py turns into the settings app's page model (settings-app/shared
 A frontend for another emulator (a DS/DSi build) reads the same table; nothing here names an emulator type.
 
 KEYS   key -> (type, lo, hi, default)    ranges inclusive; types int | bool | str. A str key with `choices` in META takes only those.
-META   key -> {label, page, quick?, choices?, choices_from?, help?}   `quick` = the quick overlay shows it.
+META   key -> {label, page, quick?, restart? (read only when a game starts: the overlay offers "Restart game to apply"), choices?, choices_from?, help?}   `quick` = the quick overlay shows it.
 PAGES  the v1 settings-app pages, in order; rows are setting keys or actions (a sysbridge command the app calls).
 ACTIONS quick-overlay actions that are commands, not stored values."""
 
@@ -56,6 +56,7 @@ KEYS = {
     "time.dateformat": (str, None, None, "mdy"),     # month-day-year, day-month-year or year-month-day: same
     # overlay (read by the quick overlay, written by the settings app)
     "overlay.enabled": (bool, None, None, True),
+    "overlay.lid.close": (bool, None, None, True),    # RG DS: closing the lid closes the DS/3DS lid in the game (sleep mode); off = the system's own lid behavior
     "overlay.hotkey": (str, None, None, "default"),  # "default" = the device profile's first reserved key
     "ui.appearance": (str, None, None, "dark"),
     # screen layout and render resolution, applied live by the emulator
@@ -122,6 +123,8 @@ META = {
     "connect.wifi": {"label": "Connect over Wi-Fi", "page": "connect",
                      "help": "Manage this device from a browser on the same Wi-Fi: open the address shown here and enter the password. The connection is not encrypted, so use it only on a network you trust; the password is what protects it. Off by default."},
     "overlay.enabled": {"label": "Quick overlay", "page": "overlay", "help": "On by default."},
+    "overlay.lid.close": {"label": "Lid closes the game's lid", "page": "overlay",
+                          "help": "Closing the handheld puts the game in sleep mode, as on a real DS or 3DS. On by default."},
     "overlay.hotkey": {"label": "Hotkey", "page": "overlay", "choices_from": "profile.reserved_keys",
                        "help": "One of this device's reserved keys."},
     "screen.top.mode": {"label": "Top screen", "page": "screen", "choices": SCREEN_MODES, "help": SCREEN_MODE_HELP},
@@ -157,10 +160,10 @@ META = {
     "user.nickname": {"label": "Nickname", "page": None, "help": "Up to 10 characters."},
     "user.birthday": {"label": "Birthday", "page": None, "help": "Month-day, e.g. 3-14."},
     "user.colour": {"label": "Favorite color", "page": None, "help": "The color the DS and DSi menus use. Set from those menus."},
-    "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS, DSi and classic console games. Takes effect when the game starts."},
+    "ra.enabled": {"label": "Achievements", "page": None, "restart": True, "help": "Track RetroAchievements in DS, DSi and classic console games. Takes effect when the game starts."},
     "reports.auto": {"label": "Send crash reports", "page": "crashes", "choices": REPORT_AUTO,
                      "help": "When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose."},
-    "online.ds": {"label": "Online service", "page": None, "choices": ONLINE_DS,
+    "online.ds": {"label": "Online service", "page": None, "restart": True, "choices": ONLINE_DS,
                   "help": "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk."},
     "localplay.enabled": {"label": "Local wireless", "page": None,
                           "help": "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs."},
@@ -215,6 +218,7 @@ PAGES = [
     {"id": "overlay", "title": "Overlay", "rows": [
         {"kind": "setting", "key": "overlay.enabled"},
         {"kind": "setting", "key": "overlay.hotkey"},
+        {"kind": "setting", "key": "overlay.lid.close"},
         *ra_rows(),
         # Microphone for 3DS games (the DS applets list the same key on their Audio page) and motion controls (no effect on a device without an IMU: the page
         # model is compiled into the applet, so a row cannot be hidden per device yet).

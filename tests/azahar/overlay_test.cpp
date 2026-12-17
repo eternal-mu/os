@@ -8,6 +8,8 @@
 #include "core/eternalos/switch_rows.h"
 #include "core/eternalos/states_cheats.h"
 #include "core/eternalos/title_guard.h"
+#include "core/eternalos/lid_shell.h"
+#include "core/eternalos/row_extras.h"
 
 static int fails = 0, runs = 0;
 #define CHECK(c) do { ++runs; if (!(c)) { ++fails; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -446,6 +448,33 @@ static void test_title_guard() {
     CHECK(RunningTitleHex([] { return true; }, zero).empty());
 }
 
+// The 3DS lid: closing asks the applets to sleep, the first answer accepts, opening wakes (or cancels while still asking); off or unknown changes nothing.
+static void test_lid_shell() {
+    using T = LidStep::Type;
+    LidShell l;
+    CHECK(l.Update(-1, true).empty() && l.Update(0, true).empty());              // unknown / open: nothing
+    auto a = l.Update(1, true);
+    CHECK(a.size() == 2 && a[0].type == T::ShellOpen && !a[0].open && a[1].type == T::Notify && a[1].note == LidNote::SleepQuery);
+    CHECK(l.Update(1, true).empty() && l.GetPhase() == LidShell::Phase::Asking);  // held closed: no repeat
+    auto r = l.Reply();
+    CHECK(r.size() == 1 && r[0].note == LidNote::SleepAccepted && l.GetPhase() == LidShell::Phase::Asleep);
+    CHECK(l.Reply().empty());                                                   // a second applet's answer: nothing more
+    auto w = l.Update(0, true);
+    CHECK(w.size() == 2 && w[0].open && w[1].note == LidNote::SleepAwake && l.GetPhase() == LidShell::Phase::Awake);
+    CHECK(l.Update(1, true).size() == 2);                                       // opened before anyone answered: cancelled
+    w = l.Update(0, true);
+    CHECK(w.size() == 2 && w[1].note == LidNote::SleepCancelledByOpen && l.Reply().empty());
+    LidShell off;                                                               // setting off: the game never sees the lid
+    CHECK(off.Update(1, false).empty() && off.GetPhase() == LidShell::Phase::Awake);
+    LidShell mid;                                                               // setting turned off while asleep: wakes
+    mid.Update(1, true), mid.Reply();
+    w = mid.Update(1, false);
+    CHECK(w.size() == 2 && w[1].note == LidNote::SleepAwake);
+    LidShell gone;                                                              // sysbridge goes silent while asleep: stays asleep until it says open
+    gone.Update(1, true), gone.Reply();
+    CHECK(gone.Update(-1, true).empty() && gone.GetPhase() == LidShell::Phase::Asleep);
+}
+
 int main(int argc, char** argv) {
     const char* fx = argc > 1 ? argv[1] : "overlay_rows.json";
     test_json();
@@ -455,6 +484,7 @@ int main(int argc, char** argv) {
     test_slots4(fx); test_delete_rows(fx); test_load_block(fx); test_cheats_page(fx); test_cheats_ra(fx);
     test_style();
     test_title_guard();
+    test_lid_shell();
     std::printf("overlay_test: %d checks, %d failed\n", runs, fails);
     return fails ? 1 : 0;
 }
