@@ -165,14 +165,26 @@ def panel_lines(system):
     return [consoles.SYSTEMS[system]["name"].upper(), "HOME: BACK"]
 
 
+def _panel_text(system, w, h):
+    """[(text, x, scale, y, rgb)]: each line centred and at the largest scale that fits inside the panel (the hint is never wider than the name's limit)."""
+    name, hint = panel_lines(system)
+    fit = lambda t: max(1, w // (pixfont.text_width(t) + 4))     # the widest integer scale that leaves a margin
+    s1 = max(1, min(fit(name), h // 12)); s2 = max(1, min(s1 // 2, fit(hint)))
+    return [(name, (w - pixfont.text_width(name, s1)) // 2, s1, h // 3 + h // 12, (0xF5, 0xE2, 0xFF)),
+            (hint, (w - pixfont.text_width(hint, s2)) // 2, s2, h - h // 4, (0xBB, 0x92, 0xFF))]
+
+
+def panel_layout(system, w, h):
+    """[(text, x, scale)] of the panel's two lines (what panel_png draws): tests check they stay inside the panel."""
+    return [(t, x, sc) for t, x, sc, _, _ in _panel_text(system, w, h)]
+
+
 def panel_png(system, w, h):
     buf = bytearray(w * h * 4)
     for i in range(w * h): buf[i * 4:i * 4 + 4] = b"\x1e\x1b\x2e\xff"
     r, g, b = consoles.SYSTEMS[system]["color"]
     for y in range(h // 3, h // 3 + max(2, h // 60)):
         for x in range(w // 6, w - w // 6): buf[(y * w + x) * 4:(y * w + x) * 4 + 4] = bytes((r, g, b, 255))
-    name, hint = panel_lines(system)
-    s1 = max(1, min(w // (pixfont.text_width(name) + 4), h // 12)); s2 = max(1, s1 // 2)
-    pixfont.draw(buf, w, name, (w - pixfont.text_width(name, s1)) // 2, h // 3 + h // 12, s1, (0xF5, 0xE2, 0xFF))
-    pixfont.draw(buf, w, hint, (w - pixfont.text_width(hint, s2)) // 2, h - h // 4, s2, (0xBB, 0x92, 0xFF))
+    for text, x, scale, y, rgb in _panel_text(system, w, h):
+        pixfont.draw(buf, w, text, x, y, scale, rgb)
     return _fmt.png(w, h, bytes(buf))

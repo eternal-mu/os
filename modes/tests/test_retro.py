@@ -351,6 +351,19 @@ class Panel(unittest.TestCase):
         self.assertNotEqual(retro.panel_png("gba", 320, 240), retro.panel_png("nes", 320, 240))
         self.assertEqual(retro.panel_lines("gb"), ["GAME BOY", "HOME: BACK"])
 
+    def test_both_lines_fit_inside_the_panel_for_every_console_and_size(self):
+        """e2e 12-17 (RG DS, NES): the hint line was drawn at half the name's scale whatever its width, so "HOME: BACK" ran past both edges of a 640 px panel."""
+        from games import consoles, pixfont
+        for system in consoles.SYSTEMS:
+            for w, h in ((640, 480), (320, 240), (1280, 720), (400, 240), (200, 120)):
+                for (text, x, scale) in retro.panel_layout(system, w, h):
+                    width = pixfont.text_width(text, scale)
+                    self.assertGreaterEqual(x, 0, (system, w, h, text)); self.assertLessEqual(x + width, w, (system, w, h, text))
+
+    def test_the_hint_is_not_larger_than_the_name(self):
+        (_, _, s1), (_, _, s2) = retro.panel_layout("nes", 640, 480)
+        self.assertGreaterEqual(s1, s2); self.assertGreaterEqual(s2, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
