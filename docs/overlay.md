@@ -27,7 +27,7 @@ Save (melonDS: both screens at 320 px; Azahar: the render window's screenshot). 
 The sleep keeper's slot (`slot99`, melonDS `ETERNALOS_STATE_SLOT`) is never listed, and `DeleteSlot` refuses it, any slot outside 1..4, an odd system or id, and anything that is not a
 regular file (a symlink in a slot position is not followed). With no game id (firmware menu, a file outside the index) melonDS keeps its own state folder and
 the list reads it. Old states in the previous folders (`states/<mode>/<rom>.mlN`, `<user>/states/<TID>.NN.cst`) are not shown.
-RetroAchievements: loads stay blocked while hardcore is on (in patched melonDS hardcore never starts: DS and DSi hardcore runs in RetroArch, where the overlay shows a "Hardcore" badge and the rows RA forbids read "Off in hardcore", `retroachievements.md`).
+RetroAchievements: loads stay blocked while hardcore is on (in patched melonDS hardcore never starts: DS and DSi hardcore runs in RetroArch, where the overlay shows a "Hardcore" badge and the rows RA forbids read "Off in hardcore", `retroachievements.md`). The PSP home (PPSSPP) takes the same path for sysbridge's rows: a PSP session started with `ra.hardcore` on and a signed-in account is marked in `launch.json` (`engine: ppsspp, hardcore: true`), so `overlay.state` carries the "Hardcore" badge and the rows RA forbids read "Off in hardcore" (`retroachievements.md`, "PSP"). PPSSPP's own pause menu already greys loading a state, cheats and rewind in hardcore; its own overlay (Resume, Close, the other homes) has no state, cheat or speed rows.
 
 **Cheats.** User files, copied in with EternalOS Connect's file manager or USB, in each emulator's own text format; no codes are bundled or fetched:
 

@@ -559,6 +559,94 @@ class RealRuntime(Scratch):
         self.assertIn(("output", "DSI-1", "bg", "#000000", "solid_color"), self.sway)
 
 
+class RetroAchievements(Scratch):
+    """The PSP home uses the shared RetroAchievements sign-in (docs/retroachievements.md "PSP"): env for the patched PPSSPP, the hardcore flag in launch.json.
+    Nothing here starts a network call: PPSSPP reads the token file itself."""
+    def setUp(self):
+        super().setUp()
+        self.ra = os.path.join(self.root, "storage", "eternalos", "ra"); os.makedirs(self.ra)
+
+    def sign_in(self, user="Player_1", token="AbCd1234+/="):
+        fd = os.open(os.path.join(self.ra, "token.json"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f: json.dump({"user": user, "token": token}, f)
+
+    def env(self, settings, storage=None):
+        return psphome.ra_env(settings, storage or os.path.join(self.root, "storage"))
+
+    def test_env_carries_the_dir_and_the_switches_never_the_token(self):
+        self.sign_in()
+        e = self.env({"ra.enabled": True, "ra.hardcore": True})
+        self.assertEqual(e, {"ETERNALOS_RA_DIR": self.ra, "ETERNALOS_RA_ENABLED": "1", "ETERNALOS_RA_HARDCORE": "1"})
+        self.assertNotIn("AbCd1234", json.dumps(e)); self.assertNotIn("Player_1", json.dumps(e))
+
+    def test_defaults_are_enabled_and_softcore(self):
+        self.sign_in()
+        self.assertEqual(self.env({})["ETERNALOS_RA_ENABLED"], "1"); self.assertEqual(self.env({})["ETERNALOS_RA_HARDCORE"], "0")
+        self.assertEqual(self.env(None)["ETERNALOS_RA_HARDCORE"], "0")
+
+    def test_ra_enabled_off_turns_both_off(self):
+        self.sign_in()
+        e = self.env({"ra.enabled": False, "ra.hardcore": True})
+        self.assertEqual((e["ETERNALOS_RA_ENABLED"], e["ETERNALOS_RA_HARDCORE"]), ("0", "0"))
+
+    def test_hardcore_needs_a_valid_shared_sign_in(self):
+        self.assertEqual(self.env({"ra.hardcore": True})["ETERNALOS_RA_HARDCORE"], "0")        # signed out
+        self.sign_in(token="bad token"); self.assertEqual(self.env({"ra.hardcore": True})["ETERNALOS_RA_HARDCORE"], "0")   # odd characters are refused, like RetroArch's
+        with open(os.path.join(self.ra, "token.json"), "w") as f: f.write("not json")
+        self.assertEqual(self.env({"ra.hardcore": True})["ETERNALOS_RA_HARDCORE"], "0")
+
+    def test_hardcore_not_allowed_ignores_a_stored_ra_hardcore(self):
+        self.sign_in()
+        old = ml.RA_HARDCORE_ALLOWED; ml.RA_HARDCORE_ALLOWED = False
+        try: self.assertEqual(self.env({"ra.hardcore": True})["ETERNALOS_RA_HARDCORE"], "0")
+        finally: ml.RA_HARDCORE_ALLOWED = old
+
+    def test_a_non_bool_setting_is_not_hardcore(self):
+        self.sign_in()
+        for v in ("yes", 1, "true", None): self.assertEqual(self.env({"ra.hardcore": v})["ETERNALOS_RA_HARDCORE"], "0")
+
+    def test_the_shared_directory_is_the_one_the_other_homes_use(self):
+        self.assertEqual(self.env({})["ETERNALOS_RA_DIR"], f"{self.root}/storage/eternalos/ra")
+
+    def test_launch_json_names_the_session_hardcore_for_the_overlay(self):
+        self.assertEqual(psphome.launch_info(True), {"mode": "psp", "game": None, "title_id": "psp", "game_id": "", "engine": "ppsspp", "hardcore": True})
+        self.assertNotIn("hardcore", psphome.launch_info(False)); self.assertNotIn("engine", psphome.launch_info(False))
+
+    def test_sysbridge_overlay_shows_hardcore_for_the_psp_session(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'sysbridge')); self.addCleanup(sys.path.pop, 0)
+        import sysbridge as sb, overlay
+        info = psphome.launch_info(True)
+        self.assertTrue(sb.hardcore_running(info, signed_in=True))
+        self.assertFalse(sb.hardcore_running(info, signed_in=False))                 # same guard: hardcore needs the shared sign-in
+        self.assertFalse(sb.hardcore_running(psphome.launch_info(False), signed_in=True))
+        self.assertFalse(sb.hardcore_running({"mode": "psp", "engine": "ppsspp"}, signed_in=True))   # the flag must be literally True
+        schema = {"keys": [], "actions": [], "choice_labels": {}}
+        rows = overlay.rows(schema, hardcore=True)
+        self.assertEqual(overlay.badge(True), "Hardcore")
+        self.assertTrue(all(r.get("disabled") in (None, "Off in hardcore") for r in rows))
+
+    def test_real_runtime_passes_the_env_and_marks_launch_json(self):
+        import runtime, sbclient
+        self.sign_in()
+        runtime.RUN = os.path.join(self.root, "run"); os.makedirs(runtime.RUN, exist_ok=True)
+        saved = (sbclient.settings, sbclient.call, runtime.pids, runtime.swaymsg)
+        sbclient.settings = lambda: {"ra.enabled": True, "ra.hardcore": True}; sbclient.call = lambda *a, **k: None
+        self.addCleanup(lambda: setattr(sbclient, "settings", saved[0])); self.addCleanup(lambda: setattr(sbclient, "call", saved[1]))
+        modes = json.loads(json.dumps(MODES)); modes["modes"]["psp"]["nand"] = self.nand
+        fake_install(None, self.nand); psphome.write_marker(self.nand, self.updater)
+        real = runtime.Real(modes, os.path.join(self.root, "storage"))
+        runtime.swaymsg = lambda *a: type("R", (), {"returncode": 0, "stderr": "", "stdout": "{}"})(); runtime.pids = lambda n: []
+        self.addCleanup(lambda: (setattr(runtime, "swaymsg", saved[3]), setattr(runtime, "pids", saved[2])))
+        real.write_config("psp", None)
+        self.assertEqual(real.psp["env"]["ETERNALOS_RA_HARDCORE"], "1"); self.assertEqual(real.psp["env"]["ETERNALOS_RA_DIR"], self.ra)
+        real.start("psp", None)
+        info = json.load(open(os.path.join(runtime.RUN, "launch.json")))
+        self.assertEqual((info["engine"], info["hardcore"]), ("ppsspp", True))
+        sbclient.settings = lambda: {"ra.hardcore": False}
+        real.write_config("psp", None); real.start("psp", None)
+        self.assertNotIn("hardcore", json.load(open(os.path.join(runtime.RUN, "launch.json"))))
+
+
 class Keeper(Scratch):
     """modes/common/agent.py: the session keeper watches PPSSPP and stays quiet while the patched PPSSPP beats for itself."""
     def setUp(self):

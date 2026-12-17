@@ -4,6 +4,7 @@
 //   overlay toggle|open|close    the Resume / Close / switch-home popup over the screen
 //   key <name>  tap a pad button (cross circle square triangle l r select start up down left right): the lower screen's touch zones
 //   rescan      boot the XMB again so it lists the Games tiles that changed (answers rescanning:false while a title runs)
+//   closegame   end the running title and boot the XMB again (what the overlay's Close does while a title runs; answers closing:false at the XMB)
 //   net.take    a connection saved in the XMB's Network Settings, once (net.h)      wlan on|off    PPSSPP's own Wi-Fi follows the device's link
 // Anything else is {"ok":false,"error":"bad_command"}. `caps` lists only what this build does.
 #pragma once
@@ -13,10 +14,10 @@
 
 namespace EternalOS {
 
-constexpr const char* kCaps = R"(["status","ping","quit","overlay","net.take","wlan","key","rescan"])";
+constexpr const char* kCaps = R"(["status","ping","quit","overlay","net.take","wlan","key","rescan","closegame"])";
 
 struct CtlCmd {
-	enum class T { Bad, Status, Ping, Quit, Overlay, NetTake, Wlan, Key, Rescan } t = T::Bad;
+	enum class T { Bad, Status, Ping, Quit, Overlay, NetTake, Wlan, Key, Rescan, CloseGame } t = T::Bad;
 	std::string key; ///< Key: the button name (ValidKey)
 	int overlay = 0; ///< 0 toggle, 1 open, -1 close
 	bool wlan = false; ///< Wlan: on
@@ -48,6 +49,7 @@ inline CtlCmd ParseCtl(const std::string &line) {
 	else if (verb == "ping" && a.empty()) c.t = CtlCmd::T::Ping;
 	else if (verb == "quit" && a.empty()) c.t = CtlCmd::T::Quit;
 	else if (verb == "rescan" && a.empty()) c.t = CtlCmd::T::Rescan;
+	else if (verb == "closegame" && a.empty()) c.t = CtlCmd::T::CloseGame;
 	else if (verb == "key" && ValidKey(a)) { c.t = CtlCmd::T::Key; c.key = a; }
 	else if (verb == "net.take" && a.empty()) c.t = CtlCmd::T::NetTake;
 	else if (verb == "wlan" && (a == "on" || a == "off")) { c.t = CtlCmd::T::Wlan; c.wlan = a == "on"; }
@@ -59,13 +61,14 @@ inline CtlCmd ParseCtl(const std::string &line) {
 }
 
 inline std::string Reply(bool ok, const std::string &extra = {}) { return std::string(R"({"ok":)") + (ok ? "true" : "false") + extra + "}"; }
+inline std::string CloseGameReply(bool closing) { return closing ? Reply(true, R"(,"closing":true)") : Reply(true, R"(,"closing":false,"why":"xmb")"); }
 inline std::string BadCommand() { return Reply(false, R"(,"error":"bad_command")"); }
 
 struct Status {
 	int pid = 0;
 	int64_t ts_ms = 0;
 	int64_t frames = 0, beats = 0, last_beat_ms = 0;
-	bool overlay_open = false, quit_requested = false;
+	bool overlay_open = false, quit_requested = false, in_xmb = false;
 };
 
 /// The one object `status` answers and ppsspp-status.json holds. `ts` is the host epoch in ms: a reader treats the file as stale after 5 s.
@@ -73,7 +76,7 @@ inline std::string StatusJson(const Status &s) {
 	std::ostringstream o;
 	o << R"({"ok":true,"v":1,"pid":)" << s.pid << R"(,"ts":)" << s.ts_ms << R"(,"frames":)" << s.frames << R"(,"beats":)" << s.beats << R"(,"last_beat_ms":)"
 	  << s.last_beat_ms << R"(,"caps":)" << kCaps << R"(,"overlay_open":)" << (s.overlay_open ? "true" : "false") << R"(,"quit_requested":)"
-	  << (s.quit_requested ? "true" : "false") << "}";
+	  << (s.quit_requested ? "true" : "false") << R"(,"in_xmb":)" << (s.in_xmb ? "true" : "false") << "}";
 	return o.str();
 }
 

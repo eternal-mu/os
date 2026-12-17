@@ -41,7 +41,7 @@ DS and DSi each have their own Settings app and EternalOS Games list. DSi can st
 
 ## Does it have achievements?
 
-RetroAchievements are available for DS, DSi and classic console games. Add your RetroAchievements login under **Settings → Controls** in DS or DSi, or **Settings → Overlay** in 3DS.
+RetroAchievements are available for DS, DSi, PSP and classic console games. Add your RetroAchievements login under **Settings → Controls** in the DS Menu or DSi Menu, or **Settings → Overlay** in the 3DS HOME Menu. The PSP menu uses the same sign-in, so there is nothing to enter again.
 
 ## Does Wi-Fi play work?
 
