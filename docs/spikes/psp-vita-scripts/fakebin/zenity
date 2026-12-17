@@ -1,0 +1,4 @@
+#!/bin/sh
+# stand-in file picker for the spike: answers the Install-firmware dialog with the user's updater path
+case "$1" in --version) echo "3.44.0"; exit 0;; esac
+echo "$HOME/private/psp-vita/EBOOT.PBP"
