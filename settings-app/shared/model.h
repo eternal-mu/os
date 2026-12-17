@@ -59,6 +59,8 @@ int sbm_choice_count(const sb_model *m, int row);
 const char *sbm_choice_label(const sb_model *m, int row, int i);
 int sbm_choice_index(sb_model *m, int row);
 int sbm_choose(sb_model *m, int row, int i);
+/* One store key by itself (settings.get) into out; 1 = read. Leaves the status line and failed flag as they were: a poll never shows an error. */
+int sbm_get(sb_model *m, const char *key, char *out, size_t cap);
 const char *sbm_status(const sb_model *m);
 const char *sbm_detail(const sb_model *m);
 /* A row is changeable by the user (not INFO). */

@@ -11,7 +11,7 @@ W=$(mktemp -d "$HERE/.stage.XXXXXX")   # under the repo: the container only sees
 trap 'find "${W:?}" -mindepth 1 -delete; rmdir "${W:?}"' EXIT
 mkdir -p "$W/source" "$OUT"
 cp "$HERE"/source/*.c "$HERE"/source/*.h "$W/source/"
-for f in model.c model.h pagemodel.h sbproto.c sbproto.h sbtransport.h; do cp "$REPO/settings-app/shared/$f" "$W/source/"; done
+for f in model.c model.h pagemodel.h sbproto.c sbproto.h sbtransport.h palette.h; do cp "$REPO/settings-app/shared/$f" "$W/source/"; done
 cp "$REPO/melonds/eternalos/mailbox_guest.h" "$W/source/"
 cp "$HERE/icon.gif" "$HERE/Makefile" "$W/"
 for v in ds dsi; do

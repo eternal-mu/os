@@ -62,6 +62,7 @@ int main(void)
     for (;;) swiWaitForVBlank();
 #else
     for (;;) {
+        static unsigned frames;
         int down;
         touchPosition tp;
         swiWaitForVBlank();
@@ -82,6 +83,7 @@ int main(void)
             }
         }
         tick_clock();
+        if (++frames % 60 == 0 && !ui.quit) ui_poll_theme(&ui);   /* about once a second: the theme may change under an open applet */
         if (ui.dirty) show();
     }
 #endif

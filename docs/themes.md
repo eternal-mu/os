@@ -113,3 +113,8 @@ Errors (USB: `BAD_REQUEST`/`NOT_FOUND`/`NO_SPACE`/`BAD_STATE`/`IO` with message 
 3. **Set active**: row action -> `themes.activate {ids:[id]}`; a multi-select of 2..10 -> shuffle. "Back to the default theme" -> `themes.reset`.
 4. **Remove**: confirm -> `themes.remove {id}` ("HOME keeps showing it until another theme is picked").
 5. Row preview: `themes.preview {id}` -> GET `transfer/theme-preview.png` -> DELETE.
+
+## 6. Applet colours (not HOME themes)
+
+The Settings applets (3DS, DS, DSi) and the Games cart follow the system's dark/light setting, `ui.appearance`, not a HOME theme. Their one palette is
+`settings-app/shared/palette.h`; see "Layout, theme and checks" in `docs/settings-app.md` for the contrast bar and how an open applet picks up a change.

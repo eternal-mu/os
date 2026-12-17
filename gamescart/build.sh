@@ -12,7 +12,7 @@ trap 'find "${W:?}" -mindepth 1 -delete; rmdir "${W:?}"' EXIT
 mkdir -p "$W/source" "$OUT"
 cp "$HERE"/source/*.c "$HERE"/source/*.h "$W/source/"
 for f in gfx.c gfx.h assets_gen.h theme.h widgets.c widgets.h transport_melonds.c transport_melonds.h; do cp "$S/nds/source/$f" "$W/source/"; done
-for f in sbproto.c sbproto.h sbtransport.h; do cp "$S/shared/$f" "$W/source/"; done
+for f in sbproto.c sbproto.h sbtransport.h palette.h; do cp "$S/shared/$f" "$W/source/"; done
 cp "$REPO/melonds/eternalos/mailbox_guest.h" "$W/source/"
 cp "$S/nds/icon.gif" "$HERE/Makefile" "$W/"
 for v in ds dsi; do
