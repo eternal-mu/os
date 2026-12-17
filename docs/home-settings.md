@@ -37,7 +37,9 @@ EternalOS keeps one copy of each shared setting. Think of it as a noticeboard: w
 
 Safety rules (every write): tests first; a missing, empty or malformed file changes nothing and logs one line with no value; files are written to a temp file in the same folder, synced and renamed over the old one (owner and mode kept); a symlink or the user's own original is never written; nothing is written to a running home's files; passwords go only into the home's own slot and NetworkManager (the saved state holds only keyed hashes, never a password); no Nintendo code or assets are written, only the documented user fields.
 
-**3DS: file rewrite or live answer?** Chosen: rewrite the config file before Azahar starts (tested here). A live answer through the Azahar sysbridge patch (CFG reading the shared value) would be better, but it needs a patch against the pinned Azahar source and a build to check it; neither exists on this host, so it is not written. It remains the better follow-up.
+**3DS: live answer, with the file rewrite as the fallback.** Azahar's config service (CFG) answers three blocks from sysbridge when the user set them: the name (`0x000A0000`, the first 10 UTF-16 units; the rest of the block stays the file's), the birthday (`0x000A0001`) and the language (`0x000A0002`). It asks `homes.cfg` (at most once a second; a sysbridge that is down is retried every 5 s, never stalling the emulation thread) and only fields the user set are in the answer (`HomeSync._shared_3ds`, the same function the pre-start rewrite uses). Nothing set, sysbridge down or refusing, or a malformed value: Azahar answers from its own config file as before. A change a title makes with CFG's `SetSystemConfig` (3DS System Settings) goes to `homes.cfg_put` at once (only the block that really changed, a value the 3DS would not hold is not sent), so a name changed in 3DS System Settings reaches the DS and DSi at their next start without waiting for the 5 s file poll; a language the store has no name for (ids 6 to 11) stays in the 3DS config only. Azahar's own start-up writes (the region's language, the first-boot hand-over) never go to the store. Code: `azahar/overlay/src/core/eternalos/cfg_live.h` (host test `tests/azahar/cfg_live_test.cpp`), `azahar/patches/0011-cfg-live.patch` (wiring test `tests/unit/test_azahar_cfg_patch.py`), sysbridge `homes.cfg` / `homes.cfg_put` (`tests/unit/test_home_cfg_live.py`; `homes.cfg_put` is refused from a guest).
+
+**Still file-only on the 3DS, and why.** The pre-start rewrite stays for everything else: the Wi-Fi connection slots (a 3DS title lists them from the config blocks; the connection itself is already live through the AC patch and `wifi.join`), the clock offset (zeroed in the file; Azahar's clock is the handheld's own), colour (the 3DS has none) and country (not shared on purpose). It also keeps writing name, birthday and language, so a start without sysbridge, or an older Azahar build, behaves as before. The config file is written only by the pre-start rewrite and by Azahar itself, never by `homes.cfg` or `homes.cfg_put`. A language the guest picks that equals the EternalOS default (English) counts as set when it comes from `homes.cfg_put`; the file read-back still ignores an unchanged-from-default value (a known gap, as before).
 
 ## What runs when
 
@@ -48,6 +50,7 @@ Safety rules (every write): tests first; a missing, empty or malformed file chan
 | `modelib.switch` -> `settings_sync("stop")` | right after the home stopped | read back (fields, networks, clock) |
 | `modelib.switch` -> `settings_sync("start", mode)` | after `prepare`, before `write_config` | read back, then push into the home |
 | `eternalos-azahar` heredoc | before every Azahar start | same as "start" for the 3DS |
+| Azahar CFG, while the 3DS home runs | each config read (at most 1 a second) and each System Settings write | name, birthday, language answered from the store; a change sent back (`homes.cfg`, `homes.cfg_put`) |
 | poll thread (every 5 s, a `stat`) | while the home runs | fields and networks only (a connection saved in a menu is joined at once); never the clock, never a write |
 
 Rules: the first look at a home is a baseline for fields (nothing applied), but its existing connections are offered; the store keeps an epoch stamp per key (`stamps`), the newest write wins; a value equal to the store's is skipped; the store is written first, then the baseline; a clock change older than the last EternalOS `time.set` is dropped (`note_clock`); a clock change under 10 seconds, over 10 years, or landing outside 2000-2100 is dropped. Known edge: if a home moves the clock back by months, later stamps compare against the new clock.
@@ -95,4 +98,12 @@ Rule that holds for all of them: first look is the baseline, files are read and 
 ## Still open (device or VM)
 
 - Everything marked **device check** above: a real 3DS config written by this code opening in HOME, a real time set in each home reaching the clock, a real DS and DSi save producing slots the reader sees, the DSi `twlcfg-get` verb on a real NAND.
-- 3DS live answer through the Azahar patch (above), DSi volume and the guest "not connected" gating (melonDS patches).
+- A real 3DS config answered live: see the device check below. DSi volume and the guest "not connected" gating (melonDS patches).
+
+### Device check: 3DS live answer (RG DS, not run)
+
+1. Build Azahar with patch 0011 (`azahar/build.sh`), put it on the RG DS, boot the 3DS home with EternalOS Settings name still on its default: System Settings shows the 3DS's own name (nothing set, nothing answered).
+2. In EternalOS Settings set a nickname (and birthday, language); with the 3DS home running, open System Settings > Other Settings > Profile: the new name shows without a restart. Close and reopen the app to be sure the read repeats.
+3. Change the language and the name in 3DS System Settings; in the sysbridge log `homes.cfg_put` appears and `settings.get user.nickname` returns the new value at once (not 5 s later). Switch to the DSi Menu: it starts with that name.
+4. Stop sysbridge (`systemctl stop`) and reopen System Settings: the 3DS's own config file value shows, no error, no hang longer than a moment. Start it again: the shared value is back within about 5 s.
+5. Restore the name, birthday and language you changed.

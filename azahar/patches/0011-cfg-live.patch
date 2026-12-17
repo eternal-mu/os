@@ -1,0 +1,80 @@
+diff --git a/src/core/hle/service/cfg/cfg.cpp b/src/core/hle/service/cfg/cfg.cpp
+index 4d146fe..a3a5d42 100644
+--- a/src/core/hle/service/cfg/cfg.cpp
++++ b/src/core/hle/service/cfg/cfg.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <chrono>
+ #include <cstdlib>
+ #include <string>
+ #include <tuple>
+@@ -14,6 +15,7 @@
+ #include <fmt/ranges.h>
+ #include "common/archives.h"
+ #include "common/file_util.h"
++#include "core/eternalos/cfg_live.h"
+ #include "core/eternalos/sb_client.h"
+ #include "common/hacks/hack_manager.h"
+ #include "common/logging/log.h"
+@@ -643,6 +645,26 @@ void Module::Interface::TranslateCountryInfo(Kernel::HLERequestContext& ctx) {
+     rb.PushRaw<ConsoleCountryInfo>(final_info);
+ }
+ 
++// EternalOS: the shared name, birthday and language the user set (in any home, or EternalOS Settings) are answered live from sysbridge
++// (`homes.cfg`), so a change made in another home reaches a running 3DS home at once; only what the user set, otherwise the config file
++// answers as before (also when sysbridge is down). A change a title makes with SetSystemConfig goes straight back (`homes.cfg_put`).
++// The pure logic and its host test are core/eternalos/cfg_live.h; the config file itself is never written here beyond what Azahar already does.
++static_assert(EternalOS::kCfgUsernameBlock == UsernameBlockID && EternalOS::kCfgBirthdayBlock == BirthdayBlockID &&
++              EternalOS::kCfgLanguageBlock == LanguageBlockID);
++static_assert(EternalOS::kCfgUsernameSize == sizeof(UsernameBlock));
++static EternalOS::CfgLiveCache g_cfg_live;
++
++static void ApplyLiveCfg(u32 block_id, u32 size, void* output) {
++    if (!EternalOS::IsCfgLiveBlock(block_id))
++        return;
++    const auto now = static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(
++                                          std::chrono::steady_clock::now().time_since_epoch())
++                                          .count());
++    const EternalOS::CfgLive live = g_cfg_live.Get(
++        now, [] { return EternalOS::SbRoundTrip(R"({"v":1,"cmd":"homes.cfg"})", 150); });
++    EternalOS::ApplyCfgLive(live, block_id, size, output);
++}
++
+ void Module::Interface::GetConfig(Kernel::HLERequestContext& ctx) {
+     IPC::RequestParser rp(ctx);
+     u32 size = rp.Pop<u32>();
+@@ -679,7 +701,23 @@ void Module::Interface::SetSystemConfig(Kernel::HLERequestContext& ctx) {
+     buffer.Read(data.data(), 0, data.size());
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(1, 2);
+-    rb.Push(cfg->SetConfigBlock(block_id, size, AccessFlag::SystemWrite, data.data()));
++    // EternalOS: what the block held (as answered, so the shared value) before the title wrote it
++    std::vector<u8> before;
++    if (EternalOS::IsCfgLiveBlock(block_id) && size <= EternalOS::kCfgUsernameSize) {
++        before.assign(size, 0);
++        if (!cfg->GetConfigBlock(block_id, size, AccessFlag::SystemRead, before.data()).IsSuccess())
++            before.clear();
++    }
++    const Result write_res = cfg->SetConfigBlock(block_id, size, AccessFlag::SystemWrite, data.data());
++    if (write_res.IsSuccess() && !before.empty()) {
++        // a change made in 3DS System Settings goes straight to the store; the 5 s file poll stays as the fallback
++        const std::string line = EternalOS::CfgPutLine(block_id, before.data(), data.data(), size);
++        if (!line.empty()) {
++            EternalOS::SbRoundTrip(line, 300);
++            g_cfg_live.Invalidate();
++        }
++    }
++    rb.Push(write_res);
+     rb.PushMappedBuffer(buffer);
+ }
+ 
+@@ -843,6 +881,7 @@ Result Module::GetConfigBlock(u32 block_id, u32 size, AccessFlag accesss_flag, v
+         void* pointer = nullptr;
+         CASCADE_RESULT(pointer, GetConfigBlockPointer(block_id, size, accesss_flag));
+         std::memcpy(output, pointer, size);
++        ApplyLiveCfg(block_id, size, output);
+ 
+         return ResultSuccess;
+     }
