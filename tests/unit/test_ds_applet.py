@@ -147,8 +147,8 @@ class DsPages(unittest.TestCase):
         for k in ("screen.top.mode", "screen.bottom.mode", "gfx.resolution", "gfx.filter", "ui.appearance", "audio.interp", "audio.mic.input",
                   "overlay.enabled", "overlay.hotkey", "ra.enabled", "ff.key", "ff.speed", "dev.ssh.usb", "dev.ssh.wifi", "dev.adb.usb"):
             self.assertIn(k, keys)
-        self.assertNotIn("ra.hardcore", keys)   # softcore only: no hardcore row (schema.RA_HARDCORE_ALLOWED is False)
-        self.assertNotIn("ra.hardcore", [r.get("key") for p in schema.PAGES for r in p["rows"]])
+        self.assertIn("ra.hardcore", keys)   # hardcore runs in RetroArch's approved core (schema.RA_HARDCORE_ALLOWED)
+        self.assertIn("ra.hardcore", [r.get("key") for p in schema.PAGES for r in p["rows"]])
         self.assertEqual([p["id"] for p in schema.PAGES + schema.DS_PAGES if p["id"] == "saves"], [])   # Saves is rows of About, not a home page
         for pages in (schema.PAGES, schema.DS_PAGES):
             about = next(p for p in pages if p["id"] == "about")

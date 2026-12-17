@@ -91,6 +91,25 @@ class Return(unittest.TestCase):
         self.assertEqual(p["mode"], "dsi")
 
 
+# gfx/video_defines.h `enum aspect_ratio` of the pinned RetroArch (retroarch/PIN): `aspect_ratio_index` is the position in this list.
+# Found in the arm64 VM check: modes.json had 21/23 (Square pixel / Custom); the intended entries are Core provided and Full.
+RA_ASPECT = ["4:3", "16:9", "16:10", "16:15", "21:9", "1:1", "2:1", "3:2", "3:4", "4:1", "4:4", "5:4", "6:5", "7:9", "8:3", "8:7", "19:12", "19:14", "30:17",
+             "32:9", "Config", "Square", "Core", "Custom", "Full"]
+
+
+class AppId(unittest.TestCase):
+    def test_the_app_id_is_the_one_retroarch_sets_on_wayland(self):
+        # WAYLAND_APP_ID in gfx/common/wayland_common.h of the pinned RetroArch. With "retroarch" here arrange_retro never found the window in the VM:
+        # it was not moved to the upper panel or fullscreened (it opened on the lower panel, the upper stayed black).
+        self.assertEqual(MODES["retroarch"]["app_id"], "com.libretro.RetroArch")
+
+
+class AspectIndex(unittest.TestCase):
+    def test_fit_is_core_provided_and_fill_is_full_in_the_pinned_retroarch(self):
+        a = MODES["retroarch"]["aspect"]
+        self.assertEqual(RA_ASPECT[a["fit"]], "Core"); self.assertEqual(RA_ASPECT[a["fill"]], "Full")
+
+
 class Mapping(unittest.TestCase):
     def cfg(self, system="nes", **kw):
         s = dict(SET); s.update(kw.pop("settings", {}))

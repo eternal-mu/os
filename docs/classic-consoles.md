@@ -17,7 +17,7 @@ forwarder system (`docs/forwarders.md`), so there is nothing to launch by hand. 
 
 | Row | Values | RetroArch config |
 |---|---|---|
-| Screen (`classic.screen.mode`) | Fit / Fill | `aspect_ratio_index` (21 core-provided for Fit, 23 Full for Fill; **not yet checked in a VM**, `modes.json` `retroarch.aspect`) |
+| Screen (`classic.screen.mode`) | Fit / Fill | `aspect_ratio_index` (22 core-provided for Fit, 24 Full for Fill: positions in the pinned RetroArch's `enum aspect_ratio`, `modes.json` `retroarch.aspect`; they were 21/23 (Square pixel, Custom) until the arm64 VM run, 2026-12-16) |
 | Integer scale (`classic.screen.integer`, default on) | Off / On; works with Fit, not with Fill (greyed in the 3DS app, which says "Not with Fill."; the DS/DSi apps show it and the launch ignores it with Fill) | `video_scale_integer` |
 | Smoothing | Off / On | `video_smooth` |
 | Handheld LCD look | Off / On (GB, GBC, GBA only) | `video_shader_enable` with `retroarch/shaders/eternalos-lcd.glslp`, our own shader |
@@ -121,7 +121,7 @@ RetroArch's own RetroAchievements client is used with the same sign-in the setti
 a password is never written; `retro.describe` redacts the token and user name. **No live call to RetroAchievements has been made or tested.**
 
 The "Hardcore" row (`ra.classic.hardcore`, default off, on the same page as the other RA rows in every applet) maps to `cheevos_hardcore_mode_enable` (a separate
-key from the DS/DSi/3DS `ra.hardcore`, which another task owns) and turns `savestate_auto_load` off. In hardcore the overlay model (`sysbridge/overlay.py`,
+key from the DS/DSi `ra.hardcore`, which runs in the melonDS DS core: `retroachievements.md`) and turns `savestate_auto_load` off. In hardcore the overlay model (`sysbridge/overlay.py`,
 `rows(schema, hardcore=True)`) shows these rows unavailable with "Off in hardcore": loading a saved state, cheats, rewind, slow motion and frame advance.
 That list is taken from RetroArch's source (libretro/RetroArch at the pinned commit): state loading, rewind, slow motion (ratio below 1), frame advance and
 seeking are refused by the core runtime in hardcore; applying a cheat drops hardcore for the session. Saving a state and fast forward at 1x or faster stay
@@ -134,8 +134,9 @@ The art root is `<storage>/art/<game id>/icon.png` and `banner.png` (`/storage/e
 
 ## Limits and not done
 
-- Nothing here ran on a device or in an arm64 VM. `tests/classic-vm.sh` is written for the Mac harness (it also drives the N64 app); the cores are built for aarch64 and checked for the libretro entry points, nothing more.
+- Ran in the arm64 VM (with the cores as they were before the core swap: re-run `tests/classic-vm.sh` on the new cores) on the Mac (2026-12-16, `tests/classic-vm.sh`, HVF, llvmpipe): the six light cores (NES, SNES, GB, GBC, GBA, Mega Drive, PC Engine) start a generated dummy game through their forwarder entry (`mode.switch {mode: retro, game, origin: 3ds}`) and HOME returns to the 3DS home with RetroArch gone; the Classic page rows are accepted, read back and refused when wrong. Found and fixed there: RetroArch's Wayland app_id (`com.libretro.RetroArch`, not `retroarch`: the window was never moved to the upper panel), the aspect indexes (22/24, not 21/23), mGBA refusing a dummy ROM without the entry branch. **Not yet proven:** the Fit / Fill / Integer scale picture size (the top-panel screenshot of the running core is still black in the VM, cause not found; the config values are right), a device run, core speed.
+- The N64 app part of `tests/classic-vm.sh` has not run in a VM. The cores are built for aarch64 and checked for the libretro entry points, nothing more.
 - `forwarder/source/main.c` (the BIOS message) was edited but the forwarder template was not rebuilt.
 - The sleep-state protocol is not wired for RetroArch; "Save on exit" covers progress.
 - Core speed on the device is unmeasured.
-- The aspect-ratio index numbers and the HOME key name in `tests/classic-vm.sh` need a real run.
+- The aspect-ratio indexes are now checked against the pinned RetroArch enum (host test); what they do to the picture still needs a visible frame (see above).

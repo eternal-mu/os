@@ -194,14 +194,15 @@ int main(int argc, char **argv)
         get("reports.auto", a2, sizeof a2); CHECK(strcmp(a1, a2) != 0, "reports.auto changed (%s -> %s)", a1, a2); }
       press(&ui, K_B, 1); CHECK(ui.sp == sp && ui.st[ui.sp].page == 6, "B returns to About"); }
     shot(&ui, "about-saves");
-    /* RetroAchievements sits in Controls with no hardcore row anywhere (softcore only) */
-    { int pg, rw, found = 0, hc = 0;
+    /* RetroAchievements sits in Controls, with the DS/DSi Hardcore row (ra.hardcore) and the classic one (ra.classic.hardcore) right after it */
+    { int pg, rw, found = 0, hc = 0, chc = 0;
       for (pg = 0; pg < sb_npages; pg++) for (rw = 0; rw < sb_pages[pg].nrows; rw++) {
           const sb_row *r = &sb_pages[pg].rows[rw];
-          if (r->key && strcmp(r->key, "ra.hardcore") == 0) hc++;
+          if (r->key && strcmp(r->key, "ra.hardcore") == 0) { hc++; CHECK(pg == 2, "Hardcore is on Controls"); }
+          if (r->key && strcmp(r->key, "ra.classic.hardcore") == 0) chc++;
           if (r->cmd && strcmp(r->cmd, "ra.login") == 0) { found++; CHECK(pg == 2, "Sign in is on Controls"); }
       }
-      CHECK(found == 1 && hc == 0, "RA sign-in reachable, no hardcore row (%d, %d)", found, hc); }
+      CHECK(found == 1 && hc == 1 && chc == 1, "RA sign-in and both Hardcore rows reachable (%d, %d, %d)", found, hc, chc); }
 
     /* switch + close go through mode.switch */
     ui_goto(&ui, 4, 1); press(&ui, K_A, 1); press(&ui, K_A, 1);

@@ -34,7 +34,34 @@ Patch 0003 gates: `EmuInstance::loadState`, `undoStateLoad`, `enableCheats`, slo
 | DS-only game on a DSi console | softcore (rcheevos' rule) | `HardcorePossible` |
 | Hardcore not signed in / no points game | gates open (nothing to protect) | `Client::Allow` |
 
-Hardcore is **off and hidden in this release** (softcore only, Kyle 2026-12-16): `RA_HARDCORE_ALLOWED = False` in `sysbridge/schema.py` (the `ra.hardcore_allowed` flag, mirrored in `modes/common/modelib.py`, passed to melonDS as `ETERNALOS_RA_HARDCORE_ALLOWED`) removes the row, and the client ignores any hardcore request, including a stored `ra.hardcore`. Save states, rewind and fast forward stay allowed. The rest of this section describes the hardcore rules for when the flag is turned on. Hardcore is default **off** (`ra.hardcore`). The setting's help text says points count as hardcore only after RA approves the client.
+Hardcore for DS and DSi now runs in RetroArch's approved melonDS DS core, not in our patched melonDS (see "DS and DSi hardcore in RetroArch" below). `RA_HARDCORE_ALLOWED = True` in `sysbridge/schema.py` (mirrored in `modes/common/modelib.py`, a test keeps them equal); set it False and the row disappears and a stored `ra.hardcore` is ignored. The patched melonDS is always started softcore (`ETERNALOS_RA_HARDCORE` and `ETERNALOS_RA_HARDCORE_ALLOWED` are "0"), so the table above describes what its hooks still enforce, not a hardcore path we ship. Hardcore is default **off** (`ra.hardcore`).
+
+## DS and DSi hardcore in RetroArch
+
+Kyle 2026-12-16, option (a) of `ra-hardcore.md`. Pinned core: melonDS DS (JesseTG/melonds-ds) v1.4.0, commit `f394adbacb5722ee97c1b37c8064da9a25818310`, GPL-3.0-or-later, unmodified (no patches; approval is per upstream core). Its cmake fetches eleven libraries; each is pinned by full commit in `retroarch/deps/melondsds/<name>.pin` (melonDS fork GPL-3.0+, libretro-common/fmt/glm/yamc/date/embed-binaries MIT, libslirp BSD-3-Clause, pntr and zlib Zlib, span-lite BSL-1.0) and built with `FETCHCONTENT_FULLY_DISCONNECTED=ON`, so nothing else is fetched. Build options only: OpenGL, tests, sccache and tracy off. All pins are in `licences/source-pins.toml`, so the source release carries them.
+
+**Launch decision** (`dshardcore.engine_for`): RetroArch when `ra.hardcore` is True, `ra.enabled` is on, a valid RA token is stored, `RA_HARDCORE_ALLOWED` is True, and the launch names a real DS or DSi file. Everything else is patched melonDS. The mode stays `ds`/`dsi`; homes, the Games cart, the settings applets, the firmware menu and TWiLight stay on melonDS.
+
+**What the launch writes** (`runtime.Real._write_ds_hardcore`): `retroarch.cfg` (0600, run dir) with the user's token, never the password (`cheevos_hardcore_mode_enable=true`, leaderboards, rich presence), the pad from `modes/common/padmap.py`, Fit/Fill/Integer and the layout (top over bottom, or swapped) mapped to cfg and core options, and `melonDS DS.opt` (direct boot, native BIOS/firmware, software renderer, JIT off, mic, interpolation, host clock, DSi SD card off). The system folder is staged under `<run>/ra-system/melonDS DS/` with symlinks to the same BIOS and firmware our melonDS uses; for DSi, `dsi_nand.bin` links to the **work copy** (`workcopy.py`), never the user's original; a missing work copy refuses the launch. Exit returns to the home it came from through the keeper's HOME handling, same as the classic cores. One borderless floating window spans both panels (single panel: fullscreen).
+
+**Saves, one file per game across both paths.** Our canonical save is `<storage>/eternalos/saves/<mode>/<stem>.sav` (raw bytes). The core exposes the same raw bytes as `RETRO_MEMORY_SAVE_RAM` (melonds-ds `src/libretro/sram.cpp`) and RetroArch writes `<stem>.srm`, so the format needs no conversion (by source reading; a real-cartridge check is on the device list). `save_in` copies the canonical save to a staging folder (`<storage>/eternalos/state/<mode>/ra-saves/`, not the backed-up `saves/`) before launch, `save_out` copies back after exit, with a sha256 marker per game. A newer `.srm` left by a crash comes home first; an empty or missing `.srm` never overwrites a save; if both sides changed, the canonical save wins and RetroArch's copy is kept as `<stem>.sav.ra`. Symlinked canonicals are replaced atomically, never followed.
+
+**Rules enforced while a hardcore session runs** (`launch.json` carries `engine: retroarch, hardcore: true`; `dshardcore.hardcore_session`). Tests: `modes/tests/test_dshardcore.py`, `sysbridge/tests/test_sleep.py`.
+
+| Door | In a hardcore RetroArch session |
+|---|---|
+| RetroArch load/save state, rewind, slow motion, frame advance, cheats, state slot, menu, network and stdin commands | hotkeys set to `nul`, features off in the cfg |
+| keeper `save_state` / `load_state` (overlay, resume) | refused (`hardcore_blocked`); `eternalos-mode state` refuses |
+| Sleep-resume (state keeper) | not asked for: sysbridge `Sleeper` writes no marker; timer/manual deep-off stays up, battery/critical still powers off |
+| Input injection | only the keeper's HOME/V key taps exist; no replay, macro or memory-peek path exists in this repo (audited) |
+| Overlay | `overlay.rows(hardcore=True)`: reply carries `"badge":"Hardcore"`; the rows RA forbids show "Off in hardcore" |
+| DS-only game on a DSi console | softcore, rcheevos' rule (unchanged) |
+
+Fast forward stays allowed. In-game the DSi core has no save states anyway (core limit).
+
+**Run in the arm64 VM (Mac, HVF, offline: no network device, fixture token, our own homebrew Games cart as the title, BIOS and firmware from a private folder).** `runtime.Real` chose RetroArch, wrote the cfg, the core options and the staged system folder, started `retroarch -L melondsds_libretro.so` and marked the session hardcore; the window titled "RetroArch melonDS DS 1.4.0" (the pinned core) mapped, the homebrew's first frame drew (screenshot, with the core's own "Layout" text), the process stayed up, and `stop("retroarch")` ended it, brought the save home and cleared the hardcore mark. Two things the VM showed and the code now handles: RetroArch's window `app_id` is `com.libretro.RetroArch` (modes.json said `retroarch`, so the window was never found; it also affects the classic cores), and RetroArch resizes its own window once the core's video starts, so the two-panel sizing is re-sent until it holds (`Real._hold_window`). Panels side by side (as in the VM) use the core's left-right layout, stacked panels top-bottom (`core_options(wide=...)`). Not shown in the VM: the picture across both panels (the second screenshot of the final run showed only the core's text on the second head), DSi mode (needs the 240 MB NAND work copy), a save round trip (a homebrew title has no cartridge save), HOME through the keeper.
+
+**Device checks still open** (no device was used; nothing was sent to RA): the window across both panels and bottom-panel touch on the RG DS; pad and HOME through RetroArch's SDL pad mapping; core accepts the symlinked BIOS/firmware/NAND names; real-cartridge save round trip `.sav` to `.srm` and back; a DSi game; RA's own hardcore indicator and unlock popups (`video_font_enable`, no menu widgets); speed with JIT off and the software renderer; a real RA account session (needs Kyle's go).
 
 ## Settings and sign-in
 
@@ -44,7 +71,7 @@ Hardcore is **off and hidden in this release** (softcore only, Kyle 2026-12-16):
   until rcheevos' `login2` answers, is wiped, and only the returned token is stored. Never in a log (`Redact`), never in a bug report: `sysbridge/report.py` scrubs the token
   file's values, `token`/`password` fields and `u=/t=/p=` request parameters (tests: `ScrubRetroAchievements`).
 - `ra.status` returns the status object (`state`, `user`, `text`, `game`, `achievements`, `unlocked`, `hardcore`, `softcore_reason`, `offline`, ...), also in `status` under `"ra"`.
-- UI: the same four rows (Account, Sign in, Sign out, Achievements on/off; no hardcore row) end the DS/DSi applets' Controls page and the 3DS applet's Overlay page
+- UI: the same rows (Account, Sign in, Sign out, Achievements on/off, Hardcore (DS, DSi) and Hardcore (classic)) end the DS/DSi applets' Controls page and the 3DS applet's Overlay page
   (its counterpart of Controls; the home stays 7 tiles). One definition: `RA_ROWS` in `sysbridge/schema.py`. Sign in asks for the user name then the password with the
   applet's text prompt (3DS: the software keyboard, `settings-app/3ds/source/main.c`); Sign out asks first. The DS applet has no text prompt yet, so Sign in cannot be
   completed there until an on-screen keyboard is added to `settings-app/nds/source/ui.c`; tokens can be tested by placing `token.json` by hand.
@@ -84,7 +111,7 @@ Hardcore is **off and hidden in this release** (softcore only, Kyle 2026-12-16):
 
 ## Follow-ups
 
-Text prompt (on-screen keyboard) in the DS applet; hardcore toggle row in the overlay; `rc_client_can_pause` pause-spam limit in the overlay; leaderboards and rich presence
+Text prompt (on-screen keyboard) in the DS applet; `rc_client_can_pause` pause-spam limit in the overlay; leaderboards and rich presence
 (rcheevos supports both; not wired); badge image cache check on a device; TLS check on the device image; `ETERNALOS_VERSION` wiring; mailbox `ra.login` end-to-end with a guest ROM (the
 headless run proves the same code via the stored token and the unit tests prove the login itself).
 

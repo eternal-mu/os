@@ -13,7 +13,7 @@ import argparse, json, os, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "common"))
-import modelib, runtime, sbclient, transition
+import dshardcore, modelib, runtime, sbclient, transition
 
 
 def main(argv=None):
@@ -52,6 +52,7 @@ def main(argv=None):
         else: print(text); print("# env:", json.dumps(env))
         return 0
     if a.mode == "state":
+        if dshardcore.hardcore_session(runtime.RUN): print("eternalos-mode: no states in a hardcore game", file=sys.stderr); return 1
         import agent
         ag = agent.Agent(storage)
         if a.arg == "save": f = ag.save_state(); print(f or "save failed"); return 0 if f else 1
@@ -104,7 +105,7 @@ def main(argv=None):
 
 
 def _arrange(modes, mode, real):
-    e = modes["modes"][mode]["emulator"]
+    e = getattr(real, "started_engine", None) or modes["modes"][mode]["emulator"]
     if e == "melonds": real.arrange()
     elif e == "retroarch": real.arrange_retro()
 

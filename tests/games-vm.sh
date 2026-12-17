@@ -34,6 +34,10 @@ check "save survived uninstall and reinstall" '[ "$(gx "cat $TITLE/data/s.sav" |
 # HOME shows the tile: restart HOME, wait, red (the cart's icon colour) on the bottom panel
 gx -t 60 'systemctl restart kiosk && echo restarted' | tail -1
 for _ in $(seq 60); do [ "$(gx 'pgrep -u kiosk -x azahar | head -1' | tr -d '\r\n')" != "" ] && break; sleep 3; done; sleep 75
+# HOME's first-run notices (theme shop intro, notification list) cover the tile page: Next/Close/OK like applets-vm.sh
+tap() { python3 tools/qmp.py $R/qmp.sock mtap gpu0 1 "$1" "$2" >/dev/null; sleep "${3:-5}"; }
+tap 0.5 0.81; tap 0.04 0.93; tap 0.75 0.95; tap 0.5 0.95 8
+for _ in 1 2 3 4 5 6; do tap 0.02 0.6 3; done
 python3 tools/guestshot.py $R/ser.sock $SHOTS/games-bot.png Virtual-2
 RED=$(python3 - "$SHOTS/games-bot.png" <<'PY'
 import sys

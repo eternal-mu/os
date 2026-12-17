@@ -37,17 +37,18 @@ class RetroAchievementsEnv(unittest.TestCase):
             _, env = cfg(mode, {"ra.enabled": False, "ra.hardcore": True})
             self.assertEqual((env["ETERNALOS_RA_ENABLED"], env["ETERNALOS_RA_HARDCORE"], env["ETERNALOS_RA_HARDCORE_ALLOWED"]), ("0", "0", "0"), mode)   # softcore only: a stored hardcore is ignored
 
-    def test_hardcore_reaches_melonds_only_when_the_flag_allows_it(self):
+    def test_hardcore_never_reaches_the_patched_melonds(self):
+        # hardcore DS/DSi games run in RetroArch's approved core (modes/common/dshardcore.py, tests/test_dshardcore.py); melonDS stays softcore even with the flag on
         ml.RA_HARDCORE_ALLOWED = True
         try:
             _, env = cfg("ds", {"ra.hardcore": True})
-            self.assertEqual((env["ETERNALOS_RA_HARDCORE"], env["ETERNALOS_RA_HARDCORE_ALLOWED"]), ("1", "1"))
+            self.assertEqual((env["ETERNALOS_RA_HARDCORE"], env["ETERNALOS_RA_HARDCORE_ALLOWED"]), ("0", "0"))
         finally: ml.RA_HARDCORE_ALLOWED = False
 
-    def test_flag_mirrors_the_schema_and_is_off(self):
+    def test_flag_mirrors_the_schema(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'sysbridge'))
         import schema
-        self.assertIs(schema.RA_HARDCORE_ALLOWED, False); self.assertIs(ml.RA_HARDCORE_ALLOWED, schema.RA_HARDCORE_ALLOWED)
+        self.assertIs(ml.RA_HARDCORE_ALLOWED, schema.RA_HARDCORE_ALLOWED)
 
     def test_junk_values_never_turn_hardcore_on_and_no_secret_reaches_env_or_toml(self):
         text, env = ml.build_config("ds", MODES, {"ra.hardcore": "yes", "ra.token": "TOKEN123", "ra.password": "pw"}, storage="/storage")

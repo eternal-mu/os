@@ -10,6 +10,8 @@ def nes(prg=2, chr_=1):
 
 def gb(color=False, size=32768):
     b = bytearray(size)
+    b[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])               # nop; jp 0x150
+    b[0x150:0x15A] = bytes([0x3E, 0x00, 0xE0, 0x47, 0x3E, 0x91, 0xE0, 0x40, 0x18, 0xFE])   # BGP = 0 (all white), LCDC = 0x91, jr -2: a white picture (the VM check measures its size)
     for i in range(0x134, 0x143): b[i] = 0x41 + (i & 7)          # title bytes
     b[0x143] = 0x80 if color else 0
     b[0x147], b[0x148] = 0, 0                                      # ROM only, 32 KiB
@@ -21,6 +23,7 @@ def gb(color=False, size=32768):
 
 def gba(size=0x2000):
     b = bytearray(size)
+    b[0:4] = bytes([0x2E, 0, 0, 0xEA])                             # the entry branch (ARM B +0xB8): mGBA's GBAIsROM only loads a file that starts with it (found in the VM)
     for i in range(0xA0, 0xAC): b[i] = 0x41 + (i & 7)             # title
     b[0xB2] = 0x96                                                 # fixed value
     x = 0

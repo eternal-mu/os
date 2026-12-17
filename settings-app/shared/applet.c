@@ -30,8 +30,9 @@ static const Item menus[][10] = {
         {"Sign In","Sign in once with your RetroAchievements username and password.\nOnly a login token is kept, never the password.",3},
         {"Sign Out","Forget this account on this card.",4},
         {"Achievements","Track RetroAchievements in DS, DSi and classic console games.\nTakes effect when the game starts.",5},
-        {"Hardcore","For classic console games: no loading saved states, cheats, rewind or slow motion.\nTurning it on restarts the game.",6},
-        {"Classic Consoles","Settings for older console games: screen, smoothing and saving.",9}},
+        {"Hardcore (DS, DSi)","DS and DSi games started from the Games list play in the RetroArch core.\nNo loading states, cheats, rewind or slow motion.",6},
+        {"Hardcore (classic)","For classic console games: no loading saved states, cheats, rewind or slow motion.\nTurning it on restarts the game.",7},
+        {"Classic Consoles","Settings for older console games: screen, smoothing and saving.",10}},
     [SCREEN] = {
         {"Upper Screen","How the upper screen's picture fits the panel. Matched sets both screens.",0},
         {"Lower Screen","How the lower screen's picture fits the panel.",1},
@@ -142,7 +143,7 @@ int app_count(const Applet *a)
             if (!a->model.home_cur[0] || !sb_pages[SWITCH].rows[r].val || strcmp(sb_pages[SWITCH].rows[r].val,a->model.home_cur)) n++;
         return n;
     }
-    if (!a->choice) return (int[]){7,8,4,1,4,10,10,8,0,5,7}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
+    if (!a->choice) return (int[]){7,9,4,1,4,10,10,8,0,5,7}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -179,7 +180,8 @@ Box app_box(const Applet *a, int i)
         return (Box){32,86+(i-1)*30,256,25};
     }
     if (a->page == ABOUT || a->page == DEVELOPER) return (Box){32,6+i*21,256,19};   /* 10 rows: Saves rows, the Crash Reports and Switch System links; Developer has 9 */
-    if (a->page == CRASHES || a->page == CONNECT || a->page == OVERLAY || a->page == CLASSIC) return (Box){32,10+i*26,256,23};
+    if (a->page == OVERLAY) return (Box){32,8+i*25,256,22};   /* 9 rows (two Hardcore rows) still end above the 240 px edge */
+    if (a->page == CRASHES || a->page == CONNECT || a->page == CLASSIC) return (Box){32,10+i*26,256,23};
     return (Box){30,46+i*40,260,30};
 }
 

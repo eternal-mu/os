@@ -88,7 +88,11 @@ def write_event(event, spool=None, now=None):
     spool = spool or SPOOL
     try:
         os.makedirs(spool, exist_ok=True)
-        if sum(1 for n in os.listdir(spool) if n.startswith("ev-") and n.endswith(".json")) >= SPOOL_MAX:
+        try:
+            full = sum(1 for n in os.listdir(spool) if n.startswith("ev-") and n.endswith(".json")) >= SPOOL_MAX
+        except OSError:
+            full = False    # the spool is write-only for the kiosk user; the ingest side bounds it
+        if full:
             return None
         t = int(now if now is not None else time.time())
         ev = dict(event, v=1, time=t, uptime_s=_uptime(), mode=event.get("mode") or _mode())
@@ -110,6 +114,12 @@ def recent_event(spool=None, within=15, now=None):
     now = now if now is not None else time.time()
     try:
         return any(n.startswith("ev-") and n.endswith(".json") and now - os.path.getmtime(os.path.join(spool, n)) <= within for n in os.listdir(spool))
+    except PermissionError:
+        # the kiosk user (kiosk.service's ExecStopPost) can search the spool but not list it: its directory mtime moves with every event written
+        try:
+            return now - os.path.getmtime(spool) <= within
+        except OSError:
+            return False
     except OSError:
         return False
 
@@ -136,6 +146,18 @@ def record_error(process, step, code, detail=None, spool=None):
     return write_event(ev, spool)
 
 
+STOP_GRACE = 0.5
+SESSION_PROCS = ("azahar", "melonDS")
+
+
+def _unit_state(unit):
+    """systemd's ActiveState of `unit` ("" when it can not be read)."""
+    try:
+        return subprocess.run(["systemctl", "show", "-p", "ActiveState", "--value", unit], capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def run(name, argv, ok=(0,), spool=None):
     """Runs argv, forwards stop signals, returns the exit code the way a shell would (128+n for a signal)."""
     state = {"stopping": False}
@@ -154,6 +176,13 @@ def run(name, argv, ok=(0,), spool=None):
     for s in STOP_SIGNALS:
         signal.signal(s, fwd)
     rc = p.wait()
+    if rc not in ok and not state["stopping"]:
+        # The emulator lives in the login session scope, so kiosk.service's stop never signals us: its unit state says it is a stop. Ask at once (a restart is
+        # back to "active" within a second), then give a stop signal that is still on its way a moment (systemd signals the cgroup at once).
+        if name in SESSION_PROCS and _unit_state("kiosk") == "deactivating":
+            state["stopping"] = True
+        else:
+            time.sleep(STOP_GRACE)
     record_end(name, rc, state["stopping"], ok, pid=p.pid, spool=spool)
     return 128 - rc if rc < 0 else rc
 

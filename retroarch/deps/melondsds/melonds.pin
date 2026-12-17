@@ -1,0 +1,4 @@
+# dependency of the melonDS DS core (retroarch/cores/melondsds.pin): what its cmake/FetchDependencies.cmake fetches at v1.4.0 (ref `branch jtg/fix-uninitialized-opengl`), pinned to the full commit so a build never fetches anything else. FetchContent name = this file's name.
+repo=https://github.com/JesseTG/melonDS
+commit=16f127dbb587a73371827ce79689c5d237c4b59b
+licence=GPL-3.0-or-later
