@@ -101,17 +101,17 @@ def trusted_keys(repo_root):
         return mf.load_pubkeys(f.read())
 
 
-def check_manifest(raw, repo, tag, want):
-    """The unsigned manifest the build job produced must say exactly what the plan says, and name only assets of this release."""
+def check_manifest(raw, want):
+    """The unsigned manifest the build job produced must say exactly what the plan says, and name its blobs only by bare file name
+    (relative to the manifest: the channel release they are published in)."""
     m = json.loads(raw)
     for k in ("channel", "version", "build"):
         if m.get(k) != want[k]:
             raise CiError("manifest_mismatch", f"{k}: {m.get(k)!r} != {want[k]!r}")
-    prefix = f"https://github.com/{repo}/releases/download/{tag}/"
     pieces = [m["system"], *m["boot"].values()]
     for p in pieces:
-        name = p["url"][len(prefix):] if p["url"].startswith(prefix) else None
-        if not name or "/" in name or name.split(".")[0] != p["sha256"] or not re.match(r"^[0-9a-f]{64}$", p["sha256"]):
+        name = p["url"]
+        if not re.match(r"^[0-9a-f]{64}\.(img|boot)$", name) or name.split(".")[0] != p["sha256"]:
             raise CiError("manifest_mismatch", f"url {p['url']}")
     return m
 

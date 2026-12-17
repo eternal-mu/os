@@ -181,16 +181,16 @@ class Chain(unittest.TestCase):
                       "--channel", "beta", "--channel-tag", channel_tag, "--extra", self.card)
         return os.path.join(self.out, "beta", "github", "manifest.json")
 
-    def test_prepare_writes_an_unsigned_manifest_with_absolute_urls(self):
+    def test_prepare_writes_an_unsigned_manifest_with_relative_urls(self):
         m = self.prepare()
         self.assertFalse(os.path.exists(m + ".sig"))
         d = json.load(open(m))
-        self.assertTrue(d["system"]["url"].startswith("https://github.com/o/r/releases/download/v0.0.0-citest.1/"))
+        self.assertRegex(d["system"]["url"], r"^[0-9a-f]{64}\.img$")   # next to the manifest, whatever address the manifest is fetched from
         self.assertEqual((d["channel"], d["version"], d["build"]), ("beta", "0.0.0-citest.1", 1))
 
     def sign_args(self, m, kind="citest", **kw):
-        a = dict(repo="o/r", tag="v0.0.0-citest.1", version="0.0.0-citest.1", build="1", channel="beta"); a.update(kw)
-        return ["sign", "--manifest", m, "--kind", kind, "--repo", a["repo"], "--tag", a["tag"], "--version", a["version"], "--build", a["build"], "--channel", a["channel"]]
+        a = dict(version="0.0.0-citest.1", build="1", channel="beta"); a.update(kw)
+        return ["sign", "--manifest", m, "--kind", kind, "--version", a["version"], "--build", a["build"], "--channel", a["channel"]]
 
     def test_test_run_signs_with_the_test_key_and_verifies(self):
         m = self.prepare()
@@ -211,9 +211,19 @@ class Chain(unittest.TestCase):
 
     def test_sign_refuses_a_manifest_that_does_not_match_the_plan(self):
         m = self.prepare()
-        for kw in ({"version": "0.0.0-citest.2"}, {"build": "2"}, {"channel": "stable"}, {"repo": "o/other"}, {"tag": "v0.0.0-citest.9"}):
+        for kw in ({"version": "0.0.0-citest.2"}, {"build": "2"}, {"channel": "stable"}):
             p = self.run_tool(*self.sign_args(m, **kw), key=TEST_SEED.hex(), ok=False)
             self.assertNotEqual(p.returncode, 0, kw); self.assertFalse(os.path.exists(m + ".sig"), kw)
+
+    def test_sign_refuses_a_manifest_that_names_a_blob_by_address_or_path(self):
+        m = self.prepare()
+        good = json.load(open(m))
+        for url in ("https://github.com/o/r/releases/download/v0.0.0-citest.1/" + good["system"]["url"], "blobs/" + good["system"]["url"],
+                    "../" + good["system"]["url"], "x" * 64 + ".img"):
+            d = json.loads(json.dumps(good)); d["system"]["url"] = url
+            with self.assertRaises(CiError, msg=url) as c:
+                ci.check_manifest(json.dumps(d).encode(), {"channel": "beta", "version": "0.0.0-citest.1", "build": 1})
+            self.assertEqual(c.exception.code, "manifest_mismatch")
 
     def test_sign_needs_the_key_in_the_environment_only(self):
         m = self.prepare()
@@ -229,8 +239,9 @@ class Chain(unittest.TestCase):
         plan = github.prepare(self.out, "beta", "o/r", tag="v0.0.0-citest.1", channel_tag="ch-citest", extra_assets=[self.card])
         shutil.copy(f"{signed}/manifest.json.sig", plan["manifest"] + ".sig")
         github.upload(plan, "o/r", runner=lambda argv: calls.append(argv) and 0, prerelease=True)
-        self.assertEqual([c[2] for c in calls], ["create", "view", "upload"])
-        self.assertIn("--prerelease", calls[0]); self.assertEqual(calls[2][4:6], [plan["manifest"], plan["manifest"] + ".sig"])
+        self.assertEqual([(c[2], c[3]) for c in calls], [("create", "v0.0.0-citest.1"), ("view", "ch-citest"), ("upload", "ch-citest"), ("upload", "ch-citest")])
+        self.assertIn("--prerelease", calls[0]); self.assertEqual(calls[3][4:6], [plan["manifest"], plan["manifest"] + ".sig"])
+        self.assertEqual(sorted(calls[2][4:-3]), sorted(plan["files"].values()))   # the blobs sit next to the manifest, the manifest goes last
         # through the CLI: a manifest that differs from the one this job prepared is refused, before any gh call
         with open(f"{signed}/manifest.json", "a") as f:
             f.write(" ")
@@ -263,8 +274,10 @@ class Chain(unittest.TestCase):
         src = f"{self.tmp}/srcsum"; os.makedirs(src)
         subprocess.run(f"cp {self.card} {self.card}.sha256 {src}/ && echo x > {src}/b.tar.xz && (cd {src} && sha256sum b.tar.xz > b.tar.xz.sha256)", shell=True, check=True)
         plan = github.prepare(self.out, "beta", "o/r", tag="v0.0.0-citest.1", channel_tag="ch-citest", extra_assets=[f"{src}/{n}" for n in os.listdir(src)])
-        for f in [*plan["files"].values(), *plan["extras"].values()]:
+        for f in plan["extras"].values():
             shutil.copy(f, f"{remote}/v0.0.0-citest.1/")
+        for f in plan["files"].values():
+            shutil.copy(f, f"{remote}/ch-citest/")
         shutil.copy(plan["manifest"], f"{remote}/ch-citest/"); shutil.copy(sig, f"{remote}/ch-citest/")
         os.makedirs(f"{self.tmp}/bin")
         with open(f"{self.tmp}/bin/gh", "w") as f:
@@ -277,7 +290,7 @@ class Chain(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("manifest verified with the TEST key", p.stdout)
         blob = next(iter(plan["files"]))
-        with open(f"{remote}/v0.0.0-citest.1/{blob}", "ab") as f:
+        with open(f"{remote}/ch-citest/{blob}", "ab") as f:
             f.write(b"x")   # a blob changed after publishing: verify must fail loudly
         p = subprocess.run(args, capture_output=True, text=True, env=env)
         self.assertNotEqual(p.returncode, 0)

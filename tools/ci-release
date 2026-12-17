@@ -74,7 +74,7 @@ def sign(a):
         sys.exit("error: OTA_SIGNING_KEY is not set (64 hex digits)")
     want = {"channel": a.channel, "version": a.version, "build": a.build}
     with open(a.manifest, "rb") as f:
-        ci.check_manifest(f.read(), a.repo, a.tag, want)
+        ci.check_manifest(f.read(), want)
     pub = ci.sign(a.manifest, bytes.fromhex(key), a.kind, REPO)
     print(f"signed {a.manifest} with key {pub}")
 
@@ -98,7 +98,7 @@ def verify(a):
     from ota.testkey import TEST_PUBLIC
     keys = [TEST_PUBLIC] if a.kind == "citest" else ci.trusted_keys(REPO)
     with tempfile.TemporaryDirectory() as d:
-        for tag in (a.channel_tag, a.tag):
+        for tag in (a.channel_tag, a.tag):   # the channel release holds manifest + blobs; the version release the card and the source parts
             sub = os.path.join(d, tag)
             os.makedirs(sub)
             subprocess.run(["gh", "release", "download", tag, "-R", a.repo, "-D", sub], check=True, stdout=subprocess.DEVNULL)
@@ -108,12 +108,12 @@ def verify(a):
         assert m["version"] == a.version and m["build"] == a.build, "the channel serves another version than this tag"
         for k, p in [("system", m["system"]), ("boot rgds", m["boot"])]:   # parse() resolves boot to this device's piece
             name = os.path.basename(p["url"])
-            assert p["url"] == f"https://github.com/{a.repo}/releases/download/{a.tag}/{name}", p["url"]
+            assert p["url"] == name, p["url"]   # relative: the blob sits next to the manifest, whatever address it is fetched from
             h = hashlib.sha256()
-            with open(f"{vd}/{name}", "rb") as f:
+            with open(f"{cd}/{name}", "rb") as f:
                 for blk in iter(lambda: f.read(1 << 22), b""):
                     h.update(blk)
-            assert os.path.getsize(f"{vd}/{name}") == p["size"] and h.hexdigest() == p["sha256"], name
+            assert os.path.getsize(f"{cd}/{name}") == p["size"] and h.hexdigest() == p["sha256"], name
             print(f"  {k}: {name}  {p['size']} B ok")
         sums = [n for n in os.listdir(vd) if n.endswith(".sha256")]
         assert len(sums) >= 2, "expected the card and the source bundle checksums"
@@ -139,7 +139,7 @@ def main():
     p.add_argument("--stage", required=True); p.add_argument("--out", required=True); p.add_argument("--version", required=True)
     p.add_argument("--build", type=int, required=True); p.add_argument("--channel-tag", required=True); p.add_argument("--notes", default="")
     p.add_argument("--extra", action="append", default=[])
-    p = sub.add_parser("sign"); common(p)
+    p = sub.add_parser("sign"); p.add_argument("--channel", required=True)
     p.add_argument("--manifest", required=True); p.add_argument("--kind", required=True, choices=["stable", "beta", "citest", "gatetest"])
     p.add_argument("--version", required=True); p.add_argument("--build", type=int, required=True)
     p = sub.add_parser("publish"); common(p)

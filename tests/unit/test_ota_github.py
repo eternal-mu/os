@@ -88,6 +88,32 @@ class AbsoluteUrlTest(Base):
         self.assertTrue(e.check()["available"])
 
 
+class UpdateHostRedirectTest(Base):
+    """updates.eternal.mu answers 302 to the GitHub release for the manifest AND for every blob, which the manifest names relatively: the local
+    server's /r1/ route is that 302 (absolute Location, same host here), and the blobs must be fetched from the manifest's own host."""
+
+    def setUp(self):
+        super().setUp()
+        self.env.serve(); self.env.publish("0.2.0", 20)
+        self.murl = {c: f"{self.env.url}r1/{c}/manifest.json" for c in ("stable", "beta")}
+        self.e = self.env.boot(cfg_kw={"manifest_urls": self.murl})
+
+    def test_manifest_and_relative_blobs_are_fetched_through_the_redirect(self):
+        self.assertTrue(json.load(open(os.path.join(self.env.host, "stable/manifest.json")))["system"]["url"].startswith("blobs/"))
+        self.assertTrue(self.e.check()["available"])
+        self.e.stage()
+        sysb = open(os.path.join(self.env.imgs, "s20"), "rb").read()
+        self.assertEqual(self.env.slot_bytes("system", "b", len(sysb)), sysb)
+        hit = [p for p, r in self.env.srv.hits]
+        self.assertIn("/r1/stable/manifest.json", hit)
+        self.assertTrue(any(p.startswith("/r1/stable/blobs/") for p in hit), hit)   # resolved against the manifest URL, so through the redirect too
+        self.assertTrue(any(p.startswith("/r0/stable/blobs/") for p in hit), hit)
+
+    def test_no_request_goes_to_a_host_the_manifest_did_not_come_from(self):
+        self.e.check(); self.e.stage()
+        self.assertEqual({p.split("/")[1] for p, r in self.env.srv.hits}, {"r1", "r0"})
+
+
 class RedirectPolicyTest(unittest.TestCase):
     def redirect(self, allow_http, url):
         req = urllib.request.Request("https://example.test/a", headers={"Range": "bytes=5-"})
@@ -151,12 +177,16 @@ class GithubPublishTest(unittest.TestCase):
     def run_pub(self, runner, **kw):
         return github.publish(self.out, "beta", self.repo, runner=runner, seed=TEST_SEED, **kw)
 
-    def test_blobs_release_then_channel_release_in_order(self):
+    def test_blobs_then_manifest_go_to_the_channel_release_in_order(self):
         gh = FakeGh(); r = self.run_pub(gh)
         self.assertEqual(r["tag"], "v0.0.20-test")
         verbs = [(c[2], c[3]) for c in gh.calls]
-        self.assertEqual(verbs, [("create", "v0.0.20-test"), ("view", "ch-beta"), ("create", "ch-beta"), ("upload", "ch-beta")])
-        up = gh.calls[-1]
+        # the manifest's blob urls are relative, so the blobs sit next to it: in the channel release, the manifest last (no extras: no versioned release)
+        self.assertEqual(verbs, [("view", "ch-beta"), ("create", "ch-beta"), ("upload", "ch-beta"), ("upload", "ch-beta")])
+        blobs, up = gh.calls[-2], gh.calls[-1]
+        self.assertEqual(sorted(re.sub(r"^.*/", "", a) for a in blobs if a.endswith((".img", ".boot"))), sorted(r["assets"]))
+        self.assertFalse([a for a in blobs if a.endswith("manifest.json")])
+        self.assertIn("--clobber", blobs)
         self.assertIn("--clobber", up)
         self.assertEqual(sorted(os.path.basename(a) for a in up if a.endswith(("manifest.json", "manifest.json.sig"))), ["manifest.json", "manifest.json.sig"])
         for c in gh.calls:
@@ -164,14 +194,22 @@ class GithubPublishTest(unittest.TestCase):
 
     def test_existing_channel_release_is_not_recreated(self):
         gh = FakeGh(existing={"ch-beta"}); self.run_pub(gh)
-        self.assertEqual([(c[2], c[3]) for c in gh.calls], [("create", "v0.0.20-test"), ("view", "ch-beta"), ("upload", "ch-beta")])
+        self.assertEqual([(c[2], c[3]) for c in gh.calls], [("view", "ch-beta"), ("upload", "ch-beta"), ("upload", "ch-beta")])
 
-    def test_manifest_has_absolute_asset_urls_and_verifies_under_the_test_key(self):
+    def test_extras_go_to_the_versioned_release_and_blobs_to_the_channel_release(self):
+        extra = os.path.join(self.out, "card.img.xz"); open(extra, "wb").write(b"x" * 10)
+        gh = FakeGh(); r = self.run_pub(gh, tag="v0.1.0-beta.1", channel_tag="ch-beta", extra_assets=[extra])
+        self.assertEqual([(c[2], c[3]) for c in gh.calls], [("create", "v0.1.0-beta.1"), ("view", "ch-beta"), ("create", "ch-beta"), ("upload", "ch-beta"), ("upload", "ch-beta")])
+        self.assertEqual([a for a in gh.calls[0][4:] if os.path.exists(a)], [extra])
+        self.assertFalse([a for a in gh.calls[0] if a.endswith((".img", ".boot"))])
+        self.assertEqual(r["url"], "https://github.com/eternal-mu/docs/releases/download/ch-beta/manifest.json")
+
+    def test_manifest_has_relative_blob_urls_and_verifies_under_the_test_key(self):
         gh = FakeGh(); r = self.run_pub(gh)
         raw, sig = open(r["manifest"], "rb").read(), open(r["manifest"] + ".sig").read()
         m = mf.parse(raw, sig, [TEST_PUBLIC], "beta", DEV)
         for p in (m["system"], m["boot"]):
-            self.assertEqual(p["url"], f"https://github.com/eternal-mu/docs/releases/download/v0.0.20-test/{p['sha256']}.{'img' if p is m['system'] else 'boot'}")
+            self.assertEqual(p["url"], f"{p['sha256']}.{'img' if p is m['system'] else 'boot'}")
 
     def test_asset_names_and_tags_are_boring(self):
         gh = FakeGh(); self.run_pub(gh)
@@ -183,6 +221,7 @@ class GithubPublishTest(unittest.TestCase):
             for a in (a for a in c if not os.path.exists(a)):
                 self.assertNotRegex(a.lower(), r"duo|upstream(?!-mu/docs)|3ds|nintendo|eternalos")
         self.assertTrue(all(re.match(r"^(v0\.0\.\d+-test|ch-(stable|beta))$", c[3]) for c in gh.calls))
+        self.assertFalse([c for c in gh.calls if c[3].startswith("v0")], "no versioned release without extras")
 
     def test_release_notes_are_neutral(self):
         gh = FakeGh(); self.run_pub(gh)
@@ -202,7 +241,7 @@ class GithubPublishTest(unittest.TestCase):
         self.assertIn(extra, create)
         raw, sig = open(r["manifest"], "rb").read(), open(r["manifest"] + ".sig").read()
         m = mf.parse(raw, sig, [TEST_PUBLIC], "beta", DEV)
-        self.assertTrue(m["system"]["url"].startswith(f"https://github.com/eternal-mu/docs/releases/download/{tag}/"))
+        self.assertRegex(m["system"]["url"], r"^[0-9a-f]{64}\.img$")   # relative: resolves next to the manifest, in this one release
         self.assertEqual(r["url"], f"https://github.com/eternal-mu/docs/releases/download/{tag}/manifest.json")
 
     def test_applet_manifest_reaches_the_content_check(self):
@@ -228,7 +267,7 @@ class GithubPublishTest(unittest.TestCase):
         gh = FakeGh(); lines = []
         r = self.run_pub(gh, dry_run=True, out=lines.append)
         self.assertEqual(gh.calls, [])
-        self.assertTrue(any("gh release create v0.0.20-test" in l for l in lines))
+        self.assertTrue(any("gh release create ch-beta" in l for l in lines))
         self.assertTrue(any("--clobber" in l for l in lines))
         self.assertTrue(os.path.exists(r["manifest"]))  # the signed manifest is still written, for inspection
 
@@ -237,10 +276,11 @@ class GithubPublishTest(unittest.TestCase):
 
         def gh(argv):
             calls.append(argv)
-            return 1 if argv[2] == "create" else 0
+            return 1 if argv[2] in ("create", "upload") and not (argv[2] == "create" and argv[3] == "ch-beta") else 0
         with self.assertRaises(OtaError):
             self.run_pub(gh)
-        self.assertEqual(len(calls), 1)
+        self.assertEqual([(c[2], c[3]) for c in calls], [("view", "ch-beta"), ("upload", "ch-beta")])   # the blob upload failed: no manifest went up
+        self.assertFalse([c for c in calls if any(a.endswith("manifest.json") for a in c)])
 
     def test_forbidden_content_refused_before_any_gh_call(self):
         self.env.publish("0.2.1", 21, channel="beta", boot=b"x" * 100 + TEST_SEED.hex().encode())

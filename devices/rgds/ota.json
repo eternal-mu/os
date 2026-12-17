@@ -1,7 +1,7 @@
 {
   "manifest_url": {
-    "stable": "https://github.com/eternal-mu/os/releases/download/ch-stable/manifest.json",
-    "beta": "https://github.com/eternal-mu/os/releases/download/ch-beta/manifest.json"
+    "stable": "https://updates.eternal.mu/os/stable/manifest.json",
+    "beta": "https://updates.eternal.mu/os/beta/manifest.json"
   },
   "pubkeys": "/etc/eternalos/ota-pubkeys",
   "release": "/etc/eternalos/ota-release.json",
