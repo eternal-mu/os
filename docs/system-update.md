@@ -1,15 +1,14 @@
 # System Update: Nintendo's menu runs the ds-os OTA engine
 
-Both menus update the same way. **System Settings > Other Settings > System Update** (Nintendo's applet) and the ds-os settings app
-call the same sysbridge commands (`update.*`, `docs/sysbridge-api.md`), which drive the OTA engine (`ota.*`, `docs/ota.md`). Exactly
-one update runs at a time, whichever menu started it; the other menu sees the first one's progress. The ds-os app adds what Nintendo's
-screen has no room for (changelog, channel, auto-update, rollback).
+**System Settings > Other Settings > System Update** (Nintendo's applet) and EternalOS Settings both install through
+`update.start`. Sysbridge runs one update at a time. Both menus can follow it with `update.status`. EternalOS Settings also
+shows the changelog and offers channel selection, automatic staging, and rollback.
 
 ```
 Nintendo System Update applet --(IPC)--> Azahar nim:u HLE --(update.*)--\
                                                                          sysbridge/update_bridge.py --> ota.engine (check, stage, switch)
 ds-os settings app ---------------------(eos:sb, update.*)-------------/                                   |
-                                                                                    reboot: apt RebootSystem -> power.reboot -> systemctl reboot
+                                                                      reboot: update.reboot / power.reboot -> guarded systemctl reboot
 ```
 
 Files: `sysbridge/update_bridge.py` (glue, error map), `azahar/patches/0007-system-update.patch` (HLE; the spec called it 0002, but main
@@ -46,14 +45,15 @@ The nim:u cancel call maps to `update.cancel`.
 | `error` | the state that was running (default 2) | `error.result` (non-zero) | "An error has occurred. Unable to update. The system will now be restarted." |
 | sysbridge not reachable | 5 | `0xD880D386` (052-0902, `no_connection`) | the same error dialog |
 
-After OK on the "up to date" dialog, Settings quits to HOME. After OK on the error or complete dialog, the guest reboots: after an error that is a restart
-into the same slot; after a staged update it boots the new slot.
+After OK on the "up to date" dialog, Settings quits to HOME. The error dialog can restart the emulated system.
+After OK on the completion dialog, the HLE requests a device restart into the selected slot. In EternalOS Settings, the install
+confirmation includes the restart and the app requests `update.reboot` when the worker reaches `reboot_required`.
 
 ## Errors
 
 Nintendo's System Update applet shows the **same generic text for every failure** ("An error has occurred. Unable to update.") and no code, whatever result
-we return; it does not call the error applet itself. The short code is therefore exposed in `update.status.error.code` (the ds-os app shows it with the text) and in
-the Azahar log. Showing it on Nintendo's own dialog would need the HLE to start the error applet; not done.
+we return. EternalOS Settings shows the message from `update.status.error.text`. The short code is in `update.status.error.code`
+and the corresponding result is logged by Azahar.
 
 Codes are `052-NNNN`: module 52 (NIM) and a description number, so they look like a real 3DS code. The description is 10 bits in the 32-bit result,
 so the numbers are 901..999 (they need to fit 10 bits; they are ds-os's own numbering and do not claim to match a real NIM code).
@@ -64,6 +64,7 @@ Result layout: description bits 0..9, module bits 10..17 (52), summary bits 21..
 | `network` | 052-0901 | `0xD880D385` | Could not reach the update server. |
 | `no_connection` | 052-0902 | `0xD880D386` | No Internet connection. |
 | `empty_manifest` | 052-0903 | `0xD880D387` | The update server has no release yet. |
+| `clock` | 052-0904 | `0xD8A0D388` | Set the date and time, then check for updates again. |
 | `bad_signature` | 052-0910 | `0xD8A0D38E` | The update is not signed by a trusted key. |
 | `unsigned` | 052-0911 | `0xD8A0D38F` | The update has no signature. |
 | `bad_manifest` | 052-0912 | `0xD8A0D390` | The update description is damaged. |
@@ -85,6 +86,8 @@ Result layout: description bits 0..9, module bits 10..17 (52), summary bits 21..
 | `bootctl_failed` | 052-0961 | `0xD960D3C1` | The bootloader refused the update. |
 | `busy` | 052-0962 | `0xD8A0D3C2` | Another update step is running. |
 | `nothing_staged` | 052-0963 | `0xD8A0D3C3` | Nothing downloaded to install. |
+| `resume_pending` | 052-0964 | `0xD8A0D3C4` | Resume your saved game before updating. |
+| `game_running` | 052-0965 | `0xD8A0D3C5` | Save and close your game before updating. |
 | `cancelled` | 052-0970 | `0xD920D3CA` | The update was cancelled. |
 | `ota_unavailable` | 052-0990 | `0xD880D3DE` | Updates are not set up on this system. |
 | `bad_config` | 052-0991 | `0xD960D3DF` | The update settings are damaged. |
@@ -96,14 +99,20 @@ device-side error the engine can raise has a row. The glue itself adds the two p
 (under 32 MiB in the state directory) refuse before the download starts, so nothing is written.
 
 ## Saves are backed up first
-`UpdateBridge._backup_saves()` (one call site in `_run`, after the pre-checks, before `ota.apply`) snapshots the saves (`docs/saves.md`). Not enough room
-(free < 2x the saves) refuses the update: `052-0942` "Free up N MB so saves can be backed up first."; any other backup failure is `052-0943`.
+After checking for an update, sysbridge checks battery, free space, the current session, and the pending resume marker.
+Save and close a running game before installing. Sysbridge uses Azahar's running title and the DS, DSi, and RetroArch launch
+information. When it cannot distinguish a game from a firmware or homebrew session, it refuses the install.
+`UpdateBridge._backup_saves()` then snapshots the saves. The install refuses with 052-0942 if free space is below twice
+the save size, or 052-0943 if another backup error occurs. See [Saves](saves.md).
+
+Sysbridge checks the session and resume marker again after the backup, before switching, and before restarting into the
+update. This also covers the `power.reboot` request from Nintendo's completion dialog.
 
 ## One update at a time
 
-`UpdateBridge` holds one worker. `update.start` (from either menu) starts it; a second `update.start` while it runs returns `started:false` with the owner and the running status, so
-the second menu simply shows the same progress. An update started directly through `ota.apply` (the engine's own API) is also seen: `status` reads the engine, not only the glue's own state.
-`seq` increases on every phase change so a client can tell a new run from the old one. `update.dismiss` clears a shown error or "up to date".
+`UpdateBridge` holds one worker. A second `update.start` while it runs returns `started:false` with the owner and the running
+status. The legacy sysbridge command `ota.apply` also starts this worker. `ota.apply` with `switch:false` only stages the
+update. `seq` increases with each new run. `update.dismiss` clears a shown error or "up to date".
 
 ## Status
 

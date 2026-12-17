@@ -345,8 +345,11 @@ static void activate(Applet *a, int confirmed)
             snprintf(ask,sizeof ask,"Switch to %s?\nSave your game first.\nSettings closes now.",r->label);
             prompt = ask;
         }
-        if (a->page == UPDATES) prompt = r->confirm ? "Roll back to the previous version?" :
-            a->install ? "Install the update now?" : "Connect to the Internet and\ncheck for an update?";
+        if (a->page == UPDATES) {
+            if (r->confirm) prompt = "Roll back to the previous version?";
+            else if (!strcmp(r->cmd,"update.start")) prompt = "Install the update and restart?";
+            else if (!strcmp(r->cmd,"ota.check")) prompt = "Connect to the Internet and\ncheck for an update?";
+        }
         if (prompt) { message(a,prompt,1,OPEN); return; }
     }
     m->detail[0] = 0;
@@ -458,6 +461,10 @@ int app_tick(Applet *a, unsigned now_ms)
     char v[16];
     if (a->offline != APP_ONLINE || !a->model.connected || now_ms-a->theme_at < APP_THEME_POLL_MS) return 0;
     a->theme_at = now_ms;
+    if (sbm_poll_update(&a->model)) {
+        message(a,a->model.status,0,a->model.failed ? ERROR_CUE : OK);
+        return 1;
+    }
     if (!sbm_get(&a->model,"ui.appearance",v,sizeof v)) return 0;
     int light = !strcmp(v,"light");
     if (light == a->light) return 0;

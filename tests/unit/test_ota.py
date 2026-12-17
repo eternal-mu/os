@@ -370,6 +370,47 @@ class ResumeTest(Base):
 
 
 class LifecycleTest(Base):
+    def test_signed_replay_after_rollback_cannot_overwrite_the_previous_slot(self):
+        e = self.v2()
+        e.apply()
+        self.env.bc.reboot()
+        e = self.env.boot()
+        e.mark_good()
+        e.rollback()
+        self.env.bc.reboot()
+        e = self.env.boot()
+        before = self.env.slot_hash("system", "b")
+
+        # A stale but correctly signed release sits between the two installed builds.
+        self.env.publish("0.1.5", 15)
+        self.assertFalse(e.check()["available"])
+        self.assertEqual(self.code(e.stage), "nothing_to_apply")
+        self.assertEqual(self.env.slot_hash("system", "b"), before)
+        self.assertEqual(e.rollback()["slot"], "b")  # deliberate undo remains available
+
+    def test_release_floor_is_migrated_and_persists_after_high_slot_is_overwritten(self):
+        e = self.v2()
+        e.apply()
+        self.env.bc.reboot()
+        e = self.env.boot()
+        e.mark_good()
+        e.rollback()
+        self.env.bc.reboot()
+        e = self.env.boot()
+        e.st.pop("release_high_water", None)  # state written by the old engine
+        e._save()
+        e = self.env.boot()
+        self.assertEqual(e.st["release_high_water"], 20)
+        self.env.publish("0.3.0", 30)
+        e.check()
+        e.stage()  # overwrites the higher good slot without installing anything
+        e = self.env.boot()
+        self.env.publish("0.2.0", 20, channel="beta")
+        e.set_channel("beta")
+        self.assertFalse(e.check()["available"])
+        self.env.publish("0.2.5", 25, channel="beta")
+        self.assertTrue(e.check()["available"])  # staging 30 did not raise the floor
+
     def test_update_confirm_and_user_rollback(self):
         e = self.v2(); r = e.apply()
         self.assertEqual((r["reboot_required"], r["slot"]), (True, "b"))

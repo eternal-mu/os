@@ -90,6 +90,8 @@ class Engine:
         if st["slots"].get(booted) is None:  # state lost or never written for this slot: trust the image's own release.json
             st["slots"][booted] = self._fresh()["slots"][self.bc.booted()]
         if p:
+            if p.get("kind") != "rollback" and (booted == p["slot"] or self.bc.active() == p["slot"] or p.get("switched")):
+                self._record_release(p["build"])
             if booted == p["slot"]:
                 if p.get("kind") == "rollback" or self.bc.is_successful(booted):
                     self._finish_pending(ok=True)
@@ -100,8 +102,21 @@ class Engine:
                 self._finish_pending(ok=False)
             else:  # power failed between saving state and set_active(): the switch never happened
                 st["pending"] = None
+        # Older state files have no floor. Recover what we can from installed and failed releases.
+        self._record_release(self.cfg.release["build"])
+        for slot in st["slots"].values():
+            if slot and slot.get("good"):
+                self._record_release(slot["build"])
+        for build in st["failed_builds"]:
+            self._record_release(build)
         self._restore_store_if_newer()
         self._save()
+
+    def _record_release(self, build):
+        self.st["release_high_water"] = max(build, self.st.get("release_high_water", 0))
+
+    def _new_release(self, build):
+        return build > self.st["release_high_water"]
 
     def _finish_pending(self, ok):
         st, p = self.st, self.st["pending"]
@@ -144,21 +159,24 @@ class Engine:
     def status(self):
         st, cur, booted = self.st, self.current(), self.bc.booted()
         p, upd = st["pending"], st["update"]
+        if upd and upd.get("available") and not self._new_release(upd["build"]):
+            upd = None
         if p and booted == p["slot"] and p.get("kind") != "rollback":
             state = "unconfirmed"
         elif p and self.bc.active() == p["slot"]:
             state = "reboot_required"
-        elif st["staged"] and st["staged"].get("verified"):
+        elif st["staged"] and st["staged"].get("verified") and self._new_release(st["staged"]["build"]):
             state = "ready"
         elif self.progress:
             state = "downloading"
-        elif upd and upd.get("available") and upd.get("build", 0) > cur["build"]:
+        elif upd and upd.get("available"):
             state = "available"
         else:
             state = "idle"
         prev = self.previous()
         return {"ota": API, "state": state, "version": cur["version"], "build": cur["build"], "slot": booted,
                 "channel": st["channel"], "auto": st["auto"], "update": upd,
+                "pending_update": bool(p and p.get("kind") == "update" and p["slot"] != booted),
                 "can_rollback": bool(prev) and self.bc.active() == booted and not self.bc.is_unbootable(other(booted)),
                 "previous": {"version": prev["version"], "build": prev["build"]} if prev else None,
                 "progress": dict(self.progress) if self.progress else None,
@@ -214,7 +232,7 @@ class Engine:
         self.st["components"] = m["components"]  # the verified manifest's side files (hbmenu): known even when there is no OS update
         cur = self.current()["build"]
         info = {"available": False, "checked_at": self.clock(), "channel": ch}
-        if m["build"] > cur and m["build"] not in self.st["failed_builds"]:
+        if self._new_release(m["build"]):
             if m["min_build"] > cur:
                 info.update(blocked="too_old", min_build=m["min_build"])
             else:
@@ -262,8 +280,9 @@ class Engine:
                 m = self._load_manifest(raw, g.read(MAX_SIG + 1))
         except OSError:
             raise OtaError("nothing_to_apply", "run check first")
+        target = self._check_free_to_write()
         cur = self.current()
-        if m["build"] <= cur["build"] or m["build"] in self.st["failed_builds"]:
+        if not self._new_release(m["build"]):
             raise OtaError("nothing_to_apply")
         if m["min_build"] > cur["build"]:
             raise OtaError("too_old")
@@ -272,7 +291,6 @@ class Engine:
         if (not update.get("available") or update.get("build") != m["build"]
                 or update.get("manifest_sha256", digest) != digest):
             raise OtaError("nothing_to_apply", "run check first")
-        target = self._check_free_to_write()
         assert target != self.bc.booted() and target != self.bc.active()  # the one guard that must never be removed
         self.cancelled = False
         sg = self.st["staged"]
@@ -402,10 +420,10 @@ class Engine:
 
     def switch(self):
         """Make the staged slot the next boot. The caller reboots."""
-        self._guarded()
+        self.check_guard()
         sg = self.st["staged"]
         booted = self.bc.booted()
-        if not sg or not sg.get("verified"):
+        if not sg or not sg.get("verified") or not self._new_release(sg["build"]):
             raise OtaError("nothing_staged")
         target = sg["slot"]
         slot = self.st["slots"].get(target)
@@ -416,6 +434,7 @@ class Engine:
         self._save()  # state first: if power fails between the two writes, reconcile() sees pending that never switched
         self._activate_pending()
         self.st["pending"]["switched"] = True
+        self._record_release(sg["build"])
         self._save()
         return {"reboot_required": True, "slot": target, "version": sg["version"]}
 
@@ -430,13 +449,13 @@ class Engine:
         self._save()
         return {"slot": booted, "version": s["version"]}
 
-    def _guarded(self):
+    def check_guard(self):
         code = self.guard() if self.guard else None
         if code:
             raise OtaError(code, "a saved game state is waiting to resume (docs/sleep.md)")
 
     def rollback(self):
-        self._guarded()
+        self.check_guard()
         booted, prev_slot = self.bc.booted(), other(self.bc.booted())
         p = self.st["pending"]
         if (p and p.get("kind") != "rollback" and booted != p["slot"]) or self.bc.active() != booted:
@@ -492,7 +511,9 @@ class Engine:
                     raise OtaError("nothing_to_apply")
             self.stage()
 
-    def apply(self):
+    def apply(self, before_switch=None):
         """prepare -> switch. The caller reboots."""
         self.prepare()
+        if before_switch is not None:
+            before_switch()
         return self.switch()

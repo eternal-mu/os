@@ -3,6 +3,7 @@ import hashlib
 import os
 import re
 import shutil
+import ssl
 import tarfile
 import urllib.error
 import urllib.parse
@@ -21,6 +22,8 @@ class Response:
 
 
 MAX_REDIRECTS = 5
+# OpenSSL X509_V_ERR_CERT_{NOT_YET_VALID,HAS_EXPIRED}.
+CERT_DATE_ERRORS = (9, 10)
 
 
 def check_scheme(url, allow_http):
@@ -77,6 +80,9 @@ class HttpFetcher:
                 raise OtaError("network", f"too many redirects (HTTP {e.code})")
             raise OtaError("network", f"HTTP {e.code}")
         except (urllib.error.URLError, OSError) as e:
+            reason = e.reason if isinstance(e, urllib.error.URLError) else e
+            if isinstance(reason, ssl.SSLCertVerificationError) and getattr(reason, "verify_code", None) in CERT_DATE_ERRORS:
+                raise OtaError("clock", str(reason)) from e
             raise OtaError("network", str(e))
         start = 0
         if resp.status == 206:

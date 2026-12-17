@@ -31,8 +31,8 @@ loss) is never listed or restored and is removed after the next complete backup.
 `sysbridge/update_bridge.py` `UpdateBridge._backup_saves()`, called once in `_run` after the pre-checks (battery, space) and before `ota.apply`:
 before anything is downloaded to the other slot or marked. No room -> `OtaError("saves_no_space", "<MB>")`, error `052-0942`, text "Free up N MB
 so saves can be backed up first." (N = shortfall to 2x the saves, rounded up, at least 1). Any other backup failure -> `saves_backup_failed`
-(`052-0943`): the update is not started. No saves yet = nothing to back up, the update goes on. Both update menus (Nintendo's System Update and
-the settings app) go through this glue. An update started straight on the engine (`ota.apply`) skips it.
+(`052-0943`): the update is not started. An empty save library lets the update proceed. Nintendo's System Update,
+EternalOS Settings, and the legacy sysbridge `ota.apply` install command all go through this backup.
 
 ## Restore
 `saves.restore {number|id}` (number 1 = newest listed): verify the backup (manifest and every hash; a corrupt one is refused) -> check every

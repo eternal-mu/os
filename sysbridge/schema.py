@@ -200,7 +200,7 @@ PAGES = [
          "choices": ["stable", "beta"], "label": "Channel"},
         {"kind": "toggle", "cmd": "ota.auto", "arg": "enabled", "read": ["ota.status", "auto"], "label": "Automatic updates"},
         {"kind": "action", "cmd": "ota.check", "label": "Check for update"},
-        {"kind": "action", "cmd": "ota.apply", "label": "Install update"},
+        {"kind": "action", "cmd": "update.start", "label": "Install update"},
         {"kind": "action", "cmd": "ota.rollback", "label": "Roll back", "confirm": True},
         {"kind": "info", "cmd": "hbmenu.status", "field": "summary", "label": "Homebrew Launcher"},
         {"kind": "action", "cmd": "hbmenu.update", "label": "Update Homebrew Launcher", "show": "message"},

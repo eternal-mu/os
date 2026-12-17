@@ -4,8 +4,7 @@ Azahar, and our own settings app) and the OTA engine (../ota, `ota.*`). docs/sys
 Rules:
   * One update at a time, whichever menu starts it. `update.start` while one runs does not start a second; it answers
     `{started:false, running:true, owner}` and the caller just shows `update.status` (the second menu sees the first one's progress).
-  * The state is derived from the engine's own status plus the one step the engine has no state for ("checking"), so an update
-    started straight through `ota.apply` (no glue) shows up in both menus as well.
+  * The state combines the engine's download progress with the shared worker's checks and save backup.
   * Every failure leaves `status.error` = {ota, code, result, text}: the engine's error code, the short code the 3DS error screen
     shows, the 32-bit result the NIM HLE returns, and a plain-English line. ERRORS below is the one table (also in the doc).
 """
@@ -31,6 +30,7 @@ ERRORS = {
     "network":             (901, SUMMARY_NOT_FOUND, "Could not reach the update server."),
     "no_connection":       (902, SUMMARY_NOT_FOUND, "No Internet connection."),
     "empty_manifest":      (903, SUMMARY_NOT_FOUND, "The update server has no release yet."),
+    "clock":               (904, SUMMARY_INVALID_STATE, "Set the date and time, then check for updates again."),
     "bad_signature":       (910, SUMMARY_INVALID_STATE, "The update is not signed by a trusted key."),
     "unsigned":            (911, SUMMARY_INVALID_STATE, "The update has no signature."),
     "bad_manifest":        (912, SUMMARY_INVALID_STATE, "The update description is damaged."),
@@ -52,6 +52,8 @@ ERRORS = {
     "bootctl_failed":      (961, SUMMARY_INTERNAL, "The bootloader refused the update."),
     "busy":                (962, SUMMARY_INVALID_STATE, "Another update step is running."),
     "nothing_staged":      (963, SUMMARY_INVALID_STATE, "Nothing downloaded to install."),
+    "resume_pending":      (964, SUMMARY_INVALID_STATE, "Resume your saved game before updating."),
+    "game_running":        (965, SUMMARY_INVALID_STATE, "Save and close your game before updating."),
     "cancelled":           (970, SUMMARY_CANCELED, "The update was cancelled."),
     "ota_unavailable":     (990, SUMMARY_NOT_FOUND, "Updates are not set up on this system."),
     "bad_config":          (991, SUMMARY_INTERNAL, "The update settings are damaged."),
@@ -78,9 +80,11 @@ class UpdateBridge:
     """ota: ota.api.OtaApi. battery(): {percent, charging}. free_bytes(): free space on the data partition. reboot(): system reboot.
     All of these are injected so the unit tests drive every error without a device."""
 
-    def __init__(self, ota, battery=None, free_bytes=None, reboot=None, min_battery=30, min_free=32 << 20, clock=time.time, saves=None):
+    def __init__(self, ota, battery=None, free_bytes=None, reboot=None, min_battery=30, min_free=32 << 20, clock=time.time, saves=None,
+                 game_running=None):
         self.ota, self.battery, self.free_bytes, self.do_reboot = ota, battery, free_bytes, reboot
         self.saves = saves      # saves.api.SavesApi: the saves are backed up before an update is applied (docs/saves.md)
+        self.game_running = game_running
         self.min_battery, self.min_free, self.clock = min_battery, min_free, clock
         self.lock = threading.RLock()
         self.worker = None      # the thread running check -> precheck -> ota.apply
@@ -101,7 +105,10 @@ class UpdateBridge:
 
     def _running(self, s=None):
         s = s or self._engine_status()
-        return (self.worker is not None and self.worker.is_alive()) or bool(s.get("busy"))
+        return self.installing() or bool(s.get("busy"))
+
+    def installing(self):
+        return self.worker is not None and self.worker.is_alive()
 
     # ---- commands ----------------------------------------------------------------------------------------------
     def status(self):
@@ -136,8 +143,6 @@ class UpdateBridge:
             elif self.applying and s["last_error"]:  # the engine thread failed after we handed it the job
                 self.applying, self.error = False, error_info(s["last_error"])
                 phase, out["error"] = "error", self.error
-            elif self.applying and s["state"] in ("ready", "unconfirmed"):
-                phase = "reboot_required" if s["state"] == "ready" else "idle"
             elif self.result == "up_to_date":
                 phase = "up_to_date"
             elif self.result == "available" or s["state"] == "available":
@@ -183,15 +188,18 @@ class UpdateBridge:
                 self.error, self.result, self.owner = None, None, None
         return {}
 
-    def reboot(self):
+    def reboot(self, *, ordinary=False):
         with self.lock:
             status = self._engine_status()
-            if status.get("busy"):
+            if ((not ordinary or status["pending_update"]) and status.get("busy")
+                    or (self.installing() and status["state"] != "reboot_required")):
                 raise OtaError("busy")
-            if status["state"] != "reboot_required":
+            if not ordinary and status["state"] != "reboot_required":
                 raise OtaError("nothing_staged", "no update waiting for a reboot")
-        if self.do_reboot:
-            self.do_reboot()
+            if status["pending_update"]:
+                self._guard_install()
+            if self.do_reboot:
+                self.do_reboot()
         return {}
 
     # ---- internals ---------------------------------------------------------------------------------------------
@@ -213,6 +221,11 @@ class UpdateBridge:
         if self.free_bytes is not None and self.free_bytes() < self.min_free:
             raise OtaError("no_space", "free space below %d bytes" % self.min_free)
 
+    def _guard_install(self):
+        self.ota.e.check_guard()
+        if self.game_running is not None and self.game_running():
+            raise OtaError("game_running")
+
     def _backup_saves(self):
         """The one hook of the saves backup: before ota.apply (so before anything is downloaded to the other slot or marked), back up the
         saves. No room -> refuse the update and say how much to free; any other failure refuses too (never update without the backup)."""
@@ -232,11 +245,13 @@ class UpdateBridge:
             if self._do_check() == "up_to_date":
                 return
             self._precheck()
+            self._guard_install()
             self._backup_saves()
+            self._guard_install()
             with self.lock:
                 self.applying = True
                 try:
-                    self._ota("ota.apply")
+                    self.ota.handle("ota.apply", {}, before_switch=self._guard_install)
                 except OtaError:
                     self.applying = False
                     raise
@@ -266,10 +281,12 @@ class UpdateBridge:
             return self.dismiss()
         if cmd == "update.reboot":
             return self.reboot()
+        if cmd == "power.reboot":
+            return self.reboot(ordinary=True)
         raise ValueError("unknown_cmd")
 
 
-def build(ota, battery, power, state_dir="/var/lib/eternalos", saves=None):
+def build(ota, battery, power, state_dir="/var/lib/eternalos", saves=None, game_running=None):
     """UpdateBridge for sysbridge, or None when this build has no OTA."""
     if ota is None:
         return None
@@ -277,7 +294,8 @@ def build(ota, battery, power, state_dir="/var/lib/eternalos", saves=None):
     def free():
         st = os.statvfs(state_dir if os.path.isdir(state_dir) else "/")
         return st.f_bavail * st.f_frsize
-    return UpdateBridge(ota, battery=battery.status, free_bytes=free, reboot=lambda: power.act("reboot"), saves=saves)
+    return UpdateBridge(ota, battery=battery.status, free_bytes=free, reboot=lambda: power.act("reboot"), saves=saves,
+                        game_running=game_running)
 
 
 def dispatch(api, cmd, req):
@@ -286,4 +304,4 @@ def dispatch(api, cmd, req):
     try:
         return api.handle(cmd, req)
     except OtaError as e:
-        raise WifiError(e.code)
+        raise WifiError(e.code, error_info(e.code, e.detail)["text"])

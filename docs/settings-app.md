@@ -38,7 +38,7 @@ keys, ranges, defaults, labels and page layout is `sysbridge/schema.py`; `tools/
 
 | Page | Rows | sysbridge | Range / default | Read by |
 |---|---|---|---|---|
-| Updates | version, state, changelog, channel, auto-update, check, install, roll back | `ota.status`, `ota.check`, `ota.apply`, `ota.rollback`, `ota.channel`, `ota.auto` | channel stable\|beta; auto on | the OTA engine (`ota/`) |
+| Updates | version, state, changelog, channel, auto-update, check, install, roll back | `ota.status`, `ota.check`, `update.start`, `update.status`, `update.reboot`, `ota.rollback`, `ota.channel`, `ota.auto` | channel stable\|beta; auto on | the OTA engine (`ota/`) |
 | Overlay | enable, hotkey | `overlay.enabled`, `overlay.hotkey` | bool, **on**; a reserved key from the device profile or `default` (= the profile's first one) | the quick overlay (sibling agent; it only reads) |
 | Screen | top, bottom, Integer scale | `screen.top.mode`, `screen.bottom.mode`, `screen.integer` | fit\|fill\|matched, **fit**; Integer scale bool, **off** | Azahar, live (`azahar/overlay/.../eternalos/display.cpp`); melonDS via `modelib` |
 | Screen | Appearance | `ui.appearance` | dark or light, default **dark** | Settings and quick overlay |
