@@ -1,10 +1,11 @@
 #!/bin/bash
 # Run by sway at start: map the bottom panel's touch controller to the bottom output (= the 3DS touch screen), disable
 # every other touch/pointer device named in /etc/eternalos/screens.json (the top panel's controller). Matched by name.
-# screens.json "touch.udev": the controllers share one name and sway identifier (RG DS), so a udev rule per I2C path (WL_OUTPUT / LIBINPUT_IGNORE_DEVICE,
-# tools/screens_conf.py) does the mapping and nothing here may touch them by name.
+# screens.json "touch.udev": the controllers share one name and sway identifier (RG DS), so a udev rule per I2C path (LIBINPUT_IGNORE_DEVICE on the
+# top one, tools/screens_conf.py) leaves sway one device to map. The udev WL_OUTPUT property alone does NOT map it in sway 1.10.1 (a tap on the
+# bottom panel landed across both outputs), so the mapping is an explicit `map_to_output` on the identifier; `ignore` is never used in udev mode.
 S=${ETERNALOS_SCREENS:-/etc/eternalos/screens.json}
-[ "$(jq -r '.touch.udev // false' $S)" = true ] && [ "$1" != --check ] && exit 0
+udev=$(jq -r '.touch.udev // false' $S)
 bottom_out=$(jq -r .bottom.output $S); bottom_touch=$(jq -r .touch.bottom $S)
 if [ "$1" = --check ]; then   # prints "INPUTS ignored=<n disabled>/<n listed>" (the mapping itself is proven by tapping; sway does not report it)
   swaymsg -t get_inputs -r | jq -r --arg b "$bottom_touch" --argjson ign "$(jq -c .touch.ignore $S)" '
@@ -12,11 +13,11 @@ if [ "$1" = --check ]; then   # prints "INPUTS ignored=<n disabled>/<n listed>" 
   exit
 fi
 apply() {
-  swaymsg -t get_inputs -r | jq -r --arg b "$bottom_touch" --argjson ign "$(jq -c .touch.ignore $S)" \
+  swaymsg -t get_inputs -r | jq -r --arg b "$bottom_touch" --arg udev "$udev" --argjson ign "$(jq -c .touch.ignore $S)" \
     '.[] | select(.type=="touch" or .type=="pointer" or .type=="tablet_tool") |
      if .name==$b then "input \"\(.identifier)\" map_to_output '"$bottom_out"'"
-     elif (.name as $n | $ign | index($n)) then "input \"\(.identifier)\" events disabled" else empty end' |
-  while read -r cmd; do swaymsg "$cmd" >/dev/null; done
+     elif $udev != "true" and (.name as $n | $ign | index($n)) then "input \"\(.identifier)\" events disabled" else empty end' |
+  sort -u | while read -r cmd; do swaymsg "$cmd" >/dev/null; done
 }
 apply
 # devices that show up later (USB, slow probe): re-apply on input events from sway
