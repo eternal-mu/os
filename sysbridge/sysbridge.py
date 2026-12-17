@@ -127,6 +127,9 @@ class Bridge:
         self.sleeper = sleeper  # sleep.Sleeper or None: without it power.sleep is a plain suspend (docs/sleep.md)
         self.saves = saves  # saves.SavesApi or None (docs/saves.md)
         self.themes = themes  # themes.api.ThemesApi or None (docs/themes.md)
+        if themes is not None:   # "apply now": what runs, and the HOME restart (the same stop and start as Switch System)
+            themes.context_fn = lambda: {"mode": self._running_mode(), "game_running": self._ota_game_running()}
+            themes.restart_fn = lambda: self._run_mode("3ds")
         if ota is not None and sleeper is not None:
             ota.e.guard = sleeper.ota_guard
         self.update = update_bridge.build(ota, self.battery, self.power, saves=saves, game_running=self._ota_game_running)
@@ -485,7 +488,7 @@ class Bridge:
         try:
             return self.themes.handle(cmd, req)
         except ThemesError as e:
-            raise WifiError(e.code)
+            raise WifiError(e.code, e.detail if e.code == "game_running" else None)
 
     def handle(self, req, _confirmed=False):
         cmd, w = req.get("cmd"), self.wifi

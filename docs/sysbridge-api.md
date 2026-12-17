@@ -157,6 +157,8 @@ Custom 3DS HOME themes. The same commands are the USB bridge's THEMES verb (0x1F
 | `themes.install` | `path` (in the transfer dir), `activate?` | `{id, name, already, warnings, activated, activate_error?}` |
 | `themes.activate` | `ids` (1 = single, 2..10 = shuffle) | `{mode, ids}`; Azahar must be stopped |
 | `themes.reset` | | `{mode:"default"}`; Azahar must be stopped |
+| `themes.apply` | `ids` or `reset: true`, `confirm?` | Show a theme now: 3DS HOME idle asks `{needs_confirm, message}` then (with `confirm: true`) restarts HOME; a game open: `game_running`; DS/DSi: written at once. `docs/themes.md` section 3 |
+| `themes.apply_pending` | | `{applied, error?}`; called by `eternalos-mode` between a stop and a start |
 | `themes.remove` | `id` | `{removed, was_active}`: the library copy only |
 | `themes.preview` | `id` | `{root:"transfer", path:"theme-preview.png", size}` |
 Errors: `bad_request`, `not_found`, `bad_package` (detail `missing_body`, `bad_body`, `body_too_big`, `bad_bgm`, `bgm_too_big`, `bad_archive`), `library_full`, `no_space`, `busy`, `no_home`, `no_theme_extdata`, `io`, `themes_unavailable` (no `themes` block in the profile). Profile block `themes`: `{azahar, library_dir, transfer_dir?, process?}` (`azahar` and `transfer_dir` default to the `saves` block's).
