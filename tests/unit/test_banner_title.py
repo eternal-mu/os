@@ -43,7 +43,47 @@ def cgfx(name):
     return lz11(d[struct.unpack_from("<I", d, 8)[0]:])
 
 
+def animated_bones(c):
+    """Names of the bones the CANM animates (its member DICT: 16-byte nodes after a 12-byte header, name offsets relative to the field)."""
+    d = c.find(b"DICT", c.find(b"CANM"))
+    n = struct.unpack_from("<I", c, d + 8)[0]
+    names = []
+    for k in range(1, n + 1):
+        o = d + 12 + 16 * k
+        a = o + 8 + struct.unpack_from("<i", c, o + 8)[0]
+        names.append(c[a:c.index(b"\0", a)].decode())
+    return names
+
+
+def bone_billboard_modes(c, name=b"title"):
+    """BillboardMode of every bone called `name` (pycgfx's Bone struct: name ref, 7 ints, 9 + 36 floats, then the mode at +212). A bone is the object a
+    name reference's neighbouring data reference points at, when that object's own first field points back at the name."""
+    modes, a = [], -1
+    while (a := c.find(name + b"\0", a + 1)) >= 0:
+        for p in range(0, len(c) - 8, 4):
+            if p + struct.unpack_from("<i", c, p)[0] != a:
+                continue
+            obj = p + 4 + struct.unpack_from("<i", c, p + 4)[0]
+            if 0 <= obj <= len(c) - 224 and obj + struct.unpack_from("<i", c, obj)[0] == a:
+                modes.append(struct.unpack_from("<i", c, obj + 212)[0])
+    return modes
+
+
+BILLBOARD_SCREEN = 3     # pycgfx BillboardMode.Screen: the bone faces HOME's camera, so the spinning Fold cannot turn the text (proven on the RG DS 2026-12-17)
+
+
 class Banner(unittest.TestCase):
+    def test_title_bone_is_billboarded_to_the_screen(self):
+        """Variant A of the e2e banner check: the committed settings banner is built with TITLE_FIX=billboard, so the text stays still while the logo turns."""
+        self.assertEqual(bone_billboard_modes(cgfx("settings.bnr")), [BILLBOARD_SCREEN])
+
+    def test_build_defaults_to_the_billboard_fix(self):
+        self.assertIn('${TITLE_FIX:-billboard}', (ROOT / "tools/banner/build.sh").read_text())
+
+    def test_title_text_is_never_animated(self):
+        """The text stays put: only the Fold's two slabs have animation tracks, the title bone has none."""
+        self.assertEqual(sorted(animated_bones(cgfx("settings.bnr"))), ["deck", "lid"])
+
     def test_settings_banner_has_the_title_texture_and_the_animation_within_the_home_limit(self):
         c = cgfx("settings.bnr")
         self.assertLessEqual(len(c), LIMIT)

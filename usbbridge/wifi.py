@@ -34,7 +34,10 @@ STATE_DIR = "/var/lib/eternalos/connect"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".json": "application/json", ".svg": "image/svg+xml", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8", ".png": "image/png",
          ".webmanifest": "application/manifest+json"}
-REASONS = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 426: "Upgrade Required", 431: "Request Header Fields Too Large"}
+REASONS = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 426: "Upgrade Required", 431: "Request Header Fields Too Large",
+           503: "Service Unavailable"}
+PRE_AUTH_MAX = 8 * 1024   # the largest message an unauthenticated peer may send: HELLO and the two AUTH verbs are far smaller (docs/security-review.md SR-01)
+MAX_PER_PEER, MAX_TOTAL = 12, 48   # open connections: a browser opens about six at once; more than that from one address is a flood (SR-02)
 
 
 def _jr(o):
@@ -129,18 +132,42 @@ class Session:
 
 
 class Context:
-    def __init__(self, bridge, auth, lock, webroot, registry=None, idle_s=30, max_idle=3, hosts_fn=None, trust_fn=None):
+    def __init__(self, bridge, auth, lock, webroot, registry=None, idle_s=30, max_idle=3, hosts_fn=None, trust_fn=None, max_per_peer=MAX_PER_PEER, max_total=MAX_TOTAL):
         self.bridge, self.auth, self.lock, self.webroot = bridge, auth, lock, webroot
         self.registry, self.idle_s, self.max_idle, self.hosts_fn = registry or Registry(), idle_s, max_idle, hosts_fn
         self.trust_fn = trust_fn   # peer ip -> True when that peer is provably on the USB link (no password); None on the Wi-Fi listener
         self.max_message = bridge.max_chunk + 4096
+        self.max_per_peer, self.max_total, self.open, self.open_lock = max_per_peer, max_total, {}, threading.Lock()
+
+    def admit(self, ip):
+        """True and counted when this peer may open another connection; `release(ip)` after."""
+        with self.open_lock:
+            if sum(self.open.values()) >= self.max_total or self.open.get(ip, 0) >= self.max_per_peer:
+                return False
+            self.open[ip] = self.open.get(ip, 0) + 1
+            return True
+
+    def release(self, ip):
+        with self.open_lock:
+            n = self.open.get(ip, 0) - 1
+            if n > 0:
+                self.open[ip] = n
+            else:
+                self.open.pop(ip, None)
 
 
 # --- HTTP ---
 
+# SR-08: the page is the Connect app and nothing else. Scripts and styles only from this origin (the build has no inline script or style block; Lit sets
+# style="..." attributes, hence style-src-attr), pictures also from data:/blob: (screenshots), the WebSocket only back to the device, no plugins,
+# no frames, no forms, no <base>. Checked by tests/unit/test_wifi_hardening.py, and in a browser when the page changes.
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; "
+       "font-src 'self'; worker-src 'self' blob:; manifest-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
 def _reply(sock, status, headers=None, body=b"", head_only=False):
     h = {"Content-Length": str(len(body)), "Connection": "close", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache",
-         "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"}
+         "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Content-Security-Policy": CSP}
     h.update(headers or {})
     out = "HTTP/1.1 %d %s\r\n" % (status, REASONS.get(status, "Status")) + "".join("%s: %s\r\n" % kv for kv in h.items()) + "\r\n"
     try:
@@ -207,6 +234,14 @@ def _host_ok(ctx, headers):
 
 def serve_connection(sock, ctx, peer=("", 0)):
     """One accepted connection: a static file, or the /bridge WebSocket. Always closes the socket."""
+    ip = peer[0]
+    if not ctx.admit(ip):
+        _reply(sock, 503, {"Retry-After": "5"}, b"too many connections\n")
+        try:
+            sock.close()
+        except OSError:
+            pass
+        return
     try:
         sock.settimeout(10)
         st, req = _read_head(sock)
@@ -231,6 +266,7 @@ def serve_connection(sock, ctx, peer=("", 0)):
         ext = os.path.splitext(f)[1].lower()
         _reply(sock, 200, {"Content-Type": TYPES.get(ext) or mimetypes.guess_type(f)[0] or "application/octet-stream"}, body, head_only=method == "HEAD")
     finally:
+        ctx.release(ip)
         try:
             sock.close()
         except OSError:
@@ -275,6 +311,7 @@ def _ws_loop(sock, ctx, session):
             if not data:
                 return
             idle = 0
+            parser.max = ctx.max_message if session.authed else min(PRE_AUTH_MAX, ctx.max_message)
             try:
                 events = parser.feed(data)
             except W.WSError as e:

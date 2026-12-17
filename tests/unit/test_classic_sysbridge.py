@@ -90,7 +90,8 @@ class Classic(unittest.TestCase):
         self.assertEqual(r["found"], "NES 2, GBA 1, PlayStation 1")
         self.assertEqual(r["bios"], "PlayStation")
         self.assertEqual({c["system"]: c["games"] for c in r["consoles"] if c["games"]}, {"nes": 2, "gba": 1, "ps1": 1})
-        self.assertEqual(len(r["consoles"]), len(C.SYSTEMS))
+        self.assertEqual([c["system"] for c in r["consoles"]], list(C.SHOWN))
+        self.assertNotIn("n64", [c["system"] for c in r["consoles"]])
 
     def test_status_with_no_games_or_all_bios_present(self):
         r = self.call("classic.status")["result"]

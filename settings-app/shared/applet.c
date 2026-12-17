@@ -331,7 +331,7 @@ static void activate(Applet *a, int confirmed)
     if (!strcmp(m->status,"Cancelled")) { a->play(BACK); return; }
     if (a->page == SWITCH) {   /* mode.switch: the session stops this app along with the system */
         static char going[64];
-        if (m->failed) { message(a,"Could not switch.\nCheck that this system's files\nare added.",0,ERROR_CUE); return; }
+        if (m->failed) { message(a,"Could not switch.\nAdd its files in Connect,\nor try again in a moment.",0,ERROR_CUE); return; }
         snprintf(going,sizeof going,"Switching to %s...",r->label);
         a->quit = 1;
         message(a,going,0,OK);

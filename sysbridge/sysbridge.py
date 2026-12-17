@@ -31,6 +31,7 @@ import extras  # noqa: E402
 import localplay as localplay_mod  # noqa: E402
 import lpemu  # noqa: E402
 import crashes  # noqa: E402
+import guestpolicy  # noqa: E402
 import crashwatch  # noqa: E402
 import report  # noqa: E402
 import overlay  # noqa: E402
@@ -55,7 +56,7 @@ def run_mode_switch(mode, game=None, origin=None):
     argv = ["eternalos-mode", mode] + (["--game", game] if game else []) + (["--origin", origin] if origin else [])
     if os.geteuid() == 0:   # the session user owns the mode state (/run/eternalos, /storage/eternalos), the same as at session start
         argv = ["runuser", "-u", "kiosk", "--"] + argv
-    subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 class _NoSource:
@@ -87,6 +88,7 @@ class Bridge:
         self.panels = screenfit.panels_from_screens(screens)  # /etc/eternalos/screens.json: both panels' pixel and physical sizes, {} when unknown
         self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
+        self._switch_lock, self._switch_proc = threading.RLock(), None   # one eternalos-mode at a time (_run_mode)
         self.applet_dir, self.files_probe = applet_dir, files_probe or self._probe_files
         self.licences_dir = licences_dir
         self.localplay = localplay  # localplay.LocalPlay (built from the store and Wi-Fi below when not given; docs/local-play.md)
@@ -126,6 +128,18 @@ class Bridge:
         self._apply_all()
         if scan_every:
             threading.Thread(target=self._scan_loop, args=(scan_every,), daemon=True).start()
+
+    def _run_mode(self, mode, **kw):
+        """Start one `eternalos-mode`. A switch stops the running emulator and starts the next, so two overlapping ones could start two Azahars
+        (e2e 12-17): while the last one still runs, the next request is `busy`. A runner that returns no process (a fake) is never busy."""
+        with self._switch_lock:
+            self._check_switch_idle()
+            self._switch_proc = self.mode_runner(mode, **kw)
+
+    def _check_switch_idle(self):
+        p = self._switch_proc
+        if p is not None and p.poll() is None:
+            raise WifiError("busy", "A system switch is already running. Try again in a moment.")
 
     ONBOARD_WIFI_WAIT_S, ONBOARD_WIFI_STEP_S = 60, 2
 
@@ -510,7 +524,7 @@ class Bridge:
                 game = os.path.join(self.applet_dir, "eternalos-settings-%s.nds" % ("dsi" if mode == "twilight" else mode))   # TWiLight Menu++ is DSi mode: the DSi applet
                 if mode not in ("ds", "dsi", "twilight") or not os.path.isfile(game):
                     raise ValueError("bad_value")
-                self.mode_runner(mode, game=game)
+                self._run_mode(mode, game=game)
                 return {}
             if cmd == "report.last":  # the newest collected bundle ("" when none): the applets' "Where is my report?"
                 d = self.report["dir"]
@@ -535,7 +549,9 @@ class Bridge:
                         raise ValueError("bad_value")
                     extra["origin"] = req["origin"]
                 if self.fb is not None and req["mode"] in MODES and not any(h["enabled"] for h in self.fb.homes()["homes"] if h["id"] == req["mode"]):
-                    raise WifiError("home_off")  # a home without its files is never started (and never becomes the stored last system)
+                    label = next((h.get("label") or h["id"] for h in self.fb.homes()["homes"] if h["id"] == req["mode"]), req["mode"])
+                    raise WifiError("home_off", "%s is off: its files are not on this device yet. Add its files in Connect." % label)  # never started, never the stored last system
+                self._check_switch_idle()   # busy before a game is marked played
                 played = None
                 if req.get("game") not in (None, ""):  # a game id from the index: boot that file (checked against what this mode can run), no raw paths
                     extra["game"] = self._games().launch_path(req["game"], req["mode"])
@@ -543,12 +559,14 @@ class Bridge:
                     if req["mode"] in GAME_MODES and not self._games().bios_ok(req["game"]):   # the tile stays; the launch says what is missing
                         raise WifiError("bios_missing", "This console needs its BIOS file. Add it with EternalOS Connect.")
                 if played is not None: self._games().mark_played(played)
-                if req["mode"] in MODES:          # a game-only mode is never the system that starts at power-on
-                    self.store.set("session.mode", req["mode"])
-                self.mode_runner(req["mode"], **extra)
+                with self._switch_lock:   # a switch still running refuses this one before it is stored (_run_mode checks under the same lock)
+                    self._check_switch_idle()
+                    if req["mode"] in MODES:          # a game-only mode is never the system that starts at power-on
+                        self.store.set("session.mode", req["mode"])
+                    self._run_mode(req["mode"], **extra)
                 return {}
             if cmd == "mode.return":  # HOME / the applet's Close: back to the home the running game was launched from (eternalos-mode return)
-                self.mode_runner("return")
+                self._run_mode("return")
                 return {}
             if cmd == "settings.set":
                 self._check_user(req["key"], req["value"])
@@ -666,7 +684,17 @@ def make_server(path, bridge):
                 rid = None
                 try:
                     req = json.loads(line)
+                    via = None
+                    if isinstance(req, dict) and "via" in req:  # a guest's line, wrapped by the emulator (guestpolicy.py)
+                        via = req["via"]
+                        if via not in guestpolicy.GUESTS or not isinstance(req.get("line"), str):
+                            raise ValueError("bad_request")
+                        req = json.loads(req["line"])
+                        if not isinstance(req, dict):
+                            raise ValueError("bad_request")
                     rid = req.get("id")
+                    if via and guestpolicy.refused(req):
+                        raise WifiError("not_from_guest", "Not allowed from an app: use the device itself.")
                     out = {"v": API, "id": rid, "ok": True, "result": bridge.handle(req)}
                 except WifiError as e:
                     out = {"v": API, "id": rid, "ok": False, "error": e.code}

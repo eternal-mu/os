@@ -30,11 +30,11 @@ def login(auth, password=PW):
 
 
 class Passwords(unittest.TestCase):
-    def test_eight_characters_from_an_unambiguous_alphabet(self):
+    def test_ten_characters_from_an_unambiguous_alphabet(self):
         seen = set()
         for _ in range(200):
             p = C.new_password()
-            self.assertEqual(len(p), 8)
+            self.assertEqual(len(p), 10)
             self.assertTrue(set(p) <= set(C.ALPHABET), p)
             seen.add(p)
         self.assertGreater(len(seen), 190)

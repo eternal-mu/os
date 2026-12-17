@@ -32,7 +32,7 @@ USB link falls back to the password like Wi-Fi. The unit therefore runs whenever
 
 ## Security notes
 - **LAN only, plain HTTP.** Nothing is encrypted: anyone on the Wi-Fi can read the files you move and the page's script. The password is what protects the device; the setting's help text says so.
-- The password is never sent: a one-time nonce is answered with an HMAC under a PBKDF2 key (50000 rounds, per-device salt). Someone who records a login can try passwords offline (8 characters from 31, about 40 bits): use it on networks you trust.
+- The password is never sent: a one-time nonce is answered with an HMAC under a PBKDF2 key (50000 rounds, per-device salt). Someone who records a login can try passwords offline (10 characters from 31, about 50 bits): use it on networks you trust.
 - 5 wrong passwords lock every login for 60 s; the count lives in the server process (a restart of the unit resets it).
 - Host and Origin checks stop other web pages from driving the socket; static files cannot leave `/usr/share/eternalos/connect/`.
 - Both links share one logged-in session at a time (a login on either takes over). Do not use USB and Wi-Fi Connect to write the same file at once (two services, two upload tables).

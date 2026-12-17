@@ -113,7 +113,7 @@ def _arrange(modes, mode, real):
 def switch_with_transition(mode, game, modes, real, storage, missing, origin=None):
     """fade out -> logo while the next system starts -> fade into it (modes/common/transition.py). The first-frame wait is bounded by
     transition.timeout_s; past it the default system starts under the same logo (like --boot does for missing files)."""
-    cfg = modes.get("transition", {}); overlay = runtime.Overlay(cfg)
+    cfg = modes.get("transition", {}); overlay = runtime.Overlay(cfg, windows={"retro": modes["retroarch"]["app_id"]})   # a classic game is ready when its window is mapped, not when its first frame is lit
     def go(m, g):
         def attempt():
             since = time.time()

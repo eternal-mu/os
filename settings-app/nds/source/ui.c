@@ -219,7 +219,7 @@ static void modal_ok(UI *u)
         char r[256], t[64];
         others(u, o);
         call(u, "mode.switch", "mode", o[arg], r, sizeof r);
-        if (!sb_reply_ok(r)) { ui_modal(u, "Could not switch.\nCheck that this system's files are added.", 0, 0, M_INFO, 0); return; }
+        if (!sb_reply_ok(r)) { ui_modal(u, "Could not switch.\nAdd its files in Connect, or\ntry again in a moment.", 0, 0, M_INFO, 0); return; }
         u->quit = 1;
         snprintf(t, sizeof t, "Switching to %s...\nSettings closes now.", mode_label(o[arg]));
         ui_modal(u, t, 0, 0, M_INFO, 0);
