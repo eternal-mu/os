@@ -427,7 +427,7 @@ def return_plan(origin, mode, modes, applets_dir=None, exists=os.path.exists):
     overlay row's text (None = keep the system's own default); native = the emulator's own shortcut already does it (the DS firmware relaunch,
     the DSi power button), so no switch is needed. An unknown, absent or invalid origin plans today's behaviour: this system's own menu."""
     o = (modes.get("origins") or {}).get(origin) if valid_origin(origin) else None
-    if (modes["modes"].get(mode) or {}).get("game_only") and not isinstance(o, dict):   # a game-only mode has no menu of its own: HOME goes to the default home
+    if ((modes["modes"].get(mode) or {}).get("game_only") or (modes["modes"].get(mode) or {}).get("close_to_default")) and not isinstance(o, dict):   # a game-only mode has no menu of its own, and the PSP's menu has no way out of itself: HOME and Close go to the default home
         return {"origin": None, "mode": modes["default"], "game": None, "label": None, "native": False}
     if not isinstance(o, dict):   # also the "_note" key
         # no origin: this system's own home. DS mode's home is the Games cart when installed (cart_path), else the firmware menu

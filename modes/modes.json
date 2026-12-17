@@ -42,7 +42,7 @@
     },
     "psp": {
       "label": "PSP", "emulator": "ppsspp", "process": "PPSSPPSDL", "app_id": "PPSSPPSDL", "menu": "XMB",
-      "optional": true, "games": [], "files": {"updater": "psp/EBOOT.PBP"}, "nand": "/home/kiosk/.local/share/eternalos/psp/nand",
+      "optional": true, "close_to_default": true, "games": [], "files": {"updater": "psp/EBOOT.PBP"}, "nand": "/home/kiosk/.local/share/eternalos/psp/nand",
       "_note": "The PSP's own menu (the XMB) on PPSSPP (ppsspp/, modes/common/psphome.py, docs/spikes/psp-home.md). Built in only with ETERNALOS_PSP=1 (tools/psp_gate.py takes it out of every other image). The firmware is the user's own updater at eternalos/system/psp/EBOOT.PBP; PPSSPP's installer unpacks it into a private flash0/flash1 on the data partition (nand), never into the image or the repo. It never makes setup ready (optional)."
     },
     "retro": {

@@ -373,8 +373,11 @@ class Keeper(Scratch):
         json.dump({"ok": True, "pid": os.getpid(), "ts": time.time() * 1000}, open(os.path.join(self.rt.RUN, "ppsspp-status.json"), "w"))
         a = self.ag.Agent(self.root); self.assertTrue(a.beat()); self.assertEqual(self.beats, [])
 
-    def test_home_is_not_taken_over_by_the_keeper_in_the_psp_home(self):
-        self.assertFalse(ml.agent_handles_home("psp", MODES, ml.return_plan(None, "psp", MODES)))
+    def test_home_and_close_leave_the_psp_menu_for_the_default_home(self):
+        plan = ml.return_plan(None, "psp", MODES)
+        self.assertEqual((plan["mode"], plan["game"], plan["native"]), (MODES["default"], None, False))
+        self.assertEqual(ml.next_switch("return", None, None, None, "psp", MODES)[:2], (MODES["default"], None))
+        self.assertTrue(ml.agent_handles_home("psp", MODES, plan))    # the keeper takes the HOME key: PPSSPP has no binding for it
 
 
 class Switching(unittest.TestCase):
