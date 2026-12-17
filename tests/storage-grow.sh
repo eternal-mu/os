@@ -8,7 +8,7 @@
 #     boot 2: nothing is done again.
 #   Case C (the same card, power cut = qemu killed -9 while the files are being put back): the next boot finishes; every file intact (sha256), stash gone.
 #   tests/storage-grow.sh        env: OUT_DIR (default ~/.cache/eternalos-build-vm/out: disk-qemu-arm64.qcow2, disk-qemu-arm64-files.qcow2 + .sha256 (image/assemble-disk.sh with GAMES_DIR)),
-#                                      GROW_MIB (256, how much bigger the disk is than the image), BOOT_WAIT (s, default 900: a grow with 450 MiB of files stashes, formats and restores)
+#                                      CASES (ABC: which cases to run), GROW_MIB (256, how much bigger the disk is than the image), BOOT_WAIT (s, default 900: a grow with 450 MiB of files stashes, formats and restores)
 # The disks are copied to a scratch dir (deleted at exit); the originals are never booted with --persist. No private data is used.
 set -u
 cd "$(dirname "$0")/.." && HERE=$PWD
@@ -31,6 +31,7 @@ poweroff_vm() { gx -t 20 'sync; systemctl poweroff' >/dev/null 2>&1; for _ in $(
 facts() { gx 'g=$(readlink -f /dev/disk/by-partlabel/games); n=${g##*/}; d=$(basename "$(readlink -f /sys/class/block/$n/..)"); echo "$(cat /sys/class/block/$n/start) $(cat /sys/class/block/$n/size) $(cat /sys/class/block/$d/size) $(blkid -o value -s TYPE $g) $(blkid -o value -s LABEL $g) $(findmnt -n -o TARGET $g)"' | tail -1; }
 ptable() { gx 'sfdisk -d $(readlink -f /dev/disk/by-partlabel/games | sed "s/p\?[0-9]*$//") | grep -E "^/dev" | sed "s/^[^ ]*//"' ; }
 
+if [[ ${CASES:-ABC} == *A* ]]; then
 echo "== case A: empty shipped games, disk ${GROW} MiB bigger than the image"
 cp "$O/disk-qemu-arm64.qcow2" "$S/a.qcow2" && qemu-img resize -q "$S/a.qcow2" +${GROW}M
 boot "$S/a.qcow2" || { poweroff_vm; }
@@ -57,6 +58,7 @@ check "boot 2: the log has no grow or format line" '! gx "grep -E \"games grown|
 check "boot 2: still mounted at /storage/eternalos" '[ "$MNT" = /storage/eternalos ]'
 poweroff_vm
 
+fi
 M64=$(base64 < "$O/disk-qemu-arm64-files.sha256" | tr -d '\n')   # the file list with sha256, written to the guest and checked there
 # after a grown boot of the files card: grown to the end, every file identical, stash gone, mark written, one grow in the log
 files_checks() { # $1 = label
@@ -72,6 +74,7 @@ files_checks() { # $1 = label
   echo "$1: /data $(gx 'df -Pk /data | tail -1' | tail -1)   boot-time storage log: $(gx 'grep eternalos-storage /run/eternalos/storage.log | cut -c1-110 | tr "\n" "|"' | tail -1)"
 }
 
+if [[ ${CASES:-ABC} == *B* ]]; then
 echo "== case B: games holds ~450 MiB of the user's files (copied before the first start), disk ${GROW} MiB bigger than the image"
 cp "$O/disk-qemu-arm64-files.qcow2" "$S/b.qcow2" && qemu-img resize -q "$S/b.qcow2" +${GROW}M
 T0=$SECONDS; boot "$S/b.qcow2" || { poweroff_vm; }; echo "boot 1 took $((SECONDS - T0)) s to a finished storage unit"
@@ -83,29 +86,33 @@ gx "echo $M64 | base64 -d > /tmp/m.sha" >/dev/null
 check "boot 2: the files are still all there (sha256)" '[ "$(gx -t 400 "cd /storage/eternalos && sha256sum -c --quiet /tmp/m.sha >/dev/null 2>&1; echo rc=\$?" | tail -1)" = rc=0 ]'
 poweroff_vm
 
+fi
+if [[ ${CASES:-ABC} == *C* ]]; then
 echo "== case C: the same card, power cut while the files are put back, then the next boot"
 cp "$O/disk-qemu-arm64-files.qcow2" "$S/c.qcow2" && qemu-img resize -q "$S/c.qcow2" +${GROW}M
 stopvm; BOOT_TIMEOUT=5 DISK="$S/c.qcow2" tools/run-arm64.sh --headless --keep --persist >/dev/null 2>&1
 # the serial login only comes up after the storage unit, so the cut is timed from the console: storage.sh prints "grow step: <state>" there
-SEEN=$(python3 - "$R/ser.sock" "$BOOT_WAIT" <<'PY'
-import re, socket, sys, time
+SEEN=$(python3 - "$R/ser.sock" "$BOOT_WAIT" "$(cat "$R/qemu.pid")" <<'PY'
+import os, re, socket, sys, time
 s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.settimeout(2); end = time.time() + float(sys.argv[2]); buf = b""
 while time.time() < end:
     try: d = s.recv(4096)
     except socket.timeout: continue
     if not d: break
     buf += d; m = re.search(rb"grow step: restoring", buf)
-    if m: print("restoring"); sys.exit(0)
+    if m: time.sleep(float(os.environ.get("CUT_DELAY", "0.2"))); os.kill(int(sys.argv[3]), 9); print("restoring"); sys.exit(0)   # the whole grow takes ~3 s on a Mac (hvf), the copy back well under a second: power cut right in it
 print("none")
 PY
 )
 echo "state seen before the cut: ${SEEN:-none}"
 check "case C: the storage unit was in the middle of putting the files back" '[ "$SEEN" = restoring ]'
-sleep 6; kill -9 "$(cat "$R/qemu.pid")" 2>/dev/null; sleep 1; rm -f "$R/qemu.pid"; echo "power cut (qemu killed -9)"
+sleep 1; rm -f "$R/qemu.pid"; echo "power cut (qemu killed -9 just after the copy back began)"
 boot "$S/c.qcow2" || { poweroff_vm; }
-check "case C: the log of the next boot says it continued from a grow in progress" 'gx "grep -c \"grow in progress\" /run/eternalos/storage.log" | tail -1 | grep -q "^1$"'
+CONT=$(gx 'grep -o "grow in progress (state .[a-z]*.)" /run/eternalos/storage.log' | tail -1); echo "next boot: ${CONT:-nothing to continue}"
+check "case C: the next boot found the grow in progress and continued it (CUT_DELAY=0 or 0.1 if the cut came too late)" '[ -n "$CONT" ]'
 files_checks "after the cut"
 poweroff_vm
 
+fi
 [ $FAILED = 0 ] && echo "storage-grow: ALL PASS" || echo "storage-grow: FAILED"
 exit $FAILED
