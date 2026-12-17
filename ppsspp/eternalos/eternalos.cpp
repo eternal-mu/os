@@ -29,6 +29,7 @@
 #include "Common/System/NativeApp.h"
 #include "Common/System/Request.h"
 #include "Core/System.h"
+#include "Core/HLE/sceKernelModule.h"
 #include "UI/MiscScreens.h"
 #include "Core/Config.h"
 #include "Common/System/System.h"
@@ -56,7 +57,7 @@ std::vector<Home> g_homes;
 struct Job { std::string line; int timeoutMs; bool closeOnRefuse; };
 std::deque<Job> g_jobs;
 std::deque<std::string> g_keys; // key names tapped by the lower screen, applied by the main thread (guarded by g_mu)
-std::atomic<bool> g_inXmb{false}, g_rescanReq{false}, g_homesNow{false}; // the XMB (vshmain) is what runs; a rescan was asked; read the home list now
+std::atomic<bool> g_inXmb{false}, g_rescanReq{false}, g_homesNow{false}, g_closeGameReq{false}; // the XMB (vshmain) is what runs; a rescan was asked; read the home list now
 std::condition_variable g_cv;
 
 int64_t EpochMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
@@ -136,6 +137,7 @@ Status Snapshot() {
 	s.last_beat_ms = g_lastBeatMs;
 	s.overlay_open = g_overlayOpen;
 	s.quit_requested = g_quit;
+	s.in_xmb = g_inXmb;
 	return s;
 }
 
@@ -150,6 +152,9 @@ std::string Handle(const CtlCmd &c) {
 	case CtlCmd::T::Rescan:
 		if (!g_inXmb) return Reply(true, R"(,"rescanning":false,"why":"game")");   // a title runs: the XMB lists the folder when the title exits
 		g_rescanReq = true; return Reply(true, R"(,"rescanning":true)");
+	case CtlCmd::T::CloseGame:
+		if (g_inXmb) return CloseGameReply(false);
+		g_closeGameReq = true; return CloseGameReply(true);
 	case CtlCmd::T::Overlay: g_overlayReq = c.overlay > 0 ? 2 : c.overlay < 0 ? 3 : 1; return Reply(true);
 	default: return BadCommand();
 	}
@@ -217,7 +222,7 @@ void JobsThread() {
 	}
 }
 
-// ---- the overlay: Resume, Close, and one row per other enabled home. Never over a running game decision here: a PSP title is run 2's.
+// ---- the overlay: Resume, Close (the home at the XMB, the title while one runs), and one row per other enabled home. Never over a running game decision here: a PSP title is run 2's.
 class OverlayScreen;
 OverlayScreen *g_overlay = nullptr;
 
@@ -238,7 +243,11 @@ protected:
 		Choice *resume = col->Add(new Choice("Resume"));
 		resume->OnClick.Add([this](EventParams &) { Close(); });
 		resume->SetFocus(FocusFlags::CAUSE_FORCED);
-		col->Add(new Choice("Close"))->OnClick.Add([](EventParams &) { Post(ReturnRequest()); });
+		// Close: at the XMB it leaves the home; while a title runs it ends the title and the XMB comes back (the title's save stays). Switch rows leave from a title.
+		col->Add(new Choice("Close"))->OnClick.Add([this](EventParams &) {
+			if (g_inXmb) Post(ReturnRequest());
+			else { g_closeGameReq = true; Close(); }
+		});
 		for (const Home &h : HomesCopy()) {
 			const std::string mode = h.id, label = h.label;
 			Choice *row = col->Add(new Choice("Switch to " + label));
@@ -312,6 +321,7 @@ void Tick(ScreenManager *sm) {
 	if (const int w = g_wlanReq.exchange(0)) g_Config.bEnableWlan = (w == 1);   // PPSSPP's own Wi-Fi follows the device's link
 	g_inXmb = PSP_CoreParameter().fileToStart.GetFilename() == "vshmain.prx";
 	TickKeys();
+	if (g_closeGameReq.exchange(false) && !g_inXmb) __KernelRequestExitToVSH();   // the core stops and the XMB boots again, like a title that quits itself
 	if (g_rescanReq.exchange(false) && g_inXmb && !g_overlay) System_PostUIMessage(UIMessage::REQUEST_GAME_RESET);   // the XMB boots again and lists the Games tiles that changed
 	const int req = g_overlayReq.exchange(0);
 	if (!req || !sm) return;
