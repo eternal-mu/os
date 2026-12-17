@@ -1,5 +1,5 @@
-# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
-upstream=supafaust
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence are synced from the maintainers' pin list by tools/sync-core-pins.py, never edit them by hand.
+pin_id=supafaust
 repo=https://github.com/libretro/supafaust
 commit=642d1d1b6684aa7e306a02a89885f3f5456a5157
 licence=GPL-2.0-or-later

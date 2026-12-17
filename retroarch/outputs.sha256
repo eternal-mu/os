@@ -1,5 +1,5 @@
 # sha256 of the aarch64 outputs of retroarch/build.sh and mupen64plus/build.sh, built 2026-12-16 on the x86 Linux host (cross-compiled, docker image eternalos-retroarch-builder).
-# A record, not a gate: a rebuild with another ccache or toolchain may differ. lock: CE a59be0af5a6b7d80c5272f509a15b3ed0cd9a8a7
+# A record, not a gate: a rebuild with another ccache or toolchain may differ. Pin list commit: a59be0af5a6b7d80c5272f509a15b3ed0cd9a8a7
 dc01b09c979d24aacf03810cf39494a42b92ee64f154e30d59bc6e822babd916  retroarch
 f7cfbde58562fcfb9c53cca25b4599a0fdba95f4ee8a82a84e6c339e5c57f44d  cores/arqnes_libretro.so
 8853535812d260c74c9cee6dabd07e1aac762bad68cdae38df450a6afbea75b4  cores/clownmdemu_libretro.so

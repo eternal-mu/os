@@ -519,7 +519,7 @@ void ui_draw_top(const UI *u, uint16_t *fb)
         } else if (kind == FR_MENU && !u->modal.on && f->page >= 0) {
             if (f->page == PG_ABOUT) {
                 gfx_mark(46, 132, 1);
-                gfx_text(F12B, 96, 137, "Made by upstream", t->ink, 255);
+                gfx_text(F12B, 96, 137, "EternalOS", t->ink, 255);
                 gfx_text(F9, 96, 155, "eternal.mu", t->soft, 255);
             }
             const sb_row *r = &sb_pages[f->page].rows[f->sel];

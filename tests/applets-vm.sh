@@ -1,6 +1,6 @@
 #!/bin/bash
-# VM check for our own applets on the shared image (docs/image.md "Applets"): boot the 7-partition test disk (DISK=...), let first boot install theOS
-# settings app from the system image into the data partition, mark the setup wizard done, let HOME start, and check the tile: first page of HOME's grid
+# VM check for our own applets on the shared image (docs/image.md "Applets"): boot the 7-partition test disk (DISK=...), let first boot install the
+# EternalOS Settings app from the system image into the data partition, mark the setup wizard done, let HOME start, and check the tile: first page of HOME's grid
 # (eternalos-home-layout.service, docs/image.md "Applets: where HOME shows the tile"), our icon when unwrapped, and D-pad left + A + A opens the app. Screenshots go to $SHOTS, which must be
 # a private dir outside the repo (HOME shows the user's own titles). Needs the user's 3DS files in the disk's data partition (image/build-data.sh).
 #   ETERNALOS_WORK=<dir under the colima mounts> DISK=<disk-qemu-arm64.qcow2> SHOTS=<private dir> tests/applets-vm.sh

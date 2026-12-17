@@ -51,6 +51,7 @@
 #include "mailbox.h"
 #include "mailbox_gate.h"
 #include "overlay_qt.h"
+#include "wifi_gate.h"
 #include "ra_hooks.h"
 
 namespace EternalOS {
@@ -558,6 +559,8 @@ struct Hooks::Impl {
         while (!stop) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             const double now = Secs();
+            // the emulated access point answers only while the handheld's link is up (wifi_gate.h; melonds/patches/0008). One round trip per 2 s at most.
+            WifiLinkGate().Poll([] { return SbRoundTrip(R"({"id":3,"cmd":"wifi.status"})", 800); }, MonoSecs());
             if (now >= next_power) {
                 next_power = now + 2.0;
                 if (auto r = Call(R"({"cmd":"power.status"})"))

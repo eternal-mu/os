@@ -126,7 +126,7 @@ The 3DS applet has the same page: a last row of About ("Switch System", not a ne
 - **DSi:** DSi Menu feel. Home: a horizontal strip of rounded icons with the focused one centred and larger, its name below, a
   scroll bar under it; tap a side icon to scroll it to the centre, tap the centre to open; D-pad/L/R scroll. Lists: flat rows
   with a right-hand scroll bar. Bottom bar Close | Open on home.
-- Both: Dark/Light from `ui.appearance` (one key across all three systems; colours in `settings-app/shared/palette.h`, contrast-tested; re-read about
+- Both: EternalOS Dark/Light from `ui.appearance` (one key across all three systems; colours in `settings-app/shared/palette.h`, contrast-tested; re-read about
   once a second, so a change made elsewhere restyles an open applet), Lucide-based icon set from
   `eternalos-shared`, Fold on the hero. Status line shows the system name.
 

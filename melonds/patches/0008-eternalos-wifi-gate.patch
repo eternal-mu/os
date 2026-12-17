@@ -1,0 +1,125 @@
+diff --git a/src/DSi_NWifi.cpp b/src/DSi_NWifi.cpp
+index 27feac1..bb4eb54 100644
+--- a/src/DSi_NWifi.cpp
++++ b/src/DSi_NWifi.cpp
+@@ -1206,6 +1206,8 @@ void DSi_NWifi::WMI_Command()
+ 
+ void DSi_NWifi::WMI_ConnectToNetwork()
+ {
++    // ds-os: the host's link is down: the access point is gone, the connect never completes (melonds/patches/0008)
++    const bool eternalos_linked = Platform::EternalOS_WifiLinked(DSi.UserData);
+     u8 type = Mailbox[0].Read();
+     u8 auth11 = Mailbox[0].Read();
+     u8 auth = Mailbox[0].Read();
+@@ -1241,6 +1243,12 @@ void DSi_NWifi::WMI_ConnectToNetwork()
+         return;
+     }
+ 
++    if (!eternalos_linked)
++    {
++        Log(LogLevel::Info, "NWifi: host link down, not connecting\n");
++        return;
++    }
++
+     Log(LogLevel::Debug, "WMI: connecting to network %s\n", ssid);
+ 
+     u8 reply[20];
+@@ -1264,6 +1272,9 @@ void DSi_NWifi::WMI_ConnectToNetwork()
+ 
+ void DSi_NWifi::WMI_SendPacket(u16 len)
+ {
++    if (!Platform::EternalOS_WifiLinked(DSi.UserData)) // ds-os: host link down, nothing leaves (melonds/patches/0008)
++        return;
++
+     if (ConnectionStatus != 1)
+     {
+         Log(LogLevel::Warn, "WMI: !! trying to send shit while not connected\n");
+@@ -1424,6 +1435,9 @@ void DSi_NWifi::SendWMIAck(u8 ep)
+ 
+ void DSi_NWifi::SendWMIBSSInfo(u8 type, u8* data, u32 len)
+ {
++    if (!Platform::EternalOS_WifiLinked(DSi.UserData)) // ds-os: host link down, the scan finds nothing (melonds/patches/0008)
++        return;
++
+     if (!SendBSSInfo) {
+         Log(LogLevel::Info, "NWifi: melonAP filtered, not sending WMI BSSINFO event\n");
+         return;
+@@ -1463,6 +1477,9 @@ void DSi_NWifi::SendWMIBSSInfo(u8 type, u8* data, u32 len)
+ 
+ void DSi_NWifi::CheckRX()
+ {
++    if (!Platform::EternalOS_WifiLinked(DSi.UserData)) // ds-os: host link down, nothing arrives (melonds/patches/0008)
++        return;
++
+     if (!Mailbox[8].CanFit(2048))
+         return;
+ 
+diff --git a/src/Platform.h b/src/Platform.h
+index 4341f6d..6fa612a 100644
+--- a/src/Platform.h
++++ b/src/Platform.h
+@@ -311,6 +311,9 @@ u16 MP_RecvReplies(u8* data, u64 timestamp, u16 aidmask, void* userdata);
+ // packet type: Ethernet (802.3)
+ int Net_SendPacket(u8* data, int len, void* userdata);
+ int Net_RecvPacket(u8* data, void* userdata);
++
++// ds-os: does the emulated access point answer? false while the host's own Wi-Fi link is down (melonds/patches/0008); true when unknown
++bool EternalOS_WifiLinked(void* userdata);
+ using SendPacketCallback = std::function<void(const u8* data, int len)>;
+ 
+ 
+diff --git a/src/WifiAP.cpp b/src/WifiAP.cpp
+index ccb50e4..b543c8b 100644
+--- a/src/WifiAP.cpp
++++ b/src/WifiAP.cpp
+@@ -264,6 +264,10 @@ int WifiAP::SendPacket(const u8* data, int len)
+     if (data[9] != APChannel)
+         return 0;
+ 
++    // ds-os: the host's link is down: nothing hears the guest, so scan, association and traffic all fail
++    if (!Platform::EternalOS_WifiLinked(UserData))
++        return 0;
++
+     data += 12;
+ 
+     u16 framectl = *(u16*)&data[0];
+@@ -312,6 +316,15 @@ int WifiAP::SendPacket(const u8* data, int len)
+ 
+ int WifiAP::RecvPacket(u8* data)
+ {
++    // ds-os: the host's link is down: no beacons, no replies, and an association already made is gone (the guest must join again once the link is back)
++    if (!Platform::EternalOS_WifiLinked(UserData))
++    {
++        BeaconDue = false;
++        RXNum = 0;
++        ClientStatus = 0;
++        return 0;
++    }
++
+     if (BeaconDue)
+     {
+         BeaconDue = false;
+diff --git a/src/frontend/qt_sdl/Platform.cpp b/src/frontend/qt_sdl/Platform.cpp
+index dda7e78..67e3521 100644
+--- a/src/frontend/qt_sdl/Platform.cpp
++++ b/src/frontend/qt_sdl/Platform.cpp
+@@ -40,6 +40,7 @@
+ #include "Net.h"
+ #include "MPInterface.h"
+ #include "SPI_Firmware.h"
++#include "eternalos/wifi_gate.h"
+ 
+ extern CameraManager* camManager[2];
+ 
+@@ -525,6 +526,11 @@ int Net_RecvPacket(u8* data, void* userdata)
+     return net.RecvPacket(data, inst);
+ }
+ 
++bool EternalOS_WifiLinked(void* userdata)
++{
++    return EternalOS::WifiLinkGate().Linked(EternalOS::MonoSecs()); // ds-os: two atomic reads, fed by the sysbridge poll thread
++}
++
+ 
+ void Mic_Start(void* userdata)
+ {

@@ -4,7 +4,7 @@ A native 3DS title (CIA, an icon on HOME) that edits **only what Nintendo's Syst
 volume, sleep, date/time and the rest stay in Nintendo's own Settings and are not duplicated here. The one deliberate overlap is
 updating: it works from either menu, and ours shows more (changelog, channel).
 
-The HOME applet uses the two-screen layout. Move with the D-pad, open a page with A or a tap,
+The HOME applet uses the EternalOS two-screen layout. Move with the D-pad, open a page with A or a tap,
 choose a value, then press OK to save or Cancel to discard. B goes back and START exits.
 Screen > Appearance changes the palette immediately on OK. The app reads the saved value on startup.
 The quick overlay has no shortcut to launch the full applet. This branch includes the overlay mockup only.
@@ -23,7 +23,7 @@ python3 tools/sfx/make-sfx.py settings-app/3ds/assets/sfx
 
 The sprite font uses measured Inter advances for body text and Outfit for headings. The generator also
 rasterizes Lucide SVGs at 18, 20 and 22 px. See `mockups/eternalos-shared/lucide-LICENSE` and the two OFL files.
-The infinity mark is the original artwork. Rebuilding the CIA uses the checked-in atlas and PCM clips.
+The infinity mark is our own artwork. Rebuilding the CIA uses the checked-in atlas and PCM clips.
 
 The normal build sends short synthesized mono samples to ndsp through the system mixer, which handles
 volume and mute. Missing DSP support leaves the UI usable. For a bench, run
@@ -139,7 +139,7 @@ app through a kiosk drop-in (`azahar -f <the app's .app>`), because walking HOME
 llvmpipe to automate.
 
 ## Checked in the VM (Mac, Azahar 2127.1.1 arm64 + both patches)
-- Launched from HOME by hand: the new title shows as an unopened gift ("ds-os system settings", Unwrap), then the icon and
+- Launched from HOME by hand: the new title shows as an unopened gift ("ds-os system settings", Unwrap), then the Fold icon and
   banner, then the app.
 - Live display: Azahar logs `ds-os: internal resolution Nx (auto)` as the controller steps 2 -> 3 -> 4 -> 3 -> 2 -> 1 under the slow
   software renderer, and `3x (3x)` after a fixed 3x is set. Screen modes apply on the 250 ms tick.

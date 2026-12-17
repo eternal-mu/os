@@ -43,7 +43,7 @@ class Status(Base):
     def test_all_present(self):
         put_3ds(self.sys); put_ds(self.sys); put_dsi(self.sys)
         h, r = self.st()
-        self.assertTrue(r["ready"]); self.assertTrue(all(x["enabled"] and not x["missing"] for k, x in h.items() if k != "hb"))   # hb needs the image's launcher (test_hb_home.py)
+        self.assertTrue(r["ready"]); self.assertTrue(all(x["enabled"] and not x["missing"] for k, x in h.items() if k not in ("hb", "psp")))   # psp is opt-in and never needed; hb needs the image's launcher (test_hb_home.py)
 
     def test_only_3ds(self):
         put_3ds(self.sys); h, r = self.st()

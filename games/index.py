@@ -1,6 +1,6 @@
 """The games index: what is on the card, one entry per game, read by every home (3DS HOME forwarders, the DSi Menu importer, the DS Games cart).
 
-Card layout (docs/ds-dsi-integration.md, sysbridge/firstboot.py TREE): <storage>/games/{3ds,ds,dsi}/<file>; the index lives in
+Card layout (docs/ds-dsi-integration.md, sysbridge/firstboot.py TREE): <storage>/games/{3ds,ds,dsi}/<file> (and games/other/<x>.rpx: Other homebrew, games/other.py); the index lives in
 <storage>/state/games.json (schema 1) with icons as PNGs in <storage>/state/games-icons/<id>.png.
 
 Game id: the first 16 hex digits of sha256("eternalos-game-v1" + size(u64 LE) + sampled bytes). Files up to 8 MiB are hashed whole; bigger ones by their
@@ -9,7 +9,7 @@ game wherever it sits or whatever it is called. Sampling means two different fil
 a source is deleted only after install.verify() proved the installed bytes (full sha256) from disk. Each file's id, title and icon are cached by
 (path, size, mtime_ns) in the previous index, so only new or changed files are read.
 
-Entry: {id, system: 3ds|ds|dsi or a classic system ID (games/consoles.py, also needs_bios), path: "3ds/x.3ds" | null (3DS game installed and its file removed), size, mtime_ns, title, icon: "games-icons/<id>.png" | null,
+Entry: {id, system: 3ds|ds|dsi|other or a classic system ID (games/consoles.py, also needs_bios), path: "3ds/x.3ds" | null (3DS game installed and its file removed), size, mtime_ns, title, icon: "games-icons/<id>.png" | null,
         homebrew: bool (header heuristic, rule in games/fmt.py; .3dsx always: indexed, never installed),
         added, played (epoch seconds | null), install: {state: installed|error|unsupported, ...} (3ds only)}
         install.installed also carries title_id, contents, ticket (games.install's record: what uninstall may remove)."""
@@ -23,6 +23,7 @@ from . import consoles, fmt
 
 SCHEMA = 1
 SYSTEMS = {"3ds": {"3ds", "cci", "cxi", "app", "cia", "3dsx"}, "ds": {"nds", "srl"}, "dsi": {"nds", "dsi", "srl"}}
+OPTIONAL_SYSTEMS = {"other": {"rpx"}}   # a folder only a Other card has (games/other.py): scanned like the others, never required to exist
 WHOLE, HEAD, SAMPLES, BLOCK = 8 << 20, 1 << 20, 32, 64 << 10
 VOLATILE = {"added", "played", "mtime_ns"}
 
@@ -48,7 +49,7 @@ def list_files(games_root):
     """[(system, rel path, abs path, lstat)] for regular, non-symlink, non-hidden files with a known extension under games/<system>/ (recursive).
     Older-console candidates (system None: their system comes from consoles.detect) are the files with a classic extension anywhere else under games/."""
     out = []
-    for system, exts in SYSTEMS.items():
+    for system, exts in list(SYSTEMS.items()) + list(OPTIONAL_SYSTEMS.items()):
         base = os.path.join(games_root, system)
         for dirpath, dirs, files in os.walk(base, followlinks=False):
             dirs[:] = sorted(d for d in dirs if not d.startswith("."))
@@ -64,7 +65,7 @@ def list_files(games_root):
                     continue
                 out.append((system, os.path.relpath(p, games_root).replace(os.sep, "/"), p, st))
     for dirpath, dirs, files in os.walk(games_root, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (dirpath == games_root and d in SYSTEMS))
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (dirpath == games_root and (d in SYSTEMS or d in OPTIONAL_SYSTEMS)))
         for n in sorted(files):
             p = os.path.join(dirpath, n)
             if n.startswith(".") or "." not in n or n.rsplit(".", 1)[1].lower() not in consoles.ALL_EXTS:

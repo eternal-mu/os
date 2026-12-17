@@ -885,7 +885,7 @@ static const Glyph glyphs[][96] = {
  },
 };
 /* icons[]: page icons (22px, home tiles), status, mark, page icons (20px, title), page icons (18px, rows) */
-enum { IC_SETTINGS = 7, IC_SIGNAL = 8, IC_MARK = 14, IC_HEAD = 15, IC_ROW = 23, IC_UPSTREAM = 31 };
+enum { IC_SETTINGS = 7, IC_SIGNAL = 8, IC_MARK = 14, IC_HEAD = 15, IC_ROW = 23, IC_PARENT = 31 };
 static const Sprite icons[] = {
  {780,302,22,22},
  {804,302,22,22},

@@ -169,7 +169,7 @@ bpy.ops.export_scene.gltf(filepath=str(out/'home.glb'), export_apply=True, expor
 for mat in bpy.data.materials:
     mat.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = .35
 
-# our four emissive softboxes and gradient world (marketing 99aadc6),
+# Four emissive softboxes and gradient world (marketing 99aadc6),
 # scaled from the 80 mm studio to HOME units.
 scene.render.engine = 'CYCLES'
 scene.cycles.samples = 12

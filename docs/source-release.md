@@ -81,7 +81,7 @@ image it matches, so source and binary share a tag (split into parts over 1.9 Gi
 - **Written offer / where users find it:** the release page lists `eternalos-source-<version>.tar.xz` with its `.sha256`, and the README's
   Licence section points here. The bundle's own `SOURCES.md` says what each part is and how to rebuild. The source stays available for as long
   as the binary release does (GPL-3.0 section 6; the kernel, U-Boot, Azahar, melonDS and TWiLight Menu++ are the copyleft parts).
-- **Our own code** is GPL-3.0-or-later (`LICENSE`, copyright The contributors); the `ours/` tree of the bundle is a copy of it at the
+- **Our own code** is GPL-3.0-or-later (`LICENSE`, copyright The EternalOS contributors); the `ours/` tree of the bundle is a copy of it at the
   release tag, so the bundle is complete without cloning the repo.
 - **Proprietary pieces** (libmali, Rockchip DDR blob, Realtek firmware) are binaries redistributed unmodified; they are listed in
   `licences/components.toml` with their licence texts and are not part of the source bundle.

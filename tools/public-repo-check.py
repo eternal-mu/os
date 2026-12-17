@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scan every commit of a git repo (all refs) before it goes public. Exit 1 on any hit, 2 on a bad path.
 
-Kinds: secret, nintendo-file, large-blob, personal, game-name. Usage:
+Kinds: secret, nintendo-file, large-blob, personal, game-name, private-ref (the private app, emulator library and service). Usage:
   public-repo-check.py REPO [--json] [--max-blob-mb 5] [--terms terms.json] [--bench-serials] [--allow allow.json]
 terms.json: {"personal": [...], "game-name": [...]} extra literal strings (case-insensitive) to refuse in content.
 --bench-serials adds the device serials from ~/.config//devices.json as personal terms."""
@@ -25,6 +25,11 @@ PERSONAL = [
     ("name", r"Kyle Eichlin|eichlinkyle"),
     ("email", r"\b[\w.+-]+@(?!users\.noreply\.github\.com)(?!example\.)[\w-]+\.(?!(?:service|socket|timer|target|mount|path|slice)\b)[a-z]{2,}\b"),
 ]
+# The private app, its emulator library and its service must not be named anywhere in the public repo, in content, paths or commit messages.
+# Only EternalOS, eternal.mu, eternal-mu/os, eternal-mu/docs and the private source repo's name pass. Built from pieces so this file does not spell the terms.
+_E = "eter" + "nal"
+LIB_TERMS = re.compile(
+    _E + r"(?!os\b|\.mu\b|-mu/(?:os|docs|eternalos)\b)|koda" + "ma|console[-_ ]emu" + r"lator|core[-_ ]lock|cores\.lock", re.I)
 NINTENDO_EXT = {".cia", ".3ds", ".nds", ".dsi", ".cxi", ".cci", ".3dsx.enc", ".nsp", ".xci", ".nsz", ".gba", ".gb", ".gbc",
                 ".sfc", ".smc", ".nes", ".z64", ".n64", ".v64", ".wbfs", ".rvz", ".gcm", ".wad", ".nca", ".firm", ".sav"}
 NINTENDO_NAMES = re.compile(r"(?i)(^|/)(boot9|boot11|sector0x96|movable|otp|nand|aes_keys|keys|prod|title)\.(bin|sed|txt|keys)$|"
@@ -95,6 +100,7 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=()):
             found[k] = Hit(kind, rule, path, commit, tree, detail)
 
     regs = [("secret", n, re.compile(p)) for n, p in SECRETS] + [("personal", n, re.compile(p)) for n, p in PERSONAL]
+    regs.append(("private-ref", "private-ref", LIB_TERMS))
     for kind, lits in terms.items():
         for t in lits:
             regs.append((kind, "term", re.compile(re.escape(t), re.I)))
@@ -114,6 +120,8 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=()):
             ext = os.path.splitext(path.lower())[1]
             if ext in NINTENDO_EXT or NINTENDO_NAMES.search(path):
                 add("nintendo-file", "name", path, commit, tree)
+            if LIB_TERMS.search(path):
+                add("private-ref", "private-ref", path, commit, tree, "path")
         if sizes[sha] > max_blob:
             add("large-blob", "size", path0, commit, tree, f"{sizes[sha]} bytes")
             continue
@@ -135,7 +143,7 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=()):
             if e and not NOREPLY.search(e):
                 add("personal", "commit-email", "(commit metadata)", h, False, e)
         for kind, rule, rx in regs:
-            if kind in ("secret", "game-name") or rule in ("term", "lan-ip", "tailnet-ip", "tailnet-host", "name"):
+            if kind in ("secret", "game-name") or rule in ("term", "lan-ip", "tailnet-ip", "tailnet-host", "name", "private-ref"):
                 if rx.search(body):
                     add(kind, rule, "(commit message)", h, False)
     return list(found.values())

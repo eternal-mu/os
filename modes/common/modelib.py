@@ -133,6 +133,8 @@ def first_enabled(modes, storage):
 def _user_overrides(settings):
     """Optional settings keys (not in the schema yet: additive later). Bad values are ignored, never fatal."""
     o = {}
+    mine = settings.get("_user_set")      # sysbridge says which values the user set; an EternalOS default never goes into a home (absent: older sysbridge, all)
+    if isinstance(mine, list): settings = {k: v for k, v in settings.items() if not k.startswith("user.") or k in mine}
     n = settings.get("user.nickname", settings.get("user.name"))
     if isinstance(n, str) and n.strip(): o["Username"] = n.strip()[:10]
     l = settings.get("user.language")
@@ -427,7 +429,7 @@ def return_plan(origin, mode, modes, applets_dir=None, exists=os.path.exists):
     overlay row's text (None = keep the system's own default); native = the emulator's own shortcut already does it (the DS firmware relaunch,
     the DSi power button), so no switch is needed. An unknown, absent or invalid origin plans today's behaviour: this system's own menu."""
     o = (modes.get("origins") or {}).get(origin) if valid_origin(origin) else None
-    if (modes["modes"].get(mode) or {}).get("game_only") and not isinstance(o, dict):   # a game-only mode has no menu of its own: HOME goes to the default home
+    if ((modes["modes"].get(mode) or {}).get("game_only") or (modes["modes"].get(mode) or {}).get("close_to_default")) and not isinstance(o, dict):   # a game-only mode has no menu of its own, and the PSP's menu has no way out of itself: HOME and Close go to the default home
         return {"origin": None, "mode": modes["default"], "game": None, "label": None, "native": False}
     if not isinstance(o, dict):   # also the "_note" key
         # no origin: this system's own home. DS mode's home is the Games cart when installed (cart_path), else the firmware menu
@@ -455,7 +457,7 @@ def next_switch(mode, game, origin, persisted, cur_mode, modes, boot=False, appl
     running (crash, supervisor restart, reboot), so it boots the origin's home instead of a blank DS mode. A plain switch clears a stale origin;
     the settings applet keeps it so its Close goes home."""
     if origin is not None and not valid_origin(origin): raise SwitchError(f"bad origin {origin!r}")
-    leaving = mode == "return" or (boot and persisted and modes["modes"].get(mode, {}).get("emulator") in ("melonds", "retroarch"))
+    leaving = mode == "return" or (boot and persisted and modes["modes"].get(mode, {}).get("emulator") in ("melonds", "retroarch", "other"))
     if leaving:
         p = return_plan(persisted, cur_mode if mode == "return" else mode, modes, applets_dir, exists)
         return p["mode"], p["game"], None
@@ -466,7 +468,7 @@ def next_switch(mode, game, origin, persisted, cur_mode, modes, boot=False, appl
 # ---- switching ----
 class Controller:
     """What the switcher needs from the system. eternalos-mode implements it for real; tests fake it."""
-    def current_running(self): raise NotImplementedError   # "azahar" | "melonds" | None
+    def current_running(self): raise NotImplementedError   # "azahar" | "melonds" | "other" | "retroarch" | None
     def stop(self, kind): raise NotImplementedError        # graceful, True when gone
     def write_config(self, mode, game): raise NotImplementedError
     def start(self, mode, game): raise NotImplementedError
@@ -505,14 +507,32 @@ def check_game(mode, modes, game):
     if not any(game.lower().endswith(e) for e in m["games"]): raise SwitchError(f"{mode} mode runs {'/'.join(m['games'])} files")
 
 
-def validate(mode, modes, game=None, missing=None):
+# What to tell the user for a missing role of a home whose files are a folder tree, not one file (the Other home): no guest error code, what to add and where.
+ROLE_HELP = {
+    "other_menu": "the Other Menu is not in your Other system files. Copy your own console's mlc01 folder to eternalos/system/other/mlc01 from EternalOS Connect.",
+    "other_version_data": "your Other system files have the Other Menu but not its version data title (sys/title/00050010/1004x100), "
+                         "so the menu would stop with error 157-9999. Copy the complete mlc01 folder of your own console to eternalos/system/other/mlc01 from EternalOS Connect.",
+}
+
+
+def refusal(mode, modes, miss):
+    """The message for a home that is off for lack of the user's files."""
+    label = modes["modes"].get(mode, {}).get("label", mode)
+    helps = [ROLE_HELP[r] for r in miss if r in ROLE_HELP]
+    if helps: return f"{label} is off: {helps[0]}"
+    return f"{label} is off: it needs your own files first ({', '.join(miss)}). Add them from EternalOS Connect."
+
+
+def validate(mode, modes, game=None, missing=None, caps=None):
     """Everything that can refuse a switch before anything is stopped (the transition starts only after this passes)."""
+    import homes
     if mode not in modes["modes"]: raise SwitchError(f"unknown mode {mode!r} (have {', '.join(modes['modes'])})")
     m = modes["modes"][mode]
+    if homes.lacks(m, homes.capabilities() if caps is None else caps): raise SwitchError(f"{m.get('label', mode)} is not available on this device")
     if m.get("game_only") and not game: raise SwitchError(f"{m.get('label', mode)} only runs a game: pick one from its tile")
     check_game(mode, modes, game)
     miss = (missing or (lambda mo: []))(mode)
-    if miss: raise SwitchError(f"{m.get('label', mode)} is off: it needs your own files first ({', '.join(miss)}). Add them from EternalOS Connect.")
+    if miss: raise SwitchError(refusal(mode, modes, miss))
 
 
 def _settings_sync(ctl, phase, mode=None):
@@ -521,8 +541,8 @@ def _settings_sync(ctl, phase, mode=None):
     except Exception: pass
 
 
-def switch(mode, modes, ctl, game=None, missing=None):
-    validate(mode, modes, game, missing)
+def switch(mode, modes, ctl, game=None, missing=None, caps=None):
+    validate(mode, modes, game, missing, caps)
     m = modes["modes"][mode]
     eng = ctl.engine(mode, game) if hasattr(ctl, "engine") else m["emulator"]   # fakes and older controllers have no choice to make
     if eng == "azahar": ctl.agent(False)
@@ -538,9 +558,14 @@ def switch(mode, modes, ctl, game=None, missing=None):
         if mode == "dsi": getattr(ctl, "music_sync", lambda: None)()  # melonDS is stopped: the only moment the DSi SD folder may change
         if m.get("twilight") and game is None: game = getattr(ctl, "boot_game", lambda m: None)(mode)   # TWiLight's own BOOT.NDS from its SD folder
         ctl.write_config(mode, game)
+    elif eng == "ppsspp":
+        getattr(ctl, "prepare", lambda m: None)(mode)     # the private NAND, installed from the user's updater when there is none yet (modes/common/psphome.py)
+        ctl.write_config(mode, game)
     elif eng == "retroarch":
         if m["emulator"] == "melonds": getattr(ctl, "prepare", lambda m: None)(mode)   # a DS or DSi game on RetroArch: the core runs on the same firmware and NAND work copies
         ctl.write_config(mode, game)
+    elif eng == "other":
+        ctl.write_config(mode, game)           # settings.xml: the user's store, offline (modes/common/otherhome.py)
     ctl.start(mode, game)
     ctl.set_mode(mode)
-    if eng in ("melonds", "retroarch"): ctl.agent(True)
+    if eng in ("melonds", "retroarch", "ppsspp", "other"): ctl.agent(True)

@@ -27,7 +27,7 @@ USB link falls back to the password like Wi-Fi. The unit therefore runs whenever
 - Client for tests and the VM: `python3 usbbridge/wificlient.py HOST 8731 PASSWORD [list ROOT [PATH] | homes | info]`.
 
 ## The page
-`connect/` is the built manage app (generated from the eternal.mu Connect sources: `node scripts/build-device-app.mjs --out <repo>/connect` in the CL repo's `site/upstream/web`; relative paths, no external fetches). `image/install-connect.sh` copies it to
+`connect/` is the built manage app (generated from the eternal.mu Connect sources: `node scripts/build-device-app.mjs --out <repo>/connect` in the site repo's web sources; relative paths, no external fetches). `image/install-connect.sh` copies it to
 `/usr/share/eternalos/connect/` in the image (called from `image/build-system.sh`; `tests/unit/test_connect_bundle.py` checks the files land there and that every asset the page names is served by `usbbridge/wifi.py`'s path rule).
 
 ## Security notes

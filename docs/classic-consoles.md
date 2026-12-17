@@ -28,10 +28,10 @@ The config is written at every launch (`retro.build_cfg`, atomic, mode 0600); on
 
 ## Cores (one set for every device; the user decides what is playable)
 
-The cores are pinned by commit, one `.pin` file per core (`retroarch/cores/*.pin`, `mupen64plus/core.pin`: repo, commit, licence), copied from the maintainers' pin list, so
-what was tested there is what runs here. `retroarch/upstream-lock.json` records the lock entries the pins came from; `tools/sync-core-pins.py --check` and
-`tests/unit/test_core_pins.py` fail when a pin was edited by hand or drifted from that record. To bump a core: bump it in the lock, rerun the sync (maintainers only,
-it reads the lock from a private checkout), rebuild, rerun `tests/classic-vm.sh`.
+The cores are pinned by commit, one `.pin` file per core (`retroarch/cores/*.pin`, `mupen64plus/core.pin`: repo, commit, licence), copied from the maintainers' tested list, so
+what was tested there is what runs here. `retroarch/pin-record.json` records the list entries the pins came from; `tools/sync-core-pins.py --check` and
+`tests/unit/test_core_pins.py` fail when a pin was edited by hand or drifted from that record. To bump a core: bump it in the list, rerun the sync (maintainers only,
+it reads the list from a private checkout set by `PIN_SOURCE_REPO`, `PIN_SOURCE_REF` and `PIN_SOURCE_FILE`), rebuild, rerun `tests/classic-vm.sh`.
 
 | System | Core (lock id) | Pinned commit | Licence (per the lock) | Delivered as |
 |---|---|---|---|---|

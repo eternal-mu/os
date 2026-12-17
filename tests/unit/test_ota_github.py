@@ -219,7 +219,7 @@ class GithubPublishTest(unittest.TestCase):
             self.assertRegex(n, r"^(manifest\.json(\.sig)?|[0-9a-f]{64}\.(img|boot))$")
         for c in gh.calls:
             for a in (a for a in c if not os.path.exists(a)):
-                self.assertNotRegex(a.lower(), r"duo|upstream(?!-mu/docs)|3ds|nintendo|eternalos")
+                self.assertNotRegex(a.lower(), r"duo|" + "eter" + r"nal(?!-mu/docs)|3ds|nintendo|eternalos")
         self.assertTrue(all(re.match(r"^(v0\.0\.\d+-test|ch-(stable|beta))$", c[3]) for c in gh.calls))
         self.assertFalse([c for c in gh.calls if c[3].startswith("v0")], "no versioned release without extras")
 

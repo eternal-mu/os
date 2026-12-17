@@ -1,6 +1,6 @@
 // ds-os quick overlay: the look, per emulator mode. Colours, radii, spacing, fonts and the layout of each screen live here and nowhere
 // else, so a DS or DSi mode gets its own native style (a new Style) without touching the overlay logic or drawing code.
-// This file is the 3DS style: the theme (approved mockup, mockups/overlay/), drawn from our own art. Lengths are in design pixels:
+// This file is the 3DS style: the EternalOS theme (approved mockup, mockups/overlay/), drawn from our own art. Lengths are in design pixels:
 // the top screen is 400x240 and the bottom 320x240 (the 3DS screens); the view scales them to the real window.
 #pragma once
 #include <cstdint>
@@ -43,7 +43,7 @@ struct Style {
     bool sounds;    ///< the 3DS applets are quiet in this overlay: no cues (Kyle 12-15: "sounds off")
 };
 
-inline const Palette& upstreamPalette(bool dark) {
+inline const Palette& OsPalette(bool dark) {
     static const Palette d{Rgb(0x0C0C12, 158), Rgb(0x0C0C12), Rgb(0x1A1B23), Rgb(0x23242F), Rgb(0x2C2D3A),
                            Rgb(0xF4F4F8, 23), Rgb(0xF4F4F8), Rgb(0xA3A3B5), Rgb(0x5D5E70),
                            Rgb(0xB9A4F5), Rgb(0xB9A4F5), Rgb(0x8B5CF6), Rgb(0xFFFFFF),
@@ -57,7 +57,7 @@ inline const Palette& upstreamPalette(bool dark) {
 
 /// The 3DS system-applet style: rounded panels, top screen for status, bottom screen for touch controls.
 inline const Style& Style3ds() {
-    static const Style s{"3ds", &upstreamPalette, "Outfit, Inter, DejaVu Sans", "Inter, DejaVu Sans",
+    static const Style s{"3ds", &OsPalette, "Outfit, Inter, DejaVu Sans", "Inter, DejaVu Sans",
                          400, 240, 320, 240,
                          36, 36, 26, 36, 16,
                          20, 15, 12, 20, 14,

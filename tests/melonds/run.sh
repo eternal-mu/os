@@ -7,6 +7,8 @@ ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$H/melonds/eternalos" -I"$H/azahar/overl
 "$T/t" "$H/tests/azahar/overlay_rows.json"
 ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$H/melonds/eternalos" -I"$H/azahar/overlay/src" "$H/tests/melonds/cheats_test.cpp" -o "$T/c"
 ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$H/melonds/eternalos" "$H/tests/melonds/gate_test.cpp" -o "$T/g"
+${CXX:-c++} -std=c++20 -Wall -Wextra -I"$H/melonds/eternalos" -I"$H/azahar/overlay/src" "$H/tests/melonds/wifi_gate_test.cpp" -o "$T/w"
+"$T/w"
 "$T/g"
 "$T/c"
 # the guest header must stay C99 and agree with the host layout

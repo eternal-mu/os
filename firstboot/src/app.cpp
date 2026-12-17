@@ -86,7 +86,7 @@ public:
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this); p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-        const auto& pal = EternalOS::upstreamPalette(dark_); p.fillRect(rect(), C(pal.bg));
+        const auto& pal = EternalOS::OsPalette(dark_); p.fillRect(rect(), C(pal.bg));
         const View v = w_.view(); const double dh = part_ == Both ? 480 : 240, dw = part_ == Bottom ? 320 : 400;
         sc_ = std::min(width() / dw, height() / dh); ox_ = (width() - dw * sc_) / 2; oy_ = (height() - dh * sc_) / 2;
         p.translate(ox_, oy_); p.scale(sc_, sc_);

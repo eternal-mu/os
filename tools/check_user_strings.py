@@ -27,7 +27,7 @@ OLD = re.compile(_P(["ds", "-os|duo 3", "ds"]), re.I)
 # The previous product name as a person reads it, and the drive label.
 OLD_NAME = re.compile(_P(["Du", r"et ?OS|\bDU", r"ETOS\b|\bDu", r"et\b"]))
 # The pre-rename public addresses. Checked on the raw string (before MACHINE drops anything holding a "/"): a URL is user-visible.
-OLD_URL = re.compile(_P([r"upstream\.mu/du", r"et\b|eter" r"nal-mu/du", r"etos|\bdu", r"etos\.local\b"]), re.I)
+OLD_URL = re.compile("eter" + _P([r"nal\.mu/du", r"et\b|eter", r"nal-mu/du", r"etos|\bdu", r"etos\.local\b"]), re.I)
 HOSTNAME_SET = re.compile(_P([r"echo\s+(\S*du", r"et\S*)\s*>\s*\S*etc/hostname"]), re.I)   # a shell line that sets the host name (shown as <name>.local)
 
 WHOLE = [

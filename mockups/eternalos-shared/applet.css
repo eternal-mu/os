@@ -1,4 +1,4 @@
-/* Shared look for the eternalos-os settings applet and quick overlay mockups, in the brand.
+/* Shared look for the eternalos-os settings applet and quick overlay mockups, in the EternalOS brand.
    Structure follows the conventions of a handheld system-settings applet (two screens, title row over a
    description panel, menu grid, option pages, Cancel/OK tabs); Lucide icons (see lucide-LICENSE) and the Fold mark.
    Palette "Cosmic Titanium": Void #0C0C12, Graphite #1A1B23, Violet #8B5CF6, Lilac #B9A4F5, Starlight #F4F4F8.
@@ -74,7 +74,7 @@ svg { color: var(--icon); }
 .btn.dim svg { opacity: .45; }
 .btn.press { transform: scale(.97); background: var(--surface-3); }
 .btn.primary.press, .btn.opt.chosen.press { background: #7A4AE8; }
-/* focus: a violet ring with a soft glow, readable from a couch */
+/* Focus: a violet ring with a soft glow, readable from a couch */
 .btn.focus { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus), 0 0 14px 2px var(--glow); z-index: 1; }
 .tray { position: absolute; left: 18px; right: 18px; border-radius: 14px; background: var(--surface); }
 .label { position: absolute; left: 0; right: 0; height: 20px; line-height: 20px; text-align: center; font-family: "Outfit", sans-serif; font-size: 16px; font-weight: 600; }
