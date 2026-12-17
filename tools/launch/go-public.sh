@@ -17,7 +17,7 @@ OUT=${GP_OUT:-/mnt/build/eternalos-public.git}
 SECRETS=${GP_SECRETS:-$HOME/.config/eternalos-secrets}
 KEYFILE=$SECRETS/ota-signing-key
 GH=${GP_GH:-gh}; GIT=${GP_GIT:-git}; SYNC=${GP_SYNC:-$ROOT/ci/github/sync.sh}; CURL=${GP_CURL:-curl}
-REPO=${GP_REPO:-eternal-mu/os}; TAG=${GP_TAG:-v0.1.0-beta.1}
+REPO=${GP_REPO:-eternal-mu/os}; SSH_HOST=${GP_SSH_HOST:-"git"@"github.com"}; TAG=${GP_TAG:-v0.1.0-beta.1}
 UPD=${GP_UPDATES:-https://updates.eternal.mu}
 REVIEWER=likeich
 RED=0
