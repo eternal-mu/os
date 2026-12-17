@@ -1,6 +1,6 @@
 # EternalOS
 
-EternalOS is a small Linux-based operating system that boots straight into a 3DS-style HOME Menu and runs your own games on handheld hardware:
+EternalOS is a small Linux-based operating system that boots straight into the real 3DS HOME Menu, run by Azahar from your own console's system files, and runs your own games on handheld hardware:
 3DS games through [Azahar](https://github.com/azahar-emu/azahar), DS and DSi games through melonDS and TWiLight Menu++, and older consoles
 through RetroArch cores. Everything shows up as tiles on one HOME screen, with its own settings app, sleep and quick-resume, Wi-Fi local play,
 RetroAchievements, bug reports and signed over-the-air updates.
