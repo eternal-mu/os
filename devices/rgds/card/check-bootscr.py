@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """check-bootscr.py boot.scr: run the BUILT boot.scr of the card (a mkimage script image, or the plain text) through the host U-Boot interpreter
 (tests/unit/ubootsim.py) and fail unless the slot logic holds: fresh card boots a; an update to b boots b three times then falls back to a with
-b marked bad; a confirmed b stays; a missing/corrupt env boots a. The same scenarios as tests/unit/test_rgds_boot_script.py, on the artifact.
+b marked bad; a confirmed b stays; a missing/corrupt env boots a; the kernel arguments carry the watchdog words (eternalos.wdt=1 watchdog.handle_boot_enabled=0 panic=5). The same scenarios as tests/unit/test_rgds_boot_script.py, on the artifact.
 Exit 0 and one line on success. Part of card/preflight.sh."""
 import os
 import struct
@@ -53,9 +53,14 @@ def main(path):
     c.esp["eternalos/env.txt"] = b"boot_slot=b\nboot_try=3\nboot_ok=1\nok_b=1\n"
     want("confirmed b stays", [boot(c.esp["eternalos/env.txt"], script=script)[0] for _ in range(3)], ["b", "b", "b"])
     want("empty b falls back to a", boot(b"boot_slot=b\nboot_try=3\nboot_ok=0\n", b=False, script=script)[0], "a")
+    # hang/panic recovery: the same words as the bench one-shot (boot-rocknix.cmd); the initramfs arms /dev/watchdog0 on eternalos.wdt=1, systemd takes it over
+    args = (Sim(Card(boot_a=boot_piece("a"), boot_b=boot_piece("b"))).run_script(script) or {}).get("bootargs", "").split()
+    for w in ("eternalos.wdt=1", "watchdog.handle_boot_enabled=0", "panic=5"):
+        if w not in args:
+            fails.append(f"kernel arguments lack {w} (a hung or panicked card would sit until the user holds power)")
     if fails:
         print("\n".join("boot.scr: " + f for f in fails)); return 1
-    print("boot.scr slot logic ok (fresh, update + fallback, confirm, corrupt/missing/empty-slot)"); return 0
+    print("boot.scr slot logic ok (fresh, update + fallback, confirm, corrupt/missing/empty-slot), watchdog kernel arguments present"); return 0
 
 
 if __name__ == "__main__":

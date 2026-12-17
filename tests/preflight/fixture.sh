@@ -7,7 +7,7 @@ GAMES_LABEL=${GAMES_LABEL:-ETERNALOS}; GAMES_FS=${GAMES_FS:-exfat}; KCFG_DROP=${
 T=$(mktemp -d); trap 'find "${T:?}" -mindepth 1 -delete; rmdir "$T"' EXIT; cd "$T"
 mib() { echo $(( $1 * 2048 )); }
 # boot.scr, env, licences
-mkdir -p esp/eternalos esp/licences; cp "$REPO/devices/rgds/boot/boot.cmd" cmd; [ "$SCR" = bad ] && sed -i 's/setexpr boot_try ${boot_try} - 1/setexpr boot_try ${boot_try} - 0/' cmd; [ "$SCR" != 0 ] && mkimage -A arm64 -O linux -T script -C none -n eternalos-boot -d cmd esp/boot.scr >/dev/null
+mkdir -p esp/eternalos esp/licences; cp "$REPO/devices/rgds/boot/boot.cmd" cmd; [ "$SCR" = bad ] && sed -i 's/setexpr boot_try ${boot_try} - 1/setexpr boot_try ${boot_try} - 0/' cmd; [ "$SCR" = nowdt ] && sed -i 's/ eternalos.wdt=1//' cmd; [ "$SCR" != 0 ] && mkimage -A arm64 -O linux -T script -C none -n eternalos-boot -d cmd esp/boot.scr >/dev/null
 printf 'boot_slot=a\nboot_try=3\nboot_ok=1\n' > esp/eternalos/env.txt; echo licences > esp/licences/README.txt
 truncate -s 40M esp.img; mkfs.vfat -F 32 -n ETERNALESP esp.img >/dev/null; mcopy -i esp.img -s esp/* ::/
 # kernel Image: ARM64 magic + embedded gzip config

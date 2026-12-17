@@ -35,12 +35,13 @@ RELEASE_PIECES = [
     "etc/tmpfiles.d/eternalos-console.conf",
     "etc/modprobe.d/eternalos-gpu.conf",
     "etc/modules-load.d/eternalos-gpu.conf",
+    "etc/systemd/system.conf.d/eternalos-watchdog.conf",   # systemd takes over the watchdog the initramfs armed: a hung shipped card resets (docs/ota.md)
     "etc/vulkan/icd.d/mali.json",
     "usr/lib/eternalos-gpu/egl/libEGL.so.1",
     "usr/lib/eternalos-gpu/egl/libGLESv2.so.2",
     "usr/lib/eternalos-gpu/egl/libgbm.so.1",
 ]
-# what only the bench path may carry (USB gadget + ssh, rescue, ROCKNIX state copy, selftests, bench flags, watchdog drop-in, core hook, usb0 NetworkManager rule)
+# what only the bench path may carry (USB gadget + ssh, rescue, ROCKNIX state copy, selftests, bench flags, core hook, usb0 NetworkManager rule)
 BENCH_ONLY = [
     "etc/eternalos/usbnet.sh",
     "etc/systemd/system/eternalos-usbnet.service",
@@ -62,7 +63,6 @@ BENCH_ONLY = [
     "etc/systemd/system/eternalos-bench-hostkey.service",
     "etc/systemd/system/eternalos-bench-failsafe.service",
     "etc/systemd/system/eternalos-bench-report.service",
-    "etc/systemd/system.conf.d/eternalos-watchdog.conf",
     "etc/NetworkManager/conf.d/90-eternalos-usb.conf",
     "etc/eternalos/rescue/report.py",
 ] + ["etc/systemd/system/multi-user.target.wants/eternalos-%s.service" % n for n in ("usbnet", "rescue", "state", "bench-mute", "bench-hostkey", "bench-failsafe", "bench-report")]
@@ -164,6 +164,14 @@ class CardLayer(unittest.TestCase):
 
     def read(self, rel):
         return open(os.path.join(self.out, rel)).read()
+
+    def test_watchdog_dropin_is_in_the_card_and_sized(self):
+        """systemd opens the watchdog the initramfs armed: the card must carry the drop-in, with a timeout above the slowest PID-1 stall
+        (30 s ping interval at 60 s) and not above the 60 s the initramfs daemon already asks the driver for."""
+        t = open(os.path.join(self.out, "etc/systemd/system.conf.d/eternalos-watchdog.conf")).read()
+        kv = dict(l.split("=", 1) for l in t.splitlines() if "=" in l)
+        self.assertEqual(kv["RuntimeWatchdogSec"], "60")
+        self.assertEqual(kv["RebootWatchdogSec"], "60")
 
     def test_device_profile_is_the_rgds_one(self):
         self.assertEqual(self.read("etc/eternalos/device.json"), read("devices/rgds/device.json"))

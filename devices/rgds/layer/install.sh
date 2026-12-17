@@ -14,11 +14,12 @@
 #   etc/tmpfiles.d/eternalos-{roots,runtime,dmaheap,console}.conf   Connect roots on /data, /run/eternalos + /data/crash, /dev/dma_heap/system 0660 (libmali), console name
 #   etc/modprobe.d/eternalos-gpu.conf, etc/modules-load.d/eternalos-gpu.conf   panfrost blacklisted, mali_kbase loaded
 #   etc/vulkan/icd.d/mali.json, usr/lib/eternalos-gpu/egl/{libEGL.so.1,libGLESv2.so.2,libgbm.so.1}   the libmali ICD and the sway-only links into libmali.so.1
+#   etc/systemd/system.conf.d/eternalos-watchdog.conf   systemd takes over the watchdog the initramfs armed (eternalos.wdt=1 on the command line): a hang or panic resets the card
 #   etc/eternalos/device; eternalos-splash.service masked
 # Not here, because each build brings its own: libmali + kernel modules + firmware (card: gpu.sh/kernel.sh/firmware.sh; bench: ROCKNIX's), the Vulkan WSI layer (.so + json; card: wsi.sh, built from
 # upstream ARM source; bench: ROCKNIX's copy, which must never ship), etc/eternalos/ota.json (card: A/B block; bench: the test host).
 # Bench only (--bench; never in the release card): USB gadget + ssh (eternalos-usbnet), the rescue listener, the ROCKNIX Azahar state copy, selftests, bench mute / ssh host key / failsafe / report,
-# the systemd watchdog drop-in, the core-dump hook (+ LimitCORE), the NetworkManager rule for usb0.
+# the core-dump hook (+ LimitCORE), the NetworkManager rule for usb0.
 set -euo pipefail
 HERE=${HERE:-$(cd "$(dirname "$0")/../../.." && pwd)}
 D=$HERE/devices/rgds/boot; LAYERSRC=$HERE/devices/rgds/layer
@@ -67,7 +68,6 @@ cp "$HERE/devices/rgds/device.json" "$L/etc/eternalos/device.json"
 
 # ---------------------------------------------------------------------------------------------------- bench only (never in the release card)
 mkdir -p "$L/etc/systemd/system/multi-user.target.wants"
-mkdir -p "$L/etc/systemd/system.conf.d"; printf '[Manager]\nRuntimeWatchdogSec=30\nRebootWatchdogSec=2min\n' > "$L/etc/systemd/system.conf.d/eternalos-watchdog.conf"   # systemd takes over the dw_wdt the initramfs armed
 # USB network + ssh + boot_ok for file mode (same gadget as ROCKNIX's /usr/bin/usbgadget: NCM, 1d6b:0104, 169.254.170.2/16 + fe80::2, udhcpd for the host),
 # so the bench lease and `ssh rgds-rocknix` reach our image the same way. Root login by key only; keys = ROCKNIX's /storage/.ssh/authorized_keys.
 mkdir -p "$L/etc/eternalos" "$L/etc/systemd/system/multi-user.target.wants"
