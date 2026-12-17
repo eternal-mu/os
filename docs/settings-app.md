@@ -138,7 +138,7 @@ llvmpipe to automate.
 
 ## Checked in the VM (Mac, Azahar 2127.1.1 arm64 + both patches)
 - Launched from HOME by hand: the new title shows as an unopened gift ("ds-os system settings", Unwrap), then the icon and
-  banner, then the app. Screenshot: `docs/img/settings-app-vm-screen-fill.png` (Screen page, Top screen = Fill, the picture widened).
+  banner, then the app.
 - Live display: Azahar logs `ds-os: internal resolution Nx (auto)` as the controller steps 2 -> 3 -> 4 -> 3 -> 2 -> 1 under the slow
   software renderer, and `3x (3x)` after a fixed 3x is set. Screen modes apply on the 250 ms tick.
 - The VM has no OTA release config. Settings shows “Updates unavailable” when sysbridge replies `ota_unavailable`.
