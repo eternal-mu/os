@@ -147,19 +147,28 @@ class CheckTest(Base):
         self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown)
         return "http://127.0.0.1:%d/ch-beta/manifest.json" % srv.server_address[1], H
 
-    def test_not_published_not_allowed_or_down_is_no_update_right_now_with_no_error(self):
+    def test_not_published_or_not_allowed_is_plain_no_update_with_no_error(self):
         self.env.url = ""
-        for code in (404, 401, 403, 500, 503):
+        for code in (404, 401, 403):
+            url, h = self.status_server(code)
+            e = self.env.boot(cfg_kw={"manifest_urls": {"stable": url, "beta": url}})
+            i = e.check()
+            self.assertFalse(i["available"], code); self.assertNotIn("unreachable", i)   # the host answered: nothing is published for us (yet)
+            st = e.status()
+            self.assertIsNone(st["last_error"], code); self.assertEqual(st["state"], "idle", code)
+            self.assertIsNone(e.st["update"], code); self.assertTrue(h.hits, code)
+
+    def test_server_error_is_unreachable_with_no_stored_error(self):
+        self.env.url = ""
+        for code in (500, 502, 503):
             url, h = self.status_server(code)
             e = self.env.boot(cfg_kw={"manifest_urls": {"stable": url, "beta": url}})
             i = e.check()
             self.assertFalse(i["available"], code); self.assertTrue(i["unreachable"], code)
-            st = e.status()
-            self.assertIsNone(st["last_error"], code); self.assertEqual(st["state"], "idle", code)
+            self.assertIsNone(e.status()["last_error"], code); self.assertEqual(e.status()["state"], "idle", code)
             self.assertIsNone(e.st["update"], code)
-            self.assertTrue(h.hits, code)
 
-    def test_no_network_at_all_is_no_update_right_now_with_no_error(self):
+    def test_no_network_at_all_is_unreachable_with_no_stored_error(self):
         e = self.v2()
         self.env.srv.shutdown(); self.env.srv.server_close(); self.env.srv = None
         i = e.check()
@@ -167,10 +176,22 @@ class CheckTest(Base):
         self.assertIsNone(e.status()["last_error"]); self.assertEqual(e.status()["state"], "idle")
         self.assertEqual(self.code(e.stage), "nothing_to_apply")
 
+    def test_timeout_dns_and_reset_are_unreachable(self):
+        import socket, urllib.error
+        self.env.url = "https://updates.invalid/"
+        for exc in (socket.timeout("timed out"), urllib.error.URLError(socket.gaierror(-2, "Name or service not known")), ConnectionResetError("reset")):
+            def down(f, _x=exc):
+                def boom(*a, **k): raise _x
+                f.opener.open = boom
+                return f
+            e = self.env.boot(wrap=down, cfg_kw={"allow_http": False})
+            i = e.check()
+            self.assertTrue(i["unreachable"], repr(exc)); self.assertFalse(i["available"]); self.assertIsNone(e.status()["last_error"])
+
     def test_the_next_check_retries_and_finds_the_release_once_it_exists(self):
         self.env.publish("0.1.0", 10, channel="beta"); self.env.serve()   # the host answers, but nothing newer (and no stable manifest at all)
         e = self.env.boot(cfg_kw={"channel": "stable"})
-        self.assertTrue(e.check()["unreachable"])
+        i = e.check(); self.assertFalse(i["available"]); self.assertNotIn("unreachable", i)
         self.env.publish("0.2.0", 20, channel="stable")
         i = e.check()
         self.assertTrue(i["available"]); self.assertNotIn("unreachable", i)
@@ -194,7 +215,7 @@ class CheckTest(Base):
     def test_unsigned_manifest_on_server_refused(self):
         e = self.v2()
         os.unlink(os.path.join(self.env.host, "stable", "manifest.json.sig"))
-        self.assertTrue(e.check()["unreachable"])  # 404: the release is not (fully) published yet: no update right now
+        i = e.check(); self.assertFalse(i["available"]); self.assertNotIn("unreachable", i)  # 404: the release is not (fully) published yet: no update right now
         open(os.path.join(self.env.host, "stable", "manifest.json.sig"), "w").write("")
         self.assertEqual(self.code(e.check), "unsigned")
 

@@ -261,7 +261,7 @@ static void run_action(sb_model *m, const sb_row *r)
 {
     char buf[512], reply[SBM_REPLY], answers[SB_MAX_PROMPTS][128], v[256];
     sb_req rq;
-    int i, ok;
+    int i, ok, unreachable = 0;
     if (r->confirm && m->ui.confirm && !m->ui.confirm(m->ui.ui, "Are you sure?")) { setstatus(m, "Cancelled", NULL); return; }
     for (i = 0; i < r->nprompts; i++) {
         answers[i][0] = 0;
@@ -283,7 +283,10 @@ static void run_action(sb_model *m, const sb_row *r)
     setstatus(m, "Done", NULL);
     if (strcmp(r->cmd, "ota.check") == 0) {
         m->update_available = sb_field(reply, "available", v, sizeof v) && strcmp(v, "true") == 0;
-        if (m->update_available) {
+        if (!m->update_available && sb_field(reply, "unreachable", v, sizeof v) && !strcmp(v, "true")) {
+            unreachable = 1;   /* no connection: never "Up to date" (the server answering "nothing for you" still is) */
+            setstatus(m, "Couldn't check for updates. Check Wi-Fi and try again.", NULL);
+        } else if (m->update_available) {
             char ver[64] = "";
             sb_field(reply, "version", ver, sizeof ver);
             sb_field(reply, "notes", m->detail, sizeof m->detail);
@@ -303,6 +306,7 @@ static void run_action(sb_model *m, const sb_row *r)
             setstatus(m, m->detail[0] ? "Report saved" : "No report yet. Choose Collect logs first.", NULL);
     }
     load_page(m, 1);
+    if (unreachable) m->failed = 1;   /* load_page's own requests succeeded; the check did not */
 }
 
 int sbm_poll_update(sb_model *m)

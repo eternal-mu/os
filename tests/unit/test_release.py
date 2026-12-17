@@ -215,7 +215,7 @@ class DeviceLoopTest(Base):
     def test_beta_channel_is_separate(self):
         e = self.release_and_serve(channel="beta", version="0.3.0b1", build="25")
         i = e.check()  # stable has nothing published: no update right now, no error (docs/ota.md "Hosting")
-        self.assertFalse(i["available"]); self.assertTrue(i["unreachable"])
+        self.assertFalse(i["available"]); self.assertNotIn("unreachable", i)
         e.set_channel("beta")
         self.assertEqual((e.check()["available"], e.check()["version"]), (True, "0.3.0b1"))
 

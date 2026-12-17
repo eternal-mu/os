@@ -29,6 +29,7 @@ LEVEL_PERMANENT, SUMMARY_INVALID_STATE, SUMMARY_NOT_FOUND, SUMMARY_OUT_OF_RESOUR
 ERRORS = {
     "network":             (901, SUMMARY_NOT_FOUND, "Could not reach the update server."),
     "no_connection":       (902, SUMMARY_NOT_FOUND, "No Internet connection."),
+    "check_failed":        (905, SUMMARY_NOT_FOUND, "Couldn't check for updates. Check Wi-Fi and try again."),   # a manual check found no connection (ota check: unreachable)
     "empty_manifest":      (903, SUMMARY_NOT_FOUND, "The update server has no release yet."),
     "clock":               (904, SUMMARY_INVALID_STATE, "Set the date and time, then check for updates again."),
     "bad_signature":       (910, SUMMARY_INVALID_STATE, "The update is not signed by a trusted key."),
@@ -211,6 +212,8 @@ class UpdateBridge:
         info = self._ota("ota.check")
         if info.get("blocked") == "too_old":
             raise OtaError("too_old")
+        if info.get("unreachable"):   # the user asked (update.check / update.start): say it could not look; the automatic check (engine.maintenance) stays silent
+            raise OtaError("check_failed")
         self.result = "available" if info.get("available") else "up_to_date"
         return self.result
 
