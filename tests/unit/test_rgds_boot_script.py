@@ -45,7 +45,8 @@ class FreshAndCorrupt(unittest.TestCase):
     def test_corrupt_env_boots_a(self):
         for name, raw in [("binary", bytes(range(256))), ("empty", b""), ("junk", b"hello world\nnot an env\n"),
                           ("bad slot", b"boot_slot=zz\nboot_try=3\nboot_ok=0\n"), ("bad tries", b"boot_slot=b\nboot_try=99\nboot_ok=0\n"),
-                          ("tries not a number", b"boot_slot=b\nboot_try=x\nboot_ok=0\n"), ("slot empty", b"boot_slot=\nboot_try=3\nboot_ok=0\n")]:
+                          ("tries not a number", b"boot_slot=b\nboot_try=x\nboot_ok=0\n"), ("slot empty", b"boot_slot=\nboot_try=3\nboot_ok=0\n"),
+                          ("missing confirmation", b"boot_slot=b\nboot_try=3\n")]:
             with self.subTest(name):
                 c = new_card(); c.esp["eternalos/env.txt"] = raw
                 ev, _ = power_on(c)
@@ -126,6 +127,12 @@ class UpdateAndRollback(unittest.TestCase):
 
 
 class Writes(unittest.TestCase):
+    def test_confirmed_boot_does_not_rewrite_the_esp(self):
+        c = new_card(dict(boot_slot="b", boot_try=3, boot_ok=1, ok_b=1))
+        ev, sim = power_on(c)
+        self.assertEqual(slot_of(ev), "b")
+        self.assertNotIn("fatwrite", [entry[0] for entry in sim.log])
+
     def test_env_is_written_before_the_kernel_boots(self):
         c = new_card(dict(boot_slot="b", boot_try=3, boot_ok=0))
         _, s = power_on(c)

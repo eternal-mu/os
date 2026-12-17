@@ -54,7 +54,7 @@ class Reads(Base):
             self.bc(cmdline=lambda: "quiet").booted()
 
     def test_unreadable_env_reads_as_the_script_treats_it(self):
-        for raw in ("", "\x00\xff garbage", "boot_slot=zz\nboot_try=9\nboot_ok=0\n"):
+        for raw in ("", "\x00\xff garbage", "boot_slot=zz\nboot_try=9\nboot_ok=0\n", "boot_slot=b\nboot_try=3\n"):
             with self.subTest(raw):
                 self.set(raw)
                 b = self.bc()

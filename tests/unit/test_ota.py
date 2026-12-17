@@ -1,11 +1,12 @@
-import base64, json, os, sys, unittest
+import base64, errno, json, os, sys, unittest
+from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(__file__))
 from otahelp import DEV, SLOT, Env, blob, sha, tar_of  # noqa: E402
 from ota import manifest as mf  # noqa: E402
 from ota.bootctl import FakeBootControl  # noqa: E402
 from ota.errors import OtaError  # noqa: E402
 from ota.testkey import OTHER_SEED, TEST_PUBLIC  # noqa: E402
-from ota.transfer import HttpFetcher, Response  # noqa: E402
+from ota.transfer import HttpFetcher, Response, extract_tar  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -151,6 +152,49 @@ class CheckTest(Base):
 
 
 class StageTest(Base):
+    def test_restage_durably_invalidates_old_verification_before_writing(self):
+        e = self.v2()
+        e.check()
+        e.stage()
+        write_piece = e._write_piece
+
+        def check_state(*args):
+            with open(e.path) as f:
+                state = json.load(f)
+            self.assertFalse(state["staged"]["verified"])
+            self.assertFalse(state["slots"]["b"]["valid"])
+            return write_piece(*args)
+
+        e._write_piece = check_state
+        e.stage()
+
+    def test_newly_checked_manifest_replaces_staged_bytes_for_same_build(self):
+        e = self.v2()
+        e.check()
+        e.stage()
+        system = blob("replacement", len(self.sys2))
+        self.env.publish("0.2.0", 20, system=system)
+        e.check()
+        e.apply()
+        self.assertEqual(self.env.slot_bytes("system", "b", len(system)), system)
+
+    def test_fresh_check_with_no_update_disables_old_cached_manifest(self):
+        e = self.v2()
+        self.assertTrue(e.check()["available"])
+        self.env.publish("0.1.0", 10)
+        self.assertFalse(e.check()["available"])
+        self.assertEqual(self.code(e.stage), "nothing_to_apply")
+        self.assertFalse(self.env.bc.is_unbootable("b"))
+
+    def test_oversized_blob_with_matching_prefix_is_refused(self):
+        e = self.v2()
+        e.check()
+        p = os.path.join(self.env.host, "stable", self.m2["system"]["url"])
+        with open(p, "ab") as f:
+            f.write(b"trailing data")
+        self.assertEqual(self.code(e.stage), "bad_blob")
+        self.assertEqual(self.code(e.switch), "nothing_staged")
+
     def test_writes_only_the_inactive_slot(self):
         e = self.v2()
         before = (self.env.slot_hash("system", "a"), self.env.slot_hash("boot", "a"), self.env.bc.active(), self.env.bc.is_successful("a"))
@@ -227,6 +271,25 @@ class StageTest(Base):
         e = self.env.boot(); e.check(); e.stage()
         self.assertEqual(open(os.path.join(d, "dtb", "rk.dtb"), "rb").read(), b"dt")
 
+    def test_tar_extractor_receives_only_the_signed_bytes(self):
+        archive = tar_of({"Image": b"kernel"})
+        e = self.v2(boot=archive, kind="tar")
+        target = self.env.bc.target
+        directory = os.path.join(self.env.tmp, "bootdir_b")
+        self.env.bc.target = lambda kind, slot: directory if (kind, slot) == ("boot", "b") else target(kind, slot)
+        staging = os.path.join(e.dir, "staging")
+        os.makedirs(staging)
+        with open(os.path.join(staging, "boot.tar"), "wb") as f:
+            f.truncate(2 * len(archive))
+
+        def extract(path, dest):
+            self.assertEqual(os.path.getsize(path), len(archive))
+            extract_tar(path, dest)
+
+        e.check()
+        with patch("ota.engine.extract_tar", side_effect=extract):
+            e.stage()
+
     def test_unsafe_tar_refused(self):
         t = tar_of({"../../evil": b"x"})
         self.env.publish("0.2.0", 20, boot=t, kind="tar", rev=2); self.env.serve()
@@ -238,6 +301,21 @@ class StageTest(Base):
 
 
 class ResumeTest(Base):
+    def test_range_error_from_zero_fails_instead_of_repeating(self):
+        e = self.v2()
+        e.check()
+        offsets = []
+
+        def open_blob(url, offset):
+            offsets.append(offset)
+            self.assertLess(len(offsets), 3, "repeated a rejected request")
+            return Response(416, offset, lambda n: b"", lambda: None)
+
+        e.fetcher.open = open_blob
+        self.assertEqual(self.code(e.stage), "network")
+        self.assertEqual(offsets, [0])
+        self.assertEqual(self.env.bc.active(), "a")
+
     def test_resume_after_dropped_connection_uses_range(self):
         self.env.publish("0.2.0", 20)
         self.env.serve(drop_after=150_000)
@@ -339,6 +417,44 @@ class LifecycleTest(Base):
         e = self.env.boot(); e.mark_good()
         for _ in range(5):
             self.assertEqual(self.env.bc.reboot(), "b")
+
+    def test_confirmation_survives_power_loss_before_engine_state_save(self):
+        e = self.v2()
+        e.apply()
+        self.env.bc.reboot()
+        e = self.env.boot()
+        with patch.object(e, "_save", side_effect=RuntimeError("power cut")):
+            with self.assertRaises(RuntimeError):
+                e.mark_good()
+        e = self.env.boot()
+        self.assertEqual(e.status()["last_result"]["kind"], "updated")
+        e.rollback()
+        self.env.bc.reboot()
+        e = self.env.boot()
+        self.assertTrue(e.status()["can_rollback"])
+        self.assertEqual(e.status()["previous"]["build"], 20)
+
+    def test_full_disk_during_settings_backup_preserves_existing_backup(self):
+        e = self.v2()
+        e.check()
+        e.stage()
+        e._backup_store()
+        backup = os.path.join(e.dir, "backup", "settings.json")
+        with open(backup, "rb") as f:
+            original = f.read()
+
+        def fail_copy(src, dst):
+            with open(dst, "wb") as f:
+                f.write(b"{")
+            raise OSError(errno.ENOSPC, "disk full")
+
+        with patch("ota.engine.shutil.copyfile", side_effect=fail_copy):
+            with self.assertRaises(OSError):
+                e.switch()
+        with open(backup, "rb") as f:
+            self.assertEqual(f.read(), original)
+        self.assertEqual(os.listdir(os.path.dirname(backup)), ["settings.json"])
+        self.assertEqual(self.env.bc.active(), "a")
 
     def test_power_loss_between_state_and_set_active(self):
         e = self.v2(); e.check(); e.stage()

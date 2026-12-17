@@ -1,5 +1,6 @@
 """The ota.* command set for sysbridge (docs/sysbridge-api.md). Long work runs on one background thread; callers poll
 ota.status. All errors are OtaError codes."""
+import errno
 import json
 import os
 import threading
@@ -26,53 +27,57 @@ class OtaApi:
                 pass
 
     def _spawn(self, fn):
-        with self.lock:
-            if self._busy():
-                raise OtaError("busy", "another update step is running")
-            def run():
-                try:
-                    fn()
-                except OtaError as e:
-                    self.e.st["last_error"] = e.code
-                    self._failed("apply", e.code)
-                except Exception as e:  # never kill the thread silently
-                    self.e.st["last_error"] = "internal"
-                    self.e.st["last_error_detail"] = str(e)
-                    self._failed("apply", "internal")
-            self.worker = threading.Thread(target=run, daemon=True)
-            self.worker.start()
+        def run():
+            try:
+                fn()
+            except OtaError as e:
+                self.e.st["last_error"] = e.code
+                self._failed("apply", e.code)
+            except Exception as e:  # never kill the thread silently
+                code = "no_space" if isinstance(e, OSError) and e.errno == errno.ENOSPC else "internal"
+                self.e.st["last_error"] = code
+                self.e.st["last_error_detail"] = str(e)
+                self._failed("apply", code)
+
+        self.worker = threading.Thread(target=run, daemon=True)
+        self.worker.start()
 
     def handle(self, cmd, req):
         e = self.e
         if cmd == "ota.status":
             s = e.status()
-            s["busy"] = self._busy()
+            s["busy"] = self.lock.locked() or self._busy()
             return s
-        if cmd == "ota.check":
-            if self._busy():
-                raise OtaError("busy")
-            return e.check()
-        if cmd == "ota.apply":  # background: poll ota.status; state goes downloading -> reboot_required
-            self._spawn(e.apply if req.get("switch", True) else e.prepare)
-            return {"started": True}
         if cmd == "ota.cancel":
             e.cancelled = True
             return {}
-        if cmd == "ota.rollback":
+        if cmd == "ota.channel" and "channel" not in req:
+            return {"channel": e.st["channel"]}
+        if cmd == "ota.auto" and "enabled" not in req:
+            return {"enabled": e.st["auto"]}
+        if not self.lock.acquire(blocking=False):
+            raise OtaError("busy")
+        try:
             if self._busy():
                 raise OtaError("busy")
-            return e.rollback()
-        if cmd == "ota.mark_good":
-            return e.mark_good()
-        if cmd == "ota.channel":
-            if "channel" in req:
+            if cmd == "ota.check":
+                return e.check()
+            if cmd == "ota.apply":  # background: poll ota.status; state goes downloading -> reboot_required
+                self._spawn(e.apply if req.get("switch", True) else e.prepare)
+                return {"started": True}
+            if cmd == "ota.rollback":
+                return e.rollback()
+            if cmd == "ota.mark_good":
+                return e.mark_good()
+            if cmd == "ota.channel":
                 e.set_channel(req["channel"])
-            return {"channel": e.st["channel"]}
-        if cmd == "ota.auto":
-            if "enabled" in req:
+                return {"channel": e.st["channel"]}
+            if cmd == "ota.auto":
                 e.set_auto(req["enabled"])
-            return {"enabled": e.st["auto"]}
-        raise ValueError("unknown_cmd")
+                return {"enabled": e.st["auto"]}
+            raise ValueError("unknown_cmd")
+        finally:
+            self.lock.release()
 
 
 def build_bootctl(c):

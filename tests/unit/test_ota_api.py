@@ -1,10 +1,11 @@
 """ota.* through the real sysbridge socket, and tools/ota-make-release."""
-import json, os, socket, subprocess, sys, tempfile, threading, time, unittest
+import errno, json, os, socket, subprocess, sys, tempfile, threading, time, unittest
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge"))
 from otahelp import Env  # noqa: E402
 from backends import FakeWifi  # noqa: E402
 from ota.api import OtaApi  # noqa: E402
+from ota.errors import OtaError  # noqa: E402
 from sysbridge import Bridge, make_server  # noqa: E402
 from test_sysbridge import Client  # noqa: E402
 
@@ -84,11 +85,52 @@ class ApiTest(unittest.TestCase):
         gate = threading.Event()
         api = OtaApi(self.env.engine)
         api.worker = threading.Thread(target=gate.wait); api.worker.start()
-        for cmd in ("ota.apply", "ota.check", "ota.rollback"):
-            with self.assertRaises(Exception) as c:
-                api.handle(cmd, {})
+        try:
+            for cmd, req in (("ota.apply", {}), ("ota.check", {}), ("ota.rollback", {}),
+                             ("ota.mark_good", {}), ("ota.channel", {"channel": "beta"}),
+                             ("ota.auto", {"enabled": True})):
+                with self.subTest(cmd=cmd):
+                    with self.assertRaises(OtaError) as c:
+                        api.handle(cmd, req)
+                    self.assertEqual(c.exception.code, "busy")
+        finally:
+            gate.set()
+            api.worker.join(5)
+
+    def test_check_excludes_apply_until_the_manifest_is_cached(self):
+        reached, release = threading.Event(), threading.Event()
+        api = OtaApi(self.env.engine)
+        check = api.e.check
+
+        def delayed_check():
+            reached.set()
+            release.wait(5)
+            return check()
+
+        api.e.check = delayed_check
+        checking = threading.Thread(target=api.handle, args=("ota.check", {}))
+        checking.start()
+        try:
+            self.assertTrue(reached.wait(5))
+            with self.assertRaises(OtaError) as c:
+                api.handle("ota.apply", {})
             self.assertEqual(c.exception.code, "busy")
-        gate.set()
+        finally:
+            release.set()
+            checking.join(5)
+            if api.worker is not None:
+                api.worker.join(5)
+
+    def test_disk_full_during_apply_is_reported_as_no_space(self):
+        api = OtaApi(self.env.engine)
+
+        def disk_full():
+            raise OSError(errno.ENOSPC, "disk full")
+
+        api.e.apply = disk_full
+        api.handle("ota.apply", {})
+        api.worker.join(5)
+        self.assertEqual(api.handle("ota.status", {})["last_error"], "no_space")
 
 
 class ToolTest(unittest.TestCase):
