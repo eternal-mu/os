@@ -108,6 +108,38 @@ class Scan(unittest.TestCase):
         self.assertEqual(h.commit, r.git("rev-parse", "HEAD").strip()); self.assertTrue(h.in_tree)
 
 
+E = "eter" + "nal"   # the terms are built from pieces so this file does not spell them
+
+
+class PrivateRefs(unittest.TestCase):
+    """The private app, library and service are named nowhere: content, paths, commit messages. EternalOS and eternal.mu pass."""
+
+    def hits(self, files=None, msg="c"):
+        r = Repo(); r.commit(files or {"a.md": "x\n"}, msg=msg)
+        return prc.scan_repo(r.d)
+
+    def test_allowed_names_pass(self):
+        ok = ["EternalOS and ETERNALOS", "see eternal.mu/os", "https://github.com/eternal-mu/os", "staging eternal-mu/docs", "the private eternal-mu/os repo", "updates.eternal.mu"]
+        for body in ok:
+            self.assertEqual(self.hits({"n.md": body + "\n"}), [], body)
+
+    def test_each_term_is_refused_in_content(self):
+        bad = [E.title() + " app", "by " + E.title(), E.title() + "'s core", E + "-lock.json", "Made by " + E.title(), E.title() + " Core", E.title() + " Service",
+               "koda" + "ma", "libkoda" + "ma", "Console " + "Emu" + "lator", "core-" + "lock", "cores." + "lock.json", "site/" + E + "/web"]
+        for body in bad:
+            self.assertEqual(kinds(self.hits({"n.md": body + "\n"})), ["private-ref"], body)
+
+    def test_path_and_commit_message_are_checked(self):
+        self.assertEqual(kinds(self.hits({"assets/" + E + "-mark.svg": "x\n"})), ["private-ref"])
+        self.assertEqual(kinds(self.hits(msg="rename " + E.title() + " Core")), ["private-ref"])
+        self.assertEqual(self.hits(msg="EternalOS rename"), [])
+
+    def test_a_hit_removed_later_is_history_only(self):
+        r = Repo(); r.commit({"n.md": E.title() + " app\n"}); r.commit({"n.md": "clean\n"})
+        h = prc.scan_repo(r.d)
+        self.assertEqual([(x.rule, x.in_tree) for x in h], [("private-ref", False)])
+
+
 class Cli(unittest.TestCase):
     def run_cli(self, path, *a):
         return subprocess.run([sys.executable, TOOL, path, *a], capture_output=True, text=True)

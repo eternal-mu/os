@@ -1,5 +1,5 @@
-# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
-upstream=clownmdemu
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence are synced from the maintainers' pin list by tools/sync-core-pins.py, never edit them by hand.
+pin_id=clownmdemu
 repo=https://github.com/Clownacy/clownmdemu-libretro
 commit=f8395036544d806ebc68fd110a5621c49991a91d
 licence=AGPL-3.0-or-later

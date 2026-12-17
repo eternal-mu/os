@@ -1,5 +1,5 @@
 # mupen64plus pin (mupen64plus/build.sh sources this file; tools/source-release.py reads repo and commit).
-not_upstream="The lock's N64 build runs through ParaLLEl-RDP and ParaLLEl-RSP with its own host glue; EternalOS uses the stock mupen64plus 2.6.0 plugin: input-sdl"
+no_pin="The synced list's N64 build uses ParaLLEl-RDP and ParaLLEl-RSP with its own host glue; EternalOS uses the stock mupen64plus 2.6.0 plugin: input-sdl"
 repo=https://github.com/mupen64plus/mupen64plus-input-sdl
 commit=f2ca3839415d45a547f79d21177dfe15a0ce6d8c
 licence=GPL-2.0-or-later

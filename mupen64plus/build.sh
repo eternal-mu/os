@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the N64 emulator (mupen64plus core + plugins + console frontend) for aarch64 in the retroarch builder container, cross-compiled on x86_64.
 #   mupen64plus/build.sh [--jobs N]     output: $M64_WORK/out/{mupen64plus,lib/,plugins/,data/,runtime-packages.txt}   (default /mnt/build/eternalos-mupen64plus, else ~/.cache/eternalos/mupen64plus)
-# Pins: mupen64plus/*.pin (core.pin comes from our lock, tools/sync-core-pins.py). Uses the image `retroarch/build.sh` builds (same Debian trixie arm64 libraries).
+# Pins: mupen64plus/*.pin (core.pin is synced by tools/sync-core-pins.py). Uses the image `retroarch/build.sh` builds (same Debian trixie arm64 libraries).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=${M64_WORK:-}; [ -n "$W" ] || { [ -w /mnt/build ] && W=/mnt/build/eternalos-mupen64plus || W=$HOME/.cache/eternalos/mupen64plus; }

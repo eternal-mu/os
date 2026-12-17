@@ -110,7 +110,7 @@
               "msx": "bluemsx_libretro.so",
               "segacd": "clownmdemu_libretro.so",
               "ps1": "pcsx_rearmed_libretro.so", "psp": "ppsspp_libretro.so", "saturn": "yabasanshiro_libretro.so", "dc": "flycast_libretro.so"},
-    "_cores_note": "The cores are our, at the commits of its pin-list.json (retroarch/cores/*.pin via tools/sync-core-pins.py; a test checks that every file named here is built by a pin).",
+    "_cores_note": "The cores are pinned upstream commits (retroarch/cores/*.pin via tools/sync-core-pins.py; a test checks that every file named here is built by a pin).",
     "standalone": {"n64": {"binary": "/opt/mupen64plus/mupen64plus", "process": "mupen64plus", "corelib": "/opt/mupen64plus/lib/libmupen64plus.so.2", "plugindir": "/opt/mupen64plus/plugins",
                            "datadir": "/opt/mupen64plus/data", "video": "mupen64plus-video-rice.so", "audio": "mupen64plus-audio-sdl.so",
                            "input": "mupen64plus-input-sdl.so", "rsp": "mupen64plus-rsp-hle.so"}},

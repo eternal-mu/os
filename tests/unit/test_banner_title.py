@@ -1,4 +1,4 @@
-"""The 3DS HOME banner of the settings app says "EternalOS Settings" beside the Fold, and every EternalOS applet shows the Fold icon, not the old mark.
+"""The 3DS HOME banner of the settings app says "EternalOS Settings" beside the Fold, and every EternalOS applet shows the Fold icon, not the old parent mark.
 The forwarders keep the banner without text (assets/banner/fold.bnr): "EternalOS Settings" on a game's tile would be wrong."""
 import struct
 import sys
@@ -142,15 +142,15 @@ class Title(unittest.TestCase):
 
 
 class Icons(unittest.TestCase):
-    """The Fold's tile is dark; the old tile was pale lavender. Every applet's default icon is the Fold."""
+    """The Fold's tile is dark; the old parent tile was pale lavender. Every applet's default icon is the Fold."""
     def corner(self, path):
         im = Image.open(ROOT / path).convert("RGB")
         return im.getpixel((1, 1))
 
-    def test_every_default_icon_is_the_fold_tile_not_the_upstream_mark(self):
+    def test_every_default_icon_is_the_fold_tile_not_the_parent_mark(self):
         for path in ("settings-app/3ds/assets/icon48.png", "settings-app/3ds/assets/icon24.png", "assets/icon/icon-48.png", "forwarder/assets/icon48.png"):
             with self.subTest(path=path):
-                self.assertLess(max(self.corner(path)), 0x40, "pale background: the old icon")
+                self.assertLess(max(self.corner(path)), 0x40, "pale background: the old parent icon")
 
     def test_forwarder_default_icon_is_the_settings_icon(self):
         self.assertEqual((ROOT / "forwarder/assets/icon48.png").read_bytes(), (ROOT / "settings-app/3ds/assets/icon48.png").read_bytes())
@@ -181,7 +181,7 @@ class BuiltSmdh(unittest.TestCase):
                 r, g, b = src.getpixel((x, y))
                 self.assertEqual(v, (r >> 3) << 11 | (g >> 2) << 5 | b >> 3, (x, y))
         v, = struct.unpack_from("<H", d, 0x24C0)
-        self.assertLess(v >> 11, 8, "pale corner: the old tile")
+        self.assertLess(v >> 11, 8, "pale corner: the old parent tile")
 
     def test_titles(self):
         d = ICN.read_bytes()

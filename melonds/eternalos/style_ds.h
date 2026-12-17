@@ -1,4 +1,4 @@
-// ds-os quick overlay: the DS and DSi styles. Same palette and the same layout rules as Style3ds (overlay_style.h), scaled to the
+// ds-os quick overlay: the DS and DSi styles. Same EternalOS palette and the same layout rules as Style3ds (overlay_style.h), scaled to the
 // 256x192 screens; the DS is more squared (small radii, stylus-sized rows), the DSi rounder (like its menu). Built from Style3ds so a
 // change to the palette or the layout logic reaches all three systems.
 #pragma once

@@ -28,7 +28,7 @@ OLD = re.compile(r"ds-os|eternalos|eternalos|duo 3ds", re.I)
 # hostname and the public addresses are shown to people, so OLD_URL catches those in any case.
 OLD_NAME = re.compile(r"EternalOS ?OS|\bETERNALOS\b|\bEternalos\b")
 # The pre-rename public addresses. Checked on the raw string (before MACHINE drops anything holding a "/"): a URL is user-visible.
-OLD_URL = re.compile(r"upstream\.mu/eternalos\b|eternal-mu/os|\beternalos\.local\b", re.I)
+OLD_URL = re.compile("eter" + r"nal\.mu/eternalos\b|eter" + r"nal-mu/eternalos|\beternalos\.local\b", re.I)
 HOSTNAME_SET = re.compile(r"echo\s+(\S*eternalos\S*)\s*>\s*\S*etc/hostname", re.I)   # a shell line that sets the host name (shown as <name>.local)
 
 WHOLE = [

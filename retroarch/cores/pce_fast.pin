@@ -1,5 +1,5 @@
-# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
-upstream=pce
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence are synced from the maintainers' pin list by tools/sync-core-pins.py, never edit them by hand.
+pin_id=pce
 repo=https://github.com/libretro/beetle-pce-fast-libretro
 commit=4eee99c451f85ebe66d1591de88b892015b23059
 licence=GPL-2.0-or-later

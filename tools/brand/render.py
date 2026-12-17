@@ -89,7 +89,7 @@ def main():
     for size, xy in [(48, (0, 0)), (24, (48, 12))]:
         preview.paste(Image.open(APP / f'icon{size}.png'), xy)
     preview.resize((288, 192), Image.Resampling.NEAREST).save(APP / 'icon-preview.png')
-    for key, source in [('MARK', mark), ('UPSTREAM', (ICON / 'upstream-mark.svg').read_text())]:
+    for key, source in [('MARK', mark), ('PARENT', (ICON / 'parent-mark.svg').read_text())]:
         svg = ''.join(line.strip() for line in source.splitlines()).replace('<svg ', '<svg class="mark" ')
         js = re.sub(f'^const {key} = .*', f'const {key} = `{svg}`;', js, flags=re.M)
     JS.write_text(js)

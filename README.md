@@ -34,7 +34,7 @@ See [install](docs/user/install.md), the [FAQ](docs/user/faq.md), [known issues]
 
 ## Licence
 
-EternalOS's own code is **GPL-3.0-or-later**, copyright The contributors; see [`LICENSE`](LICENSE). It is distributed together with other
+EternalOS's own code is **GPL-3.0-or-later**, copyright The EternalOS contributors; see [`LICENSE`](LICENSE). It is distributed together with other
 people's software under their own licences.
 
 - Every third-party component on the card, its version, licence, source and licence text: `licences/components.toml` and `licences/texts/`

@@ -1,0 +1,194 @@
+{
+ "_note": "Written by tools/sync-core-pins.py from the maintainers' pin list at src_commit; do not edit by hand (tests/unit/test_core_pins.py).",
+ "src_commit": "4b79ebb8c2adc8220a6003a7ebccef0e27300ac5",
+ "cores": {
+  "armnes": {
+   "repo": "https://github.com/Arqulation/arqNES.git",
+   "commit": "0af33d4934396d9d9c4863d2c3247cec73c9fe5d",
+   "describe": "v1.6-0-g0af33d4",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "nes"
+   ]
+  },
+  "beetlelynx": {
+   "repo": "https://github.com/libretro/beetle-lynx-libretro.git",
+   "commit": "fcdefcfb3c11d6d2e71be076a5d3df2e88ab73ed",
+   "describe": "git-fcdefcfb",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "lynx"
+   ]
+  },
+  "bluemsx": {
+   "repo": "https://github.com/libretro/blueMSX-libretro.git",
+   "commit": "e3086eb5d36d77fa11704cf53dc176686e70127d",
+   "describe": "git-e3086eb5",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "msx",
+    "msx2"
+   ]
+  },
+  "clownmdemu": {
+   "repo": "https://github.com/Clownacy/clownmdemu-libretro.git",
+   "commit": "f8395036544d806ebc68fd110a5621c49991a91d",
+   "describe": "v1.6.12",
+   "license": "AGPL-3.0-or-later",
+   "systems": [
+    "genesis",
+    "segacd"
+   ]
+  },
+  "cygne": {
+   "repo": "https://github.com/libretro/beetle-wswan-libretro.git",
+   "commit": "4b01295838ea89e3f1355bbe4cb5cf98aa6108cd",
+   "describe": "git-4b012958",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "ws",
+    "wsc"
+   ]
+  },
+  "flycast": {
+   "repo": "https://github.com/flyinghead/flycast.git",
+   "commit": "5aa091fde632fb332c8d8c34e280d62dc951954c",
+   "describe": "v2.7",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "dreamcast"
+   ]
+  },
+  "freeintv": {
+   "repo": "https://github.com/libretro/FreeIntv.git",
+   "commit": "ef3e0fe322bec62a7f916c0bb0834c08c348d0b4",
+   "describe": "git-ef3e0fe",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "intellivision"
+   ]
+  },
+  "gearcoleco": {
+   "repo": "https://github.com/drhelius/Gearcoleco.git",
+   "commit": "e8d9ed7ab1fc7f8003b3c9ae0e5bfe7c782cf761",
+   "describe": "1.8.1-2-ge8d9ed7",
+   "license": "GPL-3.0-or-later",
+   "systems": [
+    "colecovision"
+   ]
+  },
+  "gearsystem": {
+   "repo": "https://github.com/drhelius/Gearsystem.git",
+   "commit": "0ec65baab330c34cb23f75d90d59a6833d8290e4",
+   "describe": "3.9.23",
+   "license": "GPL-3.0-or-later",
+   "systems": [
+    "master",
+    "gamegear",
+    "sg1000"
+   ]
+  },
+  "mgba": {
+   "repo": "https://github.com/libretro/mgba.git",
+   "commit": "7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6",
+   "describe": "0.11.0-g7a12d6d4",
+   "license": "MPL-2.0",
+   "systems": [
+    "gba",
+    "gb",
+    "gbc"
+   ]
+  },
+  "n64": {
+   "repo": "https://github.com/mupen64plus/mupen64plus-core.git",
+   "commit": "dc1411a196b0e35745e9a5661a44e60809fad250",
+   "describe": "master-gdc1411a1",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "n64"
+   ]
+  },
+  "neopop": {
+   "repo": "https://github.com/libretro/beetle-ngp-libretro.git",
+   "commit": "a50d5ac288a81f2104ddf43195a4efdd15c72227",
+   "describe": "git-a50d5ac2",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "ngp",
+    "ngpc"
+   ]
+  },
+  "pce": {
+   "repo": "https://github.com/libretro/beetle-pce-fast-libretro.git",
+   "commit": "4eee99c451f85ebe66d1591de88b892015b23059",
+   "describe": "git-4eee99c",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "tg16"
+   ]
+  },
+  "pcsx": {
+   "repo": "https://github.com/libretro/pcsx_rearmed.git",
+   "commit": "050995286239a066f7cfaf74900350b697161a80",
+   "describe": "git-05099528",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "psx"
+   ]
+  },
+  "pokemini": {
+   "repo": "https://github.com/libretro/PokeMini.git",
+   "commit": "132111b76343559860532a1ccc094f93f1ed5650",
+   "describe": "git-132111b",
+   "license": "GPL-3.0-or-later",
+   "systems": [
+    "pokemini"
+   ]
+  },
+  "ppsspp": {
+   "repo": "https://github.com/hrydgard/ppsspp.git",
+   "commit": "30ac244e064748164c2ea4a135a597761aa1ab63",
+   "describe": "v2.0",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "psp"
+   ]
+  },
+  "prosystem": {
+   "repo": "https://github.com/libretro/prosystem-libretro.git",
+   "commit": "8a88014287c7a01cd568067e5a557d0a2b2a051f",
+   "describe": "git-8a880142",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "atari7800"
+   ]
+  },
+  "stella": {
+   "repo": "https://github.com/stella-emu/stella.git",
+   "commit": "514efcfea1216d43b0ed9068669a5d456e011c26",
+   "describe": "git-514efcfe",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "atari2600"
+   ]
+  },
+  "supafaust": {
+   "repo": "https://github.com/libretro/supafaust.git",
+   "commit": "642d1d1b6684aa7e306a02a89885f3f5456a5157",
+   "describe": "1.29.0-g642d1d1b",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "snes"
+   ]
+  },
+  "yabasanshiro": {
+   "repo": "https://github.com/libretro/yabause.git",
+   "commit": "09ed8e5b2e97e7a848ea2514545c34c7b809e399",
+   "describe": "yabasanshiro-09ed8e5",
+   "license": "GPL-2.0-or-later",
+   "systems": [
+    "saturn"
+   ]
+  }
+ }
+}

@@ -2,7 +2,7 @@
 
 The inputs are `assets/brand/fold/fold.svg` (Lift study 01, marketing
 0099630) and `wordmark.svg` (Outfit 585 outlines, −0.035 em). The only
-parent mark used in the UI is `assets/icon/upstream-mark.svg`, for About.
+parent mark used in the UI is `assets/icon/parent-mark.svg`, for About.
 The DS and DSi builds share the same icon and applet sources.
 
 From the repo root, with Python 3, Pillow, librsvg, Node and Chromium:
@@ -45,7 +45,7 @@ HOME stay at opening `LIFTED` or above, where the panels are two slabs with a cl
 gap; `measure.py` also prints that gap per animation. The first command writes an animated fold.blend and home.glb, whose
 CGFX keys each panel's rotation and translation exactly. The
 rig samples the SVG face, deck and side gradients. The studio follows marketing
-99aadc6 (softboxes, gradient world and material). [HOME](../banner/README.md)
+99aadc6 (four emissive softboxes, gradient world and material). [HOME](../banner/README.md)
 uses a smaller scale and a higher roughness for its frontal light.
 The second command bakes 24 opening poses and the wordmark. The third renders the
 drawn pose flat at 512 px over the SVG fills and prints the outline mismatch.
