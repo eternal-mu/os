@@ -62,7 +62,7 @@ class RealRepo(unittest.TestCase):
         sr = load()
         comps = tomllib.load(open(os.path.join(REPO, "licences/components.toml"), "rb"))["component"]
         gpl = {c["id"] for c in comps if "GPL" in c["licence"]}
-        self.assertTrue({"kernel", "uboot", "azahar", "melonds", "busybox"} <= gpl)
+        self.assertTrue({"kernel", "uboot", "azahar", "melonds", "ppsspp", "busybox"} <= gpl)
         man, problems = sr.manifest(REPO)
         self.assertEqual(problems, [])
         self.assertTrue(gpl <= set(man), gpl - set(man))

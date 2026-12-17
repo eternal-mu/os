@@ -37,6 +37,17 @@ component = "melonds"
 kind = "repo"
 paths = ["melonds"]
 
+[[source]]
+component = "ppsspp"
+kind = "git"
+pinfile = "ppsspp/PIN"
+submodules = true
+
+[[source]]
+component = "ppsspp"
+kind = "repo"
+paths = ["ppsspp"]
+
 # TWiLight Menu++ ships as the unmodified upstream release pack (image/fetch-twilight.sh); these are the sources of that release.
 [[source]]
 component = "twilight"
