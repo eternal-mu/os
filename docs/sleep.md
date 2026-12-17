@@ -57,7 +57,7 @@ error) say how each attempt ended.
 - Also fixed here: `ETERNALOS_SB` lacked `BOOST_CLASS_EXPORT_KEY`, so **no savestate could be written at all** ("unregistered class").
 There is no explicit pause: the kernel freezer stops Azahar during S3.
 
-## PSP home side (ppsspp/patches/0004, ppsspp/eternalos/sleep.h)
+## PSP home side (ppsspp/patches/0005, ppsspp/eternalos/sleep.h)
 PPSSPP answers `app.poll`/`app.ack` with no change to this module: `save` writes `PSP/PPSSPP_STATE/<id>_99.ppst` through a temp name, fsync and one rename, and acks with `title_id`, `boot_file` (the title's path in the games folder) and `state`; `load` boots `boot_file` from the XMB, checks the id and the state's own disc id, loads, and acks ok only when the title's clock moves again. It polls only while a title from the games folder runs, and for 90 s after the home starts (the boot-time load); at an idle XMB it stays quiet, so a deep sleep there powers off without a marker. Refusals (`bad_slot`, `xmb`, `not_resumable`, `bad_boot_file`, `wrong_title`, `state_missing`, `state_invalid`, `boot_timeout`, `load_*`) never delete a state. Detail and the headless proof: docs/spikes/psp-home.md "Run 4 results".
 
 ## Tests

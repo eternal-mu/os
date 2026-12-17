@@ -1,9 +1,7 @@
 diff --git a/Core/HLE/sceKernelModule.cpp b/Core/HLE/sceKernelModule.cpp
 --- a/Core/HLE/sceKernelModule.cpp
 +++ b/Core/HLE/sceKernelModule.cpp
-@@ -3317,6 +3317,19 @@
- 	return GetExitToVSHRequest(&request);
- }
+@@ -3319,2 +3319,15 @@
  
 +// EternalOS deep-sleep resume (UI/eternalos/sleep.h): from the running XMB, boot `game` the way a launched tile does, so Close still returns to the XMB.
 +// False when the XMB is not what runs. Called on the main thread, like __KernelRequestExitToVSH above.
@@ -19,16 +17,10 @@ diff --git a/Core/HLE/sceKernelModule.cpp b/Core/HLE/sceKernelModule.cpp
 +}
 +
  bool __KernelRequestExitToVSH() {
- 	BootRequest request;
- 	if (!GetExitToVSHRequest(&request)) {
 diff --git a/UI/CMakeLists.txt b/UI/CMakeLists.txt
 --- a/UI/CMakeLists.txt
 +++ b/UI/CMakeLists.txt
-@@ -53,6 +53,7 @@
- 	eternalos/eternalos.h
- 	eternalos/eternalos.cpp
- 	eternalos/tile.h
-+	eternalos/sleep.h
+@@ -56,2 +56,3 @@
  	eternalos/net.h
++	eternalos/sleep.h
  	ImposeHome.h
- 	ImposeHome.cpp
