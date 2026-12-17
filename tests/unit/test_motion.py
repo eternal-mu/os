@@ -147,6 +147,12 @@ class Packets(unittest.TestCase):
         self.assertIsNone(M.parse_request(req(0x100000)[:-1]))   # length does not match
 
 
+class Rate(unittest.TestCase):
+    def test_stream_rate_is_the_3ds_hid_rate_not_100_hz(self):
+        """A 3DS title sees new accel/gyro about every 16.7 ms; 100 Hz sent 40% more reads (each is six I2C transactions on the RG DS) than any game can use."""
+        self.assertAlmostEqual(M.TICK_S, 1 / 60, places=4)
+
+
 class Imu(unittest.TestCase):
     def make(self, name="icm42607p", with_matrix=True):
         d = tempfile.mkdtemp()

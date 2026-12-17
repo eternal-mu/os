@@ -27,7 +27,7 @@ PROTOCOL = 1001
 T_VERSION, T_PORTS, T_PAD = 0x100000, 0x100001, 0x100002
 SUBSCRIBE_S = 5.0     # the DSU rule: a server stops sending when the client has been silent this long
 MAX_SUBSCRIBERS = 8   # loopback only, so this is generous: Azahar is the one client
-TICK_S = 0.01         # 100 Hz
+TICK_S = 1 / 60       # 60 Hz: the 3DS HID rate (100 Hz cost 40% more I2C reads for nothing a game can use)
 G = 9.80665
 IDENTITY = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
 
