@@ -12,9 +12,12 @@ not affiliated with or endorsed by Nintendo or any other console maker; console 
 
 ## Install
 
-Use **Connect** on [eternal.mu](https://eternal.mu): it writes the EternalOS card image to a microSD card, and later adds games, saves and Wi-Fi
-settings. Installing never touches your existing card: the stock system returns by swapping cards (`docs/user/recovery.md`).
-Questions and known problems: `docs/user/faq.md`, `docs/user/known-issues.md`.
+1. Open [EternalOS Connect](https://eternal.mu/os/) on a computer. Use a spare microSD card and a card reader. Writing the image erases the selected card.
+2. Follow Connect to write the RG DS image and start the device once to prepare the card.
+3. Choose **Manual** to copy your system files to the `ETERNALOS` drive with a card reader, or **Web install** to transfer them on supported builds using Chrome or Edge and a USB data cable.
+4. Start the RG DS with the EternalOS card inserted. To go back to the stock system, power off and remove the card.
+
+See the [FAQ](docs/user/faq.md), [known issues](docs/user/known-issues.md) and [recovery steps](docs/user/recovery.md).
 
 ## Build and develop
 

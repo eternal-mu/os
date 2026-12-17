@@ -1,56 +1,37 @@
-# Recovery: getting back to your stock system
-
-EternalOS is a beta. This page tells you how to go back, and what to do if something goes wrong.
-
-## How EternalOS runs
-
-EternalOS runs from the microSD card only. It writes nothing to the internal storage of your device. Your stock system is not changed.
+# Recovery
 
 ## Go back to your stock system
 
-1. Power off the device. Hold the power button, then choose power off.
+1. Shut down EternalOS. From the 3DS HOME Menu, hold Power for about 1 second to open the power menu, then choose **Power Off**.
 2. Remove the EternalOS microSD card.
-3. If you have your old stock card, put it back in.
-4. Power on. The device starts the stock system again.
+3. Power on to start the RG DS stock system from internal storage. If you used a separate card with the stock system, you can put it back before powering on.
 
-To use EternalOS again, put the EternalOS card back in and power on.
+To use EternalOS again, power off, put the EternalOS card back in and power on.
 
 ## The device will not start
 
-1. Hold the power button for about 10 seconds. The device turns off.
-2. Remove the microSD card.
-3. Power on with no card. If the stock system starts, the device is fine.
-4. Put the card back in and try again.
-5. Still stuck? Try the card in a card reader on a computer. If the computer cannot read the card, the card may be damaged. Install again on a new card.
+1. If the device is stuck, hold Power until it turns off.
+2. Remove the EternalOS card, then power on to check whether the stock system starts.
+3. Power off before you put the EternalOS card back in and try again.
+4. Still stuck? Check the `ETERNALOS` drive with a card reader. Back up your saves if you can read the card. Try a fresh card if this one has failed.
 
-## Setup keeps starting over
+## The system files screen keeps coming back
 
-If the setup screens come back every time you power on:
+If you see **System files missing**, use EternalOS Connect on a computer to check the files for your chosen system. On the card, the files go in `system/3ds/`, `system/ds/` and `system/dsi/` on the `ETERNALOS` drive. DSi also uses the two BIOS files in `system/ds/`. See the [FAQ](faq.md) for the file list.
 
-1. Make sure the card is pushed all the way in.
-2. Finish all the steps, including "Add your system files". Setup repeats until it can find them.
-3. If you have already added your files, power off and check the card on a computer. The files must be in the `system` folder on the card, in the folder for the mode (3DS, DS or DSi).
-4. Still looping? Send a bug report (see the FAQ) or install again on a fresh card. Back up your saves first (see below).
+If you added the files while the screen was open, select **Retry**. You only need a complete set for the system you want to start.
+
+If **Card storage not ready** keeps appearing, power off, check the card in a reader and try again.
 
 ## An update fails
 
-EternalOS keeps two copies of the system. An update goes into the copy you are not using. If the new copy does not start, EternalOS goes back to the old one by itself. You do not need to do anything.
+The RG DS card has two system slots. EternalOS puts the update in the other slot and restarts. The bootloader goes back to the old version after up to three failed boot attempts. If it gets stuck on a black screen, hold Power until the device turns off, then power it on again so it can continue the boot attempts. If it still will not start, follow the steps above to check the card.
 
-What you will see:
+To return to a working previous version yourself, open **Settings → Updates → Roll Back** in 3DS or **Settings → Updates → Roll back** in DS and DSi. Restart to finish. The system slots share the same saves.
 
-1. After the update, the device restarts.
-2. If the new version does not start, the device restarts again, up to three times.
-3. Then it starts in your old version, as before. The version number in Settings is the old one.
-4. Settings says the update failed. The same update is not tried again by itself.
+## Back up your saves
 
-Your saves are not touched by an update. If the screen stays black after several minutes, hold power for 10 seconds and follow "The device will not start".
+1. In **Settings → About**, choose **Export to Card** in 3DS or **Export to card** in DS and DSi.
+2. Power off. Put the card in a computer and copy `transfer/saves-export.zip` from the `ETERNALOS` drive to a safe place.
 
-## Back up your saves first
-
-Back up before you update or change cards.
-
-1. Open Settings, then Saves, and export them. (This feature is still being built. It may not be in your version yet.)
-2. Or use Export in Connect on the EternalOS site. Plug the device into your computer with USB.
-3. Or power off, take out the card, and copy the `saves` folder from the card to your computer.
-
-Keep the copy somewhere safe. To restore, copy the folder back to the card.
+To restore, put the ZIP at `transfer/saves-import.zip` on the `ETERNALOS` drive. Boot the device and choose **Import from Card** or **Import from card** under **Settings → About**. EternalOS backs up your current saves first. If you are using a computer with USB, you can also use **Export saves** and **Import saves…** on the EternalOS saves page.

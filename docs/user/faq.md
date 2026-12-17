@@ -2,71 +2,59 @@
 
 ## What is EternalOS?
 
-EternalOS is an operating system for dual-screen handheld devices. It starts straight into a 3DS-style home menu on both screens. It also runs DS and DSi. It runs from the microSD card. Your stock system stays as it is.
-
-## Which devices work?
-
-The RG DS is the beta device. Other devices may come later. Nothing is promised.
-
-## Is it finished?
-
-No. It is a beta. Some things are rough. See Known issues.
+EternalOS runs from a microSD card on the Anbernic RG DS. It can start in the 3DS-style HOME Menu, the DS menu or the DSi Menu, depending on how you set up the card. Your stock system stays as it is.
 
 ## What do I need to supply?
 
-You supply your own system files, from your own console. This is how EternalOS stays legal. We do not provide them, host them or link to tools for getting them.
+Use your own system files and games. Choose a starting system in EternalOS Connect. You can add the other systems later. On a computer, look for the drive labeled `ETERNALOS`.
 
-- 3DS: system files from your own 3DS.
-- DS: the three system files from your own DS.
-- DSi: the same three, plus the DSi system file, from your own DSi.
+- **3DS:** Put your keys and system software under `system/3ds/`. Connect checks the folder before copying.
+- **DS:** Put `system/ds/bios7.bin`, `system/ds/bios9.bin` and `system/ds/firmware.bin` on the card.
+- **DSi:** Use the two DS BIOS files above, plus `system/dsi/bios7i.bin`, `system/dsi/bios9i.bin`, `system/dsi/firmware.bin` and `system/dsi/nand.bin`.
 
-Setup asks for them. You can add them with Connect over USB, or by copying them to the card from a computer. The first-boot screens list what is missing.
+EternalOS comes with its own software and open-source parts. You provide the console files from your own hardware.
 
-## Why don't you provide them?
+## Where do I put my games?
 
-They belong to Nintendo. We only ship our own work and open-source parts. Your files stay on your card and your device.
+Use these folders on the `ETERNALOS` drive.
 
-## What about games?
+- `games/3ds` for `.3ds`, `.cci`, `.cxi`, `.app`, `.cia` and `.3dsx`. Use decrypted cartridge images.
+- `games/ds` for `.nds` and `.srl`.
+- `games/dsi` for `.dsi`, `.nds` and `.srl`.
 
-Bring your own. Put them in the `games` folder for the mode (3DS, DS or DSi) on the card.
+Put older console games in `games` or in subfolders such as `games/PSP`. Use `.iso` or `.cso` for PSP. PlayStation needs a BIOS in `system/bios/ps1/`, and Saturn needs one in `system/bios/saturn/`. A BIOS is optional for GBA (`system/bios/gba/`) and Dreamcast (`system/bios/dc/`).
 
-## What is supported: DS, DSi and 3DS?
+## What works on DS and DSi?
 
-All three are part of the beta.
+DS and DSi each have their own Settings app and EternalOS Games list. DSi can start at the DSi Menu. TWiLight Menu++ is another home you can use with the DSi files.
 
-- 3DS: the home menu, settings, an overlay, and suspend and resume.
-- DS and DSi: their own settings pages. DSi starts games directly, without a menu icon.
+## What do the buttons do?
 
-How fast each game runs varies. Speed notes will be published as we test.
+- Tap HOME during a game to return to the menu or games list you launched it from.
+- Hold HOME for 1 second to open the in-game overlay. Press **HOME + R** to take a screenshot.
+- Tap Power or close the lid to sleep. After about 3 hours asleep or at low battery, EternalOS can save your place and power off. Power on to resume if EternalOS saved your place. See [Known issues](known-issues.md) for sleep limits.
 
 ## Does it have achievements?
 
-RetroAchievements for DS and DSi are in progress. They are not in the beta yet. 3DS: no. The 3DS emulator does not support them.
+RetroAchievements are available for DS, DSi and classic console games. Sign in under **Settings → Overlay** in 3DS or **Settings → Controls** in DS and DSi. 3DS games have no achievements.
 
 ## Does online play work?
 
-Not yet reliably. Wi-Fi works for setup, updates and bug reports. Treat online play in games as unsupported for now.
+Wi-Fi works for setup and updates. Local play between EternalOS devices and online services for DS are experimental.
 
 ## How do updates work?
 
-Open Settings, or Nintendo's System Settings, then System Update. There are two channels: stable and beta. Stable is the default. Updates install into a second copy of the system. If one fails, EternalOS goes back to the old copy by itself. See Recovery.
+Open **Settings → Updates**. Choose Stable or Beta under **Update Channel** in 3DS or **Channel** in DS and DSi. Beta is the default on the RG DS.
+
+Switch to 3DS to install an update. Plug in power, then use **System Settings → Other Settings → System Update**. EternalOS installs updates into a second system slot. See [Recovery](recovery.md) if an update fails.
 
 ## How do I report a bug?
 
-1. Open Settings, then Report a Problem.
-2. Pick a category.
-3. Choose whether to include screenshots.
-4. Tap Send Report and type a short note.
+Open **Settings → Report a Problem**.
 
-You get a report code. With no Wi-Fi, the report waits and is sent later. Reports hide your game names, Wi-Fi names and addresses. You do not need an account.
-
-## Battery and sleep
-
-- Close the lid or press the sleep button to sleep. Waking is instant.
-- If it stays asleep about 3 hours, or the battery gets low, the device saves your place and powers off. Power on and you come back to where you were.
-- Plug in power before a system update.
-- Battery life varies by game. Dimming the screens helps.
+- In 3DS, pick a category, choose whether to include screenshots, then select **Send Report** and enter a note. EternalOS gives you a report code. If the network is down, the report can be queued for later. EternalOS removes game names, Wi-Fi names and addresses from the logs. You can send a report without an account.
+- In DS or DSi, choose **Collect logs**. Use **Where is my report?** to see the saved file's location. The archive contains raw logs and settings. Review it before sharing.
 
 ## How do I go back to the stock system?
 
-Power off and take out the card. See Recovery.
+Power off and remove the EternalOS card. See [Recovery](recovery.md).
