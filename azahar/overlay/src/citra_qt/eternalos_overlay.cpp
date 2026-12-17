@@ -36,6 +36,7 @@
 #include "core/eternalos/overlay_trigger.h"
 #include "core/eternalos/overlay_model.h"
 #include "core/eternalos/overlay_style.h"
+#include "core/eternalos/title_guard.h"
 #include "core/eternalos/sb_client.h"
 #include "core/eternalos/switch_rows.h"
 #include "core/hle/service/hbldr/hbldr.h"
@@ -798,13 +799,11 @@ std::string AzRoot() {
     const char* e = std::getenv("ETERNALOS_STORAGE_DIR");
     return e && *e ? e : "/storage/eternalos";
 }
-std::string AzTid() {
-    u64 pid = 0;
-    if (Core::System::GetInstance().GetAppLoader().ReadProgramId(pid) != Loader::ResultStatus::Success || pid == 0)
-        return {};
-    char b[17];
-    std::snprintf(b, sizeof b, "%016llX", static_cast<unsigned long long>(pid));
-    return b;
+std::string AzTid() {   // never touches the app loader while no title runs (title_guard.h)
+    auto& sys = Core::System::GetInstance();
+    return RunningTitleHex([&sys] { return sys.IsPoweredOn(); }, [&sys](u64& pid) {
+        return sys.GetAppLoader().ReadProgramId(pid) == Loader::ResultStatus::Success;
+    });
 }
 std::string AzStatesDir() { return StatesDir(AzRoot(), "3ds", AzTid()); }
 
