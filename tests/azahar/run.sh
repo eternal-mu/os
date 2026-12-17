@@ -1,5 +1,5 @@
 #!/bin/bash
-# Host-built unit tests for the pure ds-os Azahar headers (no Azahar needed): states_cheats_test (state slot paths, safe delete, cheat files, RA gate), hbldr_test (hb:ldr paths and chain state), eternalos_test (autores, layout_fit, mini_json) and
+# Host-built unit tests for the pure ds-os Azahar headers (no Azahar needed): cfg_live_test (the live 3DS CFG answer), states_cheats_test (state slot paths, safe delete, cheat files, RA gate), hbldr_test (hb:ldr paths and chain state), eternalos_test (autores, layout_fit, mini_json) and
 # localplay_room_test (local play: room nicknames, addresses, the checked room commands), net_poll_test (NetBridge's polling schedule), overlay_test (quick overlay: JSON reader, chord matcher, row model, style; reads overlay_rows.json = sysbridge's `overlay.rows`).
 set -euo pipefail
 H=$(cd "$(dirname "$0")/../.." && pwd); T=$(mktemp -d); D=$H/azahar/overlay/src
@@ -17,6 +17,8 @@ ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$D/core/eternalos" "$H/tests/azahar/loca
 ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$D/core/eternalos" "$H/tests/azahar/net_poll_test.cpp" -o "$T/n"
 ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$D/core/hle/service/eternalos" "$H/tests/azahar/eternalos_sb_policy_test.cpp" -o "$T/p"
 ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$D/core/eternalos" "$H/tests/azahar/sb_guest_test.cpp" -o "$T/g"
+${CXX:-c++} -std=c++20 -Wall -Wextra -I"$D/core/eternalos" "$H/tests/azahar/cfg_live_test.cpp" -o "$T/c"
+"$T/c"
 "$T/g"
 "$T/p"
 "$T/n"
