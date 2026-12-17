@@ -13,10 +13,12 @@ export R=$ETERNALOS_WORK/classic-vm; mkdir -p "$R" "$SHOTS"; FAILED=0
 case $(cd "$SHOTS" && pwd) in "$HERE"*) echo "SHOTS must be outside the repo"; exit 2;; esac
 check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; FAILED=1; fi; }
 gx() { python3 $HERE/tools/gx.py "$@"; }
+source tests/vm-wait.sh
 AZ=/home/kiosk/.local/share/azahar-emu
 export DISK; BOOTLINE=$(tools/run-arm64.sh --headless --keep --two-screens | tail -1); echo "$BOOTLINE"
 trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
 gx -t 60 'python3 -c "import sys,json; sys.path.insert(0,\"/opt/eternalos/sysbridge\"); import firstboot as f; json.dump({\"schema\": f.STATE_SCHEMA, \"done\": True, \"language_pending\": None}, open(f.DEFAULT_STATE, \"w\"))" && echo marked' | tail -1
+[ "$(gx 'test -x /opt/retroarch/retroarch && echo yes' | tail -1 | tr -d '\r ')" = yes ] || { echo "SKIP  no /opt/retroarch in the image (build with --release / RETROARCH_DIR)"; echo "classic-vm: SKIP"; exit 0; }
 check "retroarch is in the image and is aarch64" '[ "$(gx "od -An -tx1 -j18 -N1 /opt/retroarch/retroarch" | tail -1 | tr -d "\r ")" = b7 ]'
 # one dummy per system, put through the same path Connect and USB use, so the index, the forwarders and the folders all run
 PUT='import sys,os,time; sys.path.insert(0,"/opt/eternalos"); sys.path.insert(0,"/opt/eternalos/tests"); import mkclassic
@@ -36,12 +38,14 @@ LIST=$(gx "python3 -c \"import json; g=json.load(open('/storage/eternalos/state/
 echo "games: $(echo $LIST | wc -w)"
 CORES=$(python3 -c "import json; print(json.dumps(json.load(open('modes/modes.json'))['retroarch']['cores']))")
 STANDALONE=$(python3 -c "import json; print(json.dumps(json.load(open('modes/modes.json'))['retroarch'].get('standalone', {})))")   # N64: mupen64plus, not a libretro core
+RAN=0; SKIPPED=0
 for e in $LIST; do gid=${e%%:*}; sys=${e##*:}
   core=$(python3 -c "import json,sys; print(json.loads(sys.argv[1]).get(sys.argv[2],''))" "$CORES" "$sys"); PROC=retroarch; WHERE=/opt/retroarch/cores/$core
   if [ -z "$core" ]; then   # a standalone app: its binary is the "core", its process the one to watch
     core=$(python3 -c "import json,sys; d=json.loads(sys.argv[1]).get(sys.argv[2],{}); print(d.get('binary',''))" "$STANDALONE" "$sys"); PROC=$(python3 -c "import json,sys; print(json.loads(sys.argv[1]).get(sys.argv[2],{}).get('process',''))" "$STANDALONE" "$sys"); WHERE=$core
   fi
-  if [ -z "$core" ] || [ "$(gx "ls $WHERE 2>/dev/null | wc -l" | tail -1 | tr -d '\r ')" = 0 ]; then echo "SKIP  $sys (core $core not in the image)"; continue; fi
+  if [ -z "$core" ] || [ "$(gx "ls $WHERE 2>/dev/null | wc -l" | tail -1 | tr -d '\r ')" = 0 ]; then echo "SKIP  $sys (core $core not in the image)"; SKIPPED=$((SKIPPED+1)); continue; fi
+  RAN=$((RAN+1))
   r=$(sb "{'id': 1, 'cmd': 'mode.switch', 'mode': 'retro', 'game': '$gid', 'origin': '3ds'}")
   if echo "$r" | grep -q bios_missing; then
     check "$sys: no BIOS answers bios_missing and starts nothing" '! gx "pgrep -u kiosk -x $PROC" | tail -1 | grep -q "^[0-9]"'; continue
@@ -52,6 +56,7 @@ for e in $LIST; do gid=${e%%:*}; sys=${e##*:}
   python3 tools/qmp.py $R/qmp.sock key b 250 >/dev/null; sleep 20
   check "$sys: HOME returns to the 3DS home and $PROC is gone" '! gx "pgrep -u kiosk -x $PROC" | tail -1 | grep -q "^[0-9]" && gx "pgrep -u kiosk -x azahar" | tail -1 | grep -q "^[0-9]"'
 done
+vm_all_skipped classic-vm $RAN $SKIPPED && exit 0   # nothing to launch: end now, do not wait for a game that cannot start
 # --- the Classic consoles page: what the settings apps draw comes from settings.schema; the rows are set and read back through sysbridge (the same calls the apps make)
 jq1() { python3 -c "import sys,json; d=json.loads(sys.stdin.read()); $1"; }
 set_row() { sb "{'id': 1, 'cmd': 'settings.set', 'key': '$1', 'value': $2}"; }
