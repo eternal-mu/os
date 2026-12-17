@@ -8,6 +8,10 @@ def read(*p):
         return f.read()
 
 
+# The terms that must not appear in public text, built from pieces so this file does not spell them out.
+HIDDEN = r"(?i)eternalos|upstream\s+" + "(?:emu|onl" + "ine)"
+
+
 class CommunityFiles(unittest.TestCase):
     def test_blank_issues_are_off_and_the_forms_exist(self):
         self.assertIn("blank_issues_enabled: false", read(".github", "ISSUE_TEMPLATE", "config.yml"))
@@ -32,7 +36,7 @@ class CommunityFiles(unittest.TestCase):
         self.assertIn("Report a vulnerability", read("SECURITY.md"))
         c = read("CONTRIBUTING.md")
         self.assertIn("GPL-3.0-or-later", c)
-        self.assertNotRegex(read("SECURITY.md") + c + read("docs", "hotfix-runbook.md"), r"(?i)eternalos|upstream core|upstream service")
+        self.assertNotRegex(read("SECURITY.md") + c + read("docs", "hotfix-runbook.md") + read("docs", "feedback-triage.toml"), HIDDEN)
 
     def test_triage_block_matches_the_brief(self):
         t = read("docs", "feedback-triage.toml")
