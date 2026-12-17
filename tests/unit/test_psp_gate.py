@@ -105,3 +105,19 @@ class DefaultCopy(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SysbridgeAccepts(unittest.TestCase):
+    def test_extend_homes_adds_only_a_ppsspp_home_and_only_once(self):
+        sys.path.insert(0, os.path.join(ROOT, "sysbridge"))
+        import schema
+        before = list(schema.MODES)
+        try:
+            self.assertEqual(schema.extend_homes(psp_gate.strip(json.load(open(os.path.join(ROOT, "modes", "modes.json"))))), before)    # a default image: unchanged
+            self.assertEqual(schema.MODES, before)
+            schema.extend_homes({"modes": {"psp": {"emulator": "ppsspp"}, "x": {"emulator": "melonds"}, "../y": {"emulator": "ppsspp"}, "z": "no"}})
+            schema.extend_homes({"modes": {"psp": {"emulator": "ppsspp"}}})
+            self.assertEqual(schema.MODES, before + ["psp"])
+            self.assertIn("psp", schema.KEYS["session.mode"]["choices"])    # the stored last system takes it too
+        finally:
+            schema.MODES[:] = before

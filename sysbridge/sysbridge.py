@@ -794,6 +794,10 @@ def main():
     ap.add_argument("--health-timeout", type=int, default=240, help="seconds after start in which HOME's first frame must appear for the slot to be marked good")
     ap.add_argument("--fake", help="JSON file of fake networks {ssid:{security,signal,psk}} (no NetworkManager)")
     a = ap.parse_args()
+    try:
+        from schema import extend_homes
+        with open("/opt/eternalos/modes/modes.json") as f: extend_homes(json.load(f))    # the PSP home, only in a flagged image
+    except (OSError, ValueError): pass
     wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi(rfkill_dir=RFKILL_SYS)
     prof = load_profile(a.profile)
     try:
