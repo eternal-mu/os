@@ -13,7 +13,7 @@ Clients call `hello` first and check `api`.
 | `ping` | | `pong` |
 | `settings.all` | | `values` map, `rev` (the revision it was read at) |
 | `settings.rev` | | `rev`: a counter bumped by every accepted `settings.set`; poll it and fetch `settings.all` only when it moves |
-| `settings.get` / `settings.set` | `key` / `key`,`value` | `value` / `{}` (applies to hardware, persists) |
+| `settings.get` / `settings.set` | `key` / `key`,`value` | `value` / `{}` (applies to hardware, persists; every accepted set stamps the key with its time, `settings.json` `stamps`, used for last-write-wins with the homes) |
 | `power.status` | | `present`, `percent`, `charging`, `level` (0..5, 3DS scale) |
 | `power.off` / `power.reboot` / `power.sleep` | `deep_after_s?` (sleep only) | `{}`; runs `systemctl poweroff/reboot/suspend --no-block`. `power.sleep` is the hybrid sleep of docs/sleep.md (`bad_value` for a negative `deep_after_s`) |
 | `sleep.status` | | `state` (awake/sleeping/saving/off), `deep_after_h`, `deep_on_battery_pct`, `resume_pending`, `marker`, `last_failure`, `emulator` (polling), `last_deep` |
@@ -52,6 +52,8 @@ Clients call `hello` first and check `api`.
 | `wifi.scan` | `fresh?` | `networks`: `[{ssid, security: open\|wep\|wpa\|wpa2\|wpa3, signal 0-100}]` (cached, refreshed every 6 s) |
 | `wifi.status` | | `enabled`, `linked`, `ssid`, `signal`, `level` (0..3), `slot` |
 | `wifi.slot_set` / `slot_get` / `slot_delete` | `slot` 1..3, `ssid`, `security`, `passphrase` | slots are NetworkManager profiles `eternalos-slotN` |
+| `wifi.join` | `ssid`, `security` (open wep wpa wpa2), `passphrase`, `hidden?`, `connect?` (default true) | `{slot, linked, error?}`: the one entry for "the user saved this connection in a home's own network settings" (DS menu, DSi Menu, the PSP home later): the slot already holding that name, else the first free, else slot 3, then connect. Bad input is `bad_value` before anything is touched; a wrong password is `error`, the slot kept (`docs/home-settings.md`) |
+| `homes.sync` | `home?` (3ds ds dsi; default the running mode), `phase?` (stop start poll) | `{changed: [keys], wifi: ssid\|null, baseline}`: reads back what the home changed in its own settings into `user.nickname/birthday/language/colour` (last write wins by the key's stamp) and joins a connection saved in the DS menu or DSi Menu. Called by `eternalos-mode` around every switch and by `eternalos-azahar` |
 | `wifi.connect` / `wifi.disconnect` | `slot` | blocks until link or error |
 | `wifi.enable` | `enabled` | drives rfkill |
 
