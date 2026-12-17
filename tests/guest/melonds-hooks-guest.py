@@ -51,6 +51,7 @@ def launch(mode, game, bios):
     wait(lambda: not runtime.pids("melonDS") and not runtime.pids("azahar"), 20)
     for f in (f"{RUN}/melonds-status.json", CTL): 
         if os.path.exists(f): os.unlink(f)
+    if mode == "dsi": real.prepare(mode)   # the product's order (modelib.switch): the NAND work copy state/dsi/nand.bin exists before the config names it
     real.write_config(mode, game)
     toml = f"{real.env['XDG_CONFIG_HOME']}/melonDS/melonDS.toml"
     if not bios:  # FreeBIOS: no BIOS files for the DS part

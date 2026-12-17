@@ -15,6 +15,7 @@ nonblack() { awk -v f="$(frac "$1")" 'BEGIN{exit !(f>0.02)}'; }
 # wait until both panels show something; prints seconds since $1 (a timestamp) or 999
 both_up() { local t0=$1 a b; for _ in $(seq $((MENU_WAIT * 2))); do a=$(panel Virtual-1); b=$(panel Virtual-2)
     if nonblack "$a" && nonblack "$b"; then python3 -c "import time; print(f'{time.time()-$t0:.1f}')"; return; fi; sleep 1; done; echo 999; }
+fs_both() { local _; for _ in $(seq ${1:-1}); do [ "$(gx /opt/eternalos/tests/swayfs.py | tail -1 | tr -d '\r')" = 2 ] && return 0; sleep 1; done; return 1; }   # both melonDS windows fullscreen, within N s
 mel_env() { gx "tr '\\0' '\\n' < /proc/\$(pgrep -u kiosk -x melonDS | head -1)/environ | grep -E '^$1='" | tail -1 | tr -d '\r'; }
 shotpair() { python3 tools/guestshot.py $R/ser.sock $S/$1-top.png Virtual-1 && python3 tools/guestshot.py $R/ser.sock $S/$1-bot.png Virtual-2; }   # private, never committed
 bridge() { gx "printf '%s\\n' '$1' | python3 -c \"import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect('/run/sysbridge.sock'); s.send(sys.stdin.read().encode()); print(s.makefile().readline().strip())\""; }
@@ -125,7 +126,9 @@ check "mode.switch refuses an unknown system" 'bridge "{\"id\":6,\"cmd\":\"mode.
 gx 'systemctl restart kiosk' >/dev/null; T0=$(now); sleep 5; BOOT_SESSION=$(both_up $T0)
 echo "session restart -> last-used system (DS) menu on both panels: ${BOOT_SESSION}s"
 check "a session start boots the last-used system (DS), not 3DS" '[ "$BOOT_SESSION" != 999 ] && gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q "^[0-9]" && ! gx "pgrep -u kiosk -x azahar" | tail -1 | grep -q "^[0-9]"'
-check "the session start has both melonDS windows fullscreen" '[ "$(gx /opt/eternalos/tests/swayfs.py | tail -1 | tr -d "\r")" = 2 ]'
+# eternalos-mode --boot returns after arrange() has sent melonDS's fullscreen hotkey (1.5 s settle after both windows map), but a session start is asynchronous:
+# both panels lit is not "arranged". Wait for the fullscreen state (arrange waits up to 20 s), not a fixed moment.
+check "the session start has both melonDS windows fullscreen" 'fs_both 30'
 bridge '{"id":7,"cmd":"mode.switch","mode":"3ds"}' >/dev/null; sleep 20
 check "mode.switch 3ds returns to Azahar" 'gx "pgrep -u kiosk -x azahar" | tail -1 | grep -q "^[0-9]" && ! gx "pgrep -u kiosk -x melonDS" | tail -1 | grep -q "^[0-9]"'
 

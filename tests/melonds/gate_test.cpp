@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <unistd.h>   // mkdtemp on macOS
 #include "mailbox_gate.h"
 
 namespace fs = std::filesystem;
