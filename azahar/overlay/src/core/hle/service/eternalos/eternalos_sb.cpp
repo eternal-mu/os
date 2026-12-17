@@ -11,6 +11,9 @@
 #include "core/eternalos/sb_client.h"
 #include "core/hle/ipc_helpers.h"
 #include "core/hle/kernel/hle_ipc.h"
+#include "core/hle/kernel/process.h"
+#include "core/hle/kernel/thread.h"
+#include "core/hle/service/eternalos/eternalos_sb_policy.h"
 #include "core/hle/service/sm/sm.h"
 
 SERIALIZE_EXPORT_IMPL(Service::ETERNALOS::ETERNALOS_SB)
@@ -60,7 +63,14 @@ void ETERNALOS_SB::Request(Kernel::HLERequestContext& ctx) {
     auto a = std::make_shared<Async>();
     a->out = &out;
     a->cap = reply_cap;
-    if (req_len == 0 || req_len > kMaxRequest || req_len > in.GetSize() || reply_cap > out.GetSize()) {
+    // Only our own titles (the settings app, the other applets, the forwarders) may reach sysbridge; a downloaded game or homebrew gets an error
+    // and nothing is sent (docs/security-review.md SR-04). The title id is the calling process's, not anything the request says.
+    const auto proc = ctx.ClientThread()->owner_process.lock();
+    const u64 program_id = proc && proc->codeset ? proc->codeset->program_id : 0;
+    if (!EternalOS::TitleMayUseSysbridge(program_id)) {
+        LOG_WARNING(Service, "eos:sb refused title {:016X}", program_id);
+        a->bad = true;
+    } else if (req_len == 0 || req_len > kMaxRequest || req_len > in.GetSize() || reply_cap > out.GetSize()) {
         a->bad = true;
     } else {
         a->request.resize(req_len);
