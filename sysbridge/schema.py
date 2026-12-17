@@ -3,7 +3,7 @@ tools/gen-pages.py turns into the settings app's page model (settings-app/shared
 A frontend for another emulator (a DS/DSi build) reads the same table; nothing here names an emulator type.
 
 KEYS   key -> (type, lo, hi, default)    ranges inclusive; types int | bool | str. A str key with `choices` in META takes only those.
-META   key -> {label, page, quick?, choices?, choices_from?, help?}   `quick` = the quick overlay shows it.
+META   key -> {label, page, quick?, restart? (read only when a game starts: the overlay offers "Restart game to apply"), choices?, choices_from?, help?}   `quick` = the quick overlay shows it.
 PAGES  the v1 settings-app pages, in order; rows are setting keys or actions (a sysbridge command the app calls).
 ACTIONS quick-overlay actions that are commands, not stored values."""
 
@@ -160,10 +160,10 @@ META = {
     "user.nickname": {"label": "Nickname", "page": None, "help": "Up to 10 characters."},
     "user.birthday": {"label": "Birthday", "page": None, "help": "Month-day, e.g. 3-14."},
     "user.colour": {"label": "Favorite color", "page": None, "help": "The color the DS and DSi menus use. Set from those menus."},
-    "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS, DSi and classic console games. Takes effect when the game starts."},
+    "ra.enabled": {"label": "Achievements", "page": None, "restart": True, "help": "Track RetroAchievements in DS, DSi and classic console games. Takes effect when the game starts."},
     "reports.auto": {"label": "Send crash reports", "page": "crashes", "choices": REPORT_AUTO,
                      "help": "When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose."},
-    "online.ds": {"label": "Online service", "page": None, "choices": ONLINE_DS,
+    "online.ds": {"label": "Online service", "page": None, "restart": True, "choices": ONLINE_DS,
                   "help": "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk."},
     "localplay.enabled": {"label": "Local wireless", "page": None,
                           "help": "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs."},

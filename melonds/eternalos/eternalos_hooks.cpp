@@ -802,6 +802,7 @@ struct Hooks::Impl {
         h.fast_forward = [this](bool on) { ei->fastForwardToggled = on; };
         h.ra_summary = [this] { return ra->Summary(); };
         h.screenshot = [this] { Screenshot(); };
+        h.restart_game = [this] { et->emuReset(); }; // EmuThread::emuReset (melonDS pin 068ef39): same game, power-on state; the overlay has already resumed the core. Not built here
         h.has_lid = [this] { return pw_lid >= 0; }; // sysbridge power.status reports the lid only on a handheld that has one
 
         h.return_plan = [] {
