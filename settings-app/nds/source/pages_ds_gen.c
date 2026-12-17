@@ -40,7 +40,7 @@ static const sb_row rows_2[] = {
     {SB_ROW_ACTION, "Sign in", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.login", NULL, NULL, NULL, NULL, 0, 0, {"user", "password"}, 2, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_ACTION, "Sign out", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.logout", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_SETTING, "Achievements", "ra.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
-    {SB_ROW_SETTING, "Hardcore (DS, DSi)", "ra.hardcore", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_SETTING, "Hardcore", "ra.hardcore", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_SETTING, "Hardcore (classic)", "ra.classic.hardcore", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_ACTION, "Classic consoles", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "@page", "classic", NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL}
 };

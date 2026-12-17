@@ -16,7 +16,7 @@ enum { FR_HOME, FR_MENU, FR_CHOICE };
 
 typedef struct { const char *label, *icon, *desc; int page; } Home;
 static const Home home_items[NHOME] = {
-    {"Display", "screen", "Screen fit, 3D resolution and the colour theme.", 0},
+    {"Display", "screen", "Screen fit, 3D resolution and the color theme.", 0},
     {"Audio", "volume", "Sound quality and the microphone.", 1},
     {"Controls", "games", "Choose button shortcuts, adjust fast forward or set up RetroAchievements.", 2},
     {"Updates", "updates", "Check for updates, install one or go back a version.", 3},

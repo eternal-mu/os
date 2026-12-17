@@ -562,7 +562,7 @@ int main(void)
     sbm_init(&m, tr, ui); sbm_connect(&m);
     p = page_index("overlay"); sbm_open_page(&m, p);
     CHECK(sb_pages[p].nrows == 11);
-    { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements", "Hardcore (DS, DSi)", "Hardcore (classic)" }; int k;
+    { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements", "Hardcore", "Hardcore (classic)" }; int k;
       for (k = 0; k < 6; k++) CHECK(row_index(p, want[k]) == 2 + k); }
     { int q, n = 0; for (q = 0; q < sb_pages[p].nrows; q++) if (sb_pages[p].rows[q].key && !strcmp(sb_pages[p].rows[q].key, "ra.hardcore")) n++; CHECK(n == 1); }
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Account")), "Not signed in"));

@@ -25,7 +25,7 @@ static const sb_row rows_1[] = {
     {SB_ROW_ACTION, "Sign in", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.login", NULL, NULL, NULL, NULL, 0, 0, {"user", "password"}, 2, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_ACTION, "Sign out", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.logout", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_SETTING, "Achievements", "ra.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
-    {SB_ROW_SETTING, "Hardcore (DS, DSi)", "ra.hardcore", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_SETTING, "Hardcore", "ra.hardcore", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_SETTING, "Hardcore (classic)", "ra.classic.hardcore", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_SETTING, "Microphone", "audio.mic.input", SB_V_STR, 0, 0, 1, ch_1_8, cl_1_8, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_SETTING, "Motion controls", "input.motion", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},

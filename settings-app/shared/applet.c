@@ -29,15 +29,15 @@ static const Item menus[][10] = {
         {"Account","Your RetroAchievements account and progress in the running game.",2},
         {"Sign In","Sign in once with your RetroAchievements username and password.\nOnly a login token is kept, never the password.",3},
         {"Sign Out","Forget this account on this card.",4},
-        {"Achievements","Track RetroAchievements in DS, DSi and classic console games.\nTakes effect when the game starts.",5},
-        {"Hardcore (DS, DSi)","DS and DSi games started from the Games list play in the RetroArch core.\nNo loading states, cheats, rewind or slow motion.",6},
+        {"Achievements","Track RetroAchievements in DS, DSi, PSP and classic console games.\nTakes effect when the game starts.",5},
+        {"Hardcore","For DS and DSi games started from the Games list, and for PSP games.\nNo loading states, cheats, rewind or slow motion.",6},
         {"Hardcore (classic)","For classic console games: no loading saved states, cheats, rewind or slow motion.\nTurning it on restarts the game.",7},
         {"Classic Consoles","Settings for older console games: screen, smoothing and saving.",10}},
     [SCREEN] = {
         {"Upper Screen","How the upper screen's picture fits the panel. Matched sets both screens.",0},
         {"Lower Screen","How the lower screen's picture fits the panel.",1},
         {"Integer scale","Round the size down to a whole number of pixels per game pixel, for sharp edges.\nWith Fill on one screen it applies to the other screen only.",2},
-        {"Appearance","Choose a colour theme for Settings and the overlay.",3}},
+        {"Appearance","Choose a color theme for Settings and the overlay.",3}},
     [RESOLUTION] = {{"Internal Resolution","Render resolution.",0}},
     [REPORT] = {
         {"Send Report","Describe the problem and send the report.\nGame names, Wi-Fi names and addresses are removed first.",0},

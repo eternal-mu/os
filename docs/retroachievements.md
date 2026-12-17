@@ -71,7 +71,7 @@ Fast forward stays allowed. In-game the DSi core has no save states anyway (core
   until rcheevos' `login2` answers, is wiped, and only the returned token is stored. Never in a log (`Redact`), never in a bug report: `sysbridge/report.py` scrubs the token
   file's values, `token`/`password` fields and `u=/t=/p=` request parameters (tests: `ScrubRetroAchievements`).
 - `ra.status` returns the status object (`state`, `user`, `text`, `game`, `achievements`, `unlocked`, `hardcore`, `softcore_reason`, `offline`, ...), also in `status` under `"ra"`.
-- UI: the same rows (Account, Sign in, Sign out, Achievements on/off, Hardcore (DS, DSi) and Hardcore (classic)) end the DS/DSi applets' Controls page and the 3DS applet's Overlay page
+- UI: the same rows (Account, Sign in, Sign out, Achievements on/off, Hardcore and Hardcore (classic)) end the DS/DSi applets' Controls page and the 3DS applet's Overlay page
   (its counterpart of Controls; the home stays 7 tiles). One definition: `RA_ROWS` in `sysbridge/schema.py`. Sign in asks for the user name then the password with the
   applet's text prompt (3DS: the software keyboard, `settings-app/3ds/source/main.c`); Sign out asks first. The DS applet has no text prompt yet, so Sign in cannot be
   completed there until an on-screen keyboard is added to `settings-app/nds/source/ui.c`; tokens can be tested by placing `token.json` by hand.

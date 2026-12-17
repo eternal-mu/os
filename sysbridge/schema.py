@@ -166,7 +166,7 @@ META = {
                           "help": "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs."},
     "ra.classic.hardcore": {"label": "Hardcore (classic)", "page": None,
                             "help": "For classic console games: no loading saved states, cheats, rewind or slow motion while you play. Turning it on restarts the game. Off by default."},
-    "ra.hardcore": {"label": "Hardcore (DS, DSi)", "page": None,
+    "ra.hardcore": {"label": "Hardcore", "page": None,
                     "help": "DS and DSi games you start from the Games list play in the RetroArch core: loading states, cheats, rewind and slow motion are off, and your points count as hardcore. Games started from a DS or DSi menu stay normal. Off by default."},
 }
 CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "Controller", "wont_start": "Game won't start",
