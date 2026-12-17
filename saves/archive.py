@@ -23,16 +23,17 @@ MiB = 1 << 20
 
 
 def _add_file(z, arcname, src, t):
-    """Streams one file into the zip; returns (size, sha256)."""
-    size = os.stat(src).st_size
+    """Streams one file into the zip; returns (size, sha256). A link or a pipe swapped in after the scan is refused (the save folders are the session user's, SR-21)."""
     zi = zipfile.ZipInfo(arcname, date_time=time.gmtime(max(t, 315532800))[:6])
-    zi.compress_type, zi.external_attr, zi.file_size = zipfile.ZIP_DEFLATED, 0o644 << 16, size
     h, n = hashlib.sha256(), 0
-    with open(src, "rb") as fi, z.open(zi, "w", force_zip64=size >= (1 << 30)) as fo:
-        for chunk in iter(lambda: fi.read(MiB), b""):
-            fo.write(chunk)
-            h.update(chunk)
-            n += len(chunk)
+    with store._open_in(src) as fi:
+        size = os.fstat(fi.fileno()).st_size
+        zi.compress_type, zi.external_attr, zi.file_size = zipfile.ZIP_DEFLATED, 0o644 << 16, size
+        with z.open(zi, "w", force_zip64=size >= (1 << 30)) as fo:
+            for chunk in iter(lambda: fi.read(MiB), b""):
+                fo.write(chunk)
+                h.update(chunk)
+                n += len(chunk)
     return n, h.hexdigest()
 
 
@@ -51,7 +52,7 @@ def export_zip(roots, dest, backups_dir=None, backup_id=None, from_version="", n
     part = dest + ".partial"
     entries = []
     try:
-        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
+        with os.fdopen(store.safeio.create_temp(part), "wb") as out, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:   # never through a link planted at the temp name (SR-21)
             for name, src in items:
                 try:
                     n, h = _add_file(z, name, src, t)

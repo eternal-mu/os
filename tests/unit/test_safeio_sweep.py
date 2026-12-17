@@ -123,6 +123,12 @@ class SavesRestore(Dir):
         with self.assertRaises(OSError): sv.copy_file(self.link(self.t + "/l"), self.t + "/out")
         self.assertFalse(os.path.exists(self.t + "/out") and rd(self.t + "/out") == b"keep")
 
+    def test_export_does_not_write_through_a_link_at_the_partial_name(self):
+        from saves import archive
+        dest = self.t + "/transfer/saves-export.zip"; os.makedirs(self.t + "/transfer"); self.link(dest + ".partial")
+        r = archive.export_zip({}, dest)
+        self.assertEqual(rd(self.victim), b"keep"); self.assertEqual(r["files"], 0); self.assertTrue(os.path.isfile(dest) and not os.path.islink(dest))
+
 
 class RescueDisarm(Dir):
     def test_disarm_does_not_truncate_through_a_link(self):
@@ -188,6 +194,15 @@ class GamesAdopt(Dir):
             I._adopt(az, az.title_dir(tid), tik)
         self.assertTrue(calls)
         self.assertEqual([c for c in calls if c[1] is not False], [])
+
+    def test_write_does_not_write_through_a_link_at_the_target_or_the_temp_name(self):
+        import games.install as I
+        p = self.t + "/t.tik"; wr(p, b"old"); self.link(p + ".eternalos-tmp")
+        I._write(p, b"new")
+        self.assertEqual((rd(self.victim), rd(p)), (b"keep", b"new"))
+        q = self.t + "/u.tik"; self.link(q)
+        with self.assertRaises(OSError): I._write(q, b"new")
+        self.assertEqual(rd(self.victim), b"keep")
 
 
 if __name__ == "__main__":
