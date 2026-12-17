@@ -41,6 +41,8 @@ SPL=$T/splash-out; [ -d "$SPL" ] && sudo find "${SPL:?}" -mindepth 1 -delete; mk
 "$HERE/stage/splash/build.sh" "$HERE/devices/${SPLASH_DEVICE:-qemu}.screens.toml" "$SPL" >/dev/null
 for f in usr/local/bin/eternalos-splash usr/local/bin/eternalos-transition usr/local/lib/eternalos-splash.so etc/eternalos/splash.conf usr/share/eternalos/splash-top.bin usr/share/eternalos/splash-bottom.bin; do install -Dm755 "$SPL/$f" "$X/$f"; done   # not screens.json/sway.conf: the device layer owns the screen map
 chmod 644 "$X/etc/eternalos/splash.conf" "$X"/usr/share/eternalos/splash-*.bin "$X/usr/local/lib/eternalos-splash.so"
+# bug-report endpoint: build config (ETERNALOS_REPORT_URL, ETERNALOS_REPORT_ANON_KEY; ETERNALOS_REPORT_REQUIRE=1 fails the build without them), never a file in the repo
+python3 "$HERE/tools/gen-report-config.py" "$X/etc/eternalos/report.json" ${ETERNALOS_REPORT_REQUIRE:+--require}
 mkdir -p "$X/opt/eternalos/tests"; cp "$HERE"/tests/guest/* "$X/opt/eternalos/tests/"; cp "$HERE/tests/guest/panelstat.py" "$HERE/tests/guest/swayfs.py" "$X/opt/eternalos/tests/"; chmod 755 "$X/opt/eternalos/sysbridge/sysbridge.py"
 ln -s /opt/eternalos/modes/eternalos-mode "$X/usr/local/bin/eternalos-mode"; ln -s /opt/eternalos/modes/common/sleep-hook "$X/usr/lib/systemd/system-sleep/eternalos-modes"
 [ -f "$EWDB_BIN" ] && { install -m755 "$EWDB_BIN" "$X/usr/local/bin/ewdbd"; for t in getprop logcat input screencap bugreportz; do ln -s ewdbd "$X/usr/local/bin/ewdb-$t"; done; }

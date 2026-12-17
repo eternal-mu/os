@@ -44,7 +44,7 @@ CAPS = {"logs": 8 << 20, "crash": 2 << 20, "moment": 2 << 20, "system": 256 << 1
 CONSENT_TEXT_VERSION, CONSENT_TEXT_VERSION_AUTO = 1, 2
 WIRE_CATEGORY = {"error": "other"}  # the function's list (CL diagv2 CATEGORIES) has no `error`; the rest of ours are in it
 QUEUE_MAX_ITEMS, QUEUE_MAX_BYTES, QUEUE_MAX_AGE = 5, 60 * 1024 * 1024, 30 * 86400
-DEFAULT_URL = "https://jewbwfjewwftjospntfy.supabase.co"
+DEFAULT_URL = ""   # build config: tools/gen-report-config.py writes /etc/eternalos/report.json; without url and key the client refuses to upload
 _ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 CODE = re.compile(r"^KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$")
 _QUEUE_FILE = re.compile(r"^(KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4})\.(zip|json|txt|zip\.part)$")
@@ -605,6 +605,8 @@ class Reports:
 
     def upload(self, data, meta):
         """begin -> PUT each part -> finish. Returns the stored code. Raises OSError (try again later) or Refused (never will work)."""
+        if not self.url or (not self.key and not self.allow_http):    # no endpoint configured (a test image sets allow_http and an empty key)
+            raise Refused("not_configured")
         base = check_base(self.url, self.allow_http)
         if not base:
             raise Refused("bad_url")
