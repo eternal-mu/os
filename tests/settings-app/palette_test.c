@@ -1,6 +1,6 @@
 /* The one palette (settings-app/shared/palette.h): every text and control colour keeps its contrast on the surface it is drawn on, in both themes.
  * Text >= 4.5:1 (WCAG AA); disabled text >= 3:1 (WCAG exempts inactive controls; they must still read as text); focus ring and accent against
- * the surfaces >= 3:1. The two themes must differ in every colour that sets a surface or ink (a light theme that kept a dark colour is a bug). */
+ * the surfaces >= 3:1. The two themes must differ in every colour that sets a surface or ink (a light theme that kept a dark colour is a bug), the bottom button strip included. */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -48,6 +48,9 @@ int main(void)
     runs++;
     if (theme_dark.bg == theme_light.bg || theme_dark.surface == theme_light.surface || theme_dark.ink == theme_light.ink ||
         theme_dark.soft == theme_light.soft || theme_dark.dim == theme_light.dim || theme_dark.surface2 == theme_light.surface2) { fails++; printf("FAIL a light colour equals its dark one\n"); }
+    runs++;   /* Kyle 12-17: the Back/Close/OK strip stayed black in light mode. The strip follows the theme. */
+    if (theme_dark.tab == theme_light.tab || theme_dark.tabink == theme_light.tabink || theme_dark.lilac == theme_light.lilac ||
+        lum(theme_light.tab) < lum(theme_light.ink)) { fails++; printf("FAIL the light tab strip kept a dark colour\n"); }
     printf("palette: %d checks, %d failed\n", runs, fails);
     return fails != 0;
 }
