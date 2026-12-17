@@ -12,6 +12,16 @@ int main() {
 	const std::string none = R"({"ok":true,"net":null})";
 	NetNotes n;
 	CHECK(n.Take(0) == none);
+	// SR-17: only the XMB's Network Settings saves a connection. A title that writes the same registry keys is not the person choosing a network.
+	n.Set("CONFIG/NETWORK/INFRASTRUCTURE/7", "ssid", 0, "EvilTwin", 10); n.Set("CONFIG/NETWORK/INFRASTRUCTURE/7", "wpa_key", 0, "password123", 10);
+	CHECK(n.Take(10 + kNetQuietMs) == none);                      // nothing accepted before the XMB is known to run
+	n.SetAccepting(true);
+	n.Set("CONFIG/NETWORK/INFRASTRUCTURE/7", "ssid", 0, "FromXmb", 20);
+	n.SetAccepting(false);                                        // a title boots: what it writes is ignored, and what the XMB left unfinished is dropped
+	n.Set("CONFIG/NETWORK/INFRASTRUCTURE/7", "wpa_key", 0, "password123", 30);
+	CHECK(n.Take(30 + kNetQuietMs) == none);
+	n.SetAccepting(true);
+	CHECK(n.Take(99999) == none);
 	n.Set("CONFIG/NETWORK/INFRASTRUCTURE/1", "ssid", 0, std::string("HomeNet\0\0\0", 10), 1000);
 	n.Set("CONFIG/NETWORK/INFRASTRUCTURE/1", "auth_proto", 2, "", 1000);
 	n.Set("CONFIG/NETWORK/INFRASTRUCTURE/1", "wpa_key", 0, std::string("hunter2hunter2\0\0\0", 17), 1100);
