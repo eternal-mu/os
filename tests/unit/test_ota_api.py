@@ -63,7 +63,9 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.c.call(id=5, cmd="ota.auto", enabled="yes")["error"], "bad_value")
         self.assertEqual(self.c.call(id=6, cmd="ota.rollback")["error"], "no_previous")
         self.assertEqual(self.c.call(id=7, cmd="ota.nope")["error"], "unknown_cmd")
-        self.assertEqual(self.c.call(id=8, cmd="ota.check")["error"], "network")  # beta has no manifest on this host
+        r = self.c.call(id=8, cmd="ota.check")["result"]  # beta has no manifest on this host (not published yet): no update right now, no error
+        self.assertFalse(r["available"]); self.assertNotIn("unreachable", r)
+        self.assertIsNone(self.c.call(id=9, cmd="ota.status")["result"]["last_error"])
 
     def test_no_ota_configured(self):
         d = tempfile.mkdtemp(); p = os.path.join(d, "x.sock")
@@ -73,13 +75,15 @@ class ApiTest(unittest.TestCase):
         self.assertFalse(c.call(id=1, cmd="hello")["result"]["ota"])
         self.assertEqual(c.call(id=2, cmd="ota.status")["error"], "ota_unavailable")
 
-    def test_failed_apply_reported_in_status(self):
-        os.unlink(os.path.join(self.env.host, "stable", "manifest.json.sig"))
+    def test_apply_of_a_half_published_release_is_no_update_right_now_not_an_error(self):
+        os.unlink(os.path.join(self.env.host, "stable", "manifest.json.sig"))   # 404 on the signature: not (fully) published yet
         self.c.call(id=1, cmd="ota.apply")
-        end = time.time() + 60
-        while time.time() < end and not self.c.call(id=2, cmd="ota.status")["result"]["last_error"]:
+        end = time.time() + 30
+        while time.time() < end and self.c.call(id=2, cmd="update.status")["result"]["phase"] not in ("up_to_date", "error"):
             time.sleep(0.05)
-        self.assertIn(self.c.call(id=3, cmd="ota.status")["result"]["last_error"], ("network", "unsigned"))
+        s = self.c.call(id=3, cmd="update.status")["result"]
+        self.assertEqual((s["phase"], s["error"]), ("up_to_date", None))
+        self.assertIsNone(self.c.call(id=4, cmd="ota.status")["result"]["last_error"])
 
     def test_second_apply_while_running_is_busy(self):
         gate = threading.Event()

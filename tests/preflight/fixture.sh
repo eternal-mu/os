@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tiny fixture card image for devices/rgds/card/preflight.sh: fixture.sh <out.img> (variants by env: OTABC SCR=0|1|bad MODVER LOADER FIT SCR DATA_LABEL GAMES_LABEL GAMES_FS KCFG_DROP)
+# Tiny fixture card image for devices/rgds/card/preflight.sh: fixture.sh <out.img> (variants by env: RELV RELB OTABC SCR=0|1|bad MODVER LOADER FIT SCR DATA_LABEL GAMES_LABEL GAMES_FS KCFG_DROP)
 # Built with sfdisk/mkfs/mtools only (no root). Sparse: the 2 GiB data partition costs nothing.
 set -euo pipefail; export PATH=$PATH:/usr/sbin:/sbin
 REPO=$(cd "$(dirname "$0")/../.." && pwd); OUTIMG=${1:?out.img}; OTABC=${OTABC:-uboot}; MODVER=${MODVER:-7.3.5}; LOADER=${LOADER:-rkns}; FIT=${FIT:-1}; SCR=${SCR:-1}; DATA_LABEL=${DATA_LABEL:-eternalos-data}
@@ -28,7 +28,7 @@ printf 'DEFAULT eternalos\nLABEL eternalos\n  LINUX /Image\n  INITRD /initrd.img
 echo 'static int x;' > m.c; gcc -c -o m.o m.c
 mkdir -p dp/usr/lib/modules/$KVER/extra dp/etc/eternalos/licences dp/etc/systemd/system dp/etc/eternalos dp/usr/lib/firmware/rtw88 dp/usr/lib/firmware/rtl_bt dp/usr/lib/eternalos-gpu
 printf "vermagic=$MODVER SMP preempt mod_unload aarch64\0name=mali_kbase\0" > mi.bin; objcopy --add-section .modinfo=mi.bin --set-section-flags .modinfo=alloc,readonly m.o dp/usr/lib/modules/$KVER/extra/mali_kbase.ko
-python3 "$REPO/devices/rgds/card/ota-config.py" "$REPO/devices/rgds/ota.json" "$REPO/devices/rgds/card/bootctl.json" dp/etc/eternalos/ota.json; [ "$OTABC" = none ] && sed -i 's/"type": "uboot"/"type": "none"/' dp/etc/eternalos/ota.json; echo '{"version":"0.1.0","build":1}' > dp/etc/eternalos/ota-release.json
+python3 "$REPO/devices/rgds/card/ota-config.py" "$REPO/devices/rgds/ota.json" "$REPO/devices/rgds/card/bootctl.json" dp/etc/eternalos/ota.json; [ "$OTABC" = none ] && sed -i 's/"type": "uboot"/"type": "none"/' dp/etc/eternalos/ota.json; printf '{"version":"%s","build":%s}\n' "${RELV:-0.1.0}" "${RELB:-1}" > dp/etc/eternalos/ota-release.json
 touch dp/usr/lib/modules/$KVER/modules.dep dp/etc/eternalos/storage.sh dp/etc/systemd/system/eternalos-storage.service dp/etc/eternalos/screens.json dp/usr/lib/firmware/rtw88/rtw8821c_fw.bin dp/usr/lib/firmware/rtl_bt/rtl8821cs_fw.bin dp/usr/lib/firmware/LICENCE.rtlwifi-firmware.txt dp/usr/lib/eternalos-gpu/libMaliVulkan.so.1 dp/usr/lib/eternalos-gpu/libmali.so.1 dp/usr/lib/eternalos-gpu/LES-PRE-20769.txt
 # the RG DS device layer: the real shared installer (devices/rgds/layer/install.sh), then the card's Vulkan WSI layer; NOLAYER=1 leaves both out
 if [ "${NOLAYER:-0}" != 1 ]; then

@@ -120,6 +120,11 @@ import json,sys
 c=json.load(open(sys.argv[1])); b=c['bootctl']; t=b['targets']
 assert b['type']=='uboot' and sorted(t)==['boot_a','boot_b','system_a','system_b'] and all(v=='/dev/disk/by-partlabel/'+k for k,v in t.items())
 assert b['esp']=='/dev/disk/by-partlabel/esp' and c['channel_default']=='beta' and json.load(open(sys.argv[2]))['build']>=1" "$W/ota.json" "$W/ota-release.json"
+  # B1: a card built for a release version carries that release's version and build (the numbers the manifest gets), or it offers its own release as an update. A hand build (VERSION unset or no release) is not checked.
+  if python3 -I "$REPO/tools/ci-release" release-file --version "${VERSION:-}" --rc-base "${RC_BUILD_BASE:-100}" --out "$W/ota-release.want" >/dev/null 2>&1; then
+    chk "devpack: ota-release.json is $(tr -d '\n' < "$W/ota-release.want") (this release's version and OTA build, B1)" python3 -I -c "
+import json,sys; assert json.load(open(sys.argv[1]))==json.load(open(sys.argv[2]))" "$W/ota-release.json" "$W/ota-release.want"
+  else echo "SKIP  devpack: ota-release.json check (VERSION '${VERSION:-}' is not a release version: hand build)"; fi
   has etc/eternalos/screens.json && ok "devpack: screens map" || bad "devpack: screens map missing"
   # the RG DS device layer (devices/rgds/layer/install.sh, shared with the bench build): without it the card boots as qemu-vm, never confirms a slot, has no Mali EGL for sway
   for f in etc/eternalos/device.json etc/eternalos/splash.conf etc/eternalos/azahar.env etc/eternalos/pre-azahar etc/eternalos/clear-shader-flag.sh etc/systemd/system/kiosk.service.d/gpu.conf \
