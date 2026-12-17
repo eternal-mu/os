@@ -95,13 +95,26 @@ def cso(size=4096):
     return b"CISO" + b"\0" * (size - 4)
 
 
+def pbp(kind="psp", size=4096):
+    """A PSP EBOOT.PBP: "\\0PBP", version, eight section offsets (PARAM.SFO, ICON0, ICON1, PIC0, PIC1, SND0, DATA.PSP, DATA.PSAR).
+    kind "psp": a homebrew (DATA.PSP is an ELF, no DATA.PSAR); "psn": a PSP game package (DATA.PSAR "NPUMDIMG"); "ps1": a PlayStation
+    package (DATA.PSAR "PSISOIMG"); "bad": offsets point outside the file."""
+    head, body = 40, bytearray(size - 40)
+    body[0:4] = b"\x7fELF" if kind != "ps1" else b"~PSP"
+    psar = {"psp": size, "psn": 1024, "ps1": 1024, "bad": size * 4}[kind]
+    if kind in ("psn", "ps1"):
+        body[psar - head:psar - head + 8] = b"NPUMDIMG" if kind == "psn" else b"PSISOIMG"
+    offs = [head] * 7 + [psar]
+    return b"\0PBP" + struct.pack("<I8I", 0x10000, *offs) + bytes(body)
+
+
 def gdi():
     return b"3\n1 0 4 2352 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2352 track03.bin 0\n"
 
 
 ALL = {"dummy-nes.nes": nes, "dummy-gb.gb": gb, "dummy-gbc.gbc": lambda: gb(True), "dummy-gba.gba": gba, "dummy-snes.sfc": snes,
        "dummy-md.md": md, "dummy-pce.pce": pce,
-       "dummy-n64.z64": n64, "dummy-psp.cso": cso, "dummy-ps1.iso": disc, "dummy-saturn.iso": sega_disc,
+       "dummy-n64.z64": n64, "dummy-psp.cso": cso, "dummy-psp.pbp": pbp, "dummy-ps1.iso": disc, "dummy-saturn.iso": sega_disc,
        "dummy-dc.iso": lambda: sega_disc(b"SEGA SEGAKATANA ")}
 
 

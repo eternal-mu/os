@@ -133,7 +133,7 @@ By extension first, then by header fields or a checksum, never by comparing logo
 complement at 0xBD (GBA); the internal header score at 0x7FC0 / 0xFFC0 with an optional 512-byte copier header (SNES); "SEGA" at 0x100 (Genesis);
 size a multiple of 8192 (+512) (PC Engine); the three N64 byte orders; the system id in the sector 0 or ISO9660 volume descriptor for Saturn,
 Dreamcast, PlayStation and PSP discs; `.cue` and `.gdi` files pull their images and tracks into one game (`companions`). A file that does not pass is
-not indexed. A `.zip` is read for the cartridge systems only. Not detected yet: CHD and PBP images. At most 256 KiB of a file is read, symlinks are
+not indexed. A `.zip` is read for the cartridge systems only. PSP `EBOOT.PBP` files are read by their header (`games/consoles.py` `_pbp`: the eight section offsets must ascend inside the file; a DATA.PSAR that is a `PSISOIMG`/`PSTITLEIMG` image is a PlayStation package and is not indexed). Not detected yet: CHD images. At most 256 KiB of a file is read, symlinks are
 refused. The games index gets `system`, `needs_bios`; titles, ids and paths never reach a log.
 
 Open item: the gamemeta library (the maintainers' private game-metadata repo) already has readers for system detection, cart titles, disc ids, grouping
@@ -216,7 +216,7 @@ Readings:
   The config written for each was read back (`aspect_ratio_index` 22 for Fit, 24 for Fill; `video_scale_integer` true only for Fit + Integer).
 - **The launch used to hold the Fold logo 21-37 s, and a game with a dark opening 60 s and then fell back to the 3DS.** The overlay waited for a lit strip on the top screen. RetroArch's window is mapped about 1 s after start, so a retro launch is now ready when sway has a window with RetroArch's app_id (`runtime.window_mapped`, `Overlay(windows=...)`); the first picture arrives about 6 s after the tap (logo 3.8-5.6 s). Tests: `modes/tests/test_transition.py` `WindowReady`.
 - The device image was older than this branch (aspect 21/23, app_id `retroarch`, no N64 `standalone`): the run laid this branch's `modes/` and `modes.json` over `/opt` (volatile). A fresh image from this branch does not need it.
-- **PSP**: a `.pbp` is not detected (only an `.iso` with the `PSP GAME` system id, or a `.cso`); this is the documented scope, a homebrew EBOOT.PBP has to be put in an ISO first.
+- **PSP**: an `.iso` with the `PSP GAME` system id, a `.cso` and a PSP `.pbp` are detected. A PlayStation `.pbp` (PSX package) is not indexed.
 - **Saves**: auto save-state files were written on exit (`/storage/eternalos/states/retro/<game>`); an explicit in-game save and reload round trip was not run. Not tested with Hardcore or RetroAchievements.
 - **Physical buttons** (A/B positions, shoulder buttons) were not pressed by hand; the mapping was driven through the pad node and the padmap.
 - **Azahar crashed once after HOME** (a `unique_ptr` assertion, coredump kept by `corehook.sh`), and came back by itself; not from our code, not reproduced, still open.

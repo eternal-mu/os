@@ -41,7 +41,7 @@
                    "games": {"ds": "eternalos/games/ds", "dsi": "eternalos/games/dsi"}, "saves": {"ds": "eternalos/saves/ds", "dsi": "eternalos/saves/dsi"}}
     },
     "retro": {
-      "label": "Classic consoles", "emulator": "retroarch", "game_only": true, "games": [".a26", ".a78", ".bin", ".cdi", ".col", ".cso", ".cue", ".gb", ".gba", ".gbc", ".gdi", ".gen", ".gg", ".img", ".int", ".iso", ".lnx", ".md", ".min", ".mx1", ".n64", ".nes", ".ngc", ".ngp", ".ngpc", ".pce", ".sfc", ".sg", ".smc", ".sms", ".v64", ".ws", ".wsc", ".z64", ".zip"],
+      "label": "Classic consoles", "emulator": "retroarch", "game_only": true, "games": [".a26", ".a78", ".bin", ".cdi", ".col", ".cso", ".cue", ".gb", ".gba", ".gbc", ".gdi", ".gen", ".gg", ".img", ".int", ".iso", ".lnx", ".md", ".min", ".mx1", ".n64", ".nes", ".ngc", ".ngp", ".ngpc", ".pbp", ".pce", ".sfc", ".sg", ".smc", ".sms", ".v64", ".ws", ".wsc", ".z64", ".zip"],
       "_note": "Older consoles: one RetroArch run per game, started by a forwarder tile (mode.switch {mode: retro, game}). Not a home: homes.status skips it, it is never the stored last system, and HOME goes to the origin (docs/classic-consoles.md)."
     }
   },
