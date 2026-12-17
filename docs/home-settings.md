@@ -51,9 +51,13 @@ sysbridge reads that file; no emulator patch and no change to the guest's flash,
 `join_network`: the slot already holding that name, else the first free, else slot 3, unchanged slots are not rewritten (`slot_set` deletes the profile first), then `wifi.connect`. A failure (wrong password, no signal,
 radio off) is logged without the password and the slot is kept. 16-byte WEP has no NetworkManager equivalent and is skipped.
 
-**Connection test.** The guest's test goes through melonDS' NAT (libslirp), which uses the host's sockets, so with the host link down the test fails and with it up it passes: the Internet stage already
-reflects the real link. The association and DHCP stages still always succeed (melonDS' built-in access point), so the guest cannot show "not connected" before that. Gating `Net::SendPacket` and `RecvPacket` on
-`wifi.status.linked` (`docs/ds-dsi-integration.md` row 1) needs a melonDS patch and a build; **not done in this round** (needs the Mac or Linux melonDS build and a device check).
+**Connection test.** The guest's test goes through melonDS' NAT (libslirp), which uses the host's sockets, so with the host link down the Internet stage already failed and with it up it passed. The scan, association and
+DHCP stages used to always succeed (melonDS' built-in access point), so the guest could not show "not connected" before the Internet stage. `melonds/patches/0008-eternalos-wifi-gate.patch` closes that: while
+sysbridge `wifi.status` says `linked=false` (also when Wi-Fi is switched off) the emulated access point is silent. The DS menu and DSi settings then fail at the first stage with the console's own message.
+- **DS** (`WifiAP`): `SendPacket` drops everything the guest transmits and `RecvPacket` returns nothing (no beacons, no replies), and an association made before the drop is cleared, so the guest must join again once the link is back.
+- **DSi** (`DSi_NWifi`): no BSS info event on a scan, `WMI_ConnectToNetwork` never answers, and nothing is sent or received.
+- **Link source** (`melonds/eternalos/wifi_gate.h`, host-tested by `tests/melonds/wifi_gate_test.cpp`): the sysbridge poll thread asks `wifi.status` every 2 s at most; the emulation thread only reads two atomics per packet, never a socket. **Fail open:** sysbridge missing, an error reply, a reply without a `linked` flag, or a "down" not refreshed for 10 s all count as linked, so a working setup is never broken.
+- **Not covered:** a handheld that is online only through Ethernet has `wifi.status linked=false` and so also gets "not connected" in the DS and DSi menus; the 3DS side is unaffected (it has its own Wi-Fi layer). Needs a device check on a handheld (link up, link down, link back during a test): not run in this round.
 
 ### Interface for the PSP home
 
