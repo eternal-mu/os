@@ -47,7 +47,12 @@ def journal(unit, run=subprocess.run, lines=2000):
 
 
 def read_version(path="/etc/eternalos/ota.json"):
+    """The running release {version, build, ...}. ota.json's "release" is the path of the release file (the dict itself in older
+    configs); anything unreadable gives {} so callers can always `.get`."""
     try:
-        return json.load(open(path)).get("release", {})
-    except (OSError, ValueError):
+        rel = json.load(open(path)).get("release", {})
+        if isinstance(rel, str):
+            rel = json.load(open(rel))
+        return rel if isinstance(rel, dict) else {}
+    except (OSError, ValueError, AttributeError):
         return {}
