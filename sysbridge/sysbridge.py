@@ -118,6 +118,8 @@ class Bridge:
                 self.fb.on_clock = lambda epoch: self.clock.set(int(epoch))
             if getattr(self.fb, "on_wifi", None) is None:
                 self.fb.on_wifi = self._onboard_wifi
+            if getattr(self.fb, "wifi_put", None) is None:   # the Wi-Fi Connect wrote into the card's setup.json (docs/firstboot.md): slot 1
+                self.fb.wifi_put, self.fb.wifi_drop = self._card_wifi_put, lambda: self.wifi.slot_delete(1)
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self.connect = connect or Connect(self.store, self.profile)  # no state_dir: in-memory, no systemd (docs/connect-wifi.md)
@@ -154,6 +156,16 @@ class Bridge:
         """The access point the home's own Internet settings saved -> Wi-Fi slot 1, then connect in the background (never blocks the sync)."""
         if security in ("open", "wep", "wpa", "wpa2"):
             threading.Thread(target=self._onboard_wifi_now, args=(ssid, security, passphrase), daemon=True).start()
+
+    def _card_wifi_put(self, ssid, security, passphrase, hidden):
+        """Slot 1 from the card's setup.json. Raises when it could not be made (the first boot tries again); the connect that follows is best effort."""
+        self.wifi.slot_set(1, ssid, security, passphrase, hidden=hidden)
+        def up():
+            try:
+                self.wifi.connect(1)
+            except WifiError:
+                pass
+        threading.Thread(target=up, daemon=True).start()
 
     def _onboard_wifi_now(self, ssid, security, passphrase):
         """sysbridge no longer starts after NetworkManager (HOME does not wait for the network, docs/performance.md 5.6), so a slot_set that fails
