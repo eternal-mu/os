@@ -1,0 +1,10 @@
+# storage and filesystem modules the RP5 initramfs needs IF the kernel does not build them in (UNVERIFIED names for the SM8250 kernel; names missing from the tree are skipped)
+sdhci_msm
+mmc_block
+loop
+squashfs
+vfat
+nls_cp437
+nls_ascii
+ext4
+overlay

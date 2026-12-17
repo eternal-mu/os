@@ -49,13 +49,42 @@ if SYSFILE=$(karg eternalos.file); then
   [ -d /newroot/storage ] && mount --bind /run/eternalos/storage /newroot/storage   # the symlinks of ROCKNIX's Azahar tree are absolute (/storage/roms/...)
   mount -t squashfs -o ro,loop "/run/eternalos/boot/$DIR/devpack.sqfs" /run/eternalos/devpack || die "cannot mount $DIR/devpack.sqfs"
 else
+# BEGIN board-pick (docs/one-card.md): tests/unit/test_board_pick.py runs this block under /bin/sh.
+# board_pick MODEL_FILE COMPATIBLE_FILE: prints rgds or rp5 and returns 0; returns 1 and prints nothing for a missing/empty file, a board that is not one of ours,
+# or files that disagree (never a guess). The compatible list decides (exact entries, NUL separated); the model string only when there is no compatible file.
+board_pick() {
+  b=; n=0
+  if [ -s "$2" ]; then
+    for c in $(tr '\0' ' ' < "$2" 2>/dev/null); do
+      case $c in anbernic,rg-ds) b=rgds; n=$((n+1));; retroidpocket,rp5) b=rp5; n=$((n+1));; esac
+    done
+  elif [ -s "$1" ]; then
+    case $(tr -d '\0' < "$1" 2>/dev/null) in "Anbernic RG DS") b=rgds; n=1;; "Retroid Pocket 5"|"Retroid Pocket 5 Visionox") b=rp5; n=1;; esac
+  fi
+  [ "$n" = 1 ] || return 1
+  if [ -s "$1" ]; then   # the model, when present, must not name the other board
+    case $(tr -d '\0' < "$1" 2>/dev/null) in "Anbernic RG DS") [ "$b" = rgds ] || return 1;; "Retroid Pocket 5"|"Retroid Pocket 5 Visionox") [ "$b" = rp5 ] || return 1;; esac
+  fi
+  echo "$b"
+}
+# END board-pick
+# The slot flag of the one-card build (esp/eternalos/env.txt, written by boot.scr and the OTA): what the RP5's boot menu cannot pass on the kernel line.
+esp_slot() { e=$(waitpart esp) || return 1; mkdir -p /run/eternalos/espx; mount -t vfat -o ro "$e" /run/eternalos/espx || return 1
+  s=$(sed -n 's/^boot_slot=//p' /run/eternalos/espx/eternalos/env.txt | head -1 | tr -d '\r'); umount /run/eternalos/espx; case $s in a|b) echo "$s";; *) return 1;; esac; }
+BOOTNAME=boot_$SLOT; DEVPACK=devpack.sqfs
+if findpart rp5boot >/dev/null; then
+  # one-card build (partition rp5boot exists): the board decides which boot piece and devpack load; an unknown board stops here with a message on the console
+  BOARD=$(board_pick /proc/device-tree/model /proc/device-tree/compatible) || die "this card does not know this board (model: $(tr -d '\0' < /proc/device-tree/model 2>/dev/null)). It starts the Anbernic RG DS and the Retroid Pocket 5 only."
+  say "one-card build: board $BOARD"
+  if [ "$BOARD" = rp5 ]; then BOOTNAME=rp5boot; DEVPACK=devpack-rp5.sqfs; case " $CMD " in *" eternalos.slot="*) ;; *) SLOT=$(esp_slot) || die "cannot read the slot flag on the esp";; esac; fi
+fi
 SYS=$(waitpart "system_$SLOT") || die "no partition system_$SLOT"
-BOOT=$(waitpart "boot_$SLOT") || die "no partition boot_$SLOT"
+BOOT=$(waitpart "$BOOTNAME") || die "no partition $BOOTNAME"
 DATA=$(waitpart data) || die "no partition data"
 say "slot=$SLOT system=$SYS boot=$BOOT data=$DATA"
 mount -t squashfs -o ro "$SYS" /newroot || die "cannot mount $SYS as squashfs"
 mount -t vfat -o ro "$BOOT" /run/eternalos/boot || die "cannot mount $BOOT"
-mount -t squashfs -o ro,loop /run/eternalos/boot/devpack.sqfs /run/eternalos/devpack || die "cannot mount devpack.sqfs"
+mount -t squashfs -o ro,loop "/run/eternalos/boot/$DEVPACK" /run/eternalos/devpack || die "cannot mount $DEVPACK"
 mount -t ext4 "$DATA" /newroot/data || die "cannot mount data $DATA"
 fi
 # /var persists on data (seeded once from the image); /home persists on data (files missing there are added from the image, never overwritten)
