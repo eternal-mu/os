@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(ROOT, "sysbridge"))
 from backends import FakeWifi  # noqa: E402
 from store import Store  # noqa: E402
 from sysbridge import Bridge  # noqa: E402
+sys.path.insert(0, HERE)
 
 
 class SettingsRev(unittest.TestCase):
@@ -166,6 +167,129 @@ class IdleWaits(unittest.TestCase):
         with mock.patch.object(motion.select, "select", side_effect=sel):
             svc._loop()
         self.assertEqual(waits, [1.0])
+
+
+from backends import NMWifi  # noqa: E402
+from test_sysbridge import FakeNmcli  # noqa: E402
+
+
+def make_net(root, ifname="wlan0", state="up"):
+    d = os.path.join(root, ifname)
+    os.makedirs(d)
+    open(os.path.join(d, "operstate"), "w").write(state + "\n")
+    return root
+
+
+class LinkedAwareScan(unittest.TestCase):
+    """5.7: while the link is up and associated, the idle 120 s rescan is skipped (an off-channel scan costs online-play latency); a wifi.scan read still forces one."""
+
+    def test_link_up_reads_operstate_without_forking(self):
+        for state, want in (("up", True), ("down", False), ("dormant", False), ("unknown", False), ("lowerlayerdown", False)):
+            with tempfile.TemporaryDirectory() as t:
+                f = FakeNmcli()
+                w = NMWifi(f, ifname="wlan0", net_dir=make_net(t, state=state))
+                self.assertEqual(w.link_up(), want, state)
+                self.assertEqual(f.cmds, [])
+
+    def test_link_up_is_false_without_an_interface_or_node(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = FakeNmcli()
+            self.assertFalse(NMWifi(f, net_dir=t).link_up())                       # interface not looked up yet: no fork to find it
+            self.assertFalse(NMWifi(f, ifname="wlan0", net_dir=t).link_up())      # no operstate file
+            self.assertEqual(f.cmds, [])
+
+    def bridge(self, linked):
+        class W(FakeWifi):
+            scans = 0
+            def scan(self, rescan=False):
+                W.scans += 1
+                return super().scan(rescan)
+            def link_up(self): return linked
+        b = Bridge(W({"A": {"security": "open", "signal": 50}}))
+        t = [1000.0]
+        b.now = lambda: t[0]
+        return b, W, t
+
+    def test_idle_and_linked_skips_the_rescan(self):
+        b, W, _ = self.bridge(linked=True)
+        self.assertFalse(b.scan_once(6.0))
+        self.assertEqual(W.scans, 0)
+
+    def test_idle_and_not_linked_still_rescans(self):
+        b, W, _ = self.bridge(linked=False)
+        self.assertTrue(b.scan_once(6.0))
+        self.assertEqual(W.scans, 1)
+
+    def test_a_scan_read_forces_the_rescan_even_when_linked(self):
+        b, W, t = self.bridge(linked=True)
+        b.handle({"cmd": "wifi.scan"})                       # cache empty: answered by a direct scan
+        n = W.scans
+        self.assertTrue(b.scan_once(6.0))                    # the woken loop: a reader is active, so scan
+        self.assertEqual(W.scans, n + 1)
+        t[0] += Bridge.SCAN_ACTIVE_FOR + 1                   # the reader is gone: linked and idle again
+        self.assertFalse(b.scan_once(6.0))
+
+    def test_a_backend_without_link_up_is_treated_as_not_linked(self):
+        b = Bridge(FakeWifi({"A": {"security": "open", "signal": 50}}))
+        self.assertTrue(b.scan_once(6.0))
+
+
+def rfkill_tree(root, entries):
+    """entries: {name: (type, soft, hard)}"""
+    for name, (typ, soft, hard) in entries.items():
+        d = os.path.join(root, name)
+        os.makedirs(d)
+        for fn, v in (("type", typ), ("soft", soft), ("hard", hard)):
+            open(os.path.join(d, fn), "w").write(v + "\n")
+    return root
+
+
+class RfkillFromSysfs(unittest.TestCase):
+    """5.8: the Wi-Fi radio's block state is read from /sys/class/rfkill, not by forking `rfkill` on every status and scan."""
+
+    def wifi(self, root, ifname=None):
+        f = FakeNmcli()
+        return NMWifi(f, ifname=ifname, rfkill_dir=root), f
+
+    def test_unblocked_blocked_soft_and_hard(self):
+        cases = {"unblocked": ("0", "0", False), "soft": ("1", "0", True), "hard": ("0", "1", True), "both": ("1", "1", True)}
+        for name, (soft, hard, want) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as t:
+                w, f = self.wifi(rfkill_tree(t, {"rfkill0": ("wlan", soft, hard)}))
+                self.assertEqual(w._blocked(), want)
+                self.assertEqual([c for c in f.cmds if c[0] == "rfkill"], [])
+
+    def test_only_wlan_radios_count(self):
+        with tempfile.TemporaryDirectory() as t:
+            w, _ = self.wifi(rfkill_tree(t, {"rfkill0": ("bluetooth", "1", "0"), "rfkill1": ("wlan", "0", "0")}))
+            self.assertFalse(w._blocked())
+
+    def test_no_wlan_radio_is_not_blocked(self):
+        with tempfile.TemporaryDirectory() as t:
+            w, _ = self.wifi(rfkill_tree(t, {"rfkill0": ("bluetooth", "1", "0")}))
+            self.assertFalse(w._blocked())
+
+    def test_missing_directory_falls_back_to_the_rfkill_command(self):
+        w, f = self.wifi("/nonexistent/rfkill")
+        self.assertFalse(w._blocked())
+        self.assertTrue([c for c in f.cmds if c[0] == "rfkill"])
+
+    def test_the_interface_own_radio_is_the_one_checked(self):
+        with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as n:
+            root = rfkill_tree(t, {"rfkill0": ("wlan", "1", "0"), "rfkill3": ("wlan", "0", "0")})
+            os.makedirs(os.path.join(n, "wlan0", "phy80211", "rfkill3"))
+            w = NMWifi(FakeNmcli(), ifname="wlan0", rfkill_dir=root, net_dir=n)
+            self.assertFalse(w._blocked())            # rfkill0 is another radio's: only wlan0's own (rfkill3) counts
+
+    def test_status_forks_no_rfkill(self):
+        with tempfile.TemporaryDirectory() as t:
+            w, f = self.wifi(rfkill_tree(t, {"rfkill0": ("wlan", "0", "0")}))
+            w.status(); w.scan()
+            self.assertEqual([c for c in f.cmds if c[0] == "rfkill"], [])
+
+    def test_sysbridge_main_uses_the_sysfs_reader(self):
+        src = open(os.path.join(ROOT, "sysbridge", "sysbridge.py")).read()
+        self.assertRegex(src, r"NMWifi\(rfkill_dir=")
 
 
 if __name__ == "__main__":

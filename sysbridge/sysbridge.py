@@ -15,7 +15,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from backends import FakeWifi, NMWifi, WifiError  # noqa: E402
+from backends import FakeWifi, NMWifi, RFKILL_SYS, WifiError  # noqa: E402
 from supervisor import Supervisor  # noqa: E402
 import screenfit  # noqa: E402
 from audio import Audio  # noqa: E402
@@ -350,12 +350,20 @@ class Bridge:
         at = self._scan_read_at
         return every if at is not None and self.now() - at < self.SCAN_ACTIVE_FOR else self.SCAN_IDLE_S
 
+    def scan_once(self, every):
+        """One pass of the background scan: skipped while nobody reads wifi.scan AND the link is up and associated (an off-channel scan costs online-play
+        latency and keeps the radio busy; docs/performance.md 5.7). A wifi.scan read makes the loop active, so it scans again at once. True when it scanned."""
+        if self.scan_delay(every) >= self.SCAN_IDLE_S and getattr(self.wifi, "link_up", lambda: False)():
+            return False
+        try:
+            self.rescan()
+        except Exception:
+            pass
+        return True
+
     def _scan_loop(self, every):
         while True:
-            try:
-                self.rescan()
-            except Exception:
-                pass
+            self.scan_once(every)
             self._scan_wake.wait(self.scan_delay(every))
             self._scan_wake.clear()
 
@@ -674,7 +682,7 @@ def main():
     ap.add_argument("--health-timeout", type=int, default=240, help="seconds after start in which HOME's first frame must appear for the slot to be marked good")
     ap.add_argument("--fake", help="JSON file of fake networks {ssid:{security,signal,psk}} (no NetworkManager)")
     a = ap.parse_args()
-    wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi()
+    wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi(rfkill_dir=RFKILL_SYS)
     prof = load_profile(a.profile)
     try:
         screens = json.load(open("/etc/eternalos/screens.json"))
