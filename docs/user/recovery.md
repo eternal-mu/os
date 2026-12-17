@@ -27,7 +27,7 @@ If **Card storage not ready** keeps appearing, power off, check the card in a re
 
 EternalOS keeps your current version on the card while installing the update. It restarts and goes back to the old version after up to three failed boot attempts. If it gets stuck on a black screen, hold Power until the device turns off, then power it on again so it can continue the boot attempts. If it still will not start, follow the steps above to check the card.
 
-To return to a working previous version yourself, open **Settings → Updates → Roll Back** from the DS menu, DSi Menu or 3DS HOME Menu. Restart to finish. Both versions use the same saves.
+To return to a working previous version yourself, open **Settings → Updates → Roll back** from the DS menu, DSi Menu or 3DS HOME Menu. Restart to finish. Both versions use the same saves.
 
 ## Back up your saves
 

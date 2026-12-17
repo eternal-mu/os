@@ -50,7 +50,7 @@ In the DS menu, DSi Menu or 3DS HOME Menu, open **EternalOS Settings → Updates
 
 Choose **Check for updates**. If a newer version is available, choose **Install update** and confirm. Leave power connected until EternalOS restarts. See [Recovery](recovery.md) if an update fails.
 
-Under **Update Channel**, choose **Stable** for tested releases or **Beta** to try changes sooner. Beta is the default on the RG DS.
+Under **Update channel**, choose **Stable** for tested releases or **Beta** to try changes sooner. Beta is the default on the RG DS.
 
 ## How do I report a bug?
 

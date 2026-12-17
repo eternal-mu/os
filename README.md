@@ -1,9 +1,9 @@
 # EternalOS
 
-EternalOS is an operating system for dual-screen handhelds. It boots straight into the real HOME Menu of the 3DS, DSi or DS using your own console's system files.
+EternalOS is a free and open source operating system for dual-screen handhelds. It boots straight into the real HOME Menu of the 3DS, DSi or DS using your own console's system files.
 
 Play your own DS, DSi and 3DS games with melonDS, TWiLight Menu++ and [Azahar](https://github.com/azahar-emu/azahar),
-or play older console games through RetroArch cores. EternalOS includes Settings, sleep and quick resume, Wi-Fi local play,
+or play older console games, from the NES to the Dreamcast, through RetroArch cores. EternalOS includes Settings, sleep and quick resume, Wi-Fi local play,
 RetroAchievements, bug reports and signed over-the-air updates.
 
 **Status: beta, first target the Anbernic RG DS** (RK3568, two screens). Other devices are not supported yet.

@@ -67,7 +67,7 @@ class UserDocs(unittest.TestCase):
             self.assertIn("**Check for updates**", doc)
             self.assertIn("**Install update**", doc)
             self.assertNotIn("Switch to 3DS to install", doc)
-        self.assertIn("Settings → Updates → Roll Back", self.recovery)
+        self.assertIn("Settings → Updates → Roll back", self.recovery)
         self.assertIn("Restart to finish", self.recovery)
         self.assertIn("boot attempts", self.recovery)
         self.assertNotIn("Settings says the update failed", self.recovery)

@@ -411,15 +411,15 @@ int main(void)
     p = page_index("updates");
     hb_missing = 1; sbm_open_page(&m, p);
     CHECK(!m.failed && !*sbm_status(&m));
-    sbm_activate(&m, row_index(p, "Check for update"));
+    sbm_activate(&m, row_index(p, "Check for updates"));
     CHECK(!m.failed && strstr(sbm_status(&m), "0.4.0"));
     hb_missing = 0; sbm_open_page(&m, p);
     r = row_index(p, "EternalOS version"); CHECK(!strcmp(sbm_row_value(&m, r), "0.3.0"));
-    r = row_index(p, "Channel"); CHECK(!strcmp(sbm_row_value(&m, r), "Stable"));
+    r = row_index(p, "Update channel"); CHECK(!strcmp(sbm_row_value(&m, r), "Stable"));
     sbm_activate(&m, r); CHECK(!strcmp(channel, "beta") && !strcmp(sbm_row_value(&m, r), "Beta"));
     r = row_index(p, "Automatic updates"); CHECK(!strcmp(sbm_row_value(&m, r), "On"));
     sbm_activate(&m, r); CHECK(auto_upd == 0 && !strcmp(sbm_row_value(&m, r), "Off"));
-    r = row_index(p, "Check for update"); sbm_activate(&m, r);
+    r = row_index(p, "Check for updates"); sbm_activate(&m, r);
     CHECK(strstr(sbm_status(&m), "0.4.0") && !strncmp(sbm_detail(&m), "Fixes\nMore", 10));
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Changelog")), "Fixes")); /* first line in the row */
     sbm_activate(&m, row_index(p, "Install update"));
