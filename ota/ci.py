@@ -64,6 +64,8 @@ def check_manifest(raw, repo, tag, want):
     for k in ("channel", "version", "build"):
         if m.get(k) != want[k]:
             raise CiError("manifest_mismatch", f"{k}: {m.get(k)!r} != {want[k]!r}")
+    if "expires" not in m:
+        raise CiError("manifest_mismatch", "no expires (SR-13: every published manifest carries a signed expiry)")
     prefix = f"https://github.com/{repo}/releases/download/{tag}/"
     pieces = [m["system"], *m["boot"].values()]
     for p in pieces:

@@ -54,7 +54,7 @@ against a fake runner; neither has run on hardware.
 
 ## Manifest (one signed `manifest.json` per channel)
 ```json
-{"format": 1, "channel": "stable", "version": "0.3.0", "build": 30, "released": "2026-12-20T10:00:00Z",
+{"format": 1, "channel": "stable", "version": "0.3.0", "build": 30, "released": "2026-12-20T10:00:00Z", "expires": "2027-03-20T10:00:00Z",
  "min_build": 20, "notes": "Faster HOME launch.",
  "system": {"url": "blobs/<sha256>.img", "size": 123456789, "sha256": "<hex>", "kind": "raw"},
  "boot": {"rgds":  {"rev": 4, "url": "blobs/<sha256>.boot", "size": 2570240, "sha256": "<hex>", "kind": "raw"},
@@ -67,6 +67,9 @@ against a fake runner; neither has run on hardware.
   the running build, known-good slots, and recorded boot failures. Manual rollback and undo can still select a
   previously good slot and preserve the floor. A slot with a pre-fix updater enforces its own release checks until
   the device boots a slot with the high-water check again.
+- `expires` (SR-13): UTC `YYYY-MM-DDTHH:MM:SSZ`, covered by the signature. `build_release` (so `tools/release build`, `tools/ci-release` and `tools/rc-build.sh publish`) sets it 90 days ahead (`release.EXPIRES_DAYS`); `ci-release sign` refuses a manifest without one. The device checks it against its clock (a working clock is already needed for TLS): at or past `expires` the check fails with `expired` ("The update information is out of date", 052-0917), so a hostile server replaying an old signed manifest cannot hide newer releases forever. A channel with no new release must be re-published (same release, fresh manifest) inside the window, or every device's check reports `expired`. A malformed `expires` is `bad_manifest`.
+  **Compatibility:** manifests without `expires` are already in the field (beta.1 and the rc builds on ch-beta, and beta.1 devices ignore the unknown key), so this release still accepts them. Once a device has accepted one manifest with `expires` it records that and refuses any later manifest without it (`expired`), so the replay window for legacy manifests closes per device on its first update check. A later release can make `expires` mandatory outright.
+- `components` versions are monotonic per component: the OTA state keeps the highest version a verified manifest has offered (`component_floor`); an entry below it is dropped for that check and listed in the check result as `components_refused`, so an older validly-signed manifest cannot roll `hbmenu` back. The OS update in the same manifest is unaffected. Versions that are not plain dotted numbers are not ordered (they never raise the floor).
 - `min_build`: the lowest installed build that may apply this directly. A device below it is told `too_old` (the release
   tool is then asked to publish a bridge release; the engine does not chain updates).
 - `boot` has one entry per supported device name (`device.json` `name`). No entry for this device means **refuse** (never
@@ -191,5 +194,5 @@ mark-good` / `mark-active` without touching the API above.
 ## Not done yet (honest list)
 - The GitHub loop (check, HTTPS download with redirects, verify, stage into slot b) has run against the real host from Linux (2026-12-17); inside the arm64 VM guest the same fetch still returned HTTP 404 (cause not found).
 - `AndroidAB` / `UBootEnv` have not run on a device (they need the standalone card, not the ROCKNIX one-shot, which has no slots); slot layouts are as described, not measured.
-- No delta updates, no bridge-release chaining, no manifest `expires` (the device clock is unreliable).
+- No delta updates, no bridge-release chaining, `expires` relies on the device clock (a wrong-but-recent clock can only shorten or extend the window; TLS already needs it correct).
 - The health check that calls `mark_good` is specified here, not yet wired into systemd.
