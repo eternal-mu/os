@@ -185,7 +185,10 @@ class UpdateBridge:
 
     def reboot(self):
         with self.lock:
-            if self._engine_status()["state"] != "reboot_required":
+            status = self._engine_status()
+            if status.get("busy"):
+                raise OtaError("busy")
+            if status["state"] != "reboot_required":
                 raise OtaError("nothing_staged", "no update waiting for a reboot")
         if self.do_reboot:
             self.do_reboot()

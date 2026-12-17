@@ -6,9 +6,10 @@
 # Variables from bootmeth_script: devtype, devnum (defaults below); partitions: 1 esp, 2 boot_a, 3 boot_b (docs/image.md).
 if test -z "${devtype}"; then setenv devtype mmc; fi
 if test -z "${devnum}"; then setenv devnum 1; fi
-# defaults = a fresh card; a missing, torn or corrupt env.txt boots slot a
-setenv boot_slot a; setenv boot_try 3; setenv boot_ok 1
+# Require all three fields; a missing, torn or corrupt env.txt boots slot a.
+setenv boot_slot; setenv boot_try; setenv boot_ok
 if load ${devtype} ${devnum}:1 ${pxefile_addr_r} eternalos/env.txt; then env import -t ${pxefile_addr_r} ${filesize}; fi
+setenv boot_state_dirty 0
 setenv v 0
 if test "${boot_slot}" = a; then setenv v 1; fi
 if test "${boot_slot}" = b; then setenv v 1; fi
@@ -16,9 +17,12 @@ if test "${boot_try}" = 0; then setenv v ${v}1; fi
 if test "${boot_try}" = 1; then setenv v ${v}1; fi
 if test "${boot_try}" = 2; then setenv v ${v}1; fi
 if test "${boot_try}" = 3; then setenv v ${v}1; fi
-if test "${v}" != 11; then echo eternalos: env.txt unusable, slot a; setenv boot_slot a; setenv boot_try 3; setenv boot_ok 1; fi
+if test "${boot_ok}" = 0; then setenv v ${v}1; fi
+if test "${boot_ok}" = 1; then setenv v ${v}1; fi
+if test "${v}" != 111; then echo eternalos: env.txt unusable, slot a; setenv boot_slot a; setenv boot_try 3; setenv boot_ok 1; setenv boot_state_dirty 1; fi
 # an unconfirmed slot costs a try per boot; at 0 it is bad and the other slot, if not bad too, takes over (confirmed: nothing to count)
 if test "${boot_ok}" != 1; then
+  setenv boot_state_dirty 1
   if test "${boot_try}" = 0; then
     if test "${boot_slot}" = a; then
       setenv bad_a 1; setenv ok_a 0
@@ -37,7 +41,7 @@ setenv eternalos_save 'env export -t -s 0x100 ${pxefile_addr_r} boot_slot boot_t
 # boot straight from boot_<slot> (not sysboot: ${boot_slot} in extlinux APPEND is unproven). Falls out if a file is missing.
 # The kernel arguments are those of extlinux.conf (a test keeps the two equal) with eternalos.slot set here.
 setenv eternalos_boot 'setenv bp 2; if test "${boot_slot}" = b; then setenv bp 3; fi; echo eternalos: slot ${boot_slot} try ${boot_try} ok ${boot_ok}; if load ${devtype} ${devnum}:${bp} ${kernel_addr_r} Image; then if load ${devtype} ${devnum}:${bp} ${ramdisk_addr_r} initrd.img; then setenv rdsize ${filesize}; if load ${devtype} ${devnum}:${bp} ${fdt_addr_r} dtb/rk3568-anbernic-rg-ds.dtb; then setenv bootargs eternalos.slot=${boot_slot} console=ttyS2,1500000 console=tty0 loglevel=3 quiet fsck.mode=skip; booti ${kernel_addr_r} ${ramdisk_addr_r}:${rdsize} ${fdt_addr_r}; fi; fi; fi'
-run eternalos_save
+if test "${boot_state_dirty}" = 1; then run eternalos_save; fi
 run eternalos_boot
 # this slot could not be loaded (empty or half written): mark it bad and try the other one, once
 echo eternalos: slot ${boot_slot} has no complete boot piece

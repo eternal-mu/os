@@ -201,7 +201,8 @@ class UBootEnv(BootControl):
             k, eq, v = line.partition("=")
             if eq and k.isidentifier():
                 d[k] = v.strip()
-        if d.get("boot_slot") not in SLOTS or d.get("boot_try") not in ("0", "1", "2", "3"):
+        if (d.get("boot_slot") not in SLOTS or d.get("boot_try") not in ("0", "1", "2", "3")
+                or d.get("boot_ok") not in ("0", "1")):
             d.update(boot_slot="a", boot_try="3", boot_ok="1")
         return d
 

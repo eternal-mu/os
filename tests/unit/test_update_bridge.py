@@ -57,6 +57,52 @@ class Base(unittest.TestCase):
 
 
 class GlueTest(Base):
+    def test_reboot_refused_while_switch_is_still_running(self):
+        self.env.publish("0.2.0", 20); self.env.serve()
+        u = self.glue()
+        bc, set_active = self.env.bc, self.env.bc.set_active
+        reached, release = threading.Event(), threading.Event()
+
+        def delayed_switch(slot):
+            reached.set()
+            if release.wait(10):
+                set_active(slot)
+
+        bc.set_active = delayed_switch
+        u.start("nim")
+        try:
+            self.assertTrue(reached.wait(10))
+            with self.assertRaises(OtaError):
+                u.reboot()
+            self.assertEqual(self.rebooted, [])
+        finally:
+            release.set()
+            u.worker.join(10)
+
+    def test_failed_slot_switch_reports_error_and_can_be_retried(self):
+        self.env.publish("0.2.0", 20); self.env.serve()
+        u = self.glue()
+        bc, set_active = self.env.bc, self.env.bc.set_active
+
+        def fail_switch(slot):
+            raise OtaError("bootctl_failed")
+
+        bc.set_active = fail_switch
+        try:
+            u.start("nim")
+            s = self.wait_phase(("error", "reboot_required"))
+            self.assertEqual(s["phase"], "error")
+            self.assertEqual(s["error"]["ota"], "bootctl_failed")
+            self.assertEqual(bc.active(), "a")
+        finally:
+            bc.set_active = set_active
+            u.worker.join(10)
+        self.env.publish("0.3.0", 30)
+        u.start("nim")
+        self.wait_phase(("reboot_required",))
+        self.assertEqual(bc.active(), "b")
+        self.assertEqual(self.engine.st["slots"]["b"]["build"], 30)
+
     def test_up_to_date(self):
         self.env.publish("0.1.0", 10); self.env.serve(); u = self.glue()
         self.assertEqual(u.status()["phase"], "idle")

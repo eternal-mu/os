@@ -139,8 +139,7 @@ def hash_sink(sink, size):
 
 
 def stream_into(resp, sink, offset, size, on_chunk):
-    """Write resp's body into sink starting at `offset` (the caller checked resp.start == offset). Stops at `size`.
-    A body that ends early raises network; the offset reached is reported through on_chunk(offset) before that."""
+    """Write the body at offset and require it to end at size. Report the last offset even when the body ends early."""
     off = offset
     while off < size:
         b = resp.read(min(CHUNK, size - off))
@@ -151,6 +150,8 @@ def stream_into(resp, sink, offset, size, on_chunk):
         sink.write_at(off, b)
         off += len(b)
         on_chunk(off)
+    if resp.read(1):
+        raise OtaError("bad_blob", "response exceeds the signed size")
     sink.sync()
     return off
 

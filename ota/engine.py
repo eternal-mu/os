@@ -6,6 +6,7 @@ Invariants (each has a test):
   * the manifest is verified (signature first) before any field of it is used, every time it is loaded
   * state is written atomically; a crash at any point leaves the old slot active and bootable
 """
+import contextlib
 import hashlib
 import json
 import os
@@ -14,12 +15,20 @@ import time
 import urllib.parse
 
 from . import API, manifest as mf
-from .bootctl import SLOTS, other
+from .bootctl import other
 from .errors import OtaError
 from .transfer import FileSink, HttpFetcher, extract_tar, hash_sink, stream_into
 
 SCHEMA = 1
 MAX_SIG = 4096
+
+
+def _sync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 class Config:
@@ -72,6 +81,7 @@ class Engine:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self.path)
+        _sync_dir(self.dir)
 
     # ---- boot reconciliation: run at every start ---------------------------------------------------------------------
     def reconcile(self):
@@ -98,6 +108,7 @@ class Engine:
         if ok:
             if p.get("kind") == "rollback":
                 self.bc.mark_successful(self.bc.booted())
+            st["slots"][p["slot"]].update(valid=True, good=True)
             st["last_result"] = {"kind": "rolled_back_by_user" if p.get("kind") == "rollback" else "updated",
                                  "build": p["build"], "version": p["version"], "at": self.clock()}
         else:
@@ -135,7 +146,7 @@ class Engine:
         p, upd = st["pending"], st["update"]
         if p and booted == p["slot"] and p.get("kind") != "rollback":
             state = "unconfirmed"
-        elif p:
+        elif p and self.bc.active() == p["slot"]:
             state = "reboot_required"
         elif st["staged"] and st["staged"].get("verified"):
             state = "ready"
@@ -209,13 +220,14 @@ class Engine:
             else:
                 boot_same = m["boot"]["sha256"] == self.current().get("boot_sha256")
                 info.update(available=True, version=m["version"], build=m["build"], notes=m["notes"], released=m["released"],
+                            manifest_sha256=hashlib.sha256(raw).hexdigest(),
                             download_bytes=m["system"]["size"] + (0 if boot_same else m["boot"]["size"]), boot_changed=not boot_same)
             for path, data in zip(self._manifest_paths(), (raw, sig.encode())):
                 with open(path + ".tmp", "wb") as f:
                     f.write(data)
                 os.replace(path + ".tmp", path)
         self.st["update"], self.st["last_error"] = info, None
-        if self.st["staged"] and self.st["staged"].get("build") != info.get("build"):
+        if self.st["staged"] and self.st["staged"].get("manifest_sha256") != info.get("manifest_sha256"):
             self.st["staged"] = None  # a newer release replaced what was being fetched
         self._save()
         return info
@@ -246,7 +258,8 @@ class Engine:
         mp, sp = self._manifest_paths()
         try:
             with open(mp, "rb") as f, open(sp) as g:
-                m = self._load_manifest(f.read(), g.read())
+                raw = f.read(mf.MAX_MANIFEST + 1)
+                m = self._load_manifest(raw, g.read(MAX_SIG + 1))
         except OSError:
             raise OtaError("nothing_to_apply", "run check first")
         cur = self.current()
@@ -254,14 +267,21 @@ class Engine:
             raise OtaError("nothing_to_apply")
         if m["min_build"] > cur["build"]:
             raise OtaError("too_old")
+        update = self.st["update"] or {}
+        digest = hashlib.sha256(raw).hexdigest()
+        if (not update.get("available") or update.get("build") != m["build"]
+                or update.get("manifest_sha256", digest) != digest):
+            raise OtaError("nothing_to_apply", "run check first")
         target = self._check_free_to_write()
         assert target != self.bc.booted() and target != self.bc.active()  # the one guard that must never be removed
         self.cancelled = False
         sg = self.st["staged"]
-        if not sg or sg.get("build") != m["build"] or sg.get("slot") != target:
-            sg = self.st["staged"] = {"build": m["build"], "version": m["version"], "slot": target, "system_off": 0, "boot_off": 0, "verified": False}
+        if not sg or sg.get("manifest_sha256") != digest or sg.get("slot") != target:
+            sg = self.st["staged"] = {"build": m["build"], "version": m["version"], "slot": target,
+                                     "manifest_sha256": digest, "system_off": 0, "boot_off": 0, "verified": False}
         sg["verified"] = False
         self.st["slots"][target] = dict(self.st["slots"].get(target) or {}, valid=False, good=False)
+        self._save()
         try:
             self.bc.mark_unbootable(target)  # an interrupted write must never be bootable
             self._write_piece(m, "system", m["system"], target, sg)
@@ -318,6 +338,8 @@ class Engine:
                 resp = self.fetcher.open(self._blob_url(p), off)  # always the original URL: a redirect is followed afresh on resume
                 try:
                     if resp.status == 416:
+                        if not off:
+                            raise OtaError("network", "server rejected a request from the start of the blob")
                         off = 0
                         sg[key] = 0
                         continue
@@ -365,6 +387,18 @@ class Engine:
             dst.close()
 
     # ---- switch / confirm / rollback ----------------------------------------------------------------------------
+    def _activate_pending(self):
+        pending = self.st["pending"]
+        try:
+            self.bc.set_active(pending["slot"])
+        except OtaError:
+            # A backend can report an error after writing the switch. Keep the record if the result is uncertain.
+            with contextlib.suppress(OtaError):
+                if self.bc.active() == pending["from"]:
+                    self.st["pending"] = None
+                    self._save()
+            raise
+
     def switch(self):
         """Make the staged slot the next boot. The caller reboots."""
         self._guarded()
@@ -379,7 +413,7 @@ class Engine:
         self._backup_store()
         self.st["pending"] = {"slot": target, "from": booted, "build": sg["build"], "version": sg["version"], "kind": "update", "switched": False}
         self._save()  # state first: if power fails between the two writes, reconcile() sees pending that never switched
-        self.bc.set_active(target)
+        self._activate_pending()
         self.st["pending"]["switched"] = True
         self._save()
         return {"reboot_required": True, "slot": target, "version": sg["version"]}
@@ -414,7 +448,7 @@ class Engine:
         self.st["pending"] = {"slot": prev_slot, "from": booted, "build": prev["build"], "version": prev["version"], "kind": "rollback", "switched": False}
         self.st["staged"] = None
         self._save()
-        self.bc.set_active(prev_slot)
+        self._activate_pending()
         try:
             self.bc.mark_successful(prev_slot)  # known good content: the bootloader must not count tries against it
         except OtaError:
@@ -426,8 +460,19 @@ class Engine:
     def _backup_store(self):
         sp = self.cfg.store_path
         if sp and os.path.exists(sp):
-            os.makedirs(os.path.join(self.dir, "backup"), exist_ok=True)
-            shutil.copyfile(sp, os.path.join(self.dir, "backup", "settings.json"))
+            directory = os.path.join(self.dir, "backup")
+            os.makedirs(directory, exist_ok=True)
+            path = os.path.join(directory, "settings.json")
+            tmp = path + ".tmp"
+            try:
+                shutil.copyfile(sp, tmp)
+                with open(tmp, "rb") as f:
+                    os.fsync(f.fileno())
+                os.replace(tmp, path)
+                _sync_dir(directory)
+            finally:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(tmp)
 
     # ---- scheduled work -------------------------------------------------------------------------------------------------
     def maintenance(self):
