@@ -68,6 +68,9 @@ cp "$HERE/devices/rgds/device.json" "$L/etc/eternalos/device.json"
 [ "$BENCH" = 1 ] || exit 0
 
 # ---------------------------------------------------------------------------------------------------- bench only (never in the release card)
+# File mode has no exFAT ETERNALOS volume: /storage/eternalos is a directory on ROCKNIX's ext4 /storage (bind-mounted), so first boot's files check must not demand a mount point
+# (without this: "Card storage not ready", fulltest.17). The release card keeps the strict default: its volume is a real mount.
+printf '{"storage": {"path": "/storage/eternalos", "need_mount": false}}\n' > "$L/etc/eternalos/firstboot.json"
 mkdir -p "$L/etc/systemd/system/multi-user.target.wants"
 # USB network + ssh + boot_ok for file mode (same gadget as ROCKNIX's /usr/bin/usbgadget: NCM, 1d6b:0104, 169.254.170.2/16 + fe80::2, udhcpd for the host),
 # so the bench lease and `ssh rgds-rocknix` reach our image the same way. Root login by key only; keys = ROCKNIX's /storage/.ssh/authorized_keys.
