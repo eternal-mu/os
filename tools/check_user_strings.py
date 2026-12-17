@@ -23,11 +23,18 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OLD = re.compile(r"ds-os|eternalos|eternalos|duo 3ds", re.I)
+# The product's previous name as a person reads it: "EternalOS", "EternalOS", "ETERNALOS" (the drive label) and "EternalOS" alone ("EternalOS Connect").
+# Case-sensitive on purpose: a lowercase `eternalos` is a file, unit, log-prefix or label name (renamed in the follow-up sweep), but the
+# hostname and the public addresses are shown to people, so OLD_URL catches those in any case.
+OLD_NAME = re.compile(r"EternalOS ?OS|\bETERNALOS\b|\bEternalos\b")
+# The pre-rename public addresses. Checked on the raw string (before MACHINE drops anything holding a "/"): a URL is user-visible.
+OLD_URL = re.compile(r"upstream\.mu/eternalos\b|eternal-mu/os|\beternalos\.local\b", re.I)
+HOSTNAME_SET = re.compile(r"echo\s+(\S*eternalos\S*)\s*>\s*\S*etc/hostname", re.I)   # a shell line that sets the host name (shown as <name>.local)
 
 WHOLE = [
     "installer/site/index.html", "installer/site/*.css", "installer/site/images/manifest.json",
     "stage/overlay/usr/lib/os-release", "stage/overlay/etc/hostname", "stage/overlay/etc/motd", "stage/overlay/etc/issue",
-    "stage/overlay/etc/NetworkManager/*",
+    "stage/overlay/etc/NetworkManager/*", "licences/texts/*", "licences/components.toml",
 ]
 LITERALS = [
     "settings-app/*", "firstboot/src/*", "stage/splash/*", "stage/customize.sh", "stage/overlay/usr/local/bin/*",
@@ -35,7 +42,7 @@ LITERALS = [
     "tools/banner/*", "tools/make_title.py", "installer/site/*.js", "installer/site/lib/*",
     "installer/loader/*.c", "installer/loader/image/*.py", "host/mac/*.sh", "image/*.sh", "image/initramfs/init",
     "devices/*/boot/*.sh", "devices/*/boot/*.cfg", "devices/rgds/card/*.sh", "devices/rgds/card/overlay/*", "modes/*", "profiles/*.json",
-    "stage/overlay/etc/eternalos/device.json",
+    "stage/overlay/etc/eternalos/device.json", "stage/customize.sh", "gamescart/*", "games/*", "forwarder/*", "installer/site/*.html", "installer/site/*.mjs",
 ]
 CODE_EXT = (".c", ".h", ".cpp", ".cc", ".hpp", ".js", ".mjs", ".py", ".sh", ".S", ".json", ".conf", ".service", ".rsf", "")
 STR = re.compile(r'"((?:[^"\\\n]|\\.)*)"|\'((?:[^\'\\\n]|\\.)*)\'|`([^`\n]*)`')
@@ -99,9 +106,11 @@ def scan(files=None):
         except (UnicodeDecodeError, OSError):
             continue
         items = [(i + 1, ln) for i, ln in enumerate(text.split("\n"))] if whole else literals(f, text)
+        if lit:
+            hits += [(f, i + 1, ln.strip()[:100]) for i, ln in enumerate(text.split("\n")) if HOSTNAME_SET.search(ln)]
         for line, s in items:
             shown = s if whole else MACHINE.sub(" ", s)
-            if OLD.search(shown) and not any(fnmatch.fnmatch(f, g) and rx.search(s) for g, rx in rules):
+            if (OLD.search(shown) or OLD_NAME.search(shown) or OLD_URL.search(s)) and not any(fnmatch.fnmatch(f, g) and rx.search(s) for g, rx in rules):
                 hits.append((f, line, s.strip()[:100]))
     return hits
 

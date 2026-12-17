@@ -45,6 +45,8 @@ keys, ranges, defaults, labels and page layout is `sysbridge/schema.py`; `tools/
 | Internal resolution | resolution | `gfx.resolution` | auto\|1x\|2x\|3x\|4x, **auto** | Azahar, live |
 | Report a problem | send report (note, category, screenshots toggle) | `report.send` (docs/bug-reports.md; `report.collect` remains) | | the reply's `message` is shown (sent code, or queued) |
 | Developer | SSH over USB, SSH over Wi-Fi, USB debugging (adb), adb status, addresses, show password, new password, host key | `dev.ssh.usb`, `dev.ssh.wifi`, `dev.adb.usb`, `dev.adb`, `dev.status`, `dev.password`, `dev.password.new` | USB **on**, Wi-Fi **off**, adb **off**; password random per device | sysbridge (`sysbridge/dev.py`, `docs/dev.md`) |
+
+**Held requests (SR-06).** Showing or renewing the password and turning SSH or adb on do not happen at once: the device answers `confirm_pending`, the app shows "<what>? Hold L + R for 2 seconds to confirm, press B to cancel." and asks `confirm.status` every ~300 ms (`sbm_poll_confirm`; the 3DS applet from `app_tick`, the DS and DSi applets from `ui_poll`, four times a second while waiting). When the person has held the chord the row reads On (or the password appears); B, Back, Esc or 30 s refuses: "Not confirmed. Nothing was changed." Another request meanwhile shows the device's own sentence ("Another confirmation is waiting..."). Tests: `tests/settings-app/model_test.c` `confirm_flow`.
 | About | version, device, licences | `about.get`, `about.licences` | | |
 
 Boot mode (DSi/DS) is hidden until those modes exist. `screen.swap` (panel swap) exists as a store key for the overlay and has no row here.
@@ -138,7 +140,7 @@ llvmpipe to automate.
 
 ## Checked in the VM (Mac, Azahar 2127.1.1 arm64 + both patches)
 - Launched from HOME by hand: the new title shows as an unopened gift ("ds-os system settings", Unwrap), then the icon and
-  banner, then the app. Screenshot: `docs/img/settings-app-vm-screen-fill.png` (Screen page, Top screen = Fill, the picture widened).
+  banner, then the app.
 - Live display: Azahar logs `ds-os: internal resolution Nx (auto)` as the controller steps 2 -> 3 -> 4 -> 3 -> 2 -> 1 under the slow
   software renderer, and `3x (3x)` after a fixed 3x is set. Screen modes apply on the 250 ms tick.
 - The VM has no OTA release config. Settings shows “Updates unavailable” when sysbridge replies `ota_unavailable`.

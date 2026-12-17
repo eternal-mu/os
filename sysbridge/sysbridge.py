@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sysbridge: owns the Linux system for the 3DS HLE services. One JSON object per line over a Unix socket.
   -> {"id":1,"cmd":"wifi.scan"}      <- {"id":1,"ok":true,"result":{...}}   (or {"ok":false,"error":"code"})
-Commands: ping, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
+Commands: ping, wifi.join{ssid,security,passphrase}, homes.sync{home?,phase?}, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
 wifi.slot_delete{slot}, wifi.connect{slot}, wifi.disconnect, wifi.enable{enabled}; hello, settings.all/get/set,
 power.status, power.off/reboot/sleep (hybrid: sleep.*, app.poll/ack, docs/sleep.md), app.beat, time.get/set, screenshot.take, overlay.toggle/state, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
 import argparse
@@ -32,8 +32,10 @@ import localplay as localplay_mod  # noqa: E402
 import lpemu  # noqa: E402
 import crashes  # noqa: E402
 import guestpolicy  # noqa: E402
+import confirm as confirm_mod  # noqa: E402
 import crashwatch  # noqa: E402
 import report  # noqa: E402
+import homesync as homesync_mod  # noqa: E402
 import overlay  # noqa: E402
 import motion as motion_mod  # noqa: E402
 import firstboot as firstboot_mod  # noqa: E402
@@ -84,7 +86,8 @@ class Bridge:
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, connect=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
                  mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, themes=None, games=None,
-                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None, localplay=None, screens=None):
+                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None, localplay=None, screens=None, confirm=None):
+        self.confirm = confirm  # confirm.Confirm or None: the physical confirmation for the commands that open a way in (SR-06; main() always wires it)
         self.panels = screenfit.panels_from_screens(screens)  # /etc/eternalos/screens.json: both panels' pixel and physical sizes, {} when unknown
         self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
@@ -116,6 +119,12 @@ class Bridge:
                 self.fb.on_clock = lambda epoch: self.clock.set(int(epoch))
             if getattr(self.fb, "on_wifi", None) is None:
                 self.fb.on_wifi = self._onboard_wifi
+            if getattr(self.fb, "wifi_put", None) is None:   # the Wi-Fi Connect wrote into the card's setup.json (docs/firstboot.md): slot 1
+                self.fb.wifi_put, self.fb.wifi_drop = self._card_wifi_put, lambda: self.wifi.slot_delete(1)
+        self.homesync = None   # what the user changes inside a home reaches the host (docs/home-settings.md)
+        if self.fb is not None:
+            self.homesync = homesync_mod.HomeSync(self.fb, self.store, os.path.join(os.path.dirname(os.path.abspath(self.fb.path)), "homesync.json"),
+                                                  join=self._join_saved, log=self.fb.log)
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self.connect = connect or Connect(self.store, self.profile)  # no state_dir: in-memory, no systemd (docs/connect-wifi.md)
@@ -125,6 +134,9 @@ class Bridge:
         self.sleeper = sleeper  # sleep.Sleeper or None: without it power.sleep is a plain suspend (docs/sleep.md)
         self.saves = saves  # saves.SavesApi or None (docs/saves.md)
         self.themes = themes  # themes.api.ThemesApi or None (docs/themes.md)
+        if themes is not None:   # "apply now": what runs, and the HOME restart (the same stop and start as Switch System)
+            themes.context_fn = lambda: {"mode": self._running_mode(), "game_running": self._ota_game_running()}
+            themes.restart_fn = lambda: self._run_mode("3ds")
         if ota is not None and sleeper is not None:
             ota.e.guard = sleeper.ota_guard
         self.update = update_bridge.build(ota, self.battery, self.power, saves=saves, game_running=self._ota_game_running)
@@ -148,10 +160,24 @@ class Bridge:
 
     ONBOARD_WIFI_WAIT_S, ONBOARD_WIFI_STEP_S = 60, 2
 
+    def _join_saved(self, ssid, security, passphrase):
+        """A connection the user saved in the DS or DSi menu (homesync): a slot, then connect. Runs on its own thread; the radio can be rfkilled (reported, slot kept)."""
+        homesync_mod.join_network(self.wifi, ssid, security, passphrase)
+
     def _onboard_wifi(self, ssid, security, passphrase):
         """The access point the home's own Internet settings saved -> Wi-Fi slot 1, then connect in the background (never blocks the sync)."""
         if security in ("open", "wep", "wpa", "wpa2"):
             threading.Thread(target=self._onboard_wifi_now, args=(ssid, security, passphrase), daemon=True).start()
+
+    def _card_wifi_put(self, ssid, security, passphrase, hidden):
+        """Slot 1 from the card's setup.json. Raises when it could not be made (the first boot tries again); the connect that follows is best effort."""
+        self.wifi.slot_set(1, ssid, security, passphrase, hidden=hidden)
+        def up():
+            try:
+                self.wifi.connect(1)
+            except WifiError:
+                pass
+        threading.Thread(target=up, daemon=True).start()
 
     def _onboard_wifi_now(self, ssid, security, passphrase):
         """sysbridge no longer starts after NetworkManager (HOME does not wait for the network, docs/performance.md 5.6), so a slot_set that fails
@@ -489,10 +515,21 @@ class Bridge:
         try:
             return self.themes.handle(cmd, req)
         except ThemesError as e:
-            raise WifiError(e.code)
+            raise WifiError(e.code, e.detail if e.code == "game_running" else None)
 
-    def handle(self, req):
+    def handle(self, req, _confirmed=False):
         cmd, w = req.get("cmd"), self.wifi
+        if cmd == "confirm.status":   # {token?}: the pending confirmation's prompt, or the asker's answer (confirm.py)
+            return self.confirm.status(req.get("token")) if self.confirm is not None else {"state": "idle"}
+        if self.confirm is not None and not _confirmed:   # SR-06: held until the chord on the device; `_confirmed` is only ever set by our own closure below
+            what = confirm_mod.needs_confirm(req, self.store)
+            if what:
+                try:
+                    held = self.confirm.request(req, lambda: self.handle(req, _confirmed=True), what)
+                except confirm_mod.Busy:
+                    raise WifiError("confirm_busy", "Another confirmation is waiting. Finish or cancel it first.")
+                if held:
+                    raise confirm_mod.ConfirmPending(held["token"], held["expires_s"], held["prompt"])
         try:
             if cmd == "ping":
                 return {"pong": True}
@@ -510,6 +547,15 @@ class Bridge:
                 return ota_hook.dispatch(self.ota, cmd, req)
             if cmd.startswith("firstboot."):
                 return self._firstboot(cmd, req)
+            if cmd == "wifi.join":   # a connection saved in a home's own network settings (3DS, DS, DSi, later the PSP home) -> slot + connect
+                return homesync_mod.join_network(w, req["ssid"], req.get("security", "open"), req.get("passphrase", ""),
+                                                 hidden=req.get("hidden") is True, connect=req.get("connect") is not False)
+            if cmd == "homes.sync":  # {home?, phase?}: read back what the home changed (docs/home-settings.md); home defaults to the running one
+                if self.homesync is None:
+                    return {"changed": [], "wifi": None, "baseline": False}
+                if req.get("phase", "stop") not in ("stop", "start", "poll"):
+                    raise ValueError("bad_value")
+                return self.homesync.sync(req.get("home") or report.read_mode(), phase=req.get("phase", "stop"))
             if cmd == "homes.status":
                 if self.fb is None:
                     raise WifiError("firstboot_unavailable")
@@ -734,13 +780,14 @@ def make_server(path, bridge):
                         if not isinstance(req, dict):
                             raise ValueError("bad_request")
                     rid = req.get("id")
-                    if via and guestpolicy.refused(req):
+                    if via and guestpolicy.refused(req, gated=bridge.confirm is not None):
                         raise WifiError("not_from_guest", "Not allowed from an app: use the device itself.")
                     out = {"v": API, "id": rid, "ok": True, "result": bridge.handle(req)}
                 except WifiError as e:
                     out = {"v": API, "id": rid, "ok": False, "error": e.code}
                     if e.message:
                         out["message"] = e.message
+                    out.update(getattr(e, "extra", {}))
                 except ValueError as e:
                     out = {"v": API, "id": rid, "ok": False, "error": str(e) if str(e) in ("bad_request", "unknown_cmd", "bad_value") else "bad_request"}
                 except Exception as e:  # never die on a backend fault
@@ -836,7 +883,10 @@ def main():
     fbk.prepare()  # the card's user folders (system/3ds ..., games/..., updates/) when the ETERNALOS volume is mounted
     hbm = hbmenu_mod.Hbmenu(os.path.join(firstboot_mod.STORAGE, "system", "hbmenu"), "/usr/share/eternalos/system/hbmenu",
                             hbmenu_mod.EngineSource(ota.e) if ota is not None else _NoSource(), running=lambda: bridge._running_mode() == "hb")
-    bridge = Bridge(wifi, scan_every=6, firstboot=fbk, hbmenu=hbm, sleeper=sleeper, battery=battery, backlight=backlight,
+    cf = confirm_mod.from_profile(prof)   # SR-06: the chord on the device; the keys come from buttons.py over a root-only socket
+    confirm_mod.serve_input(confirm_mod.INPUT_SOCKET, cf)
+    threading.Thread(target=confirm_mod.tick_loop, args=(cf,), daemon=True).start()
+    bridge = Bridge(wifi, scan_every=6, confirm=cf, firstboot=fbk, hbmenu=hbm, sleeper=sleeper, battery=battery, backlight=backlight,
                     mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, connect=connect, reports=reports, crash=crash,
                     profile=prof, screens=screens, report=report_src,
                     screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),
@@ -845,6 +895,8 @@ def main():
                     localplay=lpemu.localplay_for(store, wifi, sleeper.emu))  # games storage: Bridge._games reads profile games.storage; local play: melonDS control line / Azahar room ops (docs/local-play.md)
     if bridge.fb is not None:  # native onboarding: the 3DS/DS home's first-run answers sync while it runs (docs/native-onboarding.md)
         threading.Thread(target=firstboot_mod.run_onboard_poll, args=(bridge.fb,), daemon=True).start()
+    if bridge.homesync is not None:  # a connection saved in a home's menu is joined while the home runs (docs/home-settings.md)
+        threading.Thread(target=homesync_mod.run_poll, args=(bridge.homesync, report.read_mode), daemon=True).start()
     if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back
         health = firstboot_mod.BootHealth(["/run/eternalos/home-frame", "/run/eternalos/firstboot-frame"], lambda: ota_hook.dispatch(bridge.ota, "ota.mark_good", {}), timeout=a.health_timeout)
         threading.Thread(target=firstboot_mod.run_health, args=(health,), daemon=True).start()

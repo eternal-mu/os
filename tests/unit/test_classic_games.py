@@ -40,6 +40,24 @@ class Detect(unittest.TestCase):
         for name, data, want in cases:
             self.assertEqual(self.det(name, data), want, name)
 
+    def test_psp_pbp_is_a_psp_game_but_a_ps1_pbp_is_not(self):
+        self.assertEqual(self.det("EBOOT.PBP", M.pbp("psp")), "psp")
+        self.assertEqual(self.det("g.pbp", M.pbp("psn")), "psp")
+        self.assertIsNone(self.det("ps1.pbp", M.pbp("ps1")))
+        self.assertIsNone(self.det("bad.pbp", M.pbp("bad")))
+        self.assertIsNone(self.det("short.pbp", b"\0PBP\0\0\1\0" + bytes(8)))
+        self.assertIsNone(self.det("empty.pbp", b""))
+        self.assertIsNone(self.det("wrong.pbp", b"\x7fELF" + bytes(4096)))
+        self.assertIn("pbp", C.ALL_EXTS)
+        self.assertIn("pbp", GC.CLASSIC_EXT)
+
+    def test_psp_pbp_with_the_psar_beyond_the_header_read(self):
+        big = M.pbp("psn", 1 << 20)
+        big = big[:36] + struct.pack("<I", (1 << 20) - 64) + big[40:(1 << 20) - 64] + b"NPUMDIMG" + bytes(56)
+        self.assertEqual(self.det("big.pbp", big), "psp")
+        ps1 = big[:(1 << 20) - 64] + b"PSISOIMG" + bytes(56)
+        self.assertIsNone(self.det("big1.pbp", ps1))
+
     def test_light_cartridges_and_disc(self):
         cases = {
             "sms": ("sms", b"".ljust(0x7ff0, b"1") + b"TMR SEGA" + bytes(8)),

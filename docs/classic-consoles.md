@@ -28,14 +28,12 @@ The config is written at every launch (`retro.build_cfg`, atomic, mode 0600); on
 
 ## Cores (one set for every device; the user decides what is playable)
 
-The cores are **our**: the same repos at the same pinned commits as our `pin-list.json` (the one source of truth), so what was
-tested there is what runs here. `tools/sync-core-pins.py [--ce <pin-source checkout>] [--ref origin/epic/shell]` copies repo, commit and
-licence into every pin file that carries `upstream=<id>` (`retroarch/cores/*.pin`, `mupen64plus/core.pin`) and records the lock entries it used and the CE
-commit in `retroarch/upstream-lock.json`; `tools/sync-core-pins.py --check` and `tests/unit/test_core_pins.py` fail when a pin was edited by hand or drifted
-from that record (and, with a CE checkout next to this one, when the record is not what the lock said at that commit). To bump a core: bump it in the list,
-rerun the sync, rebuild, rerun `tests/classic-vm.sh`. Last sync: CE `4b79ebb8c2` (`origin/epic/shell`).
+The cores are pinned by commit, one `.pin` file per core (`retroarch/cores/*.pin`, `mupen64plus/core.pin`: repo, commit, licence), copied from the maintainers' pin list, so
+what was tested there is what runs here. `retroarch/upstream-lock.json` records the lock entries the pins came from; `tools/sync-core-pins.py --check` and
+`tests/unit/test_core_pins.py` fail when a pin was edited by hand or drifted from that record. To bump a core: bump it in the lock, rerun the sync (maintainers only,
+it reads the lock from a private checkout), rebuild, rerun `tests/classic-vm.sh`.
 
-| System | Core (id) | Pinned commit | Licence (per our lock) | Delivered as |
+| System | Core (lock id) | Pinned commit | Licence (per the lock) | Delivered as |
 |---|---|---|---|---|
 | NES | arqNES (`armnes`) | `0af33d4934` | GPL-2.0-or-later | `arqnes_libretro.so` |
 | SNES | Supafaust (`supafaust`) | `642d1d1b66` | GPL-2.0-or-later | `mednafen_supafaust_libretro.so` |
@@ -59,15 +57,15 @@ rerun the sync, rebuild, rerun `tests/classic-vm.sh`. Last sync: CE `4b79ebb8c2`
 | MSX | `bluemsx` | `e3086eb5d3` | GPL-2.0-or-later | `bluemsx_libretro.so` |
 
 The sync tool rejects non-commercial and GPLv2-only licences. The build includes hidden candidates so the next VM run can use the same binaries.
-The old light cores (FCEUmm, bsnes-mercury, Gambatte) are gone; mGBA plays Game Boy and Game Boy Color too, as in upstream. our `arq*` cores marked
-`optIn` (arqSNES, arqGBA, ...) are spike cores, not its defaults, so they are not used here.
-**Differences from our builds:** the libretro cores are built from the pinned commits with **none of our `cores/patches/*.patch`** (netplay and
+The old light cores (FCEUmm, bsnes-mercury, Gambatte) are gone; mGBA plays Game Boy and Game Boy Color too, too. The `arq*` cores marked
+`optIn` in the lock (arqSNES, arqGBA, ...) are spike cores, not defaults, so they are not used here.
+**Differences from the lock's builds:** the libretro cores are built from the pinned commits with **none of the lock's patches** (netplay and
 rollback determinism, state-size and a few accuracy fixes such as clownmdemu's quick-timing and mGBA's block-transfer fix) and for plain Linux aarch64, not its
-Android recipes; PPSSPP and Flycast are their upstream libretro targets, not our `kind: standalone` hosts. Adopting the accuracy patches is a follow-up.
+Android recipes; PPSSPP and Flycast are their upstream libretro targets, not standalone hosts. Adopting the accuracy patches is a follow-up.
 
-**N64** is the stock Mupen64Plus run as its own app the way Azahar and melonDS run (`mupen64plus/`): our mupen64plus-core commit, plus the 2.6.0 release of
-`mupen64plus-ui-console` (the command-line frontend), `-video-rice` (OpenGL ES), `-audio-sdl`, `-input-sdl` and `-rsp-hle` (`mupen64plus/*.pin`, no matching
-entry: runs ParaLLEl-RDP and ParaLLEl-RSP through its own host glue, which is not carried over; rice is the less accurate and slower choice, a
+**N64** is the stock Mupen64Plus run as its own app the way Azahar and melonDS run (`mupen64plus/`): the lock's mupen64plus-core commit, plus the 2.6.0 release of
+`mupen64plus-ui-console` (the command-line frontend), `-video-rice` (OpenGL ES), `-audio-sdl`, `-input-sdl` and `-rsp-hle` (`mupen64plus/*.pin`, no lock
+entry: the lock's N64 build runs ParaLLEl-RDP and ParaLLEl-RSP through host glue that is not carried over; rice is the less accurate and slower choice, a
 follow-up). The same forwarder tile, `mode.switch {mode: retro}`, bottom panel, HOME and origin handling as every other classic system: `retro.launch_argv` starts
 `/opt/mupen64plus/mupen64plus` (window app id set to RetroArch's so one sway rule covers both), `runtime.py` watches and stops both processes
 (`retroarch.also_processes`). Cartridge saves (eeprom, sram, flash, controller pak) go to the same `saves/retro/<game id>` folder; **not supported for N64:**
@@ -86,7 +84,7 @@ toolchain plus arm64 libraries (`retroarch/Dockerfile`), sources fetched at the 
 with its commit and build line), ccache in the docker volume `eternalos-retroarch-ccache`, work tree under `/mnt/build/eternalos-retroarch` (or `$RA_WORK`).
 It fails unless `file` reports ARM aarch64 for every binary. Output: `retroarch`, `cores/*.so`, `runtime-packages.txt` (the Debian packages the image must
 carry; merged by `image/build-system.sh` when `RETROARCH_DIR` is set, which also stages `/opt/retroarch/{retroarch,cores,shaders}`). `build.sh --clean`
-removes the work tree, the volume and the image. `mupen64plus/build.sh` builds the N64 emulator in the same image (`MUPEN64PLUS_DIR` for `image/build-system.sh`, installed in `/opt/mupen64plus/`); a libretro core's PSP assets (`retroarch/ppsspp-assets.txt`, our list) land in `out/system/PPSSPP`, installed as `/opt/retroarch/system/PPSSPP` and linked into the run's system folder. RetroArch is built for Wayland + EGL/GLES only, with its menus, networking, updater and Qt off.
+removes the work tree, the volume and the image. `mupen64plus/build.sh` builds the N64 emulator in the same image (`MUPEN64PLUS_DIR` for `image/build-system.sh`, installed in `/opt/mupen64plus/`); a libretro core's PSP assets (`retroarch/ppsspp-assets.txt`, the lock's list) land in `out/system/PPSSPP`, installed as `/opt/retroarch/system/PPSSPP` and linked into the run's system folder. RetroArch is built for Wayland + EGL/GLES only, with its menus, networking, updater and Qt off.
 Pins are in `licences/source-pins.toml` and `licences/components.toml` (`retroarch`, `retro-cores`), so `tools/source-release.py` bundles them. The image also
 needs `swaybg` (added to `image/packages.txt`) for the bottom panel.
 
@@ -119,7 +117,7 @@ We compared top-screen frames, sent HOME (B) and checked that RetroArch exited a
 ### Repeating the motion check
 
 Use the author links and ROM SHA-256 values in [the test list](../tests/classic-cards.tsv). Cache the files outside the checkout.
-For our GPL test programs, take the indicated prebuilt or run the linked Python generator in its pinned checkout with the output path as its argument.
+For the lock's GPL test programs, take the indicated prebuilt or run the linked Python generator in its pinned checkout with the output path as its argument.
 The original 7800 program shows a static blue screen. For the motion test replace eight bytes at file offset 153 with
 `e8 86 24 86 20 4c 19 c0` (increment X, wait one scanline, write X to the background register, loop). The list hashes this animated version.
 Use the USA ISO from the author's Sega CD 1.32 archive and the `.mx1` extension for the MSX cartridge. No BIOS or game belongs in the image.
@@ -135,21 +133,21 @@ By extension first, then by header fields or a checksum, never by comparing logo
 complement at 0xBD (GBA); the internal header score at 0x7FC0 / 0xFFC0 with an optional 512-byte copier header (SNES); "SEGA" at 0x100 (Genesis);
 size a multiple of 8192 (+512) (PC Engine); the three N64 byte orders; the system id in the sector 0 or ISO9660 volume descriptor for Saturn,
 Dreamcast, PlayStation and PSP discs; `.cue` and `.gdi` files pull their images and tracks into one game (`companions`). A file that does not pass is
-not indexed. A `.zip` is read for the cartridge systems only. Not detected yet: CHD and PBP images. At most 256 KiB of a file is read, symlinks are
+not indexed. A `.zip` is read for the cartridge systems only. PSP `EBOOT.PBP` files are read by their header (`games/consoles.py` `_pbp`: the eight section offsets must ascend inside the file; a DATA.PSAR that is a `PSISOIMG`/`PSTITLEIMG` image is a PlayStation package and is not indexed). Not detected yet: CHD images. At most 256 KiB of a file is read, symlinks are
 refused. The games index gets `system`, `needs_bios`; titles, ids and paths never reach a log.
 
-Open item: the gamemeta library (github private/game-metadata) already has readers for system detection, cart titles, disc ids, grouping
+Open item: the gamemeta library (the maintainers' private game-metadata repo) already has readers for system detection, cart titles, disc ids, grouping
 (multi-disc, cue/bin) and PSP art. Kyle asked to use it instead of these checks; see "Follow-ups" in the task report. Today's code is the self-contained
 version and keeps working without it.
 
 ## BIOS
 
-The names, sizes and digests are our BIOS catalog (`rust/upstream-bios/src/catalog.rs` in the pin-source repo; it lists **MD5**, not SHA-1, so
+The names, sizes and digests are the maintainers' BIOS catalog (it lists **MD5**, not SHA-1, so
 `consoles.BIOS` checks MD5). Files go in `system/bios/<console>/` on the card, the user's own, never in a repo, image, log or screenshot.
 
 | Console | Folder | Files (any one / every one) | Needed? |
 |---|---|---|---|
-| PlayStation | `ps1` | any one of `scph5500.bin`, `scph5501.bin`, `scph5502.bin`, `scph1001.bin`, `scph7001.bin`, `scph101.bin` (512 KiB, MD5 as lists) | yes |
+| PlayStation | `ps1` | any one of `scph5500.bin`, `scph5501.bin`, `scph5502.bin`, `scph1001.bin`, `scph7001.bin`, `scph101.bin` (512 KiB, MD5 as the catalog lists) | yes |
 | Saturn | `saturn` | any one of `saturn_bios.bin`, `sega_101.bin`, `mpr-17933.bin` (512 KiB; Yaba Sanshiro refuses to load without one; no digest known, size only) | yes |
 | Dreamcast | `dc` | `dc_boot.bin` (2 MiB), `dc_flash.bin` (128 KiB); size only | no: Flycast boots on its HLE BIOS and uses real dumps when present |
 | GBA | `gba` | `gba_bios.bin` (16 KiB, MD5 `a860e8c0...`) | no: mGBA has a built-in BIOS |
@@ -158,7 +156,7 @@ The names, sizes and digests are our BIOS catalog (`rust/upstream-bios/src/catal
 | Atari Lynx | `lynx` | `lynxboot.img` (512 bytes, MD5) | hidden, required |
 | ColecoVision | `coleco` | `colecovision.rom` (8 KiB, MD5) | hidden, required |
 | Intellivision | `intv` | both `exec.bin` (8 KiB) and `grom.bin` (2 KiB) | hidden, required |
-| MSX | `msx` | `MSX.rom` (32 KiB, starts with F3 C3) | hidden, optional in with C-BIOS |
+| MSX | `msx` | `MSX.rom` (32 KiB, starts with F3 C3) | hidden, optional with C-BIOS |
 | PSP, N64, NES, SNES, GB/GBC, Genesis, PC Engine, Sega, Atari 2600, Neo Geo Pocket, WonderSwan | | none | no |
 
 A game whose required BIOS is missing still gets its tile; starting it shows "This console needs its BIOS file. Add it with EternalOS Connect."
@@ -187,7 +185,7 @@ The art root is `<storage>/art/<game id>/icon.png` and `banner.png` (`/storage/e
 
 ## Beta status (RG DS, 2026-12-16)
 
-One run per system on the RG DS (kernel 7.3.5, EternalOS image of 12-16, with this branch's `modes/` laid over it), launched through the sysbridge `mode.switch {mode: retro, game, origin: 3ds}` the forwarder sends, one free test game each (homebrew or public test ROMs from our test-data lock), about 30 s per title. Picture = a screenshot of the top screen (DSI-2). Pad = a press injected into the pad node RetroArch reads (SDL index 2), not a physical button.
+One run per system on the RG DS (kernel 7.3.5, EternalOS image of 12-16, with this branch's `modes/` laid over it), launched through the sysbridge `mode.switch {mode: retro, game, origin: 3ds}` the forwarder sends, one free test game each (homebrew or public test ROMs from the lock's test data), about 30 s per title. Picture = a screenshot of the top screen (DSI-2). Pad = a press injected into the pad node RetroArch reads (SDL index 2), not a physical button.
 
 | System | Core | Test game | Picture (top screen) | Pad | HOME back | Result |
 |---|---|---|---|---|---|---|
@@ -218,11 +216,20 @@ Readings:
   The config written for each was read back (`aspect_ratio_index` 22 for Fit, 24 for Fill; `video_scale_integer` true only for Fit + Integer).
 - **The launch used to hold the Fold logo 21-37 s, and a game with a dark opening 60 s and then fell back to the 3DS.** The overlay waited for a lit strip on the top screen. RetroArch's window is mapped about 1 s after start, so a retro launch is now ready when sway has a window with RetroArch's app_id (`runtime.window_mapped`, `Overlay(windows=...)`); the first picture arrives about 6 s after the tap (logo 3.8-5.6 s). Tests: `modes/tests/test_transition.py` `WindowReady`.
 - The device image was older than this branch (aspect 21/23, app_id `retroarch`, no N64 `standalone`): the run laid this branch's `modes/` and `modes.json` over `/opt` (volatile). A fresh image from this branch does not need it.
-- **PSP**: a `.pbp` is not detected (only an `.iso` with the `PSP GAME` system id, or a `.cso`); this is the documented scope, a homebrew EBOOT.PBP has to be put in an ISO first.
+- **PSP**: an `.iso` with the `PSP GAME` system id, a `.cso` and a PSP `.pbp` are detected. A PlayStation `.pbp` (PSX package) is not indexed.
 - **Saves**: auto save-state files were written on exit (`/storage/eternalos/states/retro/<game>`); an explicit in-game save and reload round trip was not run. Not tested with Hardcore or RetroAchievements.
 - **Physical buttons** (A/B positions, shoulder buttons) were not pressed by hand; the mapping was driven through the pad node and the padmap.
 - **Azahar crashed once after HOME** (a `unique_ptr` assertion, coredump kept by `corehook.sh`), and came back by itself; not from our code, not reproduced, still open.
 - Speed beyond "the picture moves" is unmeasured (no frame counter); PSP and Flycast are the ones to watch.
+
+## Unhide pass, 2026-12-17 (nothing unhidden)
+
+The RG DS was unreachable all day (off the USB bus, no EternalOS image staged: the fulltest.12 release did not build), so no hidden system was
+checked on the device and all stay hidden. Ready for the next device run, all project-owned or homebrew test files from the test-data lock:
+Lynx `treejumper.lnx` and ColecoVision `ce-cv-test.col` (check: `bios_missing`, nothing starts), Intellivision `ce-intv-test.int` with the lock's
+stand-in `ce-intv-exec.bin` / `ce-intv-grom.bin` (size-checked, so they pass `consoles.BIOS`; the only hidden system that can play without a user BIOS), PSP `.pbp`
+homebrew from the cache. MSX needs blueMSX's `Machines/` and `Databases/` (C-BIOS) shipped in the image first; Sega CD and N64 crash in the core;
+monochrome NGP has no verified test file.
 
 ## Limits and not done
 

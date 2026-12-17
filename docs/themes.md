@@ -87,6 +87,20 @@ TWiLight's, not ours. This feature is 3DS only; TWiLight theme management would 
   name `[A-Za-z0-9._ -]`, entries matched case-insensitively at the zip's top level or one folder down), then calls `themes.install {path}` (relative to
   the transfer dir, no `..`). The client DELETEs the staged package afterwards (the module never deletes outside the library).
 
+**Applying a theme now.** HOME reads its theme cache once, at its start, and the cache may only be written while Azahar is stopped, so a theme
+chosen while HOME runs used to be refused (`busy`) until the system was stopped. `themes.apply` (below) decides from what runs (`themes/apply.py`):
+
+| Running | Answer | What the user sees |
+|---|---|---|
+| 3DS HOME, idle | without `confirm`: `{needs_confirm, action:"restart_home", message:"Apply now? HOME restarts."}`, nothing changes; with `confirm: true`: `{restarting:true}` | HOME restarts behind the usual system logo (`eternalos-mode 3ds`, the stop and start Switch System uses) and comes back with the theme; the files are written by `themes.apply_pending` between the stop and the start (`modes/common/modelib.py` `theme_sync`) |
+| A game or 3DS app (also an unknown state) | `game_running`, "Close your game or app first, then apply the theme." | nothing changes |
+| DS, DSi, TWiLight | `{applied:true, restarting:false}`, written at once (Azahar is not running) | nothing restarts; 3DS HOME shows the theme the next time it starts |
+
+A restart request that never reaches its stop (another switch is running, the call is refused) is dropped after 120 s; a failed write (theme removed
+in between, HOME never started) never stops HOME from starting: the outcome is only in the `apply_pending` reply.
+Settings has no HOME-theme page (its Appearance row is dark or light for Settings and the overlay and already restyles open applets within about a second);
+choosing a HOME theme is a Connect action, and Connect asks "Apply now? HOME restarts." from the `needs_confirm` answer.
+
 ## 4. API (`themes.*`; sysbridge commands and the USB bridge's THEMES verb 0x1F, same JSON)
 
 | cmd | request | reply |
@@ -95,12 +109,14 @@ TWiLight's, not ours. This feature is 3DS only; TWiLight theme management would 
 | `themes.install` | `{path, activate?: bool}` | `{id, name, already, warnings:[...], activated}`; `activate` = `themes.activate {ids:[id]}` after (its failure leaves the install done and reports `activate_error`) |
 | `themes.activate` | `{ids:[id]}` 1 id = single, 2..10 = shuffle | `{mode, ids}` |
 | `themes.reset` | | `{mode:"default"}`: HOME's default theme (selection zero, caches zero, sizes zero) |
+| `themes.apply` | `{ids:[id]} \| {reset:true}`, `confirm?: bool` | see "Applying a theme now": `{needs_confirm, action, message}` \| `{restarting:true}` \| `{applied:true, restarting:false, mode, ids}`; error `game_running`. Sysbridge only (the USB bridge answers `bad_request`) |
+| `themes.apply_pending` | | `{applied:bool, error?}`: run by `eternalos-mode` while the system is stopped; one shot |
 | `themes.remove` | `{id}` | `{removed:id, was_active}` library only |
 | `themes.preview` | `{id}` | `{root:"transfer", path:"theme-preview.png", size}` (the client GETs and DELETEs it) |
 
 Errors (USB: `BAD_REQUEST`/`NOT_FOUND`/`NO_SPACE`/`BAD_STATE`/`IO` with message `<code>: <detail>`): `bad_request`, `not_found`,
 `bad_package` (detail `missing_body`, `bad_body`, `body_too_big`, `bad_bgm`, `bgm_too_big`, `bad_archive`, `too_big`), `library_full`, `no_space`,
-`busy`, `no_home`, `no_theme_extdata`, `io`.
+`busy`, `game_running`, `no_home`, `no_theme_extdata`, `io`.
 
 ## 5. Connect screens (for the teammate)
 

@@ -10,6 +10,7 @@ export R=$ETERNALOS_WORK/applets-vm; mkdir -p "$R" "$SHOTS"; FAILED=0
 case $(cd "$SHOTS" && pwd) in "$HERE"*) echo "SHOTS must be outside the repo"; exit 2;; esac
 check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; FAILED=1; fi; }
 gx() { python3 $HERE/tools/gx.py "$@"; }
+source tests/vm-wait.sh
 SD=/home/kiosk/.local/share/azahar-emu/sdmc
 export DISK; BOOTLINE=$(tools/run-arm64.sh --headless --keep --two-screens | tail -1); echo "$BOOTLINE"
 trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
@@ -20,10 +21,11 @@ check "eternalos-applets.service installed the settings app on first boot" 'gx "
 check "install stamp records the build the image ships" '[ "$(gx "python3 -c \"import json; print(list(json.load(open(\\\"/home/kiosk/.local/share/azahar-emu/eternalos-applets.json\\\")).values())[0] == json.load(open(\\\"/usr/share/eternalos/applets/3ds/manifest.json\\\"))[\\\"titles\\\"][0][\\\"sha256\\\"])\"" | tail -1 | tr -d "\r")" = True ]'
 gx -t 60 'python3 -c "import sys,json; sys.path.insert(0,\"/opt/eternalos/sysbridge\"); import firstboot as f; json.dump({\"schema\": f.STATE_SCHEMA, \"done\": True, \"language_pending\": None}, open(f.DEFAULT_STATE, \"w\"))" && systemctl restart kiosk && echo marked' | tail -1
 # HOME starts and writes Launcher.dat; eternalos-home-layout.service then primes the layout and restarts HOME once (stamp "home_layout" in eternalos-applets.json)
+vm_home_or_exit applets-vm 120   # bounded: SKIP without the 3DS system files, FAIL when they are there
 STAMPED=0
 for _ in $(seq 100); do STAMPED=$(gx 'grep -c "\"primed\"" /home/kiosk/.local/share/azahar-emu/eternalos-applets.json' | tail -1 | tr -d '\r\n '); [ "$STAMPED" = 1 ] && break; sleep 5; done; echo "layout stamp primed: $STAMPED"
 check "eternalos-home-layout.service primed HOME's layout once after HOME's first start" '[ "$STAMPED" = 1 ]'
-for _ in $(seq 60); do [ "$(gx 'pgrep -u kiosk -x azahar | head -1' | tr -d '\r\n')" != "" ] && break; sleep 3; done; sleep 75
+sleep 75
 shot() { python3 tools/guestshot.py $R/ser.sock $SHOTS/$1-top.png Virtual-1 && python3 tools/guestshot.py $R/ser.sock $SHOTS/$1-bot.png Virtual-2; }
 tap() { python3 tools/qmp.py $R/qmp.sock mtap gpu0 1 "$1" "$2" >/dev/null; sleep "${3:-5}"; }       # a tap on the bottom panel, fractions of it
 key() { python3 tools/qmp.py $R/qmp.sock key "$1" 250 >/dev/null; sleep "${2:-5}"; }

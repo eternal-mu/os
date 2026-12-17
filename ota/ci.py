@@ -53,22 +53,67 @@ def plan(tag, allow_citest=False):
     return {"kind": "ignore"}
 
 
+RC = re.compile(r"^\d+\.\d+\.\d+-rc(\d+)$")   # tools/rc-build.sh local release candidates: build = RC_BUILD_BASE + rc number
+
+
+def release_build(version, rc_base=100):
+    """The OTA `build` a release version is published with: plan()'s number for a tag, rc_base + N for a local rcN (tools/rc-build.sh publish).
+    The card stamps the same number into its own ota-release.json (B1), so it never offers its own release as an update. Anything else is refused."""
+    if m := RC.match(version):
+        return rc_base + int(m.group(1))
+    p = plan("v" + version, allow_citest=True)
+    if p["kind"] == "ignore" or p["version"] != version:
+        raise CiError("bad_version", f"'{version}' is not a release version (0.1.0, 0.1.0-beta.N, 0.1.0-rcN)")
+    return p["build"]
+
+
+def release_file(version, rc_base=100):
+    """The card's /etc/eternalos/ota-release.json for this release."""
+    return {"version": version, "build": release_build(version, rc_base)}
+
+
+def on_main(repo_dir, sha):
+    """'yes' if sha is in origin/main of the checkout at repo_dir, 'no' if the checkout has it but main does not, 'unknown' if the checkout lacks it
+    or has no origin/main. Each commit is checked in its OWN repo's checkout (staging: the tag lives in the workflow repo, the source elsewhere)."""
+    import subprocess
+    def git(*a):
+        return subprocess.run(["git", "-C", repo_dir, *a], capture_output=True).returncode
+    if git("rev-parse", "--verify", "-q", "refs/remotes/origin/main") != 0 or git("cat-file", "-e", sha + "^{commit}") != 0:
+        return "unknown"
+    return "yes" if git("merge-base", "--is-ancestor", sha, "origin/main") == 0 else "no"
+
+
+def approval_summary(tag, tag_sha, source_sha, tag_on_main, source_on_main):
+    """Markdown lines for the plan job's step summary (SR-14): which commits the reviewer approves signing, and whether each is on main.
+    *_on_main is 'yes', 'no' or 'unknown'; anything but 'yes' puts the warning on the first line."""
+    lines = []
+    if "yes" != tag_on_main or "yes" != source_on_main:
+        lines += ["**NOT on main: do not approve**", ""]
+    lines += ["### Commit to approve",
+              f"tag `{tag}`",
+              f"tag commit: `{tag_sha}` (on main: {tag_on_main})",
+              f"source commit (SOURCE_REF): `{source_sha}` (on main: {source_on_main})"]
+    return lines
+
+
 def trusted_keys(repo_root):
     with open(os.path.join(repo_root, REPO_TRUST)) as f:
         return mf.load_pubkeys(f.read())
 
 
-def check_manifest(raw, repo, tag, want):
-    """The unsigned manifest the build job produced must say exactly what the plan says, and name only assets of this release."""
+def check_manifest(raw, want):
+    """The unsigned manifest the build job produced must say exactly what the plan says, and name its blobs only by bare file name
+    (relative to the manifest: the channel release they are published in)."""
     m = json.loads(raw)
     for k in ("channel", "version", "build"):
         if m.get(k) != want[k]:
             raise CiError("manifest_mismatch", f"{k}: {m.get(k)!r} != {want[k]!r}")
-    prefix = f"https://github.com/{repo}/releases/download/{tag}/"
+    if "expires" not in m:
+        raise CiError("manifest_mismatch", "no expires (SR-13: every published manifest carries a signed expiry)")
     pieces = [m["system"], *m["boot"].values()]
     for p in pieces:
-        name = p["url"][len(prefix):] if p["url"].startswith(prefix) else None
-        if not name or "/" in name or name.split(".")[0] != p["sha256"] or not re.match(r"^[0-9a-f]{64}$", p["sha256"]):
+        name = p["url"]
+        if not re.match(r"^[0-9a-f]{64}\.(img|boot)$", name) or name.split(".")[0] != p["sha256"]:
             raise CiError("manifest_mismatch", f"url {p['url']}")
     return m
 

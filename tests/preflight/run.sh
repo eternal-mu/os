@@ -14,7 +14,7 @@ grep -v '^pin libmali ' "$T/SOURCES.txt" > "$T/SOURCES-nolibmali.txt"
 case_() {
   local name=$1 want=$2 groups=$3 envs=$4; shift 4
   env $envs bash "$FX" "$T/c.img" >/dev/null 2>"$T/fx.err" || { echo "FAIL  $name: fixture build failed: $(tail -2 "$T/fx.err")"; fails=$((fails+1)); return; }
-  ONLY=$groups bash "$PF" --sources "${SRCF:-$T/SOURCES.txt}" "$@" "$T/c.img" > "$T/out" 2>&1; rc=$?
+  VERSION=${PFV:-} ONLY=$groups bash "$PF" --sources "${SRCF:-$T/SOURCES.txt}" "$@" "$T/c.img" > "$T/out" 2>&1; rc=$?
   if { [ "$want" = pass ] && [ $rc = 0 ]; } || { [ "$want" = fail ] && [ $rc != 0 ]; }; then echo "PASS  $name ($want)"; else echo "FAIL  $name (wanted $want, rc=$rc)"; tail -3 "$T/out"; fails=$((fails+1)); fi
 }
 ALL=gpt,loader,esp,boot,kcfg,modules,devpack,data,games,licences
@@ -27,8 +27,15 @@ case_ "gpt: names, 7 partitions, games last"         pass gpt ""
 case_ "esp: boot.scr + env.txt + licences"           pass esp ""
 case_ "esp: boot.scr missing"                        fail esp "SCR=0"
 case_ "esp: boot.scr that never falls back to the other slot" fail esp "SCR=bad"
+case_ "devpack: no watchdog sleep hook (a long sleep could reset the card on resume)" fail devpack "NOHOOK=1"
+case_ "esp: boot.scr command line without eternalos.wdt=1 (a hung card never resets)" fail esp "SCR=nowdt"
 case_ "devpack: ota.json with the A/B boot control"  pass devpack ""
 case_ "devpack: ota.json bootctl none (no updates)"  fail devpack "OTABC=none"
+PFV=0.1.0-beta.1; case_ "devpack: release file carries the tag's version and build (B1)" pass devpack "RELV=0.1.0-beta.1 RELB=100001"
+case_ "devpack: release file still the fixed build 1 on a beta.1 card (B1)" fail devpack ""
+case_ "devpack: release file with the right build but another version" fail devpack "RELV=0.1.0-rgds-beta RELB=100001"; PFV=0.1.0-rc4
+case_ "devpack: rc card: build is the rc base + 4" pass devpack "RELV=0.1.0-rc4 RELB=104"; PFV=0.1.0-beta1
+case_ "devpack: a hand build (VERSION is no release) keeps the static file" pass devpack ""; PFV=
 case_ "devpack: RG DS device layer missing"          fail devpack "NOLAYER=1"
 case_ "kcfg: needed options present"                 pass kcfg ""
 case_ "kcfg: RD_ZSTD missing"                        fail kcfg "KCFG_DROP=RD_ZSTD"

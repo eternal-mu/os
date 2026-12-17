@@ -233,6 +233,22 @@ class Real(modelib.Controller):
         home = ((r or {}).get("result") or {}).get("home")
         if home: sbclient.call("firstboot.onboard_sync", home=home, timeout=60)
 
+    SETTINGS_HOME = {"3ds": "3ds", "hb": "3ds", "ds": "ds", "dsi": "dsi", "twilight": "dsi"}   # the settings files a mode runs on; retro has none
+
+    def settings_sync(self, phase, mode=None):
+        """sysbridge reads back what the user changed in a home's own settings and joins a Wi-Fi connection saved in a DS/DSi menu (docs/home-settings.md).
+        "stop": the home that just stopped (sysbridge knows it from the mode file); "start": `mode`, before its config is written. Best effort."""
+        args = {"phase": phase}
+        if mode:
+            home = self.SETTINGS_HOME.get(mode)
+            if not home: return
+            args["home"] = home
+        sbclient.call("homes.sync", timeout=30, **args)
+
+    def theme_sync(self):
+        """The system just stopped, so HOME's theme files may be written: sysbridge does it when the user asked to apply a theme now. Best effort: HOME starts either way."""
+        sbclient.call("themes.apply_pending", timeout=60)
+
     def onboard_arm(self, mode):
         """Before a melonDS home starts: on the first boot its work copy is marked "setup not done" so its own first-run shows. True while it runs."""
         r = sbclient.call("firstboot.onboard_arm", home=mode, timeout=60)
@@ -328,7 +344,7 @@ class Real(modelib.Controller):
         os.makedirs(d, exist_ok=True); self._own(d)
 
     def _panel_on(self, system):
-        """The lower screen: a EternalOS panel (console name, "HOME: back") as the second output's background (sway's own `output bg`). One output: nothing to do."""
+        """The lower screen: an EternalOS panel (console name, "HOME: back") as the second output's background (sway's own `output bg`). One output: nothing to do."""
         r = swaymsg("-t", "get_outputs", "-r")
         try: outs = [o for o in json.loads(r.stdout) if o.get("active")]
         except ValueError: outs = []

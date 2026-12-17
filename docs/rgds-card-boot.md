@@ -89,7 +89,7 @@ LBA 32768; sfdisk `first-lba: 34` and an explicit `start=32768` for `esp` keeps 
 - **Audio:** the RG DS uses the **rk817 codec** (`rockchip,rk817`, `simple-audio-card` name `rk817_ext`): no firmware blob. (The aw88166
   amp is the *RG DS Plus* only; the UCM files in ROCKNIX's tree under `RG-DS-Plus/` are not ours.) ALSA UCM from
   `devices/RK3566/filesystem/usr/share/alsa/ucm2/conf.d/simple-card/rk817_hp.conf` (GPL-2.0, ours to copy; check the RG DS has its own file, only DS-Plus is listed).
-- **Kernel command line** (read from `extlinux.conf` upstream and ours): `console=ttyS2,1500000 console=tty0 quiet`, our `eternalos.slot=` added by `boot.scr`.
+- **Kernel command line** (read from `extlinux.conf` upstream and ours): `console=ttyS2,1500000 console=tty0 quiet`, our `eternalos.slot=` added by `boot.scr`. The shipped card's own line (`boot.cmd`, `extlinux.conf`) also has `eternalos.wdt=1 watchdog.handle_boot_enabled=0 panic=5`: a hang or panic resets the card (devices/rgds.md, docs/ota.md).
 - Firmware that mali needs: `arm/mali/*` (`mali_csffw.bin`, Valhall only; Bifrost G52 needs none: check the `firmware` dir in `devpack`; the
   existing devpack copies `arm/mali/*`, which is fine to omit if the dir is empty).
 
@@ -154,7 +154,7 @@ a pinned **Debian 13 container** (`devices/rgds/card/Dockerfile`, `podman` or `d
 | gap + loader (LBA 0..32767) | 16 MiB |
 | `esp` | 64 MiB |
 | `boot_a`, `boot_b` | 256 MiB each (piece 78 MB) = 512 MiB |
-| `system_a`, `system_b` | 320 MiB each (system 244 MB + slack, rounded to 16 MiB) = 640 MiB; add about 120 MiB per slot for melonDS and its settings applet. **Check the real size at build time**, formula image + 64 MiB rounded to 16 MiB. |
+| `system_a`, `system_b` | 320 MiB each (system 244 MB + slack, rounded to 16 MiB) = 640 MiB; add about 120 MiB per slot for melonDS and its settings applet. **Check the real size at build time**, formula image + 512 MiB rounded to 16 MiB. |
 | `data` | image ships 512 MiB ext4 `eternalos-data`; first boot grows it to the card (needs `growpart`/`resize2fs` in the initramfs or a first-boot unit: not in `image/` today) |
 | total image | about 1.9 GiB raw; `.img.xz` about 350-400 MB (squashfs and the firmware are already compressed; the empty data compresses to nothing) |
 

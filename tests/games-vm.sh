@@ -10,6 +10,7 @@ export R=$ETERNALOS_WORK/games-vm; mkdir -p "$R" "$SHOTS"; FAILED=0
 case $(cd "$SHOTS" && pwd) in "$HERE"*) echo "SHOTS must be outside the repo"; exit 2;; esac
 check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; FAILED=1; fi; }
 gx() { python3 $HERE/tools/gx.py "$@"; }
+source tests/vm-wait.sh
 AZ=/home/kiosk/.local/share/azahar-emu; TITLE=$AZ/sdmc/Nintendo*3DS/*/*/title/00040000/00dd0001
 export DISK; BOOTLINE=$(tools/run-arm64.sh --headless --keep --two-screens | tail -1); echo "$BOOTLINE"
 trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
@@ -33,7 +34,7 @@ gx -t 120 "python3 -c '$PUT'" | tail -1
 check "save survived uninstall and reinstall" '[ "$(gx "cat $TITLE/data/s.sav" | tail -1 | tr -d "\r ")" = save ]'
 # HOME shows the tile: restart HOME, wait, red (the cart's icon colour) on the bottom panel
 gx -t 60 'systemctl restart kiosk && echo restarted' | tail -1
-for _ in $(seq 60); do [ "$(gx 'pgrep -u kiosk -x azahar | head -1' | tr -d '\r\n')" != "" ] && break; sleep 3; done; sleep 75
+vm_home_or_exit games-vm 120; sleep 75
 # HOME's first-run notices (theme shop intro, notification list) cover the tile page: Next/Close/OK like applets-vm.sh
 tap() { python3 tools/qmp.py $R/qmp.sock mtap gpu0 1 "$1" "$2" >/dev/null; sleep "${3:-5}"; }
 tap 0.5 0.81; tap 0.04 0.93; tap 0.75 0.95; tap 0.5 0.95 8

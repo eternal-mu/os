@@ -96,8 +96,13 @@ class OtaOnTheCard(unittest.TestCase):
     def test_ota_json_is_beta_with_the_test_host_manifest(self):
         c = json.loads((ROOT / "devices/rgds/ota.json").read_text())
         self.assertEqual(c["channel_default"], "beta")
-        self.assertEqual(c["manifest_url"]["beta"], "https://github.com/eternal-mu/docs/releases/download/ch-beta/manifest.json")
-        self.assertIn("https://github.com/eternal-mu/docs/releases/download/ch-beta/manifest.json", (ROOT / "docs/ota.md").read_text())
+        # Kyle 12-17: beta.1 is the first public image and bakes in the stable update address, which names no GitHub repo (site/updates in the CL repo
+        # redirects /os/<channel>/<file> to the eternal-mu/os release; a 404 behind it, before the first release, is "no update right now")
+        self.assertEqual(c["manifest_url"]["beta"], "https://updates.eternal.mu/os/beta/manifest.json")
+        self.assertEqual(c["manifest_url"]["stable"], "https://updates.eternal.mu/os/stable/manifest.json")
+        self.assertNotIn("github.com", json.dumps(c))
+        self.assertEqual(c["hosts"], [])   # blobs are named relative to the manifest, so none needs another host
+        self.assertIn("https://updates.eternal.mu/os/beta/manifest.json", (ROOT / "docs/ota.md").read_text())
         self.assertEqual(c["pubkeys"], "/etc/eternalos/ota-pubkeys"); self.assertFalse(c.get("allow_http", False))
         self.assertTrue((ROOT / "stage/overlay/etc/eternalos/ota-pubkeys").exists())
 

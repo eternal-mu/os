@@ -280,7 +280,7 @@ static void save(Applet *a)
     if (delta) {
         sbm_adjust(&a->model,row,delta);
         if (*a->model.status) {
-            message(a,a->model.status,0,ERROR_CUE);
+            message(a,a->model.status,0,a->model.failed ? ERROR_CUE : OK);   /* a held request (SR-06) shows what to hold, not an error */
             return;
         }
     }
@@ -470,6 +470,17 @@ void app_input(Applet *a, Input key, int x, int y)
 int app_tick(Applet *a, unsigned now_ms)
 {
     char v[16];
+    if (a->offline == APP_ONLINE && a->model.connected && a->model.conf_on) {   /* waiting for the chord on the device */
+        if (now_ms-a->conf_at < APP_CONFIRM_POLL_MS) return 0;
+        a->conf_at = now_ms;
+        if (!sbm_poll_confirm(&a->model)) return 0;
+        a->choice = 0;
+        if (a->model.failed) message(a,a->model.status,0,ERROR_CUE);
+        else if (*a->model.detail) message(a,a->model.detail,0,OK);
+        else if (*a->model.status) message(a,a->model.status,0,OK);
+        else { a->message = a->long_message = NULL; a->confirm = 0; a->play(OK); }
+        return 1;
+    }
     if (a->offline != APP_ONLINE || !a->model.connected || now_ms-a->theme_at < APP_THEME_POLL_MS) return 0;
     a->theme_at = now_ms;
     if (sbm_poll_update(&a->model)) {

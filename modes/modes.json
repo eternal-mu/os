@@ -46,7 +46,7 @@
       "_note": "The Other Menu on Other (other/, modes/common/otherhome.py, docs/spikes/other-other-menu.md). Only a device whose profile lists `other-home` (an x86-64 board with Vulkan) shows it: the RG DS never does. The firmware is the user's own mlc01 tree at eternalos/system/other/mlc01 (never in the image or the repo); it is the writable store, so saves stay theirs. It never makes setup ready (optional)."
     },
     "retro": {
-      "label": "Classic consoles", "emulator": "retroarch", "game_only": true, "games": [".a26", ".a78", ".bin", ".cdi", ".col", ".cso", ".cue", ".gb", ".gba", ".gbc", ".gdi", ".gen", ".gg", ".img", ".int", ".iso", ".lnx", ".md", ".min", ".mx1", ".n64", ".nes", ".ngc", ".ngp", ".ngpc", ".pce", ".sfc", ".sg", ".smc", ".sms", ".v64", ".ws", ".wsc", ".z64", ".zip"],
+      "label": "Classic consoles", "emulator": "retroarch", "game_only": true, "games": [".a26", ".a78", ".bin", ".cdi", ".col", ".cso", ".cue", ".gb", ".gba", ".gbc", ".gdi", ".gen", ".gg", ".img", ".int", ".iso", ".lnx", ".md", ".min", ".mx1", ".n64", ".nes", ".ngc", ".ngp", ".ngpc", ".pbp", ".pce", ".sfc", ".sg", ".smc", ".sms", ".v64", ".ws", ".wsc", ".z64", ".zip"],
       "_note": "Older consoles: one RetroArch run per game, started by a forwarder tile (mode.switch {mode: retro, game}). Not a home: homes.status skips it, it is never the stored last system, and HOME goes to the origin (docs/classic-consoles.md)."
     }
   },

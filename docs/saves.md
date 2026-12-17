@@ -12,7 +12,9 @@ component, `**` crosses them. Symlinks are never followed. Games, BIOS, firmware
 | root id | path (RG DS / VM) | include |
 |---|---|---|
 | `azahar` | `/storage/roms/3ds/azahar` / `/home/kiosk/.local/share/azahar-emu` | `sdmc/Nintendo 3DS/*/*/title/00040000/*/data/**` (game saves), `sdmc/Nintendo 3DS/*/*/extdata/**`, `nand/data/*/sysdata/**`, `nand/data/*/extdata/**`, `nand/*/title/*/*/data/**` |
-| `eternalos-saves` | `/storage/eternalos/saves` | `**` (melonDS DS/DSi `.sav` and NAND saves, `modes/common/modelib.py`) |
+| `saves` | `/storage/eternalos/saves` | `**` (melonDS DS/DSi `.sav` and NAND saves, `modes/common/modelib.py`) |
+
+The root id is written into every backup and export zip, so it never changes again. Pre-release builds called it `eternalos-saves`: `store.ROOT_ALIASES` maps that name to `saves` when reading a zip or a backup (import, restore); nothing writes it any more.
 
 The `nand/*` patterns are from Azahar's documented layout, not yet read off a device: check them on the RG DS. File names are title ids (the
 folders they live in); nothing here writes a game name anywhere.
@@ -60,4 +62,4 @@ match the manifest (reads are bounded by the declared size); nothing in the zip 
 
 ## Not covered
 The real device (RG DS paths for nand/extdata, a real Chrome + cable run of the Connect page), the 3DS app's new home tile on a screen. The
-Connect site proper (the `eternalos/` pages on eternal.mu) is not in this repo: `saves-panel.mjs` is the piece to drop into its device page.
+Connect site proper (the `os/` pages on eternal.mu) is not in this repo: `saves-panel.mjs` is the piece to drop into its device page.

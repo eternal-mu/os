@@ -60,12 +60,16 @@ def _matchers(roots):
     return {rid: [_glob_re(g) for g in (r.get("include") or [])] for rid, r in roots.items()}
 
 
+ROOT_ALIASES = {"eternalos-saves": "saves"}   # old root id -> current one: pre-release exports and on-card backups carry the old name; nothing writes it any more
+
+
 def split_entry(roots, name, matchers=None):
     """'<root>/<relative path>' -> (root id, relative path). ValueError unless the root exists, the path is plain and it names a save
     file (matches the root's include globs): the one gate for every name that comes from a manifest or a zip."""
     if not isinstance(name, str) or "/" not in name:
         raise ValueError("bad name")
     rid, rel = name.split("/", 1)
+    rid = ROOT_ALIASES.get(rid, rid) if rid not in roots else rid
     if rid not in roots or not safe_rel(rel):
         raise ValueError("bad name")
     ms = (matchers or _matchers(roots))[rid]
@@ -445,8 +449,8 @@ def restore(roots, backups_dir, backup_id, from_version="", now=None, free_fn=No
         _verify_dir(d, m)
         dests = plan_dests(roots, items)
         safety = make_safety(roots, backups_dir, from_version, "before-restore", now, free_fn)
-        for (rid, rel), dest, e in zip(items, dests, m["files"]):
-            src = os.path.join(d, "data", rid, *rel.split("/"))
+        for dest, e in zip(dests, m["files"]):
+            src = os.path.join(d, "data", *e["file"].split("/"))   # the backup's own name for the file (an old backup may say eternalos-saves)
             place_file(dest, src, e["size"], e["sha256"])
         prune(backups_dir, protect=(backup_id,))
         return {"restored": len(items), "safety": safety}

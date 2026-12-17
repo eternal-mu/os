@@ -23,6 +23,13 @@ static int call(sb_model *m, sb_req *rq, char *reply, size_t cap)
     if (!sb_reply_ok(reply)) {
         sb_reply_error(reply, err, sizeof err);
         sb_reply_message(reply, msg, sizeof msg);
+        if (!strcmp(err, "confirm_pending") && !m->conf_on && sb_field(reply, "token", m->conf_token, sizeof m->conf_token) && m->conf_token[0]) {
+            /* SR-06: the device waits for the chord. Not an error: the status line says what to hold, and the UI polls sbm_poll_confirm. */
+            m->conf_on = 1, m->conf_page = m->page, m->conf_row = m->act_row;
+            setstatus(m, "%s", msg[0] ? msg : "Hold L + R on the device for 2 seconds to confirm.");
+            m->failed = 0;
+            return 0;
+        }
         if (msg[0]) setstatus(m, "%s", msg);   /* the system's own sentence (RetroAchievements sign-in): never the raw code */
         else if (!strcmp(err, "no_previous")) setstatus(m, "No earlier version is saved. Keep using this version.", NULL);
         else if (!strcmp(err, "ota_unavailable")) setstatus(m, "Updates unavailable. Check your setup in EternalOS Connect.", NULL);
@@ -50,6 +57,7 @@ void sbm_init(sb_model *m, sb_transport tr, sb_ui ui)
     m->tr = tr;
     m->ui = ui;
     m->next_id = 1;
+    m->act_row = -1;
     for (i = 0; i < SBM_CACHE; i++) m->cache[i].reply = m->cache_store[i];
 }
 
@@ -261,33 +269,19 @@ static int index_of(const sb_model *m, const sb_row *r, const char *raw)
     return -1;
 }
 
-static void run_action(sb_model *m, const sb_row *r)
+static void finish_action(sb_model *m, const sb_row *r, const char *reply)
 {
-    char buf[512], reply[SBM_REPLY], answers[SB_MAX_PROMPTS][128], v[256];
-    sb_req rq;
-    int i, ok;
-    if (r->confirm && m->ui.confirm && !m->ui.confirm(m->ui.ui, "Are you sure?")) { setstatus(m, "Cancelled", NULL); return; }
-    for (i = 0; i < r->nprompts; i++) {
-        answers[i][0] = 0;
-        if (!m->ui.prompt || !m->ui.prompt(m->ui.ui, r->prompts[i], strcmp(r->prompts[i], "password") == 0, answers[i], sizeof answers[i])) {
-            setstatus(m, "Cancelled", NULL);
-            memset(answers, 0, sizeof answers);
-            return;
-        }
-    }
-    sb_req_begin(&rq, buf, sizeof buf, m->next_id++, r->cmd);
-    for (i = 0; i < r->nprompts; i++) sb_req_str(&rq, r->prompts[i], answers[i]);
-    if (r->arg && r->val) sb_req_str(&rq, r->arg, r->val);
-    ok = call(m, &rq, reply, sizeof reply);
-    memset(buf, 0, sizeof buf);        /* the password never lingers */
-    memset(answers, 0, sizeof answers);
-    if (!ok) return;
+    char v[256];
+    int unreachable = 0;
     { sbm_cache_entry *e = cache_slot(m, r->cmd); snprintf(e->reply, SBM_REPLY, "%s", reply); }
     m->detail[0] = 0;
     setstatus(m, "Done", NULL);
     if (strcmp(r->cmd, "ota.check") == 0) {
         m->update_available = sb_field(reply, "available", v, sizeof v) && strcmp(v, "true") == 0;
-        if (m->update_available) {
+        if (!m->update_available && sb_field(reply, "unreachable", v, sizeof v) && !strcmp(v, "true")) {
+            unreachable = 1;   /* no connection: never "Up to date" (the server answering "nothing for you" still is) */
+            setstatus(m, "Couldn't check for updates. Check Wi-Fi and try again.", NULL);
+        } else if (m->update_available) {
             char ver[64] = "";
             sb_field(reply, "version", ver, sizeof ver);
             sb_field(reply, "notes", m->detail, sizeof m->detail);
@@ -307,6 +301,33 @@ static void run_action(sb_model *m, const sb_row *r)
             setstatus(m, m->detail[0] ? "Report saved" : "No report yet. Choose Collect logs first.", NULL);
     }
     load_page(m, 1);
+    if (unreachable) m->failed = 1;   /* load_page's own requests succeeded; the check did not */
+}
+
+static void run_action(sb_model *m, const sb_row *r)
+{
+    char buf[512], reply[SBM_REPLY], answers[SB_MAX_PROMPTS][128];
+    sb_req rq;
+    int i, ok;
+    if (r->confirm && m->ui.confirm && !m->ui.confirm(m->ui.ui, "Are you sure?")) { setstatus(m, "Cancelled", NULL); return; }
+    for (i = 0; i < r->nprompts; i++) {
+        answers[i][0] = 0;
+        if (!m->ui.prompt || !m->ui.prompt(m->ui.ui, r->prompts[i], strcmp(r->prompts[i], "password") == 0, answers[i], sizeof answers[i])) {
+            setstatus(m, "Cancelled", NULL);
+            memset(answers, 0, sizeof answers);
+            return;
+        }
+    }
+    sb_req_begin(&rq, buf, sizeof buf, m->next_id++, r->cmd);
+    for (i = 0; i < r->nprompts; i++) sb_req_str(&rq, r->prompts[i], answers[i]);
+    if (r->arg && r->val) sb_req_str(&rq, r->arg, r->val);
+    m->act_row = (int)(r - sb_pages[m->page].rows);
+    ok = call(m, &rq, reply, sizeof reply);
+    m->act_row = -1;
+    memset(buf, 0, sizeof buf);        /* the password never lingers */
+    memset(answers, 0, sizeof answers);
+    if (!ok) return;
+    finish_action(m, r, reply);
 }
 
 int sbm_poll_update(sb_model *m)
@@ -433,4 +454,41 @@ int sbm_get(sb_model *m, const char *key, char *out, size_t cap)
     memcpy(m->status,status,sizeof status);
     m->failed = failed;
     return ok;
+}
+
+
+int sbm_confirm_waiting(const sb_model *m) { return m->conf_on; }
+
+#define NOT_CONFIRMED "Not confirmed. Nothing was changed."
+
+int sbm_poll_confirm(sb_model *m)
+{
+    char buf[160], reply[SBM_REPLY], state[16];
+    sb_req rq;
+    int n;
+    if (!m->conf_on) return 0;
+    sb_req_begin(&rq, buf, sizeof buf, m->next_id++, "confirm.status");
+    sb_req_str(&rq, "token", m->conf_token);
+    n = sb_req_end(&rq);
+    reply[0] = 0;
+    if (n < 0 || m->tr.roundtrip(m->tr.ctx, rq.buf, (size_t)n, reply, sizeof reply) != 0 || !sb_reply_ok(reply)) {
+        m->conf_on = 0, m->failed = 1;
+        setstatus(m, "Cannot reach the system. Reopen Settings and try again.", NULL);
+        return 1;
+    }
+    sb_field(reply, "state", state, sizeof state);
+    if (!strcmp(state, "pending")) return 0;   /* the status line keeps saying what to hold */
+    m->conf_on = 0;
+    if (!strcmp(state, "applied")) {
+        m->failed = 0;
+        m->status[0] = 0;
+        if (m->conf_row >= 0 && m->conf_page >= 0 && m->conf_page < sb_npages && m->conf_row < sb_pages[m->conf_page].nrows) {
+            m->detail[0] = 0;
+            finish_action(m, &sb_pages[m->conf_page].rows[m->conf_row], reply);
+        } else load_page(m, 1);
+        return 1;
+    }
+    m->failed = 1;
+    setstatus(m, !strcmp(state, "failed") ? "Could not finish. Try again or report the problem." : NOT_CONFIRMED, NULL);
+    return 1;
 }

@@ -2,6 +2,10 @@
 """ci-release: the steps of ci/github/release.yml that are code, not shell (docs/ci.md). Each prints plain key=value or a short status.
 
   ci-release plan --tag vX.Y.Z[-beta.N] [--allow-citest]       key=value lines for $GITHUB_OUTPUT (kind=ignore for any other tag)
+  ci-release release-file --version V [--rc-base N] --out FILE    the card's ota-release.json (version and the build the release is published with); refuses a non-release version
+  ci-release summary --tag T --tag-sha SHA --source-sha SHA --tag-on-main yes|no|unknown --source-on-main yes|no|unknown
+                                                               the approval screen's commit lines (markdown; warns first when not on main)
+  ci-release on-main --repo-dir DIR --sha SHA                  yes|no|unknown: is SHA in origin/main of that checkout (unknown: not there)
   ci-release fixture --out DIR --version V                     a tiny stage dir (test releases only): system, boot piece, card, applet manifest, checksums
   ci-release prepare --stage DIR --out DIR --repo O/N --tag T --version V --build N --channel C --channel-tag CT [--extra FILE]...
                                                                OTA dir from the stage's pieces; writes the UNSIGNED github/manifest.json (no key involved)
@@ -11,6 +15,7 @@
                                                                prepares again, requires the signed manifest to be byte-identical, then uploads (gh)
 The key is read from the environment only (never argv, never printed)."""
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -69,7 +74,7 @@ def sign(a):
         sys.exit("error: OTA_SIGNING_KEY is not set (64 hex digits)")
     want = {"channel": a.channel, "version": a.version, "build": a.build}
     with open(a.manifest, "rb") as f:
-        ci.check_manifest(f.read(), a.repo, a.tag, want)
+        ci.check_manifest(f.read(), want)
     pub = ci.sign(a.manifest, bytes.fromhex(key), a.kind, REPO)
     print(f"signed {a.manifest} with key {pub}")
 
@@ -93,7 +98,7 @@ def verify(a):
     from ota.testkey import TEST_PUBLIC
     keys = [TEST_PUBLIC] if a.kind == "citest" else ci.trusted_keys(REPO)
     with tempfile.TemporaryDirectory() as d:
-        for tag in (a.channel_tag, a.tag):
+        for tag in (a.channel_tag, a.tag):   # the channel release holds manifest + blobs; the version release the card and the source parts
             sub = os.path.join(d, tag)
             os.makedirs(sub)
             subprocess.run(["gh", "release", "download", tag, "-R", a.repo, "-D", sub], check=True, stdout=subprocess.DEVNULL)
@@ -103,12 +108,12 @@ def verify(a):
         assert m["version"] == a.version and m["build"] == a.build, "the channel serves another version than this tag"
         for k, p in [("system", m["system"]), ("boot rgds", m["boot"])]:   # parse() resolves boot to this device's piece
             name = os.path.basename(p["url"])
-            assert p["url"] == f"https://github.com/{a.repo}/releases/download/{a.tag}/{name}", p["url"]
+            assert p["url"] == name, p["url"]   # relative: the blob sits next to the manifest, whatever address it is fetched from
             h = hashlib.sha256()
-            with open(f"{vd}/{name}", "rb") as f:
+            with open(f"{cd}/{name}", "rb") as f:
                 for blk in iter(lambda: f.read(1 << 22), b""):
                     h.update(blk)
-            assert os.path.getsize(f"{vd}/{name}") == p["size"] and h.hexdigest() == p["sha256"], name
+            assert os.path.getsize(f"{cd}/{name}") == p["size"] and h.hexdigest() == p["sha256"], name
             print(f"  {k}: {name}  {p['size']} B ok")
         sums = [n for n in os.listdir(vd) if n.endswith(".sha256")]
         assert len(sums) >= 2, "expected the card and the source bundle checksums"
@@ -123,13 +128,18 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="c", required=True)
     p = sub.add_parser("plan"); p.add_argument("--tag", required=True); p.add_argument("--allow-citest", action="store_true")
+    p = sub.add_parser("summary"); p.add_argument("--tag", required=True); p.add_argument("--tag-sha", required=True); p.add_argument("--source-sha", required=True)
+    for o in ("--tag-on-main", "--source-on-main"):
+        p.add_argument(o, required=True, choices=["yes", "no", "unknown"])
+    p = sub.add_parser("release-file"); p.add_argument("--version", required=True); p.add_argument("--rc-base", type=int, default=100); p.add_argument("--out", required=True)
+    p = sub.add_parser("on-main"); p.add_argument("--repo-dir", required=True); p.add_argument("--sha", required=True)
     p = sub.add_parser("fixture"); p.add_argument("--out", required=True); p.add_argument("--version", required=True)
     common = lambda p: [p.add_argument("--repo", required=True), p.add_argument("--tag", required=True), p.add_argument("--channel", required=True)]  # noqa: E731
     p = sub.add_parser("prepare"); common(p)
     p.add_argument("--stage", required=True); p.add_argument("--out", required=True); p.add_argument("--version", required=True)
     p.add_argument("--build", type=int, required=True); p.add_argument("--channel-tag", required=True); p.add_argument("--notes", default="")
     p.add_argument("--extra", action="append", default=[])
-    p = sub.add_parser("sign"); common(p)
+    p = sub.add_parser("sign"); p.add_argument("--channel", required=True)
     p.add_argument("--manifest", required=True); p.add_argument("--kind", required=True, choices=["stable", "beta", "citest", "gatetest"])
     p.add_argument("--version", required=True); p.add_argument("--build", type=int, required=True)
     p = sub.add_parser("publish"); common(p)
@@ -145,6 +155,15 @@ def main():
         if a.c == "plan":
             for k, v in ci.plan(a.tag, a.allow_citest).items():
                 print(f"{k}={v}")
+        elif a.c == "summary":
+            print("\n".join(ci.approval_summary(a.tag, a.tag_sha, a.source_sha, a.tag_on_main, a.source_on_main)))
+        elif a.c == "release-file":
+            rf = ci.release_file(a.version, a.rc_base)   # refuses a non-release version before anything is written
+            with open(a.out, "w") as f:
+                json.dump(rf, f); f.write("\n")
+            print(f"{a.out}: {rf['version']} build {rf['build']}")
+        elif a.c == "on-main":
+            print(ci.on_main(a.repo_dir, a.sha))
         elif a.c == "fixture":
             fixture(a.out, a.version)
         elif a.c == "verify":

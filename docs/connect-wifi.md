@@ -5,7 +5,7 @@ The Connect manage app (files, saves, music, crash reports) works over Wi-Fi and
 
 ## For the user
 1. On the device: Settings > Developer > **Connect over Wi-Fi**, turn it on (off by default).
-2. The page shows two addresses, `http://eternalos.local:8731` and the same by IP (`http://192.168.x.x:8731`), and the password: **Show password** reveals it
+2. The page shows two addresses, `http://eternalos.local:8731` and the same by the handheld’s IP address (`http://<address>:8731`), and the password: **Show password** reveals it
    once (right after the first time it is turned on); **New password** makes another. Only a hash is kept, so a forgotten password is replaced, not recovered.
 3. In any browser on the same Wi-Fi open the address (the IP one if `.local` does not open: some networks and Windows without Bonjour do not resolve it), type the password.
 eternal.mu only links to these steps; the page you use is served by the device.

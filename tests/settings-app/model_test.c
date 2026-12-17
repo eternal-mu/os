@@ -22,10 +22,21 @@ static char ra_user[40], ra_pass[40], ra_seen_user[40], ra_seen_pass[40];
 static int ra_logins, ra_logouts, ra_fail;
 static int rep_shots = 1, rep_begins, rep_queued, rep_offline;
 static int hb_new = 1, hb_updates, hb_missing;
-static int install_requests, reboot_requests;
+static int install_requests, reboot_requests, check_unreachable;
 static const char *install_phase = "downloading";
 static char home_cur[8] = "3ds", switched[8];   /* mode.current / the last mode.switch */
 static int home_dsi_on = 0, home_other = 0, switches, switch_fail;   /* home_other: homes.status lists the Other home (a device with the other-home capability) */
+/* SR-06: the device holds ssh-on-Wi-Fi, the password and a new password until the chord (confirm_gate); kind 0 = nothing pending */
+static int confirm_gate, conf_kind, conf_wait, conf_polls_left, conf_refuse, conf_lost, conf_requests, conf_status_calls;
+static const char *const CONF_PROMPT[] = { "", "Turn on SSH over Wi-Fi? Hold L + R for 2 seconds to confirm, press B to cancel.",
+    "Show the SSH password? Hold L + R for 2 seconds to confirm, press B to cancel.", "Make a new SSH password? Hold L + R for 2 seconds to confirm, press B to cancel." };
+static int conf_hold(int kind, char *reply, size_t cap)
+{
+    if (conf_kind) { snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"confirm_busy\", \"message\": \"Another confirmation is waiting. Finish or cancel it first.\"}"); return 1; }
+    conf_kind = kind; conf_polls_left = conf_wait; conf_requests++;
+    snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"confirm_pending\", \"message\": \"%s\", \"token\": \"tok1\", \"expires_s\": 30}", CONF_PROMPT[kind]);
+    return 1;
+}
 
 static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
 {
@@ -35,6 +46,20 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     /* crude: the request is our own codec's output */
     { const char *p = strstr(req, "\"cmd\":\""); size_t i = 0; p += 7; while (*p != '"' && i < sizeof cmd - 1) cmd[i++] = *p++; cmd[i] = 0; }
     if (!strcmp(cmd, "hello")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"api\": 1, \"device\": \"qemu-vm\"}}");
+    else if (confirm_gate && !strcmp(cmd, "dev.password")) conf_hold(2, reply, cap);
+    else if (confirm_gate && !strcmp(cmd, "dev.password.new")) conf_hold(3, reply, cap);
+    else if (confirm_gate && !strcmp(cmd, "settings.set") && sb_field(req, "key", k, sizeof k) && !strcmp(k, "dev.ssh.wifi") && sb_field(req, "value", v, sizeof v) && !strcmp(v, "true")) conf_hold(1, reply, cap);
+    else if (!strcmp(cmd, "confirm.status")) {
+        conf_status_calls++;
+        if (!conf_kind || conf_lost) { conf_kind = 0; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"idle\"}}"); }
+        else if (conf_polls_left > 0) { conf_polls_left--; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"pending\", \"prompt\": \"%s\", \"left_s\": 20, \"hold\": 0.0, \"mine\": true}}", CONF_PROMPT[conf_kind]); }
+        else if (conf_refuse) { conf_kind = 0; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"refused\", \"reason\": \"cancelled\"}}"); }
+        else {
+            int kind = conf_kind; conf_kind = 0;
+            if (kind == 1) { ssh_wifi = 1; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"applied\"}}"); }
+            else { if (kind == 3) strcpy(ssh_pw, "n3wp4ssw0rd2"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"state\": \"applied\", \"password\": \"%s\"}}", ssh_pw); }
+        }
+    }
     else if (!strcmp(cmd, "settings.all"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"values\": {\"overlay.enabled\": %s, \"overlay.hotkey\": \"%s\", \"screen.top.mode\": \"%s\", "
                  "\"screen.bottom.mode\": \"%s\", \"screen.integer\": %s, \"ui.appearance\": \"%s\", \"gfx.resolution\": \"%s\", "
@@ -63,6 +88,7 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "ota.status")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"version\": \"0.3.0\", \"state\": \"idle\", \"channel\": \"%s\", \"auto\": %s}}", channel, auto_upd ? "true" : "false");
     else if (!strcmp(cmd, "ota.channel")) { sb_field(req, "channel", v, sizeof v); strcpy(channel, v); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"channel\": \"%s\"}}", channel); }
     else if (!strcmp(cmd, "ota.auto")) { sb_field(req, "enabled", v, sizeof v); auto_upd = !strcmp(v, "true"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"enabled\": %s}}", v); }
+    else if (!strcmp(cmd, "ota.check") && check_unreachable) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"available\": false, \"unreachable\": %s}}", check_unreachable == 1 ? "true" : "false");
     else if (!strcmp(cmd, "ota.check")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"available\": true, \"version\": \"0.4.0\", \"notes\": \"Fixes\\nMore fixes\"}}");
     else if (!strcmp(cmd, "update.start")) { install_requests++; snprintf(reply, cap, "{\"ok\":true,\"result\":{\"started\":true}}"); }
     else if (!strcmp(cmd, "update.status")) snprintf(reply, cap, "{\"ok\":true,\"result\":{\"phase\":\"%s\",\"error\":{\"text\":\"Save and close your game before updating.\"}}}", install_phase);
@@ -355,6 +381,73 @@ static void walk(void)
     printf("%d silent cue events, %d offscreen frames\n",played,frames);
 }
 
+
+/* SR-06: the device holds the SSH password and SSH-on until the chord on the device. The applets show the prompt, poll, and report the answer. */
+static void confirm_flow(void)
+{
+    static sb_model m;
+    sb_transport tr = { fake, NULL };
+    sb_ui ui = { prompt, confirm, NULL };
+    int p = page_index("developer"), wifi = row_index(p, "SSH over Wi-Fi"), show = row_index(p, "Show password"), neu = row_index(p, "New password"), i;
+    confirm_gate = 1; conf_kind = 0; conf_wait = 3; conf_refuse = 0; conf_lost = 0; ssh_wifi = 0; strcpy(ssh_pw, "k7m3q9xt4pwd"); answer_confirm = 1;
+    sbm_init(&m, tr, ui); CHECK(sbm_connect(&m) == 0); sbm_open_page(&m, p);
+
+    /* turning SSH over Wi-Fi on: the prompt shows, nothing changes until the chord, then the row reads On */
+    sbm_activate(&m, wifi);
+    CHECK(sbm_confirm_waiting(&m) && !m.failed && strstr(sbm_status(&m), "Hold L + R for 2 seconds") && strstr(sbm_status(&m), "SSH over Wi-Fi"));
+    CHECK(ssh_wifi == 0 && !strcmp(sbm_row_value(&m, wifi), "Off"));
+    for (i = 0; i < 3; i++) { CHECK(sbm_poll_confirm(&m) == 0 && sbm_confirm_waiting(&m)); CHECK(strstr(sbm_status(&m), "Hold L + R")); }
+    CHECK(sbm_poll_confirm(&m) == 1 && !sbm_confirm_waiting(&m) && !m.failed);
+    CHECK(ssh_wifi == 1 && !strcmp(sbm_row_value(&m, wifi), "On"));
+    CHECK(sbm_poll_confirm(&m) == 0);                                   /* nothing waiting: nothing sent */
+
+    /* the password: shown only after the chord */
+    sbm_activate(&m, show);
+    CHECK(sbm_confirm_waiting(&m) && sbm_detail(&m)[0] == 0 && !strstr(sbm_status(&m), "k7m3"));
+    for (i = 0; i < 3; i++) sbm_poll_confirm(&m);
+    CHECK(sbm_poll_confirm(&m) == 1 && !strcmp(sbm_detail(&m), "k7m3q9xt4pwd") && !m.failed && !strcmp(sbm_status(&m), "Saved"));
+    sbm_activate(&m, neu); for (i = 0; i < 4; i++) sbm_poll_confirm(&m);
+    CHECK(!strcmp(sbm_detail(&m), "n3wp4ssw0rd2"));
+
+    /* B on the device (or the timeout): Not confirmed, nothing changed, the row stays Off */
+    ssh_wifi = 0; sbm_open_page(&m, p); conf_refuse = 1; sbm_activate(&m, wifi);
+    for (i = 0; i < 3; i++) sbm_poll_confirm(&m);
+    CHECK(sbm_poll_confirm(&m) == 1 && m.failed && !strcmp(sbm_status(&m), "Not confirmed. Nothing was changed."));
+    CHECK(ssh_wifi == 0 && !strcmp(sbm_row_value(&m, wifi), "Off") && !sbm_confirm_waiting(&m));
+    conf_refuse = 0; conf_lost = 1; sbm_activate(&m, show);                /* the device forgot it (expired and collected) */
+    CHECK(sbm_confirm_waiting(&m) && sbm_poll_confirm(&m) == 1 && m.failed && !strcmp(sbm_status(&m), "Not confirmed. Nothing was changed.") && sbm_detail(&m)[0] == 0);
+    conf_lost = 0;
+
+    /* one at a time: the second ask shows the device's own sentence and does not replace the first */
+    conf_requests = 0; ssh_wifi = 0; sbm_open_page(&m, p); sbm_activate(&m, wifi);
+    CHECK(sbm_confirm_waiting(&m) && conf_requests == 1);
+    sbm_activate(&m, show);
+    CHECK(m.failed && strstr(sbm_status(&m), "Another confirmation") && sbm_confirm_waiting(&m) && conf_requests == 1);
+    for (i = 0; i < 4; i++) sbm_poll_confirm(&m);
+    CHECK(ssh_wifi == 1);
+
+    /* asking after another page was opened still lands on the right page: a poll never touches what the user moved to */
+    ssh_wifi = 0; sbm_open_page(&m, p); sbm_activate(&m, wifi); sbm_open_page(&m, page_index("screen"));
+    for (i = 0; i < 4; i++) sbm_poll_confirm(&m);
+    CHECK(ssh_wifi == 1 && !m.failed);
+
+    /* no gate on the device (an older system): the old behaviour */
+    confirm_gate = 0; ssh_wifi = 0; sbm_open_page(&m, p); sbm_activate(&m, wifi);
+    CHECK(!sbm_confirm_waiting(&m) && ssh_wifi == 1);
+
+    /* the 3DS applet: app_tick polls on its own clock and puts the answer in the message box */
+    confirm_gate = 1; ssh_wifi = 0; conf_wait = 2; strcpy(ssh_pw, "k7m3q9xt4pwd");
+    app_start(&app, tr, ui, record); app.page = DEVELOPER; sbm_open_page(&app.model, DEVELOPER);
+    sbm_activate(&app.model, show);
+    CHECK(sbm_confirm_waiting(&app.model));
+    CHECK(app_tick(&app, 100000) == 0 && sbm_confirm_waiting(&app.model));
+    { int before = conf_status_calls; CHECK(app_tick(&app, 100010) == 0 && conf_status_calls == before); }   /* not before its interval */
+    CHECK(app_tick(&app, 100400) == 0);
+    CHECK(app_tick(&app, 100800) == 1 && !sbm_confirm_waiting(&app.model));
+    CHECK(app.message && !strcmp(app.message, "k7m3q9xt4pwd"));
+    confirm_gate = 0;
+}
+
 int main(void)
 {
     static sb_model m;
@@ -420,6 +513,12 @@ int main(void)
     CHECK(!m.failed && !*sbm_status(&m));
     sbm_activate(&m, row_index(p, "Check for updates"));
     CHECK(!m.failed && strstr(sbm_status(&m), "0.4.0"));
+    /* a manual check that could not reach the server says so; it is never "Up to date" (the server answering "nothing for you" still is) */
+    check_unreachable = 1; sbm_activate(&m, row_index(p, "Check for updates"));
+    CHECK(m.failed && !m.update_available && !strcmp(sbm_status(&m), "Couldn't check for updates. Check Wi-Fi and try again."));
+    check_unreachable = 2; sbm_activate(&m, row_index(p, "Check for updates"));
+    CHECK(!m.failed && !m.update_available && !strcmp(sbm_status(&m), "Up to date"));
+    check_unreachable = 0;
     hb_missing = 0; sbm_open_page(&m, p);
     r = row_index(p, "EternalOS version"); CHECK(!strcmp(sbm_row_value(&m, r), "0.3.0"));
     r = row_index(p, "Update channel"); CHECK(!strcmp(sbm_row_value(&m, r), "Stable"));
@@ -481,6 +580,7 @@ int main(void)
     CHECK(!strcmp(sbm_row_value(&m, 1), "qemu-vm"));
     walk();
     theme_follows();
+    confirm_flow();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

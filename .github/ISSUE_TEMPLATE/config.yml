@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Read the FAQ first
+    url: https://github.com/eternal-mu/os/blob/main/docs/user/faq.md
+    about: Common questions, updates, and going back to your stock system.
+  - name: Report a security problem
+    url: https://github.com/eternal-mu/os/security/advisories/new
+    about: Report it privately, not as an issue.

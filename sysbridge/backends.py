@@ -50,9 +50,11 @@ class FakeWifi:
                     "slot": self.current_slot if cur else 0, "level": link_level(self.enabled, cur is not None, sig),
                     "ip": "10.0.0.2" if cur else None}
 
-    def slot_set(self, slot, ssid, security, passphrase):
+    def slot_set(self, slot, ssid, security, passphrase, hidden=False):
         with self.lock:
             self.profiles[slot] = {"ssid": ssid, "security": security, "passphrase": passphrase}
+            if hidden:
+                self.profiles[slot]["hidden"] = True
 
     def slot_get(self, slot):
         p = self.profiles.get(slot)
@@ -237,7 +239,7 @@ class NMWifi:
         return {"enabled": True, "linked": linked, "ssid": ssid, "signal": sig, "slot": int(m.group(1)) if m and linked else 0,
                 "level": link_level(True, linked, sig), "ip": kv.get("IP4.ADDRESS[1]", "").split("/")[0] or None}
 
-    def slot_set(self, slot, ssid, security, passphrase):
+    def slot_set(self, slot, ssid, security, passphrase, hidden=False):
         if security == "wpa3":
             raise WifiError("unsupported")  # 3DS settings only knows open/WEP/WPA/WPA2
         self._changed()
@@ -245,6 +247,8 @@ class NMWifi:
         self._nm("connection", "delete", con)
         add = ["connection", "add", "type", "wifi", "ifname", self._if(), "con-name", con, "ssid", ssid,
                "connection.autoconnect", "yes", "connection.autoconnect-priority", str(10 - slot), "ipv6.method", "disabled"]
+        if hidden:
+            add += ["802-11-wireless.hidden", "yes"]   # a network that does not broadcast its name (Connect's "hidden" box)
         if security != "open":
             add += ["wifi-sec.key-mgmt", "none" if security == "wep" else "wpa-psk",
                     "wifi-sec.psk" if security != "wep" else "wifi-sec.wep-key0", passphrase]

@@ -16,7 +16,7 @@ class Homebrew(unittest.TestCase):
         self.assertEqual(int.from_bytes(r[0x15E:0x160], "little"), mk.crc16(r[:0x15E]))
         bo = int.from_bytes(r[0x68:0x6C], "little"); b = r[bo:bo + 0x840]
         self.assertEqual(len(b), 0x840); self.assertEqual(int.from_bytes(b[2:4], "little"), mk.crc16(b[0x20:0x840]))
-        self.assertEqual(b[0x240:0x240 + 22].decode("utf-16-le"), "EternalOS Test")
+        self.assertEqual(b[0x240:0x240 + 28].decode("utf-16-le"), "EternalOS Test")
         for off, size in ((0x20, 4), (0x30, 4)):                       # both payloads sit inside the file
             o, _, _, n = (int.from_bytes(r[off + i * 4: off + i * 4 + 4], "little") for i in range(4)); self.assertLessEqual(o + n, len(r))
 

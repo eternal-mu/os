@@ -77,6 +77,7 @@ KEYS = {
     "user.language": (str, None, None, "en"),
     "user.nickname": (str, None, None, "EternalOS"),
     "user.birthday": (str, None, None, "1-1"),   # month-day, "M-D"
+    "user.colour": (int, -1, 15, -1),            # the DS/DSi favorite colour 0..15; -1 = never set (the homes keep their own). Read back from the DS and DSi homes (docs/home-settings.md)
     # RetroAchievements for DS/DSi games (docs/retroachievements.md): read by modelib into the melonDS launch environment. The account token is
     # never a setting: melonDS keeps it in its own 0600 file on the data partition
     "ra.enabled": (bool, None, None, True),
@@ -151,6 +152,7 @@ META = {
     "user.language": {"label": "Language", "page": None, "choices": USER_LANGUAGES},
     "user.nickname": {"label": "Nickname", "page": None, "help": "Up to 10 characters."},
     "user.birthday": {"label": "Birthday", "page": None, "help": "Month-day, e.g. 3-14."},
+    "user.colour": {"label": "Favorite color", "page": None, "help": "The color the DS and DSi menus use. Set from those menus."},
     "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS, DSi and classic console games. Takes effect when the game starts."},
     "reports.auto": {"label": "Send crash reports", "page": "crashes", "choices": REPORT_AUTO,
                      "help": "When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose."},

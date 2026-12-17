@@ -1,16 +1,16 @@
 system	file	sha256	source
-sms	ce-sms-card-test.sms	b497383570ecf41ee257d08606cafbaca356ee9f0237208d382922f4d0a06a04	https://github.com/private/pin-source/blob/4b79ebb8c2adc8220a6003a7ebccef0e27300ac5/testdata/src/ce-gb-card-test/prebuilt/ce-sms-card-test.sms
-gg	ce-gg-card-test.gg	4431d175cbfa1c60ec6d9e135c6bf776ef487cdb2ac4663271736821a6ee0d7e	https://github.com/private/pin-source/blob/4b79ebb8c2adc8220a6003a7ebccef0e27300ac5/testdata/src/ce-gb-card-test/prebuilt/ce-gg-card-test.gg
-gbc	ce-gbc-card-test.gbc	aed3983848c9c753012ca914ef5096ccfcb233f535f278210c91822660ac4117	https://github.com/private/pin-source/blob/4b79ebb8c2adc8220a6003a7ebccef0e27300ac5/testdata/src/ce-gb-card-test/prebuilt/ce-gbc-card-test.gbc
+sms	ce-sms-card-test.sms	b497383570ecf41ee257d08606cafbaca356ee9f0237208d382922f4d0a06a04	private test-data lock (not published)
+gg	ce-gg-card-test.gg	4431d175cbfa1c60ec6d9e135c6bf776ef487cdb2ac4663271736821a6ee0d7e	private test-data lock (not published)
+gbc	ce-gbc-card-test.gbc	aed3983848c9c753012ca914ef5096ccfcb233f535f278210c91822660ac4117	private test-data lock (not published)
 a26	pipes.a26	5313fe8d2733d7d8e0ce5b53c4708552b8fb4daffe25fb5fb841cee350e7ff60	https://raw.githubusercontent.com/albf/pipes-2600/ea0e19620cac11bbb54482b3482dc31edc79c6ac/pipe2600.bin
-a78	ce-a78-test.a78	a7d207f660625927cd24c9c0a97365fcc8e42214982ac4ead9b15b1caa7a271f	https://github.com/private/pin-source/blob/4b79ebb8c2adc8220a6003a7ebccef0e27300ac5/testdata/src/ce-a78-test/make_rom.py
-ws	ce-ws-card-test.ws	2a8981d7ddb8ca0e64d16c25bb4751b6acb34f67360fe35d419b3bff24f630fb	https://github.com/private/pin-source/blob/4b79ebb8c2adc8220a6003a7ebccef0e27300ac5/testdata/src/ce-ws-card-test/make_rom.py
-msx	ce-msx-test.mx1	d09b43f7c435740fb62e9b354b2cbf159537d953e5b9fea38744b96c06201bcf	https://github.com/private/pin-source/blob/4b79ebb8c2adc8220a6003a7ebccef0e27300ac5/testdata/src/ce-msx-test/make_rom.py
-coleco	ce-cv-test.col	ab0a7cf4025466241e7d9acc6b01120bf9b118fcaaa46972c26d4e09789bff3a	https://github.com/private/pin-source/blob/4b79ebb8c2adc8220a6003a7ebccef0e27300ac5/testdata/src/ce-cv-test/make_rom.py
-sg1000	ce-sg-test.sg	e237f50b23cd1b2169fdb7c1398b42751759e8721dddd42c9d9e3bcfb0c19bd0	https://github.com/private/pin-source/blob/4b79ebb8c2adc8220a6003a7ebccef0e27300ac5/testdata/src/ce-sg-test/make_rom.py
+a78	ce-a78-test.a78	a7d207f660625927cd24c9c0a97365fcc8e42214982ac4ead9b15b1caa7a271f	private test-data lock (not published)
+ws	ce-ws-card-test.ws	2a8981d7ddb8ca0e64d16c25bb4751b6acb34f67360fe35d419b3bff24f630fb	private test-data lock (not published)
+msx	ce-msx-test.mx1	d09b43f7c435740fb62e9b354b2cbf159537d953e5b9fea38744b96c06201bcf	private test-data lock (not published)
+coleco	ce-cv-test.col	ab0a7cf4025466241e7d9acc6b01120bf9b118fcaaa46972c26d4e09789bff3a	private test-data lock (not published)
+sg1000	ce-sg-test.sg	e237f50b23cd1b2169fdb7c1398b42751759e8721dddd42c9d9e3bcfb0c19bd0	private test-data lock (not published)
 lynx	treejumper.lnx	dded012c69f5536b0b3046d23e378465c7d06aa18718a3cdc9e0f7220d4da77a	https://raw.githubusercontent.com/OldAtAtari/TreeJumper/a5134a5e0a3bbf8ccf9e6ab7b12390bbfa1cb299/cart/treeJumper.lnx
 ngpc	stargunner.ngc	089e2d9520dc2f84d34a33b1dfa1710eb9a429d90b3b0a195a06ccab89c9022f	https://raw.githubusercontent.com/Tixul/Stargunner/de49e240e7b715f1d1f666931b1ad082adff5069/Stargunner.ngc
-intv	ce-intv-test.int	e9595062cbe475eaf637a8e92c1279f1061f27f3c0b24c1108c873650feef3f6	https://github.com/private/pin-source/blob/4b79ebb8c2adc8220a6003a7ebccef0e27300ac5/testdata/src/ce-intv-test/make_int.py
-pokemini	ce-pm-test.min	d3037413ce83c63cfdcfb067303885036e83d7a94b138a7a0f50ff15c573ebc2	https://github.com/private/pin-source/blob/4b79ebb8c2adc8220a6003a7ebccef0e27300ac5/testdata/src/ce-pm-test/make_rom.py
+intv	ce-intv-test.int	e9595062cbe475eaf637a8e92c1279f1061f27f3c0b24c1108c873650feef3f6	private test-data lock (not published)
+pokemini	ce-pm-test.min	d3037413ce83c63cfdcfb067303885036e83d7a94b138a7a0f50ff15c573ebc2	private test-data lock (not published)
 wsc	wondercell.wsc	6491b959bb73cc7afbe46e95a923bcf6634bcaea3f8d1153dd24fb218b485aa5	https://github.com/joffb/wondercell/releases/download/v0.2/wondercell.wsc
 segacd	240p_SegaCD_USA.iso	4c941d285c9b0ab036135ef632bdccc7179fd22b30608816e9c96ed8883ec5be	https://artemiourbina.itch.io/240p-test-suite

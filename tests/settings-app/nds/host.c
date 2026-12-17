@@ -160,12 +160,13 @@ static void labels_fit(void)
 }
 
 /* Only the updater is simulated. Never install or reboot the host. */
-static int starts, reboots, available;
+static int starts, reboots, available, unreachable;
 static const char *phase = "downloading";
 static int update_rt(void *ctx, const char *req, size_t n, char *reply, size_t cap)
 {
     if (strstr(req, "\"ota.check\""))
-        snprintf(reply, cap, "{\"ok\":true,\"result\":{\"available\":%s,\"version\":\"0.6.0\",\"notes\":\"Fixes\"}}", available ? "true" : "false");
+        snprintf(reply, cap, unreachable ? "{\"ok\":true,\"result\":{\"available\":false,\"unreachable\":true}}"
+                 : "{\"ok\":true,\"result\":{\"available\":%s,\"version\":\"0.6.0\",\"notes\":\"Fixes\"}}", available ? "true" : "false");
     else if (strstr(req, "\"ota.status\""))
         snprintf(reply, cap, "{\"ok\":true,\"result\":{\"channel\":\"stable\",\"auto\":true}}");
     else if (strstr(req, "\"update.start\"")) {
@@ -226,6 +227,20 @@ static void install_update(UI *u)
     printf("%s: Install update: %d checks\n", modename, checks - first);
 }
 
+/* A manual check with no connection tells the user so (never "Up to date"). */
+static void check_without_connection(UI *u)
+{
+    int first = checks;
+    u->model.tr.roundtrip = update_rt;
+    unreachable = 1; available = 0;
+    ui_goto(u, 3, 0);
+    press(u, K_A, 1);
+    CHECK(u->modal.on && strstr(u->modal.text, "Couldn't check for updates. Check Wi-Fi and try again.") && !strstr(u->modal.text, "Up to date"), "no connection check (%s)", u->modal.text);
+    press(u, K_A, 1);
+    unreachable = 0;
+    printf("%s: check without a connection: %d checks\n", modename, checks - first);
+}
+
 static void roundtrips(UI *u)
 {
     int p, r;
@@ -273,6 +288,7 @@ int main(int argc, char **argv)
     CHECK(strcmp(ui.version, "0.5.0") == 0, "version from about.get (%s)", ui.version);
     labels_fit();
     install_update(&ui);
+    check_without_connection(&ui);
     roundtrips(&ui);
 
     /* the overlay hotkey and the fast-forward key never match: choosing the other's value is refused with a message */

@@ -13,7 +13,7 @@ Clients call `hello` first and check `api`.
 | `ping` | | `pong` |
 | `settings.all` | | `values` map, `rev` (the revision it was read at) |
 | `settings.rev` | | `rev`: a counter bumped by every accepted `settings.set`; poll it and fetch `settings.all` only when it moves |
-| `settings.get` / `settings.set` | `key` / `key`,`value` | `value` / `{}` (applies to hardware, persists) |
+| `settings.get` / `settings.set` | `key` / `key`,`value` | `value` / `{}` (applies to hardware, persists; every accepted set stamps the key with its time, `settings.json` `stamps`, used for last-write-wins with the homes) |
 | `power.status` | | `present`, `percent`, `charging`, `level` (0..5, 3DS scale) |
 | `power.off` / `power.reboot` / `power.sleep` | `deep_after_s?` (sleep only) | `{}`; runs `systemctl poweroff/reboot/suspend --no-block`. `power.sleep` is the hybrid sleep of docs/sleep.md (`bad_value` for a negative `deep_after_s`) |
 | `sleep.status` | | `state` (awake/sleeping/saving/off), `deep_after_h`, `deep_on_battery_pct`, `resume_pending`, `marker`, `last_failure`, `emulator` (polling), `last_deep` |
@@ -46,22 +46,36 @@ Clients call `hello` first and check `api`.
 | setting `reports.auto` | | `automatic` / `ask` (default) / `never` |
 | `dev.status` | | developer access (`docs/dev.md`): `running`, `usb` / `wifi` (`enabled`, `address`, `listening`), `addresses` (comma list, USB first), `port`, `user` (`root`), `fingerprint` (host key, `SHA256:...`). Never the password |
 | `dev.adb` | | USB debugging (`docs/dev.md`): `enabled`, `running`, `state`, `auth` (`none`: ewdbd has no adb AUTH), `warning`, `gadget` |
-| `dev.password` / `dev.password.new` | | `password`: reveal / rotate the per-device SSH password. The only commands that return it; it is not in the store, `settings.*`, logs or report bundles |
+| `dev.password` / `dev.password.new` | | `password`: reveal / rotate the per-device SSH password. The only commands that return it; it is not in the store, `settings.*`, logs or report bundles. **Held for the chord on the device** (On-device confirmation) |
+| `confirm.status` | `token?` | the pending confirmation: `{state: "idle"}`, or `pending` (`prompt`, `left_s`, `hold` 0..1, `mine`). With the asker's `token`, the answer once: `applied` (plus the held command's own result, e.g. `password`), `refused` (`reason`: `cancelled` or `timeout`) or `failed` (`error`) |
 | `time.get` / `time.set` | / `epoch` | `epoch`, `zone` / `{}` (disables NTP, sets clock) |
 | `wifi.scan` | `fresh?` | `networks`: `[{ssid, security: open\|wep\|wpa\|wpa2\|wpa3, signal 0-100}]` (cached, refreshed every 6 s) |
 | `wifi.status` | | `enabled`, `linked`, `ssid`, `signal`, `level` (0..3), `slot` |
 | `wifi.slot_set` / `slot_get` / `slot_delete` | `slot` 1..3, `ssid`, `security`, `passphrase` | slots are NetworkManager profiles `eternalos-slotN` |
+| `wifi.join` | `ssid`, `security` (open wep wpa wpa2), `passphrase`, `hidden?`, `connect?` (default true) | `{slot, linked, error?}`: the one entry for "the user saved this connection in a home's own network settings" (DS menu, DSi Menu, the PSP home later): the slot already holding that name, else the first free, else slot 3, then connect. Bad input is `bad_value` before anything is touched; a wrong password is `error`, the slot kept (`docs/home-settings.md`) |
+| `homes.sync` | `home?` (3ds ds dsi; default the running mode), `phase?` (stop start poll) | `{changed: [keys], wifi: ssid\|null, baseline}`: reads back what the home changed in its own settings into `user.nickname/birthday/language/colour` (last write wins by the key's stamp) and joins a connection saved in the DS menu or DSi Menu. Called by `eternalos-mode` around every switch and by `eternalos-azahar` |
 | `wifi.connect` / `wifi.disconnect` | `slot` | blocks until link or error |
 | `wifi.enable` | `enabled` | drives rfkill |
 
-Errors: `not_from_guest`, `resume_pending` (OTA `switch`/`apply`/`rollback` while a saved game waits to resume, docs/sleep.md), `bad_request`, `bad_value`, `unknown_cmd`, `internal`, and wifi: `bad_password`, `not_found`, `unsupported` (WPA3 slot),
+Errors: `confirm_pending`, `confirm_busy` (On-device confirmation, below), `not_from_guest`, `resume_pending` (OTA `switch`/`apply`/`rollback` while a saved game waits to resume, docs/sleep.md), `bad_request`, `bad_value`, `unknown_cmd`, `internal`, and wifi: `bad_password`, `not_found`, `unsupported` (WPA3 slot),
 `rfkill`, `timeout`, `dhcp`, `failed`.
 
 ## Guest requests (`via`, `sysbridge/guestpolicy.py`)
 A guest is code running inside an emulator: a 3DS title (Azahar's `eos:sb`, only our own titles, `eternalos_sb_policy.h`) or a DS/DSi ROM (melonDS's mailbox, only our own applets, `mailbox_gate.h`). The emulator wraps the guest's line as one JSON string:
 `{"via":"3ds"|"ds","line":"<the guest's line, JSON-escaped>"}` (`azahar/overlay/src/core/eternalos/sb_guest.h`), so the guest cannot add or change `via`. sysbridge unwraps it and refuses, for a wrapped request only, with `not_from_guest`:
 `dev.password`, `dev.password.new`, and `settings.set` of `dev.ssh.usb`, `dev.ssh.wifi` or `dev.adb.usb` to anything but `false`. A bare line (the overlay, the services, ssh) is unchanged. An envelope with another `via`, no `line`, or a `line` that is not one JSON object is `bad_request`.
-Until the device has a native screen with an on-device confirm for these, the Developer page's password and SSH/adb switches in the settings apps answer `not_from_guest`.
+With the on-device confirmation wired (always, `sysbridge.main`) a wrapped request for these is not refused: it is held like a bare one (below), because our own Settings applets are the guests that get this far and the Developer page is how a person turns SSH on or reads the password. A wrapped `settings.set` with a key that is not a string is still `not_from_guest`.
+
+## On-device confirmation (SR-06, `sysbridge/confirm.py`)
+`/run/sysbridge.sock` is open to every local user, `kiosk` (the emulators) included, so a compromised emulator could ask for the SSH password and turn SSH on. These requests are not applied when they arrive:
+`dev.password`, `dev.password.new`, and `settings.set` of `dev.ssh.usb`, `dev.ssh.wifi` or `dev.adb.usb` to anything but `false` (setting what is already on, and turning off, need nothing).
+Looked at and left open: `ota.*` (every manifest is signed; no command sets a key or a URL), `connect.*` (its own password; no shell), `reports.auto`, saves, themes, the Homebrew updater.
+- The request is held as the one pending confirmation (30 s). The reply is `{"ok":false,"error":"confirm_pending","token":"..","expires_s":30,"message":"Turn on SSH over Wi-Fi? Hold L + R for 2 seconds to confirm, press B to cancel."}`; `message` is the sentence to show. A second sensitive request meanwhile is `confirm_busy` (with the device's sentence as `message`).
+- The person holds the chord (default L + R; profile `"confirm": {"chord": [..], "cancel": [..], "label": "L + R", "cancel_label": "B"}` names other keys) for 2 seconds. Only presses made after the request count: keys already down must be let go and pressed again. B (BTN_SOUTH), Back or Esc refuses; 30 s without the chord refuses. Then sysbridge itself applies the held request.
+- The app asks `confirm.status {token}` about every 300 ms (the 3DS applet through `app_tick`, the DS/DSi applets through `ui_poll`; model: `sbm_poll_confirm`) and shows the prompt meanwhile. The answer comes once, to the token's holder. `refused` and a lost answer are "Not confirmed. Nothing was changed."; Connect shows "Confirm on the device".
+- The keys never come through the socket. `buttons.py` (root) reads the physical inputs, skips every virtual device (a uinput one is under `/sys/devices/virtual`: group `input` may create those and `kiosk` is in it), and writes `<code> <value>` lines to `/run/sysbridge-input.sock` (mode 0600, and `SO_PEERCRED` uid 0 again). No socket command presses a key or confirms.
+- Bench: a regular file `/run/eternalos-confirm-bypass`, owned by root and not group/world writable, turns the confirmation off (`tests/lib.sh confirm_off`). `/run` is tmpfs, so no image carries it, and `tools/release check` refuses an image that has it (or `etc/eternalos/confirm-bypass`) unless it is a `DEV_TOOLS` build. A file `kiosk` makes is its own and does not count.
+
 
 ## Settings keys (store schema 1, `/var/lib/eternalos/settings.json`)
 `sleep.deep_after_h` int 0-72 (3) · `sleep.deep_on_battery_pct` int 0-50 (10) · `display.brightness` int 1-100 (quick) · `audio.volume` int 0-100 (quick) · `audio.mute` bool (quick) · `time.zone` tz name ·
@@ -81,7 +95,7 @@ EternalOS Settings uses these commands for release information, configuration, a
 | cmd | args | result |
 |---|---|---|
 | `ota.status` | | `ota` (command-set version), `state`, `version`, `build`, `slot`, `channel`, `auto`, `update`, `pending_update`, `can_rollback`, `previous` (`{version,build}` or null), `progress` (`{piece,done,total}` or null), `last_result`, `last_error`, `busy` |
-| `ota.check` | | `{available, version, build, notes, released, download_bytes, boot_changed, checked_at}`, or `{available:false}` (`blocked:"too_old"` when the device is below the release's `min_build`). Verifies the signature before using anything |
+| `ota.check` | | `{available, version, build, notes, released, download_bytes, boot_changed, checked_at}`, or `{available:false}` (`unreachable:true` when the host could not be reached: connection, DNS, timeout, 5xx; a 404/401/403 is plain `{available:false}`; `update.check` turns it into error `check_failed`; `blocked:"too_old"` when the device is below the release's `min_build`). Verifies the signature before using anything |
 | `ota.apply` | `switch?` (default true) | Legacy install command. Starts the same worker as `update.start` and returns `{started}`. Poll `update.status`. With `switch:false`, only stage the release and poll `ota.status` for `state:"ready"` |
 | `ota.cancel` | | `{}`; the running download stops at the next chunk and can resume |
 | `ota.mark_good` | | `{slot,version}`: confirm the running slot. Called by the boot-health timer, not by clients |
@@ -94,7 +108,7 @@ EternalOS Settings uses these commands for release information, configuration, a
 `last_result.kind`: `updated` · `rolled_back` (the new slot failed to boot; `build`, `version`, `reason`) · `rolled_back_by_user`.
 `progress.piece`: `system` or `boot`.
 
-OTA errors: `network`, `clock` (TLS certificate date check), `empty_manifest`, `unsigned`, `bad_signature`, `bad_manifest`, `unsupported_format`, `wrong_channel`,
+OTA errors: `network`, `clock` (TLS certificate date check), `empty_manifest`, `unsigned`, `bad_signature`, `bad_manifest`, `unsupported_format`, `wrong_channel`, `expired`,
 `no_boot_for_device`, `nothing_to_apply`, `too_old`, `busy`, `hash_mismatch`, `too_big`, `bad_blob`, `slot_unavailable`,
 `nothing_staged`, `no_previous`, `cancelled`, `bootctl_failed`, `bad_config`, `bad_keyfile`, `bad_value`, `ota_unavailable`.
 
@@ -145,6 +159,8 @@ Custom 3DS HOME themes. The same commands are the USB bridge's THEMES verb (0x1F
 | `themes.install` | `path` (in the transfer dir), `activate?` | `{id, name, already, warnings, activated, activate_error?}` |
 | `themes.activate` | `ids` (1 = single, 2..10 = shuffle) | `{mode, ids}`; Azahar must be stopped |
 | `themes.reset` | | `{mode:"default"}`; Azahar must be stopped |
+| `themes.apply` | `ids` or `reset: true`, `confirm?` | Show a theme now: 3DS HOME idle asks `{needs_confirm, message}` then (with `confirm: true`) restarts HOME; a game open: `game_running`; DS/DSi: written at once. `docs/themes.md` section 3 |
+| `themes.apply_pending` | | `{applied, error?}`; called by `eternalos-mode` between a stop and a start |
 | `themes.remove` | `id` | `{removed, was_active}`: the library copy only |
 | `themes.preview` | `id` | `{root:"transfer", path:"theme-preview.png", size}` |
 Errors: `bad_request`, `not_found`, `bad_package` (detail `missing_body`, `bad_body`, `body_too_big`, `bad_bgm`, `bgm_too_big`, `bad_archive`), `library_full`, `no_space`, `busy`, `no_home`, `no_theme_extdata`, `io`, `themes_unavailable` (no `themes` block in the profile). Profile block `themes`: `{azahar, library_dir, transfer_dir?, process?}` (`azahar` and `transfer_dir` default to the `saves` block's).

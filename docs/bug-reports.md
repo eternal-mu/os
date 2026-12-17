@@ -1,8 +1,8 @@
 # Bug reports
 
-Settings > Report a Problem sends a scrubbed report to the developers in a few taps. No account. EternalOS sends to **our report service**: the same hosted,
-anonymous `diag-report` function that our own Report screen uses (CE `docs/dev/problem-reports.md` "Hosted protocol", CL `docs/dev/diag-reports.md`: install id,
-quotas, 90-day retention), speaking its REP9 chunked protocol. The report is our **report v2** with `app.name` and `frontend.id` = `eternalos`; there is no
+Settings > Report a Problem sends a scrubbed report to the developers in a few taps. No account. EternalOS sends to a **hosted report service**: an
+anonymous `diag-report` function (install id,
+quotas, 90-day retention), speaking its REP9 chunked protocol. The report is **report v2** with `app.name` and `frontend.id` = `eternalos`; there is no
 EternalOS-specific backend. (The earlier `eternalos-report-fields` backend branch is dropped.) Nothing is uploaded unless the user taps Send, or chose automatic crash reports.
 
 ## What the user does
@@ -14,9 +14,9 @@ EternalOS-specific backend. (The earlier `eternalos-report-fields` backend branc
 
 ## What a report contains
 
-A ZIP in our report-v2 shape (format `kdreport`, `version` 2): `manifest.json` first, one line of JSON in our key order, then every entry **stored**
+A ZIP in the report-v2 shape (format `kdreport`, `version` 2): `manifest.json` first, one line of JSON in the format's key order, then every entry **stored**
 (method 0, size and CRC in each local header, no data descriptors) so an upload part is a plain byte range. At most **64 MiB** (the function's per-report cap; a
-EternalOS report is a few hundred KB). Section caps are our `ReportCaps`; over a cap, logs are cut to their newest end, pictures go whole, and the rest
+EternalOS report is a few hundred KB). Section caps are the format's `ReportCaps`; over a cap, logs are cut to their newest end, pictures go whole, and the rest
 refuse (`too_big`, nothing half-built is sent). A section that was asked for and is not there is listed in the manifest's `omitted` with a reason (`user_off`, `unsupported`, `too_big`).
 
 | Section | Entries | Content | Cap |
@@ -29,10 +29,10 @@ refuse (`too_big`, nothing half-built is sent). A section that was asked for and
 | `moment` | `moment/top.jpg`, `bottom.jpg` | the two screens as pictures, only when the toggle is on | 2 MiB |
 
 No `game` section (the EternalOS report never names a game), no `session`, `states` or `repro` (there is no recorder; the manifest's `repro` says `ready: false`).
-`moment` is a section of its own here, not entries of `session` as in upstream; the function's section list has it. The v1 files (`device.json`, `settings.json`,
+`moment` is a section of its own here, not entries of `session`; the function's section list has it. The v1 files (`device.json`, `settings.json`,
 `screenshots/`) are gone; a report that was queued before the update is sent as it was built.
 
-The manifest (our order: format, version, code, created, category, app, frontend, device, sections, omitted, repro, crash, redaction, consent):
+The manifest (the format's order: format, version, code, created, category, app, frontend, device, sections, omitted, repro, crash, redaction, consent):
 
 ```json
 {"format":"kdreport","version":2,"code":"KR-CWDV-YPTA","created":1797435161000,"category":"bug",
@@ -44,10 +44,10 @@ The manifest (our order: format, version, code, created, category, app, frontend
  "redaction":{"salted":false,"rules":"eternalos-1"},"consent":{"sections":["logs","system","settings"],"textVersion":1,"upload":true}}
 ```
 
-A section's `sha256` is our: for each entry in order, its name, then its bytes. `category` is the page's choice (`bug`, `display`, `controller`, `wont_start`,
+A section's `sha256` is the format's: for each entry in order, its name, then its bytes. `category` is the page's choice (`bug`, `display`, `controller`, `wont_start`,
 `crash`, `other`), all in the function's category list; an automatic *error* report is `other`.
 
-**The guard** (`report.guard`, same rule as our `ReportGuard`): in `system.json` and `settings.json` a string of a denylist shape (path, URI, e-mail,
+**The guard** (`report.guard`, the format's `ReportGuard` rule): in `system.json` and `settings.json` a string of a denylist shape (path, URI, e-mail,
 MAC or IP address, UUID, a token of 32 or more characters), and any value under a key that names a secret (serial, ssid, password, token, nickname, birthday...),
 is written as `<removed>`. Setting values that are strings are never sent at all, and nothing the person typed (`user.*`) is.
 
@@ -66,7 +66,7 @@ consent for that report), `2` = the automatic crash-report choice (the first-boo
 
 ## Upload (REP9)
 
-Config: `/etc/eternalos/report.json` `{"url": "<project url>", "key": "<anon key>"}` (public values; the same Supabase project and anon key ships). The URL must be
+Config: `/etc/eternalos/report.json` `{"url": "<project url>", "key": "<anon key>"}` (public values). The URL must be
 https; plain http only to localhost / 127.0.0.1 / ::1, or to any host when the file has `"allow_http": true` (the VM test image only). Redirects are not followed.
 
 1. `POST <url>/functions/v1/diag-report` `{"action":"begin", code, bytes, sha256, category, sections[], app{version, build_type, frontend:"eternalos", core:"", device_model, state_core:"", repro_ready:false}, parts[{n, bytes, sha256, trim:false}], consent{textVersion}}`
@@ -95,10 +95,10 @@ older than 30 days, beyond the newest 5 or 60 MB, dead `.part` files, orphan `.j
 Automatic reports (crashes, boot failures, install errors) are the same report v2, queue and upload; capture, consent and limits are in `docs/crash-reports.md`.
 They differ from a user report in three places only:
 
-- the `crash` section (`crash/summary.txt`, `crash/backtrace.txt`, `crash/record.json`) and the manifest's `crash` object, in our shape plus EternalOS's two keys:
+- the `crash` section (`crash/summary.txt`, `crash/backtrace.txt`, `crash/record.json`) and the manifest's `crash` object, in the format's shape plus EternalOS's two keys:
   `{"kind": "crash"|"error"|"boot", "process": "azahar", "signal": "SIGSEGV", "signature": "azahar:SIGSEGV:GetPixel>Draw>main", "count": 1}`
-  (`kind` is our word for native/java; here it is what happened. `signature` is up to 160 chars; `count` is how many times it happened since the last upload);
-- `begin` carries `note: "auto:<kind>"` (our tag for an unattended upload) and `consent.textVersion` 2;
+  (`kind` is the format's word for native/java; here it is what happened. `signature` is up to 160 chars; `count` is how many times it happened since the last upload);
+- `begin` carries `note: "auto:<kind>"` (the tag for an unattended upload) and `consent.textVersion` 2;
 - no `moment` and no `note` sections: an automatic report has no pictures and no free text. Category is `crash` (`other` for an install error, since the function has no `error` category).
 
 The per-install allowance for automatic reports that the old design asked of the backend is gone: the function's own limits apply (100 MiB a day per install,
@@ -132,23 +132,13 @@ opens and `report.send` with `mode: "ds"|"dsi"`; without `mode`, sysbridge reads
 
 ## Config
 
-`/etc/eternalos/report.json` `{"url": "<project url>", "key": "<anon key>"}` (both public values; copy them from CL's `core/data` build config). Without the file the project URL
+`/etc/eternalos/report.json` `{"url": "<project url>", "key": "<anon key>"}` (both public values, written at build time by `tools/gen-report-config.py`). Without the file the project URL
 default is used and the key is empty, so uploads are refused by the gateway until the image ships the file. Profile `report.games_dirs` overrides the game folders to scrub.
 Screens come from `devices/<id>.screens.toml` (`[top].output`, `[bottom].output`); without it one full capture is taken.
 
-## What the hosted function needs
-
-Nothing has been changed or deployed for this. The function
-already accepts these reports as they are (`frontend` is free text, cut to 32 characters of `[\w .+-]`; every EternalOS section name is in `SECTIONS`; every category in `CATEGORIES`). What is
-worth doing there, none of it blocking:
-
-- **Review tooling** (`scripts/reports/`, the reviewer's `review.sh report open`): learn the section name `moment` as a standalone section, and `crash/connect.json`; list `frontend = eternalos` reports as their own group.
-- **Docs**: CL `docs/dev/diag-reports.md` lists the `frontend` values the function sees (`upstream`); add `eternalos`.
-- **Optional, later**: a `frontend` allowlist (`upstream`, `eternalos`) if abuse appears; a `connect` entry in `SECTIONS` if Connect should stop using `crash/`; `app.build_type` already holds the EternalOS channel.
-
 ## Tests
 
-`tests/unit/test_report.py` (scrub, guard, bundle and manifest golden against our report-v2 shape, section caps, install id, the REP9 sequence against a fake and against a local
+`tests/unit/test_report.py` (scrub, guard, bundle and manifest golden against the report-v2 shape, section caps, install id, the REP9 sequence against a fake and against a local
 `http.server` stub over real HTTP, reply codes, offline queue and its cleanup, commands), `tests/unit/test_crashes.py` (automatic reports through the same upload),
 `tests/settings-app/run.sh` (page model: capture once on open, category, toggle, send, queued, cancelled keyboard), `mockups/settings/test.mjs` (Report page),
 `tests/crash-reports-vm.sh` with `tests/guest/fake_diag_server.py` (the VM run against a fake gateway; needs Linux).

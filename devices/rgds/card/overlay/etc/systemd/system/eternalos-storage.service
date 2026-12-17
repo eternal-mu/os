@@ -6,6 +6,8 @@ Before=multi-user.target kiosk.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# the first start of a card with files on it stashes and puts them back (minutes on a slow card): never time it out
+TimeoutStartSec=infinity
 ExecStart=/bin/sh /etc/eternalos/storage.sh
 
 [Install]

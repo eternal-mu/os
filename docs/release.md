@@ -42,7 +42,7 @@ channels/<channel>/latest.json            unsigned index for pages/installer: ve
 channels/<channel>/manifest.json(.sig)    signed (ed25519 over the exact bytes), what devices fetch
 channels/<channel>/blobs/<sha256>.img     system squashfs; <sha256>.boot per device piece; immutable, cached for a year
 ```
-Device config: `manifest_url` per channel (see `docs/ota.md` "Hosting"; the test host is GitHub releases on `eternal-mu/docs`). `latest.json` is not trusted by devices; a page
+Device config: `manifest_url` per channel (see `docs/ota.md` "Hosting"; a card looks at GitHub releases on `eternal-mu/os`; `eternal-mu/docs` is only the staging build). `latest.json` is not trusted by devices; a page
 that shows it must still fetch and verify `manifest.json` before offering anything.
 
 ## Test host: GitHub releases

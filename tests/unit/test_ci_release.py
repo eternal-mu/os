@@ -10,6 +10,95 @@ REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TOOL = os.path.join(REPO, "tools", "ci-release")
 
 
+class ReleaseFileTest(unittest.TestCase):
+    """B1 (readiness audit 12-17): the card's own ota-release.json must say the version and build the release is published as, or a fresh beta.1 card
+    offers beta.1 to itself. One mapping (version -> build) shared with plan(): the same numbers the manifest gets."""
+
+    def test_build_for_a_tag_is_the_plans_build(self):
+        for tag in ("v0.1.0-beta.1", "v0.1.0-beta.2", "v0.1.0", "v0.2.3", "v0.0.0-fulltest.9", "v0.0.0-citest.4"):
+            self.assertEqual(ci.release_build(tag[1:]), ci.plan(tag, True)["build"], tag)
+        self.assertEqual(ci.release_build("0.1.0-beta.1"), 100001)
+        self.assertEqual(ci.release_build("0.1.0"), 100999)
+
+    def test_local_rc_build_is_base_plus_rc_number_like_rc_build_publish(self):
+        self.assertEqual(ci.release_build("0.1.0-rc4"), 104)
+        self.assertEqual(ci.release_build("0.1.0-rc0", rc_base=200), 200)
+        self.assertEqual(ci.release_build("0.1.0-rc3", rc_base=200), 203)
+
+    def test_a_version_that_is_no_release_is_refused_never_guessed(self):
+        for v in ("0.1.0-beta1", "", "latest", "0.1.0-rgds-beta", "1.2", "v0.1.0"):
+            with self.assertRaises(CiError, msg=v):
+                ci.release_build(v)
+
+    def test_release_file_is_version_and_build(self):
+        self.assertEqual(ci.release_file("0.1.0-beta.1"), {"version": "0.1.0-beta.1", "build": 100001})
+        self.assertEqual(ci.release_file("0.1.0-rc4"), {"version": "0.1.0-rc4", "build": 104})
+
+    def test_cli_writes_it(self):
+        with tempfile.TemporaryDirectory() as t:
+            out = os.path.join(t, "ota-release.json")
+            p = subprocess.run([sys.executable, TOOL, "release-file", "--version", "0.1.0-beta.1", "--out", out], capture_output=True, text=True)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(json.load(open(out)), {"version": "0.1.0-beta.1", "build": 100001})
+            bad = subprocess.run([sys.executable, TOOL, "release-file", "--version", "0.1.0-beta1", "--out", out + "2"], capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0); self.assertFalse(os.path.exists(out + "2"))
+
+
+class ApprovalSummaryTest(unittest.TestCase):
+    """SR-14: the plan job's step summary names the commits the reviewer is about to sign for, and warns when they are not on main."""
+    TAG_SHA, SRC_SHA = "a" * 40, "b" * 40
+
+    def run_summary(self, tag_on_main, source_on_main):
+        p = subprocess.run([sys.executable, TOOL, "summary", "--tag", "v0.1.0-beta.1", "--tag-sha", self.TAG_SHA, "--source-sha", self.SRC_SHA,
+                            "--tag-on-main", tag_on_main, "--source-on-main", source_on_main], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout.splitlines()
+
+    def test_shows_full_shas_and_on_main_for_each(self):
+        out = self.run_summary("yes", "yes")
+        self.assertIn(f"tag commit: `{self.TAG_SHA}` (on main: yes)", out)
+        self.assertIn(f"source commit (SOURCE_REF): `{self.SRC_SHA}` (on main: yes)", out)
+        self.assertFalse([l for l in out if "NOT on main" in l])
+
+    def test_not_on_main_warns_at_the_top(self):
+        for t, s in (("no", "yes"), ("yes", "no"), ("no", "no"), ("unknown", "yes")):
+            out = self.run_summary(t, s)
+            self.assertEqual(out[0], "**NOT on main: do not approve**", (t, s))
+            self.assertIn("(on main: " + t + ")", " ".join(out))
+
+    def test_staging_layout_each_commit_checked_in_its_own_repo(self):
+        def mk(d, name):
+            r = os.path.join(d, name)
+            os.makedirs(r)
+            env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+            run = lambda *a: subprocess.run(["git", "-C", r, *a], check=True, capture_output=True, text=True, env=env).stdout.strip()  # noqa: E731
+            run("init", "-q"); run("commit", "-q", "--allow-empty", "-m", name)
+            sha = run("rev-parse", "HEAD"); run("update-ref", "refs/remotes/origin/main", sha)
+            return r, sha, run
+        def on_main(r, sha):
+            return subprocess.run([sys.executable, TOOL, "on-main", "--repo-dir", r, "--sha", sha], capture_output=True, text=True).stdout.strip()
+        with tempfile.TemporaryDirectory() as d:
+            docs, tag_sha, _ = mk(d, "docs")      # the workflow repo: the tag points here
+            src, src_sha, run = mk(d, "source")   # the source checkout: another repo entirely
+            self.assertEqual((on_main(docs, tag_sha), on_main(src, src_sha)), ("yes", "yes"))
+            self.assertEqual(on_main(src, tag_sha), "unknown")   # the old logic: the tag commit is not in the source repo
+            out = subprocess.run([sys.executable, TOOL, "summary", "--tag", "v0.1.0-beta.1", "--tag-sha", tag_sha, "--source-sha", src_sha,
+                                  "--tag-on-main", on_main(docs, tag_sha), "--source-on-main", on_main(src, src_sha)], capture_output=True, text=True).stdout
+            self.assertNotIn("NOT on main", out)
+            self.assertIn(f"tag commit: `{tag_sha}` (on main: yes)", out)
+            self.assertIn(f"source commit (SOURCE_REF): `{src_sha}` (on main: yes)", out)
+            run("commit", "-q", "--allow-empty", "-m", "off main")   # a source commit past main
+            self.assertEqual(on_main(src, run("rev-parse", "HEAD")), "no")
+
+    def test_workflow_plan_job_writes_the_summary(self):
+        wf = open(os.path.join(REPO, "ci", "github", "release.yml")).read()
+        plan_job = wf.split("\n  parts:")[0]
+        self.assertIn("tools/ci-release summary", plan_job)
+        self.assertIn("GITHUB_STEP_SUMMARY", plan_job)
+        self.assertIn("fetch-depth: 0", plan_job)
+        self.assertIn("repository: ${{ github.repository }}", plan_job)   # the tag commit is checked in the workflow repo's own checkout
+
+
 class PlanTest(unittest.TestCase):
     def test_beta_and_stable(self):
         b = ci.plan("v0.1.0-beta.2")
@@ -17,6 +106,10 @@ class PlanTest(unittest.TestCase):
                          ("beta", "beta", "ch-beta", "true", "release", "1", "full"))
         s = ci.plan("v1.2.3")
         self.assertEqual((s["kind"], s["channel"], s["prerelease"], s["version"], s["environment"]), ("stable", "stable", "false", "1.2.3", "release"))
+
+    def test_release_title_names_the_product(self):
+        self.assertEqual(ci.plan("v0.1.0-beta.1")["title"], "EternalOS 0.1.0-beta.1")
+        self.assertEqual(ci.plan("v1.2.3")["title"], "EternalOS 1.2.3")
 
     def test_anything_else_is_ignored(self):
         for t in ("v1", "v1.2", "v1.2.3.4", "1.2.3", "v1.2.3-rc.1", "v1.2.3-beta", "v1.2.3-beta.x", "vx.y.z", "release-1", "v1.2.3-beta.1+x", "v0.1.0-citest.1", ""):
@@ -88,16 +181,16 @@ class Chain(unittest.TestCase):
                       "--channel", "beta", "--channel-tag", channel_tag, "--extra", self.card)
         return os.path.join(self.out, "beta", "github", "manifest.json")
 
-    def test_prepare_writes_an_unsigned_manifest_with_absolute_urls(self):
+    def test_prepare_writes_an_unsigned_manifest_with_relative_urls(self):
         m = self.prepare()
         self.assertFalse(os.path.exists(m + ".sig"))
         d = json.load(open(m))
-        self.assertTrue(d["system"]["url"].startswith("https://github.com/o/r/releases/download/v0.0.0-citest.1/"))
+        self.assertRegex(d["system"]["url"], r"^[0-9a-f]{64}\.img$")   # next to the manifest, whatever address the manifest is fetched from
         self.assertEqual((d["channel"], d["version"], d["build"]), ("beta", "0.0.0-citest.1", 1))
 
     def sign_args(self, m, kind="citest", **kw):
-        a = dict(repo="o/r", tag="v0.0.0-citest.1", version="0.0.0-citest.1", build="1", channel="beta"); a.update(kw)
-        return ["sign", "--manifest", m, "--kind", kind, "--repo", a["repo"], "--tag", a["tag"], "--version", a["version"], "--build", a["build"], "--channel", a["channel"]]
+        a = dict(version="0.0.0-citest.1", build="1", channel="beta"); a.update(kw)
+        return ["sign", "--manifest", m, "--kind", kind, "--version", a["version"], "--build", a["build"], "--channel", a["channel"]]
 
     def test_test_run_signs_with_the_test_key_and_verifies(self):
         m = self.prepare()
@@ -118,9 +211,19 @@ class Chain(unittest.TestCase):
 
     def test_sign_refuses_a_manifest_that_does_not_match_the_plan(self):
         m = self.prepare()
-        for kw in ({"version": "0.0.0-citest.2"}, {"build": "2"}, {"channel": "stable"}, {"repo": "o/other"}, {"tag": "v0.0.0-citest.9"}):
+        for kw in ({"version": "0.0.0-citest.2"}, {"build": "2"}, {"channel": "stable"}):
             p = self.run_tool(*self.sign_args(m, **kw), key=TEST_SEED.hex(), ok=False)
             self.assertNotEqual(p.returncode, 0, kw); self.assertFalse(os.path.exists(m + ".sig"), kw)
+
+    def test_sign_refuses_a_manifest_that_names_a_blob_by_address_or_path(self):
+        m = self.prepare()
+        good = json.load(open(m))
+        for url in ("https://github.com/o/r/releases/download/v0.0.0-citest.1/" + good["system"]["url"], "blobs/" + good["system"]["url"],
+                    "../" + good["system"]["url"], "x" * 64 + ".img"):
+            d = json.loads(json.dumps(good)); d["system"]["url"] = url
+            with self.assertRaises(CiError, msg=url) as c:
+                ci.check_manifest(json.dumps(d).encode(), {"channel": "beta", "version": "0.0.0-citest.1", "build": 1})
+            self.assertEqual(c.exception.code, "manifest_mismatch")
 
     def test_sign_needs_the_key_in_the_environment_only(self):
         m = self.prepare()
@@ -136,8 +239,9 @@ class Chain(unittest.TestCase):
         plan = github.prepare(self.out, "beta", "o/r", tag="v0.0.0-citest.1", channel_tag="ch-citest", extra_assets=[self.card])
         shutil.copy(f"{signed}/manifest.json.sig", plan["manifest"] + ".sig")
         github.upload(plan, "o/r", runner=lambda argv: calls.append(argv) and 0, prerelease=True)
-        self.assertEqual([c[2] for c in calls], ["create", "view", "upload"])
-        self.assertIn("--prerelease", calls[0]); self.assertEqual(calls[2][4:6], [plan["manifest"], plan["manifest"] + ".sig"])
+        self.assertEqual([(c[2], c[3]) for c in calls], [("create", "v0.0.0-citest.1"), ("view", "ch-citest"), ("upload", "ch-citest"), ("upload", "ch-citest")])
+        self.assertIn("--prerelease", calls[0]); self.assertEqual(calls[3][4:6], [plan["manifest"], plan["manifest"] + ".sig"])
+        self.assertEqual(sorted(calls[2][4:-3]), sorted(plan["files"].values()))   # the blobs sit next to the manifest, the manifest goes last
         # through the CLI: a manifest that differs from the one this job prepared is refused, before any gh call
         with open(f"{signed}/manifest.json", "a") as f:
             f.write(" ")
@@ -170,8 +274,10 @@ class Chain(unittest.TestCase):
         src = f"{self.tmp}/srcsum"; os.makedirs(src)
         subprocess.run(f"cp {self.card} {self.card}.sha256 {src}/ && echo x > {src}/b.tar.xz && (cd {src} && sha256sum b.tar.xz > b.tar.xz.sha256)", shell=True, check=True)
         plan = github.prepare(self.out, "beta", "o/r", tag="v0.0.0-citest.1", channel_tag="ch-citest", extra_assets=[f"{src}/{n}" for n in os.listdir(src)])
-        for f in [*plan["files"].values(), *plan["extras"].values()]:
+        for f in plan["extras"].values():
             shutil.copy(f, f"{remote}/v0.0.0-citest.1/")
+        for f in plan["files"].values():
+            shutil.copy(f, f"{remote}/ch-citest/")
         shutil.copy(plan["manifest"], f"{remote}/ch-citest/"); shutil.copy(sig, f"{remote}/ch-citest/")
         os.makedirs(f"{self.tmp}/bin")
         with open(f"{self.tmp}/bin/gh", "w") as f:
@@ -184,7 +290,7 @@ class Chain(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("manifest verified with the TEST key", p.stdout)
         blob = next(iter(plan["files"]))
-        with open(f"{remote}/v0.0.0-citest.1/{blob}", "ab") as f:
+        with open(f"{remote}/ch-citest/{blob}", "ab") as f:
             f.write(b"x")   # a blob changed after publishing: verify must fail loudly
         p = subprocess.run(args, capture_output=True, text=True, env=env)
         self.assertNotEqual(p.returncode, 0)

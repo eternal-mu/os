@@ -132,9 +132,9 @@ class VM:
         while time.monotonic() < end:
             im = self.panel(2)
             text = ocr(im).casefold()
-            if "unwrap" in text and ("eternalos" in text or "system settings" in text):
+            if "unwrap" in text and ("upstream" in text or "system settings" in text):
                 self.tap(0.237, 0.77)
-            elif "open" in text and ("eternalos" in text or "system settings" in text):
+            elif "open" in text and ("upstream" in text or "system settings" in text):
                 self.unwrapped = self.arrange_home()
                 return
             elif "change theme" in text or "theme shop" in text:
@@ -208,7 +208,7 @@ class VM:
         row = [(0.24, 0.65, "settings"), (0.50, 0.65, "camera"), (0.77, 0.65, "sound")]
         self.wait(lambda: tiles_match(self.panel(2), row), "clean HOME row", 25)
         pair = self.pair()
-        if not tiles_match(pair[1], row) or "eternalos" not in ocr(pair[1]).casefold():
+        if not tiles_match(pair[1], row) or "upstream" not in ocr(pair[1]).casefold():
             raise Skip("HOME focus or layout not verified")
         return pair
 
@@ -256,7 +256,7 @@ class VM:
         if target == "settings":
             args = f"{system} --game /usr/share/eternalos/applets/eternalos-settings-{system}.nds"
         elif target == "games":
-            args = f"{system} --game /data/cart/eternalos-games-{system}.nds"
+            args = f"{system} --game /usr/share/eternalos/applets/eternalos-games-{system}.nds"
         elif mode == "hb":
             args = "3ds --game /data/boot.3dsx"
         self.guest(f"eternalos-ctl eternalos-mode --no-transition {args}")

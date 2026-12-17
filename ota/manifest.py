@@ -2,7 +2,9 @@
 import base64
 import binascii
 import json
+import calendar
 import re
+import time
 import urllib.parse
 
 from . import ed25519
@@ -105,8 +107,31 @@ def _components(c):
     return out
 
 
-def parse(raw, sig_b64, pubkeys, channel, device):
-    """Verify, then validate against the channel asked for and this device. Returns a normalised dict."""
+_TIME = re.compile(r"^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)Z$")
+_VERSION = re.compile(r"^v?(\d{1,6}(?:\.\d{1,6}){0,5})$")
+
+
+def _parse_time(s):
+    """'2027-01-15T10:00:00Z' -> epoch seconds (UTC), None if it is not exactly that shape."""
+    m = _TIME.match(s) if isinstance(s, str) else None
+    if not m:
+        return None
+    try:
+        return calendar.timegm(tuple(int(x) for x in m.groups()))
+    except (ValueError, OverflowError):
+        return None
+
+
+def version_key(v):
+    """'v2.4.5' -> (2, 4, 5); None for anything that is not a plain dotted number, so it never orders against a floor."""
+    m = _VERSION.match(v) if isinstance(v, str) else None
+    return tuple(int(x) for x in m.group(1).split(".")) if m else None
+
+
+def parse(raw, sig_b64, pubkeys, channel, device, now=None):
+    """Verify, then validate against the channel asked for and this device. Returns a normalised dict.
+    now (epoch seconds): when given, a manifest whose signed `expires` is not in the future is refused as `expired` (SR-13).
+    `expires` is optional in the format (manifests signed before it existed have none); the engine decides what that means."""
     verify_signature(raw, sig_b64, pubkeys)
     try:
         m = json.loads(raw)
@@ -124,12 +149,19 @@ def parse(raw, sig_b64, pubkeys, channel, device):
             raise OtaError("bad_manifest", name)
     if not isinstance(m.get("version"), str) or not m["version"] or len(m["version"]) > 40:
         raise OtaError("bad_manifest", "version")
+    expires = None
+    if "expires" in m:
+        expires = _parse_time(m["expires"])
+        if expires is None:
+            raise OtaError("bad_manifest", "expires")
+        if now is not None and expires <= now:
+            raise OtaError("expired", m["expires"])
     boots = m.get("boot")
     if not isinstance(boots, dict):
         raise OtaError("bad_manifest", "boot")
     if device not in boots:
         raise OtaError("no_boot_for_device", device)
-    return {"channel": channel, "version": m["version"], "build": build, "min_build": minb,
+    return {"channel": channel, "version": m["version"], "build": build, "min_build": minb, "expires": expires,
             "released": str(m.get("released", "")), "notes": str(m.get("notes", ""))[:4000],
             "system": _piece(m.get("system"), "system"),
             "boot": _piece(boots[device], f"boot.{device}", need_rev=True), "components": _components(m.get("components"))}

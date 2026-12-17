@@ -35,6 +35,9 @@ while asleep, reserved state slot 99 (the UI uses 1..10).
 Files: `/var/lib/eternalos/resume-pending` (JSON `{v,title_id,slot,boot_file,state,ts,reason}`, mode 0644: the kiosk user's launcher reads
 `boot_file`), `/var/lib/eternalos/resume-failed`. A marker that is not valid JSON is moved to `resume-pending.bad` and ignored.
 
+## Watchdog across sleep (RG DS card)
+The card arms a 60 s hardware watchdog (`devices/rgds.md`, `eternalos-watchdog-sleep`). `systemctl suspend` runs `/etc/systemd/system-sleep/eternalos-watchdog`, which closes systemd's watchdog before the suspend and reopens it after the resume (backstop: `eternalos-watchdog-ensure.timer`), so a quiet-wake cycle or a long sleep cannot reset the card. A failed hook never blocks the sleep.
+
 ## Sleep API additions (docs/sysbridge-api.md)
 `power.sleep {deep_after_s?}` (override, tests and device measurements) · `sleep.status` · `sleep.deep_now` (diagnostic: save + power off without
 suspending) · emulator → sysbridge: `app.poll {session,title_id,boot_file}` → `{want?}`, `app.ack {seq,ok,title_id?,boot_file?,state?,error?,dirty?}`. The same channel carries local play's `room_host`/`room_join`/`room_leave` ops for Azahar (`docs/local-play.md` 3b); Azahar's poll then also reports `room:{mode,members}`.

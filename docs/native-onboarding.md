@@ -1,5 +1,7 @@
 # Native onboarding: the first boot is the start home's own first-run
 
+After the first run, the same read-back keeps going for every later change a home makes: `docs/home-settings.md`.
+
 Kyle 2026-12-16: "I don't want our own startup on the device. I want it to start with the home onboarding from the beginning."
 So the device has **no EternalOS setup screen**. The first boot starts in the card's start home (`system/setup.json` `start_home`, else the first
 enabled home; `docs/firstboot.md`), and that home shows its own first-run: the 3DS initial setup, the DS firmware's settings screen, or the DSi

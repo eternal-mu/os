@@ -14,7 +14,9 @@ Detection is by extension, then a header FIELD that every dump has (never a logo
   segacd  SEGADISCSYSTEM at the start of the data track
   pce   no header exists: extension and a size that is a multiple of 8 KiB (+512 B copier header)
   n64   the first word is one of the three byte orders of the PI BSD domain 1 register value (https://n64brew.dev/wiki/ROM_Header)
-  psp   ISO 9660 system identifier "PSP GAME" in the volume descriptor, or "CISO" at 0 (.cso)
+  psp   ISO 9660 system identifier "PSP GAME" in the volume descriptor, or "CISO" at 0 (.cso), or an EBOOT .pbp: "\\0PBP" at 0, eight ascending section
+        offsets inside the file, and a DATA.PSAR that is empty or not a PlayStation image ("PSISOIMG" / "PSTITLEIMG": a PS1 package, refused)
+        (https://www.psdevwiki.com/psp/PBP)
   ps1   ISO 9660 system identifier "PLAYSTATION" in the volume descriptor (2048 or 2352 byte sectors); .cue sheets are followed to their image
   saturn / dc  "SEGA SEGASATURN " / "SEGA SEGAKATANA " in the disc's first sector (2048 or 2352 byte sectors); .gdi sheets, .cdi by extension
 A `.zip` holding exactly one cartridge file is accepted by reading its listing and the first bytes of that entry; nothing is extracted to the card.
@@ -64,14 +66,14 @@ SYSTEMS = {
 HIDDEN = frozenset({"n64", "lynx", "ngp", "coleco", "intv", "msx", "segacd"})
 SHOWN = tuple(s for s in SYSTEMS if s not in HIDDEN)
 CART_EXTS = {ext for row in SYSTEMS.values() if not row.get("disc") for ext in row["exts"]}
-DISC_EXTS = {"cue", "iso", "bin", "img", "cso", "gdi", "cdi"}
+DISC_EXTS = {"cue", "iso", "bin", "img", "cso", "pbp", "gdi", "cdi"}
 ALL_EXTS = CART_EXTS | DISC_EXTS | {"zip"}
 TITLE_MAX = 60
 
-# The BIOS files of a system, as our catalog lists them (rust/upstream-bios/src/catalog.rs in the pin-source repo: file names, sizes and the MD5 of
+# The BIOS files of a system, as the maintainers' catalog lists them (file names, sizes and the MD5 of
 # the commonly dumped images where it knows one). Checked by size and, when an MD5 is given, by MD5 of the user's own file; the digest is never logged or shown.
 # `any`: one of these is enough; `all`: every one. `optional`: the core runs without (mGBA and Flycast have a built-in BIOS), a real dump is only used when present.
-# A row with md5 None is checked by size alone (lists no known dump for it). name = the file name the core looks for.
+# A row with md5 None is checked by size alone (the catalog lists no known dump for it). name = the file name the core looks for.
 KIB = 1024
 BIOS = {
     "a78": {"dir": "a78", "optional": True, "any": [("7800 BIOS (U).rom", 4 * KIB, "0763f1ffb006ddbe32e52d497ee848ae"),
@@ -202,6 +204,24 @@ def _disc(h):
     return None
 
 
+def _pbp(path):
+    """"psp" for an EBOOT.PBP that is a PSP program or game package; None for a PlayStation package (its DATA.PSAR is a PSISOIMG/PSTITLEIMG image) or a malformed header.
+    Reads the 40 byte header, then 16 bytes at the DATA.PSAR offset (which can be megabytes in)."""
+    with open(path, "rb") as f:
+        h = f.read(40)
+        size = os.fstat(f.fileno()).st_size
+        if len(h) < 40 or h[:4] != b"\0PBP":
+            return None
+        offs = struct.unpack("<8I", h[8:40])
+        if offs[0] < 40 or any(a > b for a, b in zip(offs, offs[1:])) or offs[7] > size:
+            return None
+        if offs[7] < size:
+            f.seek(offs[7])
+            if f.read(16).startswith((b"PSISOIMG", b"PSTITLEIMG")):
+                return None
+    return "psp"
+
+
 def _read(path, n):
     with open(path, "rb") as f:
         return f.read(n), os.fstat(f.fileno()).st_size
@@ -242,6 +262,8 @@ def _detect(path):
         if ext in CART_EXTS and ext != "bin":
             h, size = _read(path, 0x10200)
             return _cart(ext, h, size)
+        if ext == "pbp":
+            return _pbp(path)
         h, size = _read(path, 0x40000)
         if ext == "bin" and _disc(h) == "segacd":
             return None  # launch the cue, never the raw track as a Genesis cartridge

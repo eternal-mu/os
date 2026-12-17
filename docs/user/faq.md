@@ -2,11 +2,11 @@
 
 ## What is EternalOS?
 
-EternalOS runs from a microSD card on the Anbernic RG DS. It boots straight into the real HOME Menu of the 3DS, DSi or DS using your own console's system files. Choose your starting menu in EternalOS Connect. Your stock system stays as it is.
+EternalOS runs from a microSD card on the Anbernic RG DS. It boots straight into the real DS menu, DSi Menu or 3DS HOME Menu using your own console's system files. Choose your starting menu in EternalOS Connect. Your stock system stays as it is.
 
 ## What do I need to supply?
 
-Use your own system files and games. Choose a starting system in EternalOS Connect. You can add the other systems later. On a computer, look for the drive labeled `ETERNALOS`.
+Use your own system files and games. Choose a starting system in EternalOS Connect. You can add the other systems later. Copy your files to the drive labeled `ETERNALOS` as soon as the card is written, before you put it in the device. See [install](install.md).
 
 - **DS:** Put `system/ds/bios7.bin`, `system/ds/bios9.bin` and `system/ds/firmware.bin` on the card.
 - **DSi:** Use the two DS BIOS files above, plus `system/dsi/bios7i.bin`, `system/dsi/bios9i.bin`, `system/dsi/firmware.bin` and `system/dsi/nand.bin`.
@@ -22,7 +22,7 @@ Use these folders on the `ETERNALOS` drive.
 - `games/dsi` for `.dsi`, `.nds` and `.srl`.
 - `games/3ds` for `.3ds`, `.cci`, `.cxi`, `.app`, `.cia` and `.3dsx`. Use decrypted cartridge images.
 
-Put older console games in `games` or in subfolders such as `games/PSP`. Use `.iso` or `.cso` for PSP. PlayStation needs a BIOS in `system/bios/ps1/`, and Saturn needs one in `system/bios/saturn/`. A BIOS is optional for GBA (`system/bios/gba/`), Dreamcast (`system/bios/dc/`), Atari 7800 (`system/bios/a78/`) and Pokémon mini (`system/bios/pokemini/`).
+Put older console games in `games` or in subfolders such as `games/PSP`. Use `.iso`, `.cso` or `.pbp` for PSP. PlayStation needs a BIOS in `system/bios/ps1/`, and Saturn needs one in `system/bios/saturn/`. A BIOS is optional for GBA (`system/bios/gba/`), Dreamcast (`system/bios/dc/`), Atari 7800 (`system/bios/a78/`) and Pokémon mini (`system/bios/pokemini/`).
 
 The folders `system/bios/lynx/`, `system/bios/coleco/`, `system/bios/intv/` and `system/bios/msx/` are reserved for systems still in testing. Adding files there will not enable them in this beta.
 
@@ -38,11 +38,11 @@ DS and DSi each have their own Settings app and EternalOS Games list. DSi can st
 
 ## Does it have achievements?
 
-RetroAchievements are available for DS, DSi and classic console games. Sign in under **Settings → Controls** in DS or DSi, or **Settings → Overlay** in 3DS.
+RetroAchievements are available for DS, DSi and classic console games. Add your RetroAchievements login under **Settings → Controls** in DS or DSi, or **Settings → Overlay** in 3DS.
 
-## Does online play work?
+## Does Wi-Fi play work?
 
-Wi-Fi works for setup and updates. Local play between EternalOS devices and online services for DS are experimental.
+Wi-Fi works for setup and updates. Local play between EternalOS devices has not been tested yet, and internet services for DS games are experimental.
 
 ## How do updates work?
 
@@ -57,7 +57,7 @@ Under **Update channel**, choose **Stable** for tested releases or **Beta** to t
 Open **Settings → Report a Problem**.
 
 - In DS or DSi, choose **Collect logs**. Use **Where is my report?** to see the saved file's location. The archive contains raw logs and settings. Review it before sharing.
-- In 3DS, pick a category, choose whether to include screenshots, then select **Send Report** and enter a note. EternalOS gives you a report code. If the network is down, the report can be queued for later. EternalOS removes game names, Wi-Fi names and addresses from the logs. You can send a report without an account.
+- In 3DS, pick a category, choose whether to include screenshots, then select **Send Report** and enter a note. EternalOS gives you a report code. If the network is down, the report can be queued for later. EternalOS removes game names, Wi-Fi names and addresses from the logs. Anyone can send a report.
 
 ## How do I go back to the stock system?
 
