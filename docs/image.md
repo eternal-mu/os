@@ -21,9 +21,9 @@ hardware.
 | 1 | `esp` | FAT. Boot loader files and the **slot flag** (`eternalos/grubenv` on qemu, `eternalos/env.txt` + `boot.scr` on the RG DS). Outside both slots, one copy. | 64 MiB | installer |
 | 2 | `boot_a` | FAT image of the device's boot piece | 256 MiB | installer, then OTA |
 | 3 | `boot_b` | same, other slot | 256 MiB | OTA |
-| 4 | `system_a` | the shared system image, **raw squashfs** written at the start of the partition | image + 64 MiB (rounded to 16 MiB) | installer, then OTA |
+| 4 | `system_a` | the shared system image, **raw squashfs** written at the start of the partition | image + 512 MiB (rounded to 16 MiB): room for a bigger image in a later OTA, because the partitions never move (empty slot space is zeros, it compresses away) | installer, then OTA |
 | 5 | `system_b` | same, other slot | same | OTA |
-| 6 | `data` | ext4 label `eternalos-data`: OS state only (`/home`, `/var`, sysbridge settings, OTA state, queued bug reports). **Fixed 2 GiB**, never grows, never touched by OTA | 2 GiB | installer |
+| 6 | `data` | ext4 label `eternalos-data`: OS state only (`/home`, `/var`, sysbridge settings, OTA state, queued bug reports). **Fixed 4 GiB**, never grows, never touched by OTA. Why 4 GiB: Azahar's user dir (`/home/kiosk/.local/share/azahar-emu` = `/data/home`) holds the 3DS NAND and `sdmc`, so every title the user installs (CIA) lands here, plus OTA state and queued reports. melonDS's DSi NAND work copy and SD folder live on `games` (`/storage/eternalos`), which grows with the card, so they do not count. The size can never change after cards ship | 4 GiB | installer |
 | 7 | `games` | **exFAT, volume label `ETERNALOS`, always the LAST partition.** What the user handles with a card reader (Windows and macOS cannot read ext4): mounted at `/storage/eternalos`. First boot grows it to fill the card | 1 GiB in the shipped image (so files can be copied onto it before the first start), then the rest of the card | installer; first boot grows it |
 
 ### The `games` volume (contract with Connect and first-boot setup)
@@ -41,7 +41,7 @@ them it logs `grow skipped` to `/run/eternalos/storage.log` and the volume keeps
 - Files on it, partition still at a shipped size (128 MiB older images, 1 GiB now): any layout, any folders; the grow stashes everything on `data` at `/data/.eternalos-grow-stash/`,
   extends, formats, restores, verifies and deletes the stash. A bigger partition with files was grown already: left alone, mark set.
 - **Room rule:** the stash needs the files' size + 64 MiB free on `data` (`df` available). If it does not fit, nothing is touched: no grow, no mark, a line in the log;
-  every later boot measures again, so freeing space on `data` lets the grow happen at a later boot. A 2 GiB `data` on a fresh card has about 1.8 GiB available, so 900 MiB fits.
+  every later boot measures again, so freeing space on `data` lets the grow happen at a later boot. A 4 GiB `data` on a fresh card has about 3.8 GiB available, so 900 MiB fits.
 - State file `/data/.eternalos-grow-stash/state`, each step flushed before the next: `stashing` (copy; partition untouched, a cut redoes it) -> `stashed` (names, sizes and sha256 of every
   file match the list in `manifest`) -> `partitioned` -> `formatted` (mkfs only runs after the stash verified again) -> `restoring` (copy back; a cut repeats it whole) -> `restored`
   (the volume's list equals the stash list) -> stash deleted -> mark. Every boot reads the state first and continues. An unreadable or unknown state, a stash folder without a state

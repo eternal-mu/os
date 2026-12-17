@@ -21,6 +21,8 @@ find "${T:?}/dec" -mindepth 1 -delete
 # the settings app is NOT installed here: the system image carries it and eternalos-applets.service installs it on first boot (docs/image.md "Applets"), as on a real card
 python3 "$HERE/tools/make_title.py" "$PRIVATE/game/game.3ds" "$U"
 fi
+# sysbridge/firstboot.py INSTALL_MARKER: without this empty file the session treats the 3DS files as not installed (phase "missing") and opens Azahar with no HOME
+: > "$U/.firstboot-installed"
 sudo chown -R 1000:1000 "$D/home"
 rm -f "$OUT/data-private.img"; truncate -s "$SIZE" "$OUT/data-private.img"
 sudo mkfs.ext4 -q -L eternalos-data -O ^has_journal -d "$D" "$OUT/data-private.img"

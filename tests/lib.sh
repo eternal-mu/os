@@ -2,6 +2,8 @@
 export R=${R:-${ETERNALOS_WORK:-/mnt/build/eternalos}}; HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); T=$HERE/tools; S=$R/shots
 gx() { python3 $T/gx.py "$@"; }                           # guest shell command
 vm_up() { "$HERE/run.sh" --headless --keep | tail -1; }
+# SR-06: the bench has nobody to hold L + R, so it switches the on-device confirmation off (root-owned marker on /run, gone at reboot; sysbridge/confirm.py)
+confirm_off() { gx 'install -m 0600 /dev/null /run/eternalos-confirm-bypass' >/dev/null; }
 vm_down() { local p; [ -f $R/qemu.pid ] || return 0; read -r p < $R/qemu.pid; kill "$p" 2>/dev/null; for _ in $(seq 20); do kill -0 "$p" 2>/dev/null || break; sleep 1; done; }
 shot() { n=$1; shift; TAPWAIT=${TAPWAIT:-3} $T/ui.sh "$@" ; }
 tapseq() { TAPWAIT=${TAPWAIT:-3} $T/ui.sh "$@"; }          # tapseq <name> tap X Y ... -> screenshot $S/<name>.png

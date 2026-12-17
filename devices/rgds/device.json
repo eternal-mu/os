@@ -194,7 +194,7 @@
           "nand/*/title/*/*/data/**"
         ]
       },
-      "eternalos-saves": {
+      "saves": {
         "path": "/storage/eternalos/saves",
         "include": [
           "**"

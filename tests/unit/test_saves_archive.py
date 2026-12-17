@@ -52,7 +52,7 @@ class Export(DeviceCase):
             self.assertIsNone(z.testzip())
             names = set(z.namelist())
             self.assertEqual(names, {"manifest.json", "azahar/" + SAVE, "azahar/" + SAVE2, "azahar/" + EXTDATA, "azahar/" + NANDSAVE,
-                                     "eternalos-saves/" + DS_SAV, "eternalos-saves/" + DSI_SAV})
+                                     "saves/" + DS_SAV, "saves/" + DSI_SAV})
             m = json.loads(z.read("manifest.json"))
             for f in m["files"]:
                 self.assertEqual(sha(z.read(f["file"])), f["sha256"])
@@ -101,6 +101,14 @@ class Export(DeviceCase):
         archive.export_zip(self.roots, dest)
         self.assertEqual(len(archive.validate_zip(self.roots, dest)["files"]), 6)
 
+    def test_export_names_the_root_saves_never_the_old_name(self):
+        self.populate()
+        dest = os.path.join(self.transfer, "e.zip")
+        archive.export_zip(self.roots, dest)
+        with zipfile.ZipFile(dest) as z:
+            self.assertFalse([n for n in z.namelist() if n.startswith("eternalos-saves")])
+            self.assertIn("saves/" + DS_SAV, z.namelist())
+
 
 class Validate(DeviceCase):
     def z(self, files, **kw):
@@ -110,12 +118,20 @@ class Validate(DeviceCase):
         self.assertEqual(code(archive.validate_zip, self.roots, self.z(files, **kw)), want)
 
     def test_valid_zip_passes(self):
-        m = archive.validate_zip(self.roots, self.z({"azahar/" + SAVE: b"abc", "eternalos-saves/" + DS_SAV: b"d"}))
-        self.assertEqual(sorted(f["file"] for f in m["files"]), sorted(["azahar/" + SAVE, "eternalos-saves/" + DS_SAV]))
+        m = archive.validate_zip(self.roots, self.z({"azahar/" + SAVE: b"abc", "saves/" + DS_SAV: b"d"}))
+        self.assertEqual(sorted(f["file"] for f in m["files"]), sorted(["azahar/" + SAVE, "saves/" + DS_SAV]))
+
+    def test_pre_release_eternalos_saves_root_is_an_alias_of_saves(self):
+        m = archive.validate_zip(self.roots, self.z({"eternalos-saves/" + DS_SAV: b"d"}))
+        self.assertEqual([(f["root"], f["rel"]) for f in m["files"]], [("saves", DS_SAV)])
+
+    def test_alias_does_not_open_other_roots(self):
+        for name in ("eternalos-saves2/" + DS_SAV, "eternalos/" + DS_SAV, "Eternalos-saves/" + DS_SAV, "eternalos-saves/../azahar/x"):
+            self.bad({name: b"x"})
 
     def test_dotdot_absolute_and_odd_paths_refused(self):
         for name in ("azahar/../../../etc/cron.d/x", "azahar/sdmc/../../x", "/etc/passwd", "azahar//" + SAVE, "azahar/./" + SAVE,
-                     "azahar/" + SAVE + "/..", "..\\x", "azahar/sdmc\\Nintendo 3DS", "azahar/" + SAVE + "\x00.sav", "eternalos-saves/../azahar/x", ""):
+                     "azahar/" + SAVE + "/..", "..\\x", "azahar/sdmc\\Nintendo 3DS", "azahar/" + SAVE + "\x00.sav", "saves/../azahar/x", ""):
             self.bad({name: b"x"})
 
     def test_paths_outside_the_save_dirs_refused(self):
@@ -196,13 +212,25 @@ class Import(DeviceCase):
         kw.setdefault("now", self.now); kw.setdefault("free_fn", self.free_fn)
         return archive.import_zip(self.roots, self.backups, self.zip, "0.4.0", **kw)
 
+    def test_old_zip_with_eternalos_saves_imports_into_the_saves_root(self):
+        make_zip(self.zip, {"eternalos-saves/ds/old.sav": b"from a pre-release export"})
+        r = self.imp()
+        self.assertEqual(r["imported"], 1)
+        self.assertEqual(self.get("saves", "ds/old.sav"), b"from a pre-release export")
+
+    def test_unknown_root_in_a_zip_is_still_refused_and_changes_nothing(self):
+        before = self.saves_state()
+        make_zip(self.zip, {"mystery/ds/x.sav": b"no"})
+        self.assertEqual(code(self.imp), "bad_archive")
+        self.assertEqual(self.saves_state(), before)
+
     def test_places_files_after_backing_up_the_current_saves(self):
         before = self.saves_state()
-        make_zip(self.zip, {"azahar/" + SAVE: b"IMPORTED", "eternalos-saves/ds/other.sav": b"new device"})
+        make_zip(self.zip, {"azahar/" + SAVE: b"IMPORTED", "saves/ds/other.sav": b"new device"})
         r = self.imp()
         self.assertEqual((r["imported"], r["files"] if "files" in r else 2), (2, 2))
         self.assertEqual(self.get("azahar", SAVE), b"IMPORTED")
-        self.assertEqual(self.get("eternalos-saves", "ds/other.sav"), b"new device")
+        self.assertEqual(self.get("saves", "ds/other.sav"), b"new device")
         self.assertEqual(self.get("azahar", SAVE2), b"save-two")                 # not in the zip: left alone
         d = os.path.join(self.backups, r["safety"])
         self.assertRegex(r["safety"], r"before-import$")
@@ -243,7 +271,7 @@ class Import(DeviceCase):
         import shutil
         shutil.rmtree(os.path.join(self.ms, "ds"))
         os.symlink(outside, os.path.join(self.ms, "ds"))
-        make_zip(self.zip, {"eternalos-saves/ds/0001.sav": b"IMPORTED"})
+        make_zip(self.zip, {"saves/ds/0001.sav": b"IMPORTED"})
         self.assertEqual(code(self.imp), "bad_request")
         self.assertEqual(os.listdir(outside), [])
 

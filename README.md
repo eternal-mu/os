@@ -1,6 +1,6 @@
 # EternalOS
 
-EternalOS is a free and open source operating system for dual-screen handhelds. It boots straight into the real HOME Menu of the 3DS, DSi or DS using your own console's system files.
+EternalOS is a free and open source operating system for dual-screen handhelds. It boots straight into the real DS menu, DSi Menu or 3DS HOME Menu using your own console's system files.
 
 Play your own DS, DSi and 3DS games with melonDS, TWiLight Menu++ and [Azahar](https://github.com/azahar-emu/azahar),
 or play older console games, from the NES to the PSP, through RetroArch cores. EternalOS includes Settings, sleep and quick resume,
@@ -16,7 +16,7 @@ not affiliated with or endorsed by Nintendo or any other console maker; console 
 1. Open [EternalOS Connect](https://eternal.mu/os/) on a computer. Use a spare microSD card (8 GB or more) and a card reader. Writing the image erases the selected card.
 2. Follow Connect to write the RG DS image to the card.
 3. Right after the card is written, put your DS, DSi and 3DS system files and your games on the `ETERNALOS` drive of the card. Choose **Web install** and Connect copies them for you (Chrome or Edge), or choose **Manual** and copy them yourself with the card reader.
-4. Put the card in the RG DS and start it. The first start takes longer while EternalOS makes the `ETERNALOS` drive as big as the card. To go back to the stock system, power off and remove the card.
+4. Put the card in the RG DS and start it. The first start takes longer while EternalOS makes the `ETERNALOS` drive as big as the card, then the console's own first-run (its own setup) starts. To go back to the stock system, power off and remove the card.
 
 See [install](docs/user/install.md), the [FAQ](docs/user/faq.md), [known issues](docs/user/known-issues.md) and [recovery steps](docs/user/recovery.md).
 
@@ -29,7 +29,7 @@ See [install](docs/user/install.md), the [FAQ](docs/user/faq.md), [known issues]
 | System image, overlay, boot | `docs/image.md`, `docs/os-base.md`, `docs/rgds-card-boot.md` |
 | Device notes (RG DS) | `docs/dev.md`, `devices/rgds.md` |
 | Unit tests | `python3 -m unittest discover -s tests/unit` (or one module: `python3 -m unittest tests.unit.test_report`) |
-| Check a repo before publishing it | `python3 tools/public-repo-check.py <repo>` (`docs/history-audit.md`) |
+| Check a repo before publishing it | `python3 tools/public-repo-check.py <repo>` |
 | Feature docs | `docs/features.md`, `docs/games.md`, `docs/classic-consoles.md`, `docs/ota.md`, `docs/settings-app.md` |
 
 ## Licence

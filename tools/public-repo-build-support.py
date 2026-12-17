@@ -22,6 +22,22 @@ def read_rules(path):
     return rules
 
 
+def read_drops(path):
+    """Relative literal paths (a file or a whole directory) to remove from every commit."""
+    drops = [line.decode("utf-8") for line in path.read_bytes().splitlines() if line.strip()]
+    if not drops or any(
+        drop != drop.strip()
+        or drop.startswith(("/", "#"))
+        or drop.endswith("/")
+        or ":" in drop or "==>" in drop
+        or any(part in ("", ".", "..") for part in drop.split("/"))
+        or any(char in drop for char in "*?[\\\0")
+        for drop in drops
+    ):
+        raise ValueError("Expected relative literal paths")
+    return drops
+
+
 def replace(data, rules):
     for old, new in rules:
         data = data.replace(old, new)
@@ -34,12 +50,16 @@ def git(*args, data=None):
     ).stdout
 
 
-def rewrite_index(rules):
+def rewrite_index(rules, drops):
     cache = Path(os.environ["ETERNALOS_BUILD_BLOB_CACHE"])
     changes = []
     for entry in git("ls-files", "--stage", "-z").split(b"\0")[:-1]:
         mode_oid, name = entry.split(b"\t", 1)
         mode, oid, stage = mode_oid.split()
+        text = name.decode("utf-8", "surrogateescape")
+        if any(text == drop or text.startswith(drop + "/") for drop in drops):
+            changes.append(b"0 " + b"0" * 40 + b" 0\t" + name + b"\0")
+            continue
         if mode == b"160000":
             continue
         cached = cache / oid.decode("ascii")
@@ -71,15 +91,17 @@ def report(path):
 
 
 if __name__ == "__main__":
-    command, filename = sys.argv[1:]
+    command, filename, *extra = sys.argv[1:]
     path = Path(filename)
     if command == "report":
         report(path)
+    elif command == "drops":
+        read_drops(path)
     else:
         rules = read_rules(path)
         if command == "terms":
             print(json.dumps({"personal": [old.decode("utf-8") for old, _ in rules]}))
         elif command == "rewrite-index":
-            rewrite_index(rules)
+            rewrite_index(rules, read_drops(Path(extra[0])))
         elif command == "rewrite-message":
             sys.stdout.buffer.write(replace(sys.stdin.buffer.read(), rules))

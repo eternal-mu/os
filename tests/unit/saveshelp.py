@@ -53,7 +53,7 @@ class DeviceCase(unittest.TestCase):
         self.azahar, self.ms, self.backups, self.transfer = (os.path.join(t, n) for n in ("azahar", "saves", "backups", "transfer"))
         for d in (self.azahar, self.ms, self.backups, self.transfer):
             os.makedirs(d)
-        self.roots = {"azahar": {"path": self.azahar, "include": INCLUDE_3DS}, "eternalos-saves": {"path": self.ms, "include": ["**"]}}
+        self.roots = {"azahar": {"path": self.azahar, "include": INCLUDE_3DS}, "saves": {"path": self.ms, "include": ["**"]}}
         self.clock = [1_800_000_000]    # 2027-01-15 08:00:00 UTC; tests advance it
         self.free = [10 << 30]
 
@@ -82,8 +82,8 @@ class DeviceCase(unittest.TestCase):
         self.put("azahar", EXTDATA, b"ext")
         self.put("azahar", NANDSAVE, b"nand")
         self.put("azahar", GAME, b"G" * 5000)
-        self.put("eternalos-saves", DS_SAV, b"ds-save")
-        self.put("eternalos-saves", DSI_SAV, b"dsi-save")
+        self.put("saves", DS_SAV, b"ds-save")
+        self.put("saves", DSI_SAV, b"dsi-save")
 
     def saves_state(self):
         return {r: tree(self.roots[r]["path"]) for r in self.roots}

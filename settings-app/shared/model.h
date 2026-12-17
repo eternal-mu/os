@@ -40,6 +40,9 @@ typedef struct {
     int page;
     char home_cur[16];            /* the Switch System page: the running home (mode.current), "" when unknown */
     char home_on[SBM_MAX_ROWS];   /* ... and per row: 1 when that home's files are there (homes.status; unknown counts as on) */
+    int act_row;                  /* the action row being run (-1 = none): where a held request resumes */
+    int conf_on, conf_page, conf_row;   /* SR-06: a request waits for the chord on the device; the page and row (-1 = a setting) that asked */
+    char conf_token[32];
 } sb_model;
 
 void sbm_init(sb_model *m, sb_transport tr, sb_ui ui);
@@ -63,6 +66,11 @@ int sbm_choice_index(sb_model *m, int row);
 int sbm_choose(sb_model *m, int row, int i);
 /* One store key by itself (settings.get) into out; 1 = read. Leaves the status line and failed flag as they were: a poll never shows an error. */
 int sbm_get(sb_model *m, const char *key, char *out, size_t cap);
+/* SR-06: the device holds some requests (the SSH password, SSH or adb turned on) until the person holds a chord on it. The request then
+ * answers confirm_pending: the status line shows what to do, sbm_confirm_waiting is 1, and the UI calls sbm_poll_confirm every ~300 ms
+ * (like sbm_poll_update). It returns 1 when the answer is in: done (the page reloads, the password is in sbm_detail) or "Not confirmed". */
+int sbm_confirm_waiting(const sb_model *m);
+int sbm_poll_confirm(sb_model *m);
 const char *sbm_status(const sb_model *m);
 const char *sbm_detail(const sb_model *m);
 /* A row is changeable by the user (not INFO). */

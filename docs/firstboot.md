@@ -9,10 +9,10 @@ Mockups: `mockups/firstboot/` (`node mockups/firstboot/shots.mjs` regenerates `s
 
 | Piece | Where | What it does |
 |---|---|---|
-| Logic | `sysbridge/firstboot.py` | the files check, the phase, the wizard's settings writes, the install of the user's files, boot health. No UI |
+| Logic | `sysbridge/firstboot.py` | the files check, the phase, the install of the user's files, boot health. No UI |
 | Commands | `firstboot.*` in sysbridge (`docs/sysbridge-api.md`) | the one interface the client and the settings app use |
 | Onboarding | `modes/common/guestcfg.py`, `FirstBoot.onboard_*` | the homes' own first-runs: mark the start home's work copy, read back and sync the answers (`docs/native-onboarding.md`) |
-| Client model | `firstboot/src/model.h` | pure C++: screens, focus, keys, modals. Headless test `firstboot/test/model_test.cpp`. Its wizard screens are no longer launched |
+| Client model | `firstboot/src/model.h` | pure C++: screens, focus, keys, modals. Headless test `firstboot/test/model_test.cpp`. |
 | Client | `firstboot/src/app.cpp` | Qt Widgets, one window per panel (or one stacked window), touch, keys and a gamepad (`evdev_pad.h`). Built by `firstboot/build.sh` in the Azahar build environment |
 | Session | `stage/overlay/usr/local/bin/eternalos-azahar` | runs the client before Azahar while the phase is not `home` |
 | Language hand-off | `azahar/patches/0005-firstboot-language.patch` | Azahar takes a pending language once at start (now: the DS or DSi first-run's, when the card started there) |
@@ -58,15 +58,7 @@ until that home is on. `firstboot.reset` lets it apply once more. So the first b
 
 ### What the first boot shows in each home
 
-**Since native onboarding (2026-12-16):** the start home's own first-run, in every home (`docs/native-onboarding.md`). The rest of this section is the
-earlier state, kept for its test notes.
-
-
-The setup wizard (Welcome, Language, Wi-Fi, Time zone, Crash Reports) is a 3DS-look Qt client that `eternalos-azahar` runs, so it only appears when the 3DS home
-starts (or no home is ready yet). **A first boot that goes straight to the DS or DSi home does not run it**: the home's own first-run is all there is, and the
-wizard's questions are not asked until the 3DS home first starts. Language is the one answer that does reach the DS and DSi (`complete` also sets `user.language`),
-the time zone is `time.zone` (a DS/DSi default of UTC until the wizard or Settings sets it). Tested through the real melonDS build against the user's own files (`docs/ds-dsi-integration.md`, "First run in the DS and DSi homes").
-**Open:** the wizard in the DS and DSi homes' own look (or running it before melonDS starts) is not built.
+The start home's own first-run, in every home: the 3DS initial setup, the DS firmware's settings screen or the DSi's initial setup (`docs/native-onboarding.md`). EternalOS has no setup screen of its own, so nothing else is asked on a first start.
 
 ## Phases
 
@@ -78,7 +70,7 @@ the time zone is `time.zone` (a DS/DSi default of UTC until the wizard or Settin
 | `missing` | HOME not installed, no home has its files (removed, card swapped, a new card) | `eternalos-firstboot missing`: "System files missing": the card is missing its files, set it up again with EternalOS Connect (eternal.mu/os). Power Off, and one Retry that re-checks once; nothing polls, and there is no add-files flow on the device |
 | `home` | HOME Menu is present and the installation has a completion marker | no client; Azahar starts |
 
-There is no `wizard` phase any more (`phase()` ignores `done`): the 3DS onboarding is HOME's own initial setup, which starts with Azahar
+The 3DS onboarding is HOME's own initial setup, which starts with Azahar
 (`eternalos-azahar` arms it first). Crash-report consent is not asked at first boot (`reports.auto` stays "ask"). A client that crashes three times, or a phase that never moves on (8 loops), falls through to Azahar: a fault in setup is never a
 black screen. The launcher opens Azahar without a HOME title if installation is incomplete and no explicit title was requested.
 The HOME Menu is found by title (`00040030/<region id>`, HOME ids only), whatever its region.
@@ -90,8 +82,7 @@ No home's files are required on their own: setup needs at least one complete hom
 - Language: stored as `language_pending` in `/var/lib/eternalos/firstboot.json`. Azahar asks once (`firstboot.language_take`, patch 0005)
   when Azahar starts and writes it into the 3DS config savegame, so System Settings stays the only source afterwards. The region is pinned to the installed HOME's
   at each Azahar start (see Open: language vs region).
-- Time zone: `time.zone` in the settings store, applied through the usual hook. The wizard's auto-detect is **one HTTP request** to
-  `ipapi.co` (fallback `worldtimeapi.org`) that shows the user's IP to that service; it only runs after the user has joined Wi-Fi.
+- Time zone: `time.zone` in the settings store, applied through the usual hook.
 - Wi-Fi: the same `wifi.*` commands as Settings, slot 1.
 - System files: `3ds/sysdata`, `3ds/nand`, `3ds/sdmc` are copied into `/home/kiosk/.local/share/azahar-emu` (merging, regular files
   only, no symlinks), every package in `3ds/firmware` is decrypted (`tools/decrypt_cia.py`, needs `python3-cryptography`) and installed
@@ -111,7 +102,7 @@ show the first time, and how each is answered:
 | Dialog | Seen | Answered by |
 |---|---|---|
 | Azahar fatal error from the LLE system modules (`act` and four more) | only if those packages are installed | **avoided**: `tools/install_cias.py` skips the five LLE sysmodules (HLE services work), so it never appears |
-| System Setup wizard (name, birthday, Internet, parental controls) | not shown: Azahar writes a default config savegame | nothing to answer; the language comes from our wizard (patch 0005) |
+| System Setup wizard (name, birthday, Internet, parental controls) | not shown: Azahar writes a default config savegame | nothing to answer; the language comes from the home's own first-run |
 | HOME: "The Theme Shop has opened!" notice (button Next) | yes, first HOME start | **not pre-answered yet**: needs one tap on Next |
 | HOME: Theme Shop explainer (close button X, top right of the lower screen) | yes, right after the notice; A does not close it | **not pre-answered yet**: one tap on X |
 | HOME: "new software" notice and the gift-wrapped new-title icon | known from `NOTES.md` (shown once per newly installed title) | not seen in this pass (no new title was added) |
@@ -125,7 +116,7 @@ write, quit); not built. It must not press A blindly: on the HOME screen A opens
 ## Boot health (OTA `mark_good`)
 
 sysbridge starts a boot-health thread when OTA is configured. It calls `ota.mark_good` once, after the first frame that proves the
-boot worked: HOME's first frame (`firstframe` writes `/run/eternalos/home-frame` when the top panel shows HOME and the phase is `home`; a frame in the HOME band while the phase is still `wizard` is the setup screen's and does not end the probe, because HOME comes later in the same boot) or
+boot worked: HOME's first frame (`firstframe` writes `/run/eternalos/home-frame` when the top panel shows HOME and the phase is `home`; a frame in the HOME band is the setup screen's and does not end the probe, because HOME comes later in the same boot) or
 the setup client's first paint (`/run/eternalos/firstboot-frame`). A boot that reaches neither within `--health-timeout` (240 s) leaves the
 slot unmarked; the bootloader's retry counter then falls back to the previous slot (proved against the file-backed bootloader in
 `tests/unit/test_firstboot.py`, class `Rollback`).
@@ -135,9 +126,9 @@ slot unmarked; the bootloader's retry counter then falls back to the previous sl
 | What | Command |
 |---|---|
 | files check, phase, state, install, zone, storage, boot health, rollback, socket commands, the card `start_home` key | `python3 -m unittest discover -s tests/unit -p test_firstboot.py` |
-| wizard model and the gamepad map | `firstboot/build.sh --test` |
+| screen model and the gamepad map | `firstboot/build.sh --test` |
 | sway placement of the two windows | `python3 tools/test_screens_conf.py` |
-| VM: wizard by injected keys to HOME, install on the device, missing and no-storage screens | `R=<private VM dir> tests/firstboot.sh [walk\|install\|bare\|missing\|nostorage\|all]` (the image needs `tools/imgsync.sh --firstboot BIN`, else the wizard never shows and no marker appears; `LOADX=4` stretches every wait on a loaded host) |
+| VM: install on the device, missing and no-storage screens | `R=<private VM dir> tests/firstboot.sh [walk\|install\|bare\|missing\|nostorage\|all]` (the image needs `tools/imgsync.sh --firstboot BIN`, else the wizard never shows and no marker appears; `LOADX=4` stretches every wait on a loaded host) |
 | `sysbridge/hw.py` host guard (time, zone, power, mixer refused off a EternalOS image) | `python3 -m unittest discover -s tests/unit -p test_hostguard.py` |
 | `firstframe` (the HOME-frame marker) with a stub `grim` | `python3 tests/unit/test_firstframe.py` |
 
@@ -147,10 +138,7 @@ and `need_mount` is off in the VM's `/etc/eternalos/firstboot.json` except in th
 
 ## Open
 
-- Language vs region (VM-tested 2026-12-16): the image pins `region_value=1` (USA), which only offers English, French, Spanish and Portuguese, so the wizard's other languages are stored in the config block but do not show. **The region cannot simply follow the language.** With the pinned region set to EUR (German picked) and the USA HOME Menu installed, Azahar dies with SIGILL a few seconds after start, on every start (`kiosk.service` restart counter past 100, no HOME ever drawn); with USA it boots. Azahar looks up the HOME Menu of the *region*, and ours is the user's own console's. So the region follows the installed HOME (`REGIONS` in `sysbridge/firstboot.py`, rows checked against azahar-src `src/core/hle/service/cfg/cfg.cpp` `AdjustLanguageInfoBlock` and `cfg.h` `SystemLanguage`): `eternalos-azahar` writes `region_value` from `firstboot.py region-value` before each start, and `firstboot.options` lists only that region's languages (USA: English, French, Spanish, Portuguese). With no HOME installed yet (wizard before install) the USA default and its list apply. VM-tested 2026-12-16 with the USA HOME (`LANG_DOWN=1 tests/firstboot.sh walk`): four languages shown, Français reaches HOME. Non-USA HOMEs are covered by unit tests only (the VM has none).
-- Patch 0005 (language hand-off) is run in the VM (`LANG_DOWN=1 tests/firstboot.sh walk`: Français picked, `language_pending` consumed, config block language byte 2, HOME in French). It hooks the `cfg` module constructor, not `UpdatePreferredRegionCode`: the image pins the region, so that function never runs.
 - The VM check of a failed boot rolling back is not scripted: the rollback rule is proved against the file-backed bootloader in the unit tests only.
 
-- The gamepad mapping (BTN_EAST = A, BTN_SOUTH = B, BTN_NORTH/WEST = X) is a default, not checked on the RG DS.
 - The system files folder follows the card layout above; Connect writes to the same folders.
 - The image needs `python3-cryptography` and `/opt/eternalos/tools` (added to `image/packages.txt`, `image/build-system.sh`, `tools/imgsync.sh`).
