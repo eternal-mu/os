@@ -20,7 +20,7 @@ if [ $TWO = 1 ]; then
 else DISP=(-device virtio-gpu-pci,xres=640,yres=480 -device virtio-keyboard-pci -device virtio-tablet-pci); fi
 qemu-system-aarch64 -machine virt,gic-version=3 -accel $ACC -cpu host -smp ${CPUS:-4} -m ${MEM:-4096} -name eternalos-arm64 \
   -drive if=pflash,format=raw,readonly=on,file="$CODE" -drive if=pflash,format=raw,file="$R/vars.fd" \
-  -drive file="$DISK",if=virtio,format=qcow2,snapshot=$SNAP \
+  -drive file="$DISK",if=virtio,format=${DISK_FORMAT:-qcow2},snapshot=$SNAP \
   "${DISP[@]}" ${QEMU_EXTRA:-} -display none -nic none \
   -serial unix:$R/ser.sock,server=on,wait=off -qmp unix:$SOCK,server=on,wait=off -daemonize -pidfile $R/qemu.pid
 T0=$(date +%s.%N)
