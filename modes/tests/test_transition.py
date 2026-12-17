@@ -138,3 +138,29 @@ class Validate(unittest.TestCase):
 
 
 if __name__ == "__main__": unittest.main()
+
+
+class WindowReady(unittest.TestCase):
+    """Classic consoles (found on the RG DS, 2026-12-16): the lit-strip probe held the Fold logo for 23 s (a game that opens on black or a dark logo, 60 s and then a
+    fall back to the 3DS home that killed the game) although RetroArch's window had been up since 1 s after it started. A retro launch is ready when its window is mapped."""
+    APP = "com.libretro.RetroArch"
+    def tree(self, *apps, floating=False):
+        wins = [{"type": "con", "app_id": a, "nodes": [], "floating_nodes": []} for a in apps]
+        ws = {"type": "workspace", "nodes": [] if floating else wins, "floating_nodes": wins if floating else []}
+        return {"type": "root", "nodes": [{"type": "output", "name": "DSI-2", "nodes": [ws], "floating_nodes": []}], "floating_nodes": []}
+    def test_the_window_is_found_in_the_tree(self): self.assertTrue(runtime.window_mapped(self.tree(self.APP), self.APP))
+    def test_a_floating_window_counts(self): self.assertTrue(runtime.window_mapped(self.tree(self.APP, floating=True), self.APP))
+    def test_other_windows_do_not(self): self.assertFalse(runtime.window_mapped(self.tree("azahar", "foot"), self.APP))
+    def test_an_empty_or_broken_tree_is_not_ready(self):
+        self.assertFalse(runtime.window_mapped({}, self.APP)); self.assertFalse(runtime.window_mapped(None, self.APP)); self.assertFalse(runtime.window_mapped([], self.APP))
+
+    def overlay(self, tree, windows):
+        o = runtime.Overlay({}, windows=windows); o.probes = []            # no lit-strip probes: the old test could never pass here
+        o._tree = lambda: tree
+        return o
+    def test_a_retro_game_is_ready_once_its_window_is_up_even_when_it_draws_black(self):
+        self.assertTrue(self.overlay(self.tree(self.APP), {"retro": self.APP}).first_frame("retro", 0))
+    def test_a_retro_game_is_not_ready_before_its_window(self):
+        self.assertFalse(self.overlay(self.tree("azahar"), {"retro": self.APP}).first_frame("retro", 0))
+    def test_other_modes_keep_the_pixel_probe(self):
+        self.assertFalse(self.overlay(self.tree(self.APP), {"retro": self.APP}).first_frame("ds", 0))     # no probes: not ready

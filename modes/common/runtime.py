@@ -497,12 +497,20 @@ def lit_strip(ppm):
     return sum(1 for i in range(0, len(px) - 2, 3) if (px[i] | px[i + 1] | px[i + 2]) & 0xc0) >= 16
 
 
+def window_mapped(tree, app_id):
+    """True when sway's `get_tree -r` holds a window with this app_id: a Wayland client is mapped once it has presented its first buffer."""
+    if not isinstance(tree, dict): return False
+    if tree.get("app_id") == app_id: return True
+    return any(window_mapped(n, app_id) for k in ("nodes", "floating_nodes") for n in tree.get(k) or [])
+
+
 class Overlay:
     """The transition compositor (modes/common/transition.py): the eternalos-transition layer-shell client in the kiosk's sway, driven over
     its stdin/stdout (protocol in stage/splash/transition.c). first_frame() is the boot splash's first-real-frame check: the client
     punches two 64x1 strips in the logo over void-coloured pixels, and a lit strip means the emulator behind drew something."""
-    def __init__(self, cfg, log=print):
+    def __init__(self, cfg, log=print, windows=None):
         self.cfg, self.log, self.proc, self.probes = cfg or {}, log, None, []
+        self.windows = windows or {}    # mode -> app_id of a client whose mapped window is the "first frame" (classic consoles: a game may open on black)
         self.bin = self.cfg.get("bin", "/usr/local/bin/eternalos-transition")
 
     def _send(self, line):
@@ -556,9 +564,14 @@ class Overlay:
         try: return {o["name"]: o["rect"] for o in json.loads(r.stdout) if o.get("active")}
         except ValueError: return {}
 
+    def _tree(self):
+        try: return json.loads(swaymsg("-t", "get_tree", "-r").stdout)
+        except ValueError: return None
+
     def first_frame(self, mode, since):
         """True when every probed output shows a lit strip through the logo. 3DS also waits for Azahar's own HOME-ready log line, as the
         boot does (a fresh Azahar window is lit by its loading text long before HOME), or a 25 s grace when the log has none."""
+        if self.windows.get(mode): return window_mapped(self._tree(), self.windows[mode])
         if not self.probes: return False
         if mode == "3ds":
             log = self.cfg.get("azahar_log", "/home/kiosk/.local/share/azahar-emu/log/azahar_log.txt")
