@@ -1,6 +1,6 @@
-# RetroAchievements for DS and DSi games (melonDS modes)
+# RetroAchievements for DS, DSi and PSP games (melonDS, RetroArch and PPSSPP)
 
-3DS (Azahar) is not covered. Own integration, no upstream code: `melonds/eternalos/ra_*.{h,cpp}` (about 1,000 lines) + `melonds/patches/0003-eternalos-retroachievements.patch`
+3DS (Azahar) is not covered here; the PSP home (PPSSPP) has its own section below. Own integration, no upstream code: `melonds/eternalos/ra_*.{h,cpp}` (about 1,000 lines) + `melonds/patches/0003-eternalos-retroachievements.patch`
 (99 lines). Upstream PR melonDS-emu/melonDS#2529 was read for hook points only. We open nothing on that repo.
 
 ## Pieces
@@ -71,7 +71,7 @@ Fast forward stays allowed. In-game the DSi core has no save states anyway (core
   until rcheevos' `login2` answers, is wiped, and only the returned token is stored. Never in a log (`Redact`), never in a bug report: `sysbridge/report.py` scrubs the token
   file's values, `token`/`password` fields and `u=/t=/p=` request parameters (tests: `ScrubRetroAchievements`).
 - `ra.status` returns the status object (`state`, `user`, `text`, `game`, `achievements`, `unlocked`, `hardcore`, `softcore_reason`, `offline`, ...), also in `status` under `"ra"`.
-- UI: the same rows (Account, Sign in, Sign out, Achievements on/off, Hardcore (DS, DSi) and Hardcore (classic)) end the DS/DSi applets' Controls page and the 3DS applet's Overlay page
+- UI: the same rows (Account, Sign in, Sign out, Achievements on/off, Hardcore and Hardcore (classic)) end the DS/DSi applets' Controls page and the 3DS applet's Overlay page
   (its counterpart of Controls; the home stays 7 tiles). One definition: `RA_ROWS` in `sysbridge/schema.py`. Sign in asks for the user name then the password with the
   applet's text prompt (3DS: the software keyboard, `settings-app/3ds/source/main.c`); Sign out asks first. The DS applet has no text prompt yet, so Sign in cannot be
   completed there until an on-screen keyboard is added to `settings-app/nds/source/ui.c`; tokens can be tested by placing `token.json` by hand.
@@ -84,6 +84,38 @@ Fast forward stays allowed. In-game the DSi core has no save states anyway (core
   bundled; downloading and caching badge images on the data partition is wired for toasts through `Net::Fetch` but is unverified on a device.
 - Offline: unlocks queue inside rcheevos and are retried; no network never blocks or crashes (tested: `no-network never hangs`).
 - Network needs TLS in the guest image (Qt's network TLS backend / libssl). Not verified on a device.
+
+## PSP (the PSP home on PPSSPP)
+
+Kyle 2026-12-17: the PSP home has RetroAchievements too, with the same sign-in and the same rules as DS and DSi. PPSSPP has its own rcheevos client (`Core/RetroAchievements.cpp`, v2.0.1); we do not add a second one. Patch `ppsspp/patches/0004-eternalos-psp-retroachievements.patch` and `ppsspp/eternalos/ra.h` (pure, host-tested), `ra_host.{h,cpp}` (the PPSSPP side). Nothing here contacts RetroAchievements; PPSSPP's client does that, as upstream.
+
+**One sign-in.** `modes/common/psphome.py` `ra_env` puts three variables in PPSSPP's environment: `ETERNALOS_RA_DIR` (the shared `<storage>/eternalos/ra`), `ETERNALOS_RA_ENABLED` (`ra.enabled`) and `ETERNALOS_RA_HARDCORE` (`ra.hardcore`, and only when `ra.enabled` is on, `RA_HARDCORE_ALLOWED` is True and the shared file holds a valid sign-in). The user name and token are never in the environment, an argument or a config: PPSSPP reads `token.json` itself (`RaInit`, before `Achievements::Initialize`) and never asks for a password. The achievements, hardcore and user-name settings are marked do-not-save in PPSSPP's config, so `ppsspp.ini` carries no copy of them.
+
+**Where PPSSPP keeps the token.** Upstream writes its login token to `ppsspp_retroachievements.dat` next to `ppsspp.ini`. In an EternalOS launch `NativeLoadSecret` and `NativeSaveSecret` send that one secret to the shared `token.json` instead (written 0600 through a temp file and a rename, same bytes as `sysbridge/ra.py` and melonDS, same character rules as `retro.py`), so no second copy exists anywhere.
+
+**Sign-in inside PPSSPP: written back, not blocked.** If someone signs in on PPSSPP's own Achievements screen, rcheevos' `login2` runs in PPSSPP (the password goes to RetroAchievements only and is not kept) and the returned token is stored in the shared file, so the DS, DSi and 3DS homes and the classic cores see the same account. Blocking was the alternative; it would leave a Login button that fails, and the PSP home has no sign-in screen of its own. Sign-out is symmetric: a sign-out in PPSSPP deletes the shared file, and a sign-out in Settings (which deletes it) signs PPSSPP out within about 2 seconds (`RaTick` notices the file is gone and calls `Achievements::Logout`). A running game finishes unsigned; the next unlock is not sent.
+
+**Hardcore rules for PSP** (same table as DS and DSi). PPSSPP already blocks load state (hotkey, pause menu, auto-load, queued operations), undo load, rewind, cheats (`CwCheat`), the freeze frame and slow motion below 100% (`FrameTimingLimit`), and allows saving a state and fast forward (`bAchievementsSaveStateInHardcoreMode` is left at upstream's default). The one rule it lacks is frame advance, which patch 0004 gates (`RaBlockFrameAdvance`, toast "Hardcore is on: frame advance is off."). Hardcore mid-game goes through rcheevos' own reset event.
+
+| Feature | In hardcore | Where |
+|---|---|---|
+| Save state (write) | allowed | |
+| Load state, rewind | **blocked** | upstream `SaveState.cpp`, `EmuScreen.cpp` |
+| Cheats | **blocked** | upstream `CwCheat.cpp` |
+| Slow motion | **blocked** (never below 100%) | upstream `sceDisplay.cpp` |
+| Frame advance | **blocked** | patch 0004, `EmuScreen.cpp` |
+| Fast forward, pause | allowed | |
+| Sleep-resume state load | allowed, session drops to softcore, next reset or boot restores hardcore | `RaResumeSoftcore`, `RaOnBoot` |
+
+**Overlay.** `sysbridge` marks a hardcore PSP session in `launch.json` (`engine: ppsspp`, `hardcore: true`; `psphome.launch_info`, cleared when PPSSPP stops), and `hardcore_running` then gives `overlay.state` the "Hardcore" badge and "Off in hardcore" on the forbidden rows, same as a hardcore RetroArch session. PPSSPP's own overlay (Resume, Close, the other homes) has no state, cheat or speed rows to grey. The settings row for the switch is still labeled "Hardcore (DS, DSi)" in the applets and also governs PSP; the label and help text change with the next applet regeneration (follow-up).
+
+**Deep-sleep resume** (eternalos-psp-deep-sleep owns `sleep.py` and the state code; this branch does not touch them). The contract: call `EternalOS::RaResumeSoftcore()` (`ppsspp/eternalos/ra_host.h`) right before the resume loads its state. It turns hardcore off for the session (`rc_client_set_hardcore_enabled(0)`); upstream's load gate then lets the load through. The next reset or boot (`Achievements::SetGame`, patch 0004 calls `RaOnBoot`) restores what the launch asked for. Until the deep-sleep branch calls it, upstream's gate refuses a state load in a hardcore PSP session, resume included. `launch.json` keeps saying hardcore after a resume; the overlay then errs on the side of showing the badge.
+
+**Logs.** rcheevos' log callback goes through `RaRedact` (`ra.h`: the stored token and user name, `u=` `p=` `t=` parameters, `"token"` `"user"` `"password"` JSON fields). PPSSPP's own HTTP log lines print URLs only (RA requests are POSTs with the parameters in the body, so no token is in a URL). `sysbridge/report.py` already scrubs the token file's values from bug reports.
+
+**Approval.** Same as melonDS: our PPSSPP build is not an RA-approved client, so RA may downgrade hardcore unlocks to softcore and show an "Unknown Emulator" warning until the approval step in "Approval" below. Casual points need no approval.
+
+**Tests (host only, nothing is sent to RA).** `g++ -std=c++17 -Wall -I ppsspp/eternalos tests/ppsspp/ra_test.cpp -o /tmp/ppsspp_ra_test && /tmp/ppsspp_ra_test` (environment switches, token file read/write/0600/odd characters/sign-out, sign-out polling, hardcore table, the resume-softcore session, redaction). Python: `modes/tests/test_psphome.py` `RetroAchievements` (env, hardcore guards, `launch.json`, overlay badge). Patch 0004 applies after 0001 to 0003 on the pinned PPSSPP commit and `ra_host.cpp` passes `-fsyntax-only` against that tree; the full PPSSPP build and a run on the PSP home are not done on this host (open: a PPSSPP build, a signed-in launch against a local fake RA server through `Achievements host` override, the overlay badge on a device).
 
 ## Approval (hardcore points need RA to approve the client; nothing has been sent to RA)
 

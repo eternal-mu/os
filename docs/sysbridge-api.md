@@ -14,7 +14,7 @@ Clients call `hello` first and check `api`.
 | `settings.all` | | `values` map, `rev` (the revision it was read at) |
 | `settings.rev` | | `rev`: a counter bumped by every accepted `settings.set`; poll it and fetch `settings.all` only when it moves |
 | `settings.get` / `settings.set` | `key` / `key`,`value` | `value` / `{}` (applies to hardware, persists; every accepted set stamps the key with its time, `settings.json` `stamps`, used for last-write-wins with the homes) |
-| `power.status` | | `present`, `percent`, `charging`, `level` (0..5, 3DS scale) |
+| `power.status` | | `present`, `percent`, `charging`, `level` (0..5, 3DS scale), and `lid` (true = closed) only on a handheld with a lid switch: the input device that declares `SW_LID` in `capabilities/sw` (`sysbridge/lid.py`) |
 | `power.off` / `power.reboot` / `power.sleep` | `deep_after_s?` (sleep only) | `{}`; runs `systemctl poweroff/reboot/suspend --no-block`. `power.sleep` is the hybrid sleep of docs/sleep.md (`bad_value` for a negative `deep_after_s`) |
 | `sleep.status` | | `state` (awake/sleeping/saving/off), `deep_after_h`, `deep_on_battery_pct`, `resume_pending`, `marker`, `last_failure`, `emulator` (polling), `last_deep` |
 | `sleep.deep_now` | | diagnostic: save a state and power off without suspending; `{powering_off}` |

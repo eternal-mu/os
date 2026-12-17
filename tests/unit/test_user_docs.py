@@ -86,6 +86,7 @@ class UserDocs(unittest.TestCase):
 
     def test_current_achievements_and_dsi_menu(self):
         self.assertIn("RetroAchievements are available for DS, DSi and classic console games", self.faq)
+        self.assertIn("PSP games track achievements too, with the same sign-in", self.faq)   # inside the home:psp block, so it drops with the switch
         self.assertNotIn("In progress for DS and DSi", self.issues)
         self.assertIn("DSi Menu", self.faq)
         self.assertNotIn("DSi has no Menu icon", self.issues)

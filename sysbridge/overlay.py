@@ -71,6 +71,7 @@ def _setting_row(key, ent, labels, keys=None):
     row = {"id": key, "label": LABELS.get(key) or ent["label"], "icon": ICONS.get(key, "screen"),
            "help": HELP.get(key) or ent.get("help") or "", "src": "setting"}
     row.update(keys=keys, label="Screen mode") if keys else row.update(key=ent["key"])
+    if ent.get("restart"): row["restart"] = True
     t = ent["type"]
     if t == "int":
         steps = (ent["max"] - ent["min"]) // VOLUME_STEP if key == "audio.volume" else SLIDER_STEPS

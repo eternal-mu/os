@@ -54,9 +54,10 @@ PSP games keep their saves in the PSP menu's own memory stick folder on the card
 
 ## Does it have achievements?
 
-RetroAchievements are available for DS, DSi and classic console games. Add your RetroAchievements login under **Settings → Controls** in DS or DSi, or **Settings → Overlay** in 3DS.
+RetroAchievements are available for DS, DSi and classic console games. Add your RetroAchievements login under **Settings → Controls** in the DS Menu or DSi Menu, or **Settings → Overlay** in the 3DS HOME Menu.
+
 <!-- home:psp -->
-The PSP menu does not show achievements yet.
+PSP games track achievements too, with the same sign-in, so there is nothing to enter again. The **Hardcore** row covers DS, DSi and PSP games. In hardcore you cannot load a saved state.
 <!-- /home:psp -->
 
 ## Does Wi-Fi play work?

@@ -1,6 +1,7 @@
 // EternalOS quick overlay, Qt frontend (see eternalos_overlay.h).
 #include "overlay_qt.h"
 
+#include <map>
 #include <condition_variable>
 #include <deque>
 #include <memory>
@@ -163,6 +164,7 @@ public:
     RowSet base_rows; ///< sysbridge rows adapted for the DS (before the per-open progress row)
     std::string cur_mode;     ///< mode.current: ds, dsi or twilight
     std::vector<Home> homes;  ///< homes.status
+    std::map<std::string, std::string> start_values; ///< each setting's value when the game started (the first read): "Restart game to apply" compares with it
 
     /// The adapted rows as they are right now: where Return goes, the RetroAchievements row, and "Switch system" where the rule allows it
     /// (TWiLight only, behind a state save; DS and DSi switch from their Settings app).
@@ -171,6 +173,8 @@ public:
         if (host.return_plan) ApplyReturnRow(rs, ParseReturnPlan(host.return_plan()));
         if (host.ra_summary) ApplyRaRow(rs, host.ra_summary());
         ApplySwitchRow(rs, cur_mode, false, homes);
+        ApplyLidRow(rs, host.has_lid && host.has_lid());
+        ApplyRestartRow(rs, start_values, model.Values());
         return rs;
     }
 
@@ -239,12 +243,14 @@ public:
             Post([this, all, wifi, mode, homes_reply] {
                 cur_mode = ParseCurrentMode(mode);
                 homes = ParseHomes(homes_reply);
-                if (open && !base_rows.rows.empty())
-                    model.ReplaceRows(CurrentRows());
                 if (all && all->Get("result") && all->Get("result")->Get("values"))
                     if (const JVal* vals = all->Get("result")->Get("values"))
                         for (size_t i = 0; i < vals->keys.size(); ++i)
                             model.SetValue(vals->keys[i], Scalar(vals->vals[i]));
+                if (start_values.empty())
+                    start_values = model.Values();
+                if (open && !base_rows.rows.empty())
+                    model.ReplaceRows(CurrentRows());
                 if (wifi && wifi->Get("result"))
                     model.SetValue("wifi.enable", wifi->Get("result")->Bool("enabled") ? "true" : "false");
                 Repaint();
@@ -346,6 +352,8 @@ public:
                 if (e.key == "ui.appearance") {
                     dark = e.json != "\"light\"";
                 }
+                if (!base_rows.rows.empty())
+                    model.ReplaceRows(CurrentRows()); // a setting that needs a restart shows its row at once
                 break;
             }
             case Effect::Type::SbCmd: {
@@ -375,6 +383,11 @@ public:
                     host.screenshot();
                 } else if (e.id == "switch.system") {
                     SwitchTo(e.json, e.arg == "save");
+                    return;
+                } else if (e.id == "restart.game") {
+                    Close();
+                    if (host.restart_game)
+                        host.restart_game();
                     return;
                 } else if (e.id == "home.return") {
                     Close();

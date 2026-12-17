@@ -139,6 +139,7 @@ struct Hooks::Impl {
     std::atomic<int> pw_percent{-1}, pw_level{-1}, pw_charging{-1}, pw_lid{-1}; ///< -1 = sysbridge has not said
     std::atomic<int> store_brightness{-1};
     std::atomic<int> lid_want{-1};
+    std::atomic<bool> lid_setting{true}; ///< overlay.lid.close (default on): the handheld's lid closes the game's lid; off = the game never sees it
     // ---- what the guest has now (written by the emulation thread, shown in the status)
     std::atomic<int> g_console{-1}, g_batt_okay{-1}, g_batt_level{-1}, g_batt_charging{-1}, g_lid{-1}, g_pb{0}, g_step{-1};
     std::atomic<long long> ticks{0}, beats{0}, beats_queued{0}, last_beat_ms{0}, mbx_requests{0}, mbx_served{0}, mbx_rejected{0}, opens{0},
@@ -335,7 +336,7 @@ struct Hooks::Impl {
         }
         // lid: the sysbridge report or the control line; the same value for the guest either way
         int want = lid_want;
-        if (want < 0 && pw_lid >= 0) want = pw_lid;
+        if (want < 0 && pw_lid >= 0 && lid_setting) want = pw_lid;
         if (want >= 0 && nds->IsLidClosed() != (want != 0)) nds->SetLidClosed(want != 0);
         g_lid = nds->IsLidClosed();
         // brightness (DSi): one value. The guest's own setting moved -> the store follows; the store moved -> the guest follows.
@@ -571,6 +572,9 @@ struct Hooks::Impl {
                         if (p->Get("lid")) pw_lid = p->Bool("lid") ? 1 : 0;
                         else if (const JVal* lc = p->Get("lid_closed")) pw_lid = lc->b ? 1 : 0;
                     }
+                if (auto r = Call(R"({"cmd":"settings.get","key":"overlay.lid.close"})"))
+                    if (const JVal* p = r->Get("result"))
+                        if (const JVal* v = p->Get("value"); v && v->t == JVal::T::Bool) lid_setting = v->b;
                 if (auto r = Call(R"({"cmd":"settings.get","key":"display.brightness"})"))
                     if (const JVal* p = r->Get("result"))
                         if (const JVal* v = p->Get("value"); v && v->t == JVal::T::Num) store_brightness = static_cast<int>(v->n);
@@ -798,6 +802,9 @@ struct Hooks::Impl {
         h.fast_forward = [this](bool on) { ei->fastForwardToggled = on; };
         h.ra_summary = [this] { return ra->Summary(); };
         h.screenshot = [this] { Screenshot(); };
+        h.restart_game = [this] { et->emuReset(); }; // EmuThread::emuReset (melonDS pin 068ef39): same game, power-on state; the overlay has already resumed the core. Not built here
+        h.has_lid = [this] { return pw_lid >= 0; }; // sysbridge power.status reports the lid only on a handheld that has one
+
         h.return_plan = [] {
             std::ifstream f(RunDir() + "/home.json");
             std::stringstream ss;

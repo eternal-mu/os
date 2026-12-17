@@ -23,6 +23,7 @@ struct Row {
     std::vector<std::string> keys, read;
     std::vector<Choice> choices;
     int min = 0, max = 0, steps = 5;
+    bool restart = false; ///< a setting that only takes effect after the game restarts (row_extras.h puts "Restart game to apply" under it)
 };
 
 struct RowSet {
@@ -67,6 +68,7 @@ inline std::optional<RowSet> ParseRows(const std::string& reply) {
         r.min = j.Int("min");
         r.max = j.Int("max");
         r.steps = std::max(2, j.Int("steps", 5));
+        r.restart = j.Bool("restart");
         if (const JVal* ch = j.Get("choices"))
             for (const auto& c : ch->a)
                 r.choices.push_back({c.Str("value"), c.Str("label"), c.Bool("disabled")});
@@ -108,6 +110,7 @@ public:
     }
     /// Current value as the text of its JSON scalar ("true", "50", "fill"). Rows with src=cmd are stored under their row id.
     void SetValue(const std::string& key, const std::string& v) { values_[key] = v; }
+    const std::map<std::string, std::string>& Values() const { return values_; }
     std::string Value(const std::string& key) const {
         auto it = values_.find(key);
         return it == values_.end() ? std::string() : it->second;

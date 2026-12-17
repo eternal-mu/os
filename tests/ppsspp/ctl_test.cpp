@@ -14,6 +14,10 @@ int main() {
 	CHECK(ParseCtl("overlay toggle").overlay == 0 && ParseCtl("overlay toggle").t == CtlCmd::T::Overlay);
 	CHECK(ParseCtl("rescan").t == CtlCmd::T::Rescan);
 	for (const char *bad : {"rescan now", "rescan all", "RESCAN"}) CHECK(ParseCtl(bad).t == CtlCmd::T::Bad);
+	// closegame: end the running title and boot the XMB again (the overlay's Close while a title runs; a no-op at the XMB)
+	CHECK(ParseCtl("closegame").t == CtlCmd::T::CloseGame);
+	for (const char *bad : {"closegame now", "close", "CLOSEGAME", "closegame all"}) CHECK(ParseCtl(bad).t == CtlCmd::T::Bad);
+	CHECK(CloseGameReply(true) == R"({"ok":true,"closing":true})" && CloseGameReply(false) == R"({"ok":true,"closing":false,"why":"xmb"})");
 	// key <name>: a touch on the lower screen taps a pad button (the keeper's zones, modes/common/pspbottom.py)
 	for (const char *k : {"cross", "circle", "square", "triangle", "l", "r", "select", "start", "up", "down", "left", "right"}) {
 		CHECK(ParseCtl(std::string("key ") + k).t == CtlCmd::T::Key && ParseCtl(std::string("key ") + k).key == k);
@@ -32,10 +36,11 @@ int main() {
 		CHECK(ParseCtl(bad).t == CtlCmd::T::Bad);
 	CHECK(ParseCtl(std::string(300, 'a')).t == CtlCmd::T::Bad);
 	CHECK(BadCommand() == R"({"ok":false,"error":"bad_command"})");
-	Status s; s.pid = 42; s.ts_ms = 1000; s.frames = 7; s.overlay_open = true;
+	Status s; s.pid = 42; s.ts_ms = 1000; s.frames = 7; s.overlay_open = true; s.in_xmb = true;
 	const std::string j = StatusJson(s);
-	CHECK(j.find(R"("pid":42)") != std::string::npos && j.find(R"("overlay_open":true)") != std::string::npos);
-	CHECK(j.find(R"("caps":["status","ping","quit","overlay","net.take","wlan","key","rescan"])") != std::string::npos);
+	CHECK(j.find(R"("pid":42)") != std::string::npos && j.find(R"("overlay_open":true)") != std::string::npos && j.find(R"("in_xmb":true)") != std::string::npos);
+	{ Status g; CHECK(StatusJson(g).find(R"("in_xmb":false)") != std::string::npos); }
+	CHECK(j.find(R"("caps":["status","ping","quit","overlay","net.take","wlan","key","rescan","closegame"])") != std::string::npos);
 	CHECK(j.front() == '{' && j.back() == '}' && j.find('\n') == std::string::npos);
 	CHECK(ValidMode("ds") && ValidMode("psp") && ValidMode("twilight"));
 	for (const char *bad : {"", "DS", "a b", "x\"y", "../ds", "a\nb", "abcdefghijklmnopq"}) CHECK(!ValidMode(bad));

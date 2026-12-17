@@ -16,14 +16,14 @@ enum { FR_HOME, FR_MENU, FR_CHOICE };
 
 typedef struct { const char *label, *icon, *desc; int page; } Home;
 static const Home home_items[NHOME] = {
-    {"Display", "screen", "Screen fit, 3D resolution and the colour theme.", 0},
+    {"Display", "screen", "Screen fit, 3D resolution and the color theme.", 0},
     {"Audio", "volume", "Sound quality and the microphone.", 1},
     {"Controls", "games", "Choose button shortcuts, adjust fast forward or set up RetroAchievements.", 2},
     {"Updates", "updates", "Check for updates, install one or go back a version.", 3},
     {"Switch System", "swap", "Restart as another system.\nYour games and saves stay where they are.", PG_SWITCH},
     {"Report a Problem", "report", "Save a report on the card to share later.", 4},
     {"Developer", "developer", "Advanced tools for connecting a computer to this device.", 5},
-    {"About", "about", "Version, system files, licences and your save backups.", 6},
+    {"About", "about", "Version, system files, licenses and your save backups.", 6},
 };
 static const char *const page_icon[] = {"screen", "volume", "games", "updates", "report", "developer", "about", "report", "developer", "games"};
 

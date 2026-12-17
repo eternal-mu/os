@@ -9,7 +9,7 @@
 <!-- home:psp -->
 - **The PSP menu has not been tried on a real RG DS yet.** The lower-screen touch zones and the switch back to the other menus are the parts to watch. If a tap lands in the wrong zone, collect a report.
 - **A game added while the PSP menu runs shows up after a few seconds,** and the menu blinks once when it does.
-- **The PSP menu does not save your place when the device sleeps** and does not show achievements yet.
+- **The PSP menu does not save your place when the device sleeps**.
 <!-- /home:psp -->
 
 ## Screen and picture

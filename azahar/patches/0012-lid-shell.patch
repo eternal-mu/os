@@ -1,0 +1,194 @@
+diff --git a/src/core/hle/service/ac/ac.cpp b/src/core/hle/service/ac/ac.cpp
+index 9ce4516..d72f9ff 100644
+--- a/src/core/hle/service/ac/ac.cpp
++++ b/src/core/hle/service/ac/ac.cpp
+@@ -36,6 +36,8 @@
+ #include "core/hle/service/ac/ac_i.h"
+ #include "core/hle/service/ac/ac_net.h"
+ #include "core/hle/service/ac/ac_u.h"
++#include "core/hle/service/apt/applet_manager.h"
++#include "core/hle/service/apt/apt.h"
+ #include "core/hle/service/soc/soc_u.h"
+ #include "core/memory.h"
+ 
+@@ -468,6 +470,8 @@ static void MicSelfTest(Core::System& system) {
+ }
+ 
+ static void ApplyAudio(Core::System& system, const WifiSnapshot& snap) {
++    if (const auto apt = Service::APT::GetModule(system)) // the lid: PTM shell state and the sleep notifications (core/eternalos/lid_shell.h)
++        apt->GetAppletManager()->LidUpdate(snap.lid, snap.lid_follow);
+     if (snap.jack >= 0 && Settings::values.simulate_headphones_plugged.GetValue() != (snap.jack == 1)) {
+         Settings::values.simulate_headphones_plugged.SetValue(snap.jack == 1);
+         LOG_INFO(Service_AC, "3DS headphones follow Linux jack: {}", snap.jack ? "plugged" : "unplugged");
+diff --git a/src/core/hle/service/ac/ac_net.cpp b/src/core/hle/service/ac/ac_net.cpp
+index 9537758..da474d4 100644
+--- a/src/core/hle/service/ac/ac_net.cpp
++++ b/src/core/hle/service/ac/ac_net.cpp
+@@ -345,6 +345,8 @@ void NetBridge::Run() {
+             s.linked = w.linked;
+             s.level = w.level;
+             s.slot = w.slot;
++            if (auto pw = Ok(Request("{\"cmd\":\"power.status\"}", 1500)))
++                s.lid = pw->Get("lid") ? (pw->Flag("lid") ? 1 : 0) : -1;
+             if (auto au = Ok(Request("{\"cmd\":\"audio.status\"}", 1500))) {
+                 s.jack = au->Flag("jack") ? 1 : 0;
+                 if (const J* m = au->Get("mic")) {
+@@ -365,6 +367,7 @@ void NetBridge::Run() {
+                 if (const J* v = all->Get("values")) {
+                     s.volume = static_cast<int>(v->Number("audio.volume", 50));
+                     s.mute = v->Flag("audio.mute");
++                    s.lid_follow = v->Flag("overlay.lid.close", true);
+                     const int b = static_cast<int>(v->Number("display.brightness", 100));
+                     if (b != g_brightness.exchange(b))
+                         LOG_INFO(Service_AC, "3DS brightness follows Linux: {}%", b);
+diff --git a/src/core/hle/service/ac/ac_net.h b/src/core/hle/service/ac/ac_net.h
+index 1c1686a..d6c6e40 100644
+--- a/src/core/hle/service/ac/ac_net.h
++++ b/src/core/hle/service/ac/ac_net.h
+@@ -35,6 +35,8 @@ struct WifiSnapshot {
+     int volume = -1;        ///< system volume 0..100 from sysbridge settings (-1 unknown)
+     bool mute = false;
+     int jack = -1;          ///< headphones plugged (audio.status.jack; -1 unknown)
++    int lid = -1;           ///< the handheld's lid (power.status.lid: 1 closed, 0 open, -1 no lid switch or unknown)
++    bool lid_follow = true; ///< setting overlay.lid.close: the lid closes the game's lid
+     int mic = -1;           ///< 1 = real mic input wanted, 2 = steady noise ("blow"), 0 = none/silence (audio.status.mic.mode; -1 unknown)
+     std::string mic_source; ///< capture source name for the real mic ("" = system default)
+ };
+diff --git a/src/core/hle/service/apt/applet_manager.cpp b/src/core/hle/service/apt/applet_manager.cpp
+index 8eb63b5..18c4d3d 100644
+--- a/src/core/hle/service/apt/applet_manager.cpp
++++ b/src/core/hle/service/apt/applet_manager.cpp
+@@ -20,6 +20,7 @@
+ #include "core/hle/service/cfg/cfg.h"
+ #include "core/hle/service/gsp/gsp_gpu.h"
+ #include "core/hle/service/hid/hid.h"
++#include "core/hle/service/ptm/ptm.h"
+ #include "video_core/utils.h"
+ 
+ SERVICE_CONSTRUCT_IMPL(Service::APT::AppletManager)
+@@ -551,6 +552,30 @@ Result AppletManager::SendNotification(Notification notification) {
+             ErrorLevel::Status};
+ }
+ 
++static_assert(static_cast<u32>(Notification::SleepQuery) == static_cast<u32>(EternalOS::LidNote::SleepQuery) &&
++              static_cast<u32>(Notification::SleepCancelledByOpen) == static_cast<u32>(EternalOS::LidNote::SleepCancelledByOpen) &&
++              static_cast<u32>(Notification::SleepAccepted) == static_cast<u32>(EternalOS::LidNote::SleepAccepted) &&
++              static_cast<u32>(Notification::SleepAwake) == static_cast<u32>(EternalOS::LidNote::SleepAwake));
++
++void AppletManager::ApplyLid(const std::vector<EternalOS::LidStep>& steps) {
++    for (const auto& s : steps) {
++        if (s.type == EternalOS::LidStep::Type::ShellOpen) {
++            if (const auto ptm = Service::PTM::GetModule(system))
++                ptm->SetShellOpen(s.open);
++        } else {
++            SendNotificationToAll(static_cast<Notification>(s.note));
++        }
++    }
++}
++
++void AppletManager::LidUpdate(int lid, bool follow) {
++    ApplyLid(lid_shell.Update(lid, follow));
++}
++
++void AppletManager::LidReply() {
++    ApplyLid(lid_shell.Reply());
++}
++
+ void AppletManager::SendNotificationToAll(Notification notification) {
+     for (auto& slot_data : applet_slots) {
+         if (slot_data.registered) {
+diff --git a/src/core/hle/service/apt/applet_manager.h b/src/core/hle/service/apt/applet_manager.h
+index 992abe3..bb34e7a 100644
+--- a/src/core/hle/service/apt/applet_manager.h
++++ b/src/core/hle/service/apt/applet_manager.h
+@@ -4,6 +4,7 @@
+ 
+ #pragma once
+ 
++#include "core/eternalos/lid_shell.h"
+ #include <array>
+ #include <limits>
+ #include <memory>
+@@ -315,6 +316,11 @@ public:
+     ResultVal<Notification> InquireNotification(AppletId app_id);
+     Result SendNotification(Notification notification);
+ 
++    /// eternalos: the handheld's lid (sysbridge power.status `lid`, setting overlay.lid.close; -1 = unknown). Closing sets the PTM shell state to closed and sends the
++    /// sleep notifications, opening the wake ones (core/eternalos/lid_shell.h). LidReply: an applet answered SleepQuery.
++    void LidUpdate(int lid, bool follow);
++    void LidReply();
++
+     Result PrepareToStartLibraryApplet(AppletId applet_id);
+     Result PreloadLibraryApplet(AppletId applet_id);
+     Result FinishPreloadingLibraryApplet(AppletId applet_id);
+@@ -555,6 +561,8 @@ private:
+     void SendApplicationParameterAfterRegistration(const MessageParameter& parameter);
+ 
+     void SendNotificationToAll(Notification notification);
++    void ApplyLid(const std::vector<EternalOS::LidStep>& steps);
++    EternalOS::LidShell lid_shell;
+ 
+     void EnsureHomeMenuLoaded();
+ 
+diff --git a/src/core/hle/service/apt/apt.cpp b/src/core/hle/service/apt/apt.cpp
+index 72d4937..d846f20 100644
+--- a/src/core/hle/service/apt/apt.cpp
++++ b/src/core/hle/service/apt/apt.cpp
+@@ -1017,6 +1017,7 @@ void Module::APTInterface::ReplySleepQuery(Kernel::HLERequestContext& ctx) {
+ 
+     LOG_WARNING(Service_APT, "(STUBBED) called, from_app_id={:08X}, reply_value={:08X}",
+                 from_app_id, reply_value);
++    apt->applet_manager->LidReply(); // eternalos: the lid asked the applets to sleep; the first answer accepts it
+ 
+     IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
+     rb.Push(ResultSuccess);
+diff --git a/src/core/hle/service/ptm/ptm.cpp b/src/core/hle/service/ptm/ptm.cpp
+index 5e113ab..f30ee8c 100644
+--- a/src/core/hle/service/ptm/ptm.cpp
++++ b/src/core/hle/service/ptm/ptm.cpp
+@@ -382,6 +382,11 @@ void Module::UpdateSharedPage() {
+ Module::Interface::Interface(std::shared_ptr<Module> ptm, const char* name, u32 max_session)
+     : ServiceFramework(name, max_session), ptm(std::move(ptm)) {}
+ 
++std::shared_ptr<Module> GetModule(Core::System& system) {
++    auto ptm = system.ServiceManager().GetService<Module::Interface>("ptm:u");
++    return ptm ? ptm->GetModule() : nullptr;
++}
++
+ void InstallInterfaces(Core::System& system) {
+     auto& service_manager = system.ServiceManager();
+     auto ptm = std::make_shared<Module>(system);
+diff --git a/src/core/hle/service/ptm/ptm.h b/src/core/hle/service/ptm/ptm.h
+index 183447f..97e9de8 100644
+--- a/src/core/hle/service/ptm/ptm.h
++++ b/src/core/hle/service/ptm/ptm.h
+@@ -160,10 +160,19 @@ public:
+          */
+         void GetSystemTime(Kernel::HLERequestContext& ctx);
+ 
++        std::shared_ptr<Module> GetModule() const {
++            return ptm;
++        }
++
+     protected:
+         std::shared_ptr<Module> ptm;
+     };
+ 
++    /// eternalos: the shell (lid) state GetShellState answers; the lid report from sysbridge drives it (core/eternalos/lid_shell.h).
++    void SetShellOpen(bool open) {
++        shell_open = open;
++    }
++
+ private:
+     Core::System& system;
+ 
+@@ -180,6 +189,9 @@ private:
+     friend class boost::serialization::access;
+ };
+ 
++/// eternalos: the PTM module behind ptm:u (null before the services are installed).
++std::shared_ptr<Module> GetModule(Core::System& system);
++
+ void InstallInterfaces(Core::System& system);
+ 
+ } // namespace Service::PTM

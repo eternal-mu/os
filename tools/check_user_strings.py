@@ -46,6 +46,13 @@ LITERALS = [
 CODE_EXT = (".c", ".h", ".cpp", ".cc", ".hpp", ".js", ".mjs", ".py", ".sh", ".S", ".json", ".conf", ".service", ".rsf", "")
 STR = re.compile(r'"((?:[^"\\\n]|\\.)*)"|\'((?:[^\'\\\n]|\\.)*)\'|`([^`\n]*)`')
 MACHINE = re.compile(r"\S*/\S*|\S*\.service\b|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b|\beos:sb\b|\beternalos\.\w+\S*", re.I)
+# American English only (Kyle 2026-12-17). Whole-word prose and quoted user strings; keys, paths and identifiers are dropped first.
+BRIT = re.compile(r"\b(colou?r(?:s|ed|ing)?|colour\w*|favourite\w*|licen[cs]e[sd]?|behaviour\w*|centre[sd]?|centring|organis\w+|customis\w+|recognis\w+|initialis\w+|cancelled|cancelling|grey\w*|dialogue\w*)\b", re.I)
+BRIT_BAD = re.compile(r"\b(colour\w*|favourite\w*|licence[sd]?|behaviour\w*|centre[sd]?|centring|organis\w+|customis\w+|recognis\w+|initialis\w+|cancelled|cancelling|grey\w*|dialogue\w*)\b", re.I)
+PROSE = ["docs/user/*.md", "README.md", "installer/site/*.html"]
+BRIT_LITERALS = ["settings-app/shared/*.c", "settings-app/nds/source/*.c", "settings-app/shared/*.cpp", "sysbridge/schema.py", "firstboot/src/*", "installer/site/*.js", "installer/site/lib/*"]
+# stripped from prose before checking: inline code, links targets, URLs, paths, dotted keys (user.colour), snake/kebab identifiers
+BRIT_DROP = re.compile(r"`[^`]*`|\]\([^)]*\)|https?://\S+|\S*/\S*|\b\w+\.\w+\b|\b\w+[_-]\w+\b|\bLICEN[CS]E\b")
 ALLOW_FILE = os.path.join(ROOT, "tools", "user_strings_allow.txt")
 
 
@@ -114,8 +121,27 @@ def scan(files=None):
     return hits
 
 
+def scan_british(files=None):
+    hits = []
+    for f in files or tracked():
+        prose, lit = matches(f, PROSE), matches(f, BRIT_LITERALS)
+        if not (prose or lit):
+            continue
+        try:
+            text = open(os.path.join(ROOT, f), encoding="utf-8").read()
+        except (UnicodeDecodeError, OSError):
+            continue
+        items = [(i + 1, ln) for i, ln in enumerate(text.split("\n"))] if prose else literals(f, text)
+        for line, t in items:
+            if f.endswith(".md") and t.lstrip().startswith("```"):
+                continue
+            if BRIT_BAD.search(BRIT_DROP.sub(" ", t)):
+                hits.append((f, line, t.strip()[:100]))
+    return hits
+
+
 def main():
-    hits = scan()
+    hits = scan() + scan_british()
     for f, line, s in hits:
         print(f"{f}:{line}: {s}")
     print(f"check_user_strings: {len(hits)} user-visible hit(s)")
