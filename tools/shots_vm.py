@@ -256,7 +256,7 @@ class VM:
         if target == "settings":
             args = f"{system} --game /usr/share/eternalos/applets/eternalos-settings-{system}.nds"
         elif target == "games":
-            args = f"{system} --game /data/cart/eternalos-games-{system}.nds"
+            args = f"{system} --game /usr/share/eternalos/applets/eternalos-games-{system}.nds"
         elif mode == "hb":
             args = "3ds --game /data/boot.3dsx"
         self.guest(f"eternalos-ctl eternalos-mode --no-transition {args}")
