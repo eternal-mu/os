@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Friday go-public runbook as one checked script (docs/launch-runbook.md).
-#   tools/launch/go-public.sh [--dry-run] [--run] [--publish]
-# Default is --dry-run: prints every gh/git call, runs only the read-only checks (step 1 build+scan, step 4 curl).
-# --run executes the steps; --publish additionally flips eternal-mu/os public. Each step checks and stops on red.
+# EternalOS go-public runbook as one checked script (docs/history-audit.md "Release day").
+#   tools/launch/go-public.sh --stage   [--dry-run|--run]   tonight: scan, private repo, push, workflows, environment, secret, then tag
+#   tools/launch/go-public.sh --publish [--dry-run|--run]   Friday 07:00: re-scan the pushed history, flip public, site checks
+# --dry-run (default) prints every gh/git call and runs only the read-only checks (--stage: build+scan; --publish: step 4 curl).
+# --run executes. Each step checks and stops on red.
 # Overrides (tests): GP_GIT, GP_SYNC, GP_BUILD, GP_CHECK, GP_OUT, GP_SECRETS, GP_GH, GP_CURL, GP_REPO, GP_TAG, GP_UPDATES.
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 ROOT=$(cd -- "$HERE/../.." && pwd -P)
-MODE=dry; PUBLISH=0
+MODE=dry; PHASE=
 for a in "$@"; do case $a in
-  --dry-run) MODE=dry ;; --run) MODE=run ;; --publish) PUBLISH=1 ;;
-  *) echo "usage: go-public.sh [--dry-run|--run] [--publish]" >&2; exit 2 ;; esac; done
+  --dry-run) MODE=dry ;; --run) MODE=run ;; --stage) PHASE=stage ;; --publish) PHASE=publish ;;
+  *) PHASE=; break ;; esac; done
+[ -n "$PHASE" ] || { echo "usage: go-public.sh (--stage|--publish) [--dry-run|--run]" >&2; exit 2; }
 OUT=${GP_OUT:-/mnt/build/eternalos-public.git}
 SECRETS=${GP_SECRETS:-$HOME/.config/eternalos-secrets}
 KEYFILE=$SECRETS/ota-signing-key
@@ -25,6 +27,7 @@ red() { say "RED: $*"; RED=1; [ $MODE = run ] && { say "refusing to continue"; e
 act() { local c=("$@"); c[0]=${c[0]##*/}; say "+ $(printf '%q ' "${c[@]}")"; [ $MODE = run ] || return 0; "$@" || { red "failed: $1 $2 $3"; return 1; }; }
 step() { say; say "== step $1: $2"; }
 
+if [ $PHASE = stage ]; then
 step 1 "scrubbed public history -> $OUT"
 if [ -e "$OUT" ]; then say "removing the previous build $OUT"; find "${OUT:?}" -depth -delete; fi
 if (cd "$ROOT" && bash "${GP_BUILD:-tools/public-repo-build.sh}" "$OUT") 2>&1 | tail -8; [ "${PIPESTATUS[0]}" = 0 ]; then
@@ -40,18 +43,14 @@ else act $GH repo create "$REPO" --private --description "EternalOS: an OS for h
 act $GIT --git-dir="$OUT" push "$SSH_HOST:$REPO.git" refs/heads/main:refs/heads/main
 act $GH repo edit "$REPO" --description "EternalOS: an open OS for handheld game systems" --add-topic eternalos --add-topic handheld --add-topic linux
 act $GH api -X PUT "repos/$REPO/private-vulnerability-reporting"
-if [ $PUBLISH = 1 ]; then act $GH repo edit "$REPO" --visibility public --accept-visibility-change-consequences
-else say "(not publishing: pass --publish to flip $REPO public)"; fi
 
-step 3 "release workflows, 'release' environment, signing key, tag $TAG"
+step 3 "release workflows, 'release' environment, signing key, then tag $TAG (last: its run needs the environment and secret)"
 WORK=${TMPDIR:-/tmp}/gp-work.$$
 act $GIT clone -q "$SSH_HOST:$REPO.git" "$WORK"
 act bash "$SYNC" "$WORK"
 act $GIT -C "$WORK" add .github
 act $GIT -C "$WORK" commit -q -m "Install release workflows" --allow-empty
 act $GIT -C "$WORK" push origin main
-act $GIT -C "$WORK" tag "$TAG"
-act $GIT -C "$WORK" push origin "$TAG"
 RID=$([ $MODE = run ] && $GH api "users/$REVIEWER" --jq .id || echo "<$REVIEWER-id>")
 say "+ echo '{reviewers:[user $REVIEWER], tags v* only}' | gh api -X PUT repos/$REPO/environments/release --input -"
 if [ $MODE = run ]; then
@@ -62,20 +61,37 @@ fi
 if [ -s "$KEYFILE" ]; then say "key file present ($(wc -c < "$KEYFILE") bytes)"; else red "signing key file missing or empty"; fi
 say "+ gh secret set OTA_SIGNING_KEY --env release -R $REPO < <signing key file>"
 if [ $MODE = run ] && [ $RED = 0 ]; then $GH secret set OTA_SIGNING_KEY --env release -R "$REPO" < "$KEYFILE" || red "secret set failed"; fi
+if [ $MODE = dry ] || [ $RED = 0 ]; then
+act $GIT -C "$WORK" tag "$TAG"
+act $GIT -C "$WORK" push origin "$TAG"
+fi
 [ $MODE = run ] && { find "${WORK:?}" -depth -delete 2>/dev/null; }
 
-step 4 "$UPD/os/beta/manifest.json redirects to $REPO ch-beta"
+else
+
+step 1 "re-scan the history pushed to $REPO"
+SCAN=${TMPDIR:-/tmp}/gp-scan.$$.git
+act $GIT clone -q --mirror "$SSH_HOST:$REPO.git" "$SCAN"
+if [ $MODE = run ]; then
+  ${GP_CHECK:-python3 $ROOT/tools/public-repo-check.py} "$SCAN" --bench-serials >/dev/null 2>&1 && say "ok: scan 0 hits" || red "public-repo-check found hits in the pushed history"
+  find "${SCAN:?}" -depth -delete
+else say "+ public-repo-check.py $SCAN --bench-serials"; fi
+
+step 2 "flip $REPO public"
+act $GH repo edit "$REPO" --visibility public --accept-visibility-change-consequences
+step 3 "$UPD/os/beta/manifest.json redirects to $REPO ch-beta"
 want="https://github.com/$REPO/releases/download/ch-beta/manifest.json"
 got=$($CURL -s -o /dev/null -m 20 -w '%{http_code} %{redirect_url}' "$UPD/os/beta/manifest.json" 2>/dev/null || echo "000 ")
 say "got: $got"
 [ "$got" = "302 $want" ] && say "ok: 302 -> ch-beta asset" || red "expected 302 $want"
 
-step 5 "site deploy and checks (print only; run from the CL repo checkout)"
+step 4 "site deploy and checks (print only; run from the CL repo checkout)"
 cat <<EOT
   cd \$CL_REPO && site/upstream/deploy.sh && site/gate/deploy.sh
   for p in / /os/ /os/install/ /os/docs/ /os/privacy/; do echo "\$p \$(curl -s -o /dev/null -w '%{http_code}' https://eternal.mu\$p)  (want 200)"; done
   for p in /approve/ /emu/ /config.json; do echo "\$p \$(curl -s -o /dev/null -w '%{http_code}' https://eternal.mu\$p)  (want 401)"; done
 EOT
-say; say "scrubbed head: $HEAD_SHA"
+fi
+[ $PHASE = stage ] && { say; say "scrubbed head: $HEAD_SHA"; }
 [ $RED = 0 ] && say "all checks green ($MODE)" || say "RED: see above ($MODE)"
 exit $RED
