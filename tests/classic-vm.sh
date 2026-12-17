@@ -68,7 +68,7 @@ for kv in "classic.screen.mode:'fill'" "classic.screen.mode:'fit'" "classic.scre
 done
 ZOOM="'zoom'"
 ZR=$(set_row classic.screen.mode "$ZOOM"); echo "not-a-choice reply: $ZR"
-check "Classic page: a Screen value that is not a choice is refused" 'echo "$ZR" | grep -q "\"ok\": false'
+check "Classic page: a Screen value that is not a choice is refused" 'echo "$ZR" | grep -q bad_value'
 check "Classic page: Games found lists the systems that have a game on the card" '[ "$(status_n)" = "$(echo $LIST | wc -w)" ]'
 # --- Fit / Fill / Integer scale: the dummy GB draws a white 160x144 picture; its size on the 640x480 top panel is what each row changes. Also the aspect_ratio_index in the written config
 GB=$(echo $LIST | tr ' ' '\n' | grep ':gb$' | head -1 | cut -d: -f1)
