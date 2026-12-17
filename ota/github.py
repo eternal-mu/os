@@ -19,6 +19,7 @@ from .errors import OtaError
 
 NOTES = "Test build."
 MAX_ASSET = 2 * 1024 ** 3 - 1  # GitHub's per-asset limit is 2 GiB
+_TAG = re.compile(r"^eternalos-ota-test-[0-9A-Za-z._-]{1,40}$")   # --tag: a test release of its own; never ch-* (shared channel releases) or a build/rc release
 _REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
@@ -33,13 +34,15 @@ def asset_url(repo, tag, name):
     return f"https://github.com/{repo}/releases/download/{tag}/{name}"
 
 
-def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=print, max_asset=MAX_ASSET, n=None):
+def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=print, max_asset=MAX_ASSET, n=None, tag=None, prerelease=False):
     """runner(argv) -> exit code. Returns {"tag", "channel_tag", "manifest", "assets"}. Raises OtaError before any gh call when the
     release dir is unsound (blob missing or not matching the manifest, forbidden content, asset over the size limit)."""
     if not _REPO.match(repo or ""):
         raise OtaError("bad_repo", "expected owner/name")
     if channel not in mf.CHANNELS:
         raise OtaError("bad_channel", channel)
+    if tag is not None and not _TAG.match(tag):
+        raise OtaError("bad_tag", "an own tag looks like eternalos-ota-test-<n>")
     if seed is None:
         raise OtaError("no_key", "a seed is needed to sign the rewritten manifest")
     d = os.path.join(root, channel)
@@ -48,7 +51,8 @@ def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=prin
             m = json.load(f)
     except (OSError, ValueError) as e:
         raise OtaError("bad_release_dir", str(e))
-    tag = f"v0.0.{n if n is not None else m['build']}-test"
+    own = tag
+    tag = own or f"v0.0.{n if n is not None else m['build']}-test"
     pieces = [m["system"], *m["boot"].values()]
     files = {}
     for p in pieces:
@@ -74,21 +78,23 @@ def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=prin
         f.write(raw)
     with open(mpath + ".sig", "w") as f:
         f.write(base64.b64encode(ed25519.sign(seed, raw)).decode() + "\n")
-    ctag = f"ch-{channel}"
+    ctag = own or f"ch-{channel}"   # an own tag holds blobs and manifest together (like an rc release); the manifest_url of a test device points at it
     base = ["--repo", repo]
-    create = lambda t, *f: ["gh", "release", "create", t, *base, "--title", t, "--notes", NOTES, *f]  # noqa: E731
+    create = lambda t, *f: ["gh", "release", "create", t, *base, "--title", t, "--notes", NOTES, *(["--prerelease"] if prerelease else []), *f]  # noqa: E731
     view = ["gh", "release", "view", ctag, *base]
     upload = ["gh", "release", "upload", ctag, mpath, mpath + ".sig", "--clobber", *base]
     if dry_run:
-        for line in (shlex.join(create(tag, *files.values())),
-                     f"{shlex.join(view)} >/dev/null 2>&1 || {shlex.join(create(ctag))}", shlex.join(upload)):
+        lines = [shlex.join(create(tag, *files.values()))]
+        if not own:
+            lines.append(f"{shlex.join(view)} >/dev/null 2>&1 || {shlex.join(create(ctag))}")
+        for line in (*lines, shlex.join(upload)):
             out(line)
     else:
         run = runner or _run
         for argv in (create(tag, *files.values()),):
             if run(argv):
                 raise OtaError("gh_failed", f"release create {tag}")
-        if run(view) and run(create(ctag)):
+        if not own and run(view) and run(create(ctag)):
             raise OtaError("gh_failed", f"release create {ctag}")
         if run(upload):
             raise OtaError("gh_failed", f"release upload {ctag}")

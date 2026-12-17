@@ -190,6 +190,21 @@ class GithubPublishTest(unittest.TestCase):
             if c[2] == "create":
                 self.assertEqual(c[c.index("--notes") + 1], "Test build.")
 
+    def test_own_tag_puts_blobs_and_manifest_in_one_prerelease_and_never_touches_ch(self):
+        gh = FakeGh(); r = self.run_pub(gh, tag="eternalos-ota-test-7", prerelease=True)
+        self.assertEqual([(c[2], c[3]) for c in gh.calls], [("create", "eternalos-ota-test-7"), ("upload", "eternalos-ota-test-7")])
+        self.assertIn("--prerelease", gh.calls[0])
+        self.assertTrue(all("ch-beta" not in c and "ch-stable" not in c for c in gh.calls))
+        raw, sig = open(r["manifest"], "rb").read(), open(r["manifest"] + ".sig").read()
+        m = mf.parse(raw, sig, [TEST_PUBLIC], "beta", DEV)
+        self.assertTrue(m["system"]["url"].startswith("https://github.com/eternal-mu/docs/releases/download/eternalos-ota-test-7/"))
+        self.assertEqual(r["url"], "https://github.com/eternal-mu/docs/releases/download/eternalos-ota-test-7/manifest.json")
+
+    def test_own_tag_must_look_like_a_test_tag(self):
+        for bad in ("ch-beta", "ch-stable", "v0.0.20-test", "eternalos-rgds-0.1.0-rc0", "eternalos-ota-test-", "x"):
+            with self.assertRaises(OtaError, msg=bad):
+                self.run_pub(FakeGh(), tag=bad)
+
     def test_dry_run_runs_nothing_and_prints_the_commands(self):
         gh = FakeGh(); lines = []
         r = self.run_pub(gh, dry_run=True, out=lines.append)
