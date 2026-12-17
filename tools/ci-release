@@ -2,6 +2,9 @@
 """ci-release: the steps of ci/github/release.yml that are code, not shell (docs/ci.md). Each prints plain key=value or a short status.
 
   ci-release plan --tag vX.Y.Z[-beta.N] [--allow-citest]       key=value lines for $GITHUB_OUTPUT (kind=ignore for any other tag)
+  ci-release summary --tag T --tag-sha SHA --source-sha SHA --tag-on-main yes|no|unknown --source-on-main yes|no|unknown
+                                                               the approval screen's commit lines (markdown; warns first when not on main)
+  ci-release on-main --repo-dir DIR --sha SHA                  yes|no|unknown: is SHA in origin/main of that checkout (unknown: not there)
   ci-release fixture --out DIR --version V                     a tiny stage dir (test releases only): system, boot piece, card, applet manifest, checksums
   ci-release prepare --stage DIR --out DIR --repo O/N --tag T --version V --build N --channel C --channel-tag CT [--extra FILE]...
                                                                OTA dir from the stage's pieces; writes the UNSIGNED github/manifest.json (no key involved)
@@ -123,6 +126,10 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="c", required=True)
     p = sub.add_parser("plan"); p.add_argument("--tag", required=True); p.add_argument("--allow-citest", action="store_true")
+    p = sub.add_parser("summary"); p.add_argument("--tag", required=True); p.add_argument("--tag-sha", required=True); p.add_argument("--source-sha", required=True)
+    for o in ("--tag-on-main", "--source-on-main"):
+        p.add_argument(o, required=True, choices=["yes", "no", "unknown"])
+    p = sub.add_parser("on-main"); p.add_argument("--repo-dir", required=True); p.add_argument("--sha", required=True)
     p = sub.add_parser("fixture"); p.add_argument("--out", required=True); p.add_argument("--version", required=True)
     common = lambda p: [p.add_argument("--repo", required=True), p.add_argument("--tag", required=True), p.add_argument("--channel", required=True)]  # noqa: E731
     p = sub.add_parser("prepare"); common(p)
@@ -145,6 +152,10 @@ def main():
         if a.c == "plan":
             for k, v in ci.plan(a.tag, a.allow_citest).items():
                 print(f"{k}={v}")
+        elif a.c == "summary":
+            print("\n".join(ci.approval_summary(a.tag, a.tag_sha, a.source_sha, a.tag_on_main, a.source_on_main)))
+        elif a.c == "on-main":
+            print(ci.on_main(a.repo_dir, a.sha))
         elif a.c == "fixture":
             fixture(a.out, a.version)
         elif a.c == "verify":

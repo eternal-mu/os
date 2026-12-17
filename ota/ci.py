@@ -53,6 +53,30 @@ def plan(tag, allow_citest=False):
     return {"kind": "ignore"}
 
 
+def on_main(repo_dir, sha):
+    """'yes' if sha is in origin/main of the checkout at repo_dir, 'no' if the checkout has it but main does not, 'unknown' if the checkout lacks it
+    or has no origin/main. Each commit is checked in its OWN repo's checkout (staging: the tag lives in the workflow repo, the source elsewhere)."""
+    import subprocess
+    def git(*a):
+        return subprocess.run(["git", "-C", repo_dir, *a], capture_output=True).returncode
+    if git("rev-parse", "--verify", "-q", "refs/remotes/origin/main") != 0 or git("cat-file", "-e", sha + "^{commit}") != 0:
+        return "unknown"
+    return "yes" if git("merge-base", "--is-ancestor", sha, "origin/main") == 0 else "no"
+
+
+def approval_summary(tag, tag_sha, source_sha, tag_on_main, source_on_main):
+    """Markdown lines for the plan job's step summary (SR-14): which commits the reviewer approves signing, and whether each is on main.
+    *_on_main is 'yes', 'no' or 'unknown'; anything but 'yes' puts the warning on the first line."""
+    lines = []
+    if "yes" != tag_on_main or "yes" != source_on_main:
+        lines += ["**NOT on main: do not approve**", ""]
+    lines += ["### Commit to approve",
+              f"tag `{tag}`",
+              f"tag commit: `{tag_sha}` (on main: {tag_on_main})",
+              f"source commit (SOURCE_REF): `{source_sha}` (on main: {source_on_main})"]
+    return lines
+
+
 def trusted_keys(repo_root):
     with open(os.path.join(repo_root, REPO_TRUST)) as f:
         return mf.load_pubkeys(f.read())
