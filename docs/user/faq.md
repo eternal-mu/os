@@ -2,7 +2,7 @@
 
 ## What is EternalOS?
 
-EternalOS runs from a microSD card on the Anbernic RG DS. It can start in the real 3DS HOME Menu, DS menu or DSi Menu, from your own console's system files, depending on how you set up the card. Your stock system stays as it is.
+EternalOS runs from a microSD card on the Anbernic RG DS. It can start in the 3DS HOME Menu, the DSi Menu, the DS menu or the 3DS apps home for homebrew, depending on how you set up the card. Your stock system stays as it is.
 
 ## What do I need to supply?
 

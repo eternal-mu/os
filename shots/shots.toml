@@ -1,0 +1,128 @@
+# A state is a named harness frame. Steps run from a clean showcase boot.
+[[shot]]
+id = "home-3ds"
+surface = "home"
+home = "3ds"
+theme = "light"
+screens = "both"
+steps = ["mode 3ds", "wait home", "unwrap"]
+output = "png"
+tags = ["docs", "marketing"]
+
+[[shot]]
+id = "home-dsi"
+surface = "home"
+home = "dsi"
+theme = "light"
+screens = "both"
+steps = ["mode dsi", "wait menu"]
+output = "png"
+tags = ["docs", "marketing"]
+
+[[shot]]
+id = "home-ds"
+surface = "home"
+home = "ds"
+theme = "light"
+screens = "both"
+steps = ["mode ds --no-cart", "wait menu"]
+output = "png"
+tags = ["docs", "marketing"]
+
+[[shot]]
+id = "home-3ds-apps"
+surface = "home"
+home = "3ds-apps"
+theme = "dark"
+screens = "both"
+steps = ["mode hb", "wait launcher"]
+output = "png"
+tags = ["docs", "marketing"]
+
+[[shot]]
+id = "settings-3ds"
+surface = "settings"
+home = "3ds"
+theme = "dark"
+screens = "both"
+steps = ["mode 3ds", "wait home", "unwrap", "tap 0.237 0.77", "wait settings"]
+state = "home-hero0"
+output = "png"
+tags = ["docs", "marketing"]
+
+[[shot]]
+id = "settings-dsi"
+surface = "settings"
+home = "dsi"
+theme = "light"
+screens = "both"
+steps = ["mode dsi settings", "wait settings"]
+state = "home-hero"
+output = "png"
+tags = ["docs", "marketing"]
+
+[[shot]]
+id = "settings-ds"
+surface = "settings"
+home = "ds"
+theme = "dark"
+screens = "both"
+steps = ["mode ds settings", "wait settings"]
+state = "home-hero"
+output = "png"
+tags = ["docs", "marketing"]
+
+[[shot]]
+id = "quick-settings"
+surface = "overlay"
+home = "3ds"
+theme = "dark"
+screens = "both"
+steps = ["mode 3ds", "wait home", "unwrap", "overlay", "wait overlay"]
+output = "png"
+tags = ["docs", "marketing"]
+
+[[shot]]
+id = "games-dsi"
+surface = "gamescart"
+home = "dsi"
+theme = "light"
+screens = "both"
+steps = ["mode dsi games", "wait games"]
+state = "homebrew"
+output = "png"
+tags = ["docs", "marketing"]
+
+[[shot]]
+id = "games-ds"
+surface = "gamescart"
+home = "ds"
+theme = "dark"
+screens = "both"
+steps = ["mode ds games", "wait games"]
+state = "homebrew"
+output = "png"
+tags = ["docs", "marketing"]
+
+[[shot]]
+id = "first-boot"
+surface = "firstboot"
+home = "classic"
+theme = "dark"
+screens = "both"
+steps = ["wait setup"]
+state = "install"
+output = "png"
+tags = ["docs"]
+
+[[shot]]
+id = "switch"
+surface = "transition"
+home = "classic"
+theme = "dark"
+screens = "top"
+steps = ["mode ds --no-cart", "wait menu", "switch 3ds"]
+output = "mp4"
+seconds = 3.4
+fps = 30
+tags = ["marketing"]
