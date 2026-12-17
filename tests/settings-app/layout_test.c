@@ -87,6 +87,24 @@ int main(void)
         Box last = app_box(&a, app_count(&a) - 1);
         CHECK(last.h == APP_ROW_H, "page %d: last row not visible after walking to it", page);
     }
+    /* a long choice list (the hotkey list: 8 keys) scrolls in the same 5-row window, never squeezes the rows */
+    open_page(OVERLAY);
+    a.row = 1; a.choice = 1; a.model.ndyn = 8;
+    int shown = 0;
+    for (int i = 0; i < 8; i++) { Box b = app_box(&a, i); if (b.h) { shown++; CHECK(b.h >= 27 && b.y + b.h <= APP_LIST_BOTTOM, "choice row %d is %d px tall, ends at %d", i, b.h, b.y + b.h); } }
+    CHECK(shown == 5, "8 choices show %d rows, not 5", shown);
+    for (int i = 0; i < 7; i++) {
+        app_input(&a, DOWN, 0, 0);
+        CHECK(app_box(&a, a.pending).h >= 27, "choice %d is not drawn after moving to it", a.pending);
+    }
+    for (int i = 0; i < 7; i++) {
+        app_input(&a, UP, 0, 0);
+        CHECK(app_box(&a, a.pending).h >= 27, "choice %d is not drawn after moving up to it", a.pending);
+    }
+    int cf, ct;
+    CHECK(app_window(&a, &cf, &ct) == 5 && ct == 8, "choice window");
+    a.model.ndyn = 3; a.pending = 0; a.scroll = 0;
+    CHECK(app_window(&a, &cf, &ct) == 3, "3 choices show 3 rows");
     /* hidden rows cannot be hit by touch: a tap at a hidden row's old place picks the row now drawn there */
     open_page(ABOUT);
     int n = app_count(&a);

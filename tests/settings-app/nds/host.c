@@ -87,6 +87,19 @@ static void theme_shots(UI *u)
         snprintf(nm, sizeof nm, "page-%s", page_name[p]);
         shot(u, nm);
     }
+    for (p = 0; p < NHOMEPAGES; p++) {   /* every row focused (a long page scrolls to it), and every setting's choice page */
+        const sb_page *pg = &sb_pages[p];
+        int r;
+        for (r = 0; r < pg->nrows; r++) {
+            ui_goto(u, page_item[p], r);
+            snprintf(nm, sizeof nm, "%s-row-%d", page_name[p], r);
+            shot(u, nm);
+            if (pg->rows[r].kind != SB_ROW_SETTING) continue;
+            press(u, K_A, 1);
+            if (u->st[u->sp].row == r) { snprintf(nm, sizeof nm, "%s-choice-%d", page_name[p], r); shot(u, nm); }
+            press(u, K_B, 1);
+        }
+    }
     ui_goto(u, 4, 0); shot(u, "page-switch");
     ui_goto(u, 4, 0); press(u, K_A, 1); shot(u, "switch-confirm");
     ui_goto(u, 0, -1); press(u, K_B, 1); shot(u, "close-confirm");
@@ -218,10 +231,22 @@ int main(int argc, char **argv)
         CHECK(ui.light == theme, "ui.appearance read at start (%d)", theme);
         theme_shots(&ui);
     }
+    /* the theme changes under an open applet (the overlay, the 3DS applet): the next poll restyles it */
+    memset(&ui, 0, sizeof ui);
+    ui_init(&ui, tr, strcmp(modename, "dsi") == 0);
+    raw("{\"id\":1,\"cmd\":\"settings.set\",\"key\":\"ui.appearance\",\"value\":\"dark\"}", rep, sizeof rep);
+    ui_init(&ui, tr, strcmp(modename, "dsi") == 0);
+    ui.dirty = 0;
+    CHECK(ui_poll_theme(&ui) == 0 && !ui.light && !ui.dirty, "poll with nothing changed");
+    raw("{\"id\":1,\"cmd\":\"settings.set\",\"key\":\"ui.appearance\",\"value\":\"light\"}", rep, sizeof rep);
+    CHECK(ui_poll_theme(&ui) == 1 && ui.light && ui.dirty, "a theme change elsewhere restyles the open applet");
+    CHECK(ui_poll_theme(&ui) == 0 && ui.light, "poll again: unchanged");
+    raw("{\"id\":1,\"cmd\":\"settings.set\",\"key\":\"ui.appearance\",\"value\":\"dark\"}", rep, sizeof rep);
     /* choosing Appearance in the applet changes the applet's own theme at once */
     memset(&ui, 0, sizeof ui);
     ui_init(&ui, tr, strcmp(modename, "dsi") == 0);
-    pick(&ui, 0, 4, 1, 0);
+    CHECK(ui.light == 0, "starts dark");
+    CHECK(pick(&ui, 0, 5, 1, 0), "Appearance row opens its choices");   /* Display row 5 */
     CHECK(ui.light == 1, "Appearance Light applies immediately");
     printf("%s: %d checks, %d failed\n", modename, checks, failed);
     return failed ? 1 : 0;

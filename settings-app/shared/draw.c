@@ -178,19 +178,19 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
     }
 }
 
-/* The card behind the visible list rows, with a scroll bar in its right margin when the page has more rows than the window. */
+/* The card behind the visible rows (a list page or a choice list), with a scroll bar in its right margin when there are more rows than the window. */
 static void list_card(const Applet *a)
 {
     int first, total, vis = app_window(a,&first,&total);
     if (!vis) return;
     Box top = app_box(a,first), bottom = app_box(a,first+vis-1);
-    box(card,(Box){18,top.y-6,284,bottom.y+bottom.h-top.y+12},0,p.surface);
+    box(card,(Box){18,top.y-6,284,bottom.y+bottom.h-top.y+(a->choice ? 14 : 12)},0,p.surface);
     if (total <= vis) return;
     int track = bottom.y+bottom.h-top.y, thumb = track*vis/total;
     if (thumb < 14) thumb = 14;
-    int at = (track-thumb)*a->scroll/(total-vis);
-    solid((Box){294,top.y,4,track},(p.ink&0xffffff)|0x26000000);
-    solid((Box){294,top.y+at,4,thumb},p.icon);
+    int at = (track-thumb)*a->scroll/(total-vis), x = top.x+top.w+(a->choice ? 4 : 6);
+    solid((Box){x,top.y,4,track},(p.ink&0xffffff)|0x26000000);
+    solid((Box){x,top.y+at,4,thumb},p.icon);
 }
 
 static void tab(int x, int w, const char *s, int ok)
@@ -277,9 +277,8 @@ void app_draw(const Applet *a, const char *clock, int battery, int signal)
             const char *s=app_item(a,a->row).label;
             if (a->page==OVERLAY && a->row==1) s="Open the overlay with";
             center(LABEL,s,0,n>2?24:30,320,p.ink);
-            Box first=app_box(a,0), last=app_box(a,n-1);
-            box(card,(Box){18,first.y-6,284,last.y+last.h-first.y+14},0,p.surface);
-        } else list_card(a);
+        }
+        list_card(a);
         for (int i=0; i<n; i++) button(a,i);
     }
     if (a->message || a->choice) {

@@ -20,6 +20,7 @@ typedef struct {
     sb_model model;
     void (*play)(Cue);
     int page, home, row, choice, pending, moved, light, quit, offline;
+    unsigned theme_at;         /* app_tick: when the system theme was last read (ms) */
     int scroll, scroll_page;   /* first visible list row (after the hero row, if any); the window follows the focus */
     char version[64], path[256];
     const char *message, *long_message;
@@ -38,6 +39,10 @@ void app_start(Applet *a, sb_transport tr, sb_ui ui, void (*play)(Cue));
 enum { APP_ONLINE, APP_CONNECTING, APP_UNAVAILABLE };
 void app_connecting(Applet *a, void (*play)(Cue));
 int app_poll_service(Applet *a, int state, unsigned elapsed_ms, sb_transport tr, sb_ui ui);
+/* The system theme (ui.appearance) is read when the applet starts and again every APP_THEME_POLL_MS while it runs, so a change made elsewhere (the
+ * quick overlay, another applet) restyles an open applet within about a second. Call it every frame with a millisecond clock. 1 = the theme changed. */
+#define APP_THEME_POLL_MS 1000
+int app_tick(Applet *a, unsigned now_ms);
 void app_slider(sb_model *m, int row, int dir, void (*play)(Cue));
 void app_input(Applet *a, Input key, int x, int y);
 int app_count(const Applet *a);

@@ -171,10 +171,11 @@ Box app_box(const Applet *a, int i)
         if (!i) return (Box){4,0,312,30};
         return (Box){16+(i-1)%2*148,38+(i-1)/2*58,140,51};
     }
-    if (a->choice) {
-        int n = app_count(a);
-        int h = n>5 ? 158/n-4 : n>4 ? 27 : n>2 ? 30 : 31;
-        return (Box){25,(n>2 ? 40 : 46)+i*(h+(n>5 ? 4 : n>4 ? 5 : 7)),270,h};
+    if (a->choice) {   /* up to 5 options show; more scroll with the focus */
+        int n = app_count(a), vis = n>APP_LIST_ROWS ? APP_LIST_ROWS : n, pos = i-a->scroll;
+        if (pos < 0 || pos >= vis) return (Box){0,0,0,0};
+        int h = vis>4 ? 27 : vis>2 ? 30 : 31;
+        return (Box){25,(vis>2 ? 40 : 46)+pos*(h+(vis>4 ? 5 : 7)),270,h};
     }
     int f0 = hero_page(a);
     if (i < f0) return (Box){21,APP_HERO_Y,278,APP_HERO_H};
@@ -186,8 +187,8 @@ Box app_box(const Applet *a, int i)
 
 int app_window(const Applet *a, int *first, int *total)
 {
-    if (a->page == HOME || a->choice) return 0;
-    int f0 = hero_page(a), n = app_count(a)-f0, vis = f0 ? APP_HERO_LIST_ROWS : APP_LIST_ROWS;
+    if (a->page == HOME) return 0;
+    int f0 = a->choice ? 0 : hero_page(a), n = app_count(a)-f0, vis = f0 ? APP_HERO_LIST_ROWS : APP_LIST_ROWS;
     if (first) *first = f0+a->scroll;   /* an item index, the hero row counted */
     if (total) *total = n;
     return n < vis ? n : vis;
@@ -196,9 +197,10 @@ int app_window(const Applet *a, int *first, int *total)
 /* Keeps the focused row inside the window by the least scrolling; a page change starts at the top. */
 static void reveal(Applet *a)
 {
-    if (a->scroll_page != a->page) { a->scroll_page = a->page; a->scroll = 0; }
-    if (a->page == HOME || a->choice) return;
-    int f0 = hero_page(a), vis = f0 ? APP_HERO_LIST_ROWS : APP_LIST_ROWS, n = app_count(a)-f0, j = a->row-f0;
+    int key = a->page*2+(a->choice != 0);   /* a page change or opening/closing a choice list starts at the top */
+    if (a->scroll_page != key) { a->scroll_page = key; a->scroll = 0; }
+    if (a->page == HOME) return;
+    int f0 = a->choice ? 0 : hero_page(a), vis = f0 ? APP_HERO_LIST_ROWS : APP_LIST_ROWS, n = app_count(a)-f0, j = (a->choice ? a->pending : a->row)-f0;
     if (j >= 0 && j < a->scroll) a->scroll = j;
     if (j >= a->scroll+vis) a->scroll = j-vis+1;
     if (a->scroll > n-vis) a->scroll = n > vis ? n-vis : 0;
@@ -385,7 +387,7 @@ static void input(Applet *a, Input key, int x, int y)
         else if (y>=216 && x>=200 && (a->message || a->choice)) key = ACCEPT;
         else if (y>=214 && !a->message && a->page==HOME) key = CANCEL;
         else if (a->message) return;
-        else if (!a->choice && a->page != HOME && x >= 292 && y < 212 && app_window(a,NULL,&total) < total) key = y < 106 ? UP : DOWN;   /* the scroll gutter */
+        else if (a->page != HOME && x >= (a->choice ? 296 : 292) && y < 212 && app_window(a,NULL,&total) < total) key = y < 106 ? UP : DOWN;   /* the scroll gutter */
         else {
             for (int i=0; i<n; i++) {
                 Box b = app_box(a,i);
@@ -447,4 +449,16 @@ void app_input(Applet *a, Input key, int x, int y)
 {
     input(a,key,x,y);
     reveal(a);
+}
+
+int app_tick(Applet *a, unsigned now_ms)
+{
+    char v[16];
+    if (a->offline != APP_ONLINE || !a->model.connected || now_ms-a->theme_at < APP_THEME_POLL_MS) return 0;
+    a->theme_at = now_ms;
+    if (!sbm_get(&a->model,"ui.appearance",v,sizeof v)) return 0;
+    int light = !strcmp(v,"light");
+    if (light == a->light) return 0;
+    a->light = light;
+    return 1;
 }
