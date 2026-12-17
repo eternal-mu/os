@@ -167,3 +167,9 @@ and `need_mount` is off in the VM's `/etc/eternalos/firstboot.json` except in th
 
 - The system files folder follows the card layout above; Connect writes to the same folders.
 - The image needs `python3-cryptography` and `/opt/eternalos/tools` (added to `image/packages.txt`, `image/build-system.sh`, `tools/imgsync.sh`).
+
+## The client is always in the image
+
+`image/build-system.sh` stops with one line when `eternalos-firstboot` is not given (`FIRSTBOOT_BIN`, default `/work/firstboot/eternalos-firstboot`); `ALLOW_NO_FIRSTBOOT=1` is the dev flag.
+`tools/rc-build.sh` has a `firstboot` step (CI: the azahar part) and passes the file on, and `devices/rgds/card/preflight.sh` fails a card whose system image lacks it. Without the client
+`eternalos-azahar` skips the phase gate and starts Azahar straight away, on a card with no HOME Menu, which crashes (fulltest.14).
