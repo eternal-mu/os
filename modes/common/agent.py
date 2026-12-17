@@ -12,7 +12,7 @@ Exits when melonDS is gone for 10 s (the session supervisor takes over)."""
 import json, os, select, struct, subprocess, sys, time, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import otherhome, dshardcore, modelib, psphome, runtime, sbclient
+import otherhome, dshardcore, modelib, pspbottom, psphome, psptiles, runtime, sbclient
 
 MODES = modelib.load_modes()
 MEL = MODES["melonds"]
@@ -76,7 +76,7 @@ class Agent:
         self.last_home = 0
         self.last_beat = 0
         self.last_arrange = 0
-        self.last_psp, self.psp_state = 0, {}
+        self.last_psp, self.psp_state, self.tiles, self.bottom, self.bottom_next = 0, {}, None, None, 0
         self.real = runtime.Real(MODES, self.storage)
 
     def kb(self):
@@ -136,12 +136,29 @@ class Agent:
         if any(runtime.alive(p) for p in ps):
             self.gone_since = None
             if emulator_process(info) == MODES.get("ppsspp", {}).get("process") and psp_patched(): self.psp_tick()
+            else: self.stop_bottom()
             if time.time() - self.last_beat >= 3 and not self.self_beating(info): self.last_beat = time.time(); sbclient.call("app.beat")
             return True
+        self.stop_bottom()
         self.gone_since = self.gone_since or time.time()
         return time.time() - self.gone_since < 10
 
     PSP_EVERY = 2.0
+
+    def stop_bottom(self):
+        if self.bottom: self.bottom.stop(); self.bottom = None
+        self.tiles = None
+
+    def start_bottom(self, sock):
+        """The PSP home on a two-screen handheld: the lower screen's touch controller, read here, taps the pad buttons and HOME of the patched PPSSPP (modes/common/pspbottom.py).
+        Looked for again every 10 s until it is found; a device with one screen or no touch controller has none."""
+        if self.bottom or time.time() < self.bottom_next: return
+        self.bottom_next = time.time() + 10
+        try:
+            p = pspbottom.plan(runtime.load_screens(), runtime.sway_outputs())
+            got = pspbottom.open_touch(p["name"], p["region"], p["path"]) if p else None
+        except Exception as e: self.real.log(f"psp: lower screen touch not started ({type(e).__name__})"); return   # noqa: BLE001 (never ends the keeper)
+        if got: self.bottom = pspbottom.Bottom(got[0], got[1], lambda line: psphome.ctl(sock, line, timeout=1)).start()
 
     def psp_tick(self):
         """The running PSP home (patched PPSSPP): a connection saved in the XMB's Network Settings goes to wifi.join, and PPSSPP's Wi-Fi follows the device's link.
@@ -152,6 +169,9 @@ class Agent:
         try:
             psphome.network_tick(sock, lambda **kw: sbclient.call("wifi.join", **kw), log=self.real.log)
             psphome.wlan_tick(sock, psphome.link_up(sbclient.call), self.psp_state)
+            self.start_bottom(sock)
+            if self.tiles is None: self.tiles = psptiles.Watch(psphome.run_paths(MODES)[1], self.storage, log=self.real.log)
+            self.tiles.tick(lambda: psphome.rescan(sock))     # a game added or removed since the home started: new tiles, and the XMB lists them again
         except Exception as e: self.real.log(f"psp: network tick failed ({type(e).__name__})")   # noqa: BLE001 (never ends the keeper)
 
     def sleep_poll(self):

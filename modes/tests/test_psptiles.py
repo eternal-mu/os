@@ -253,5 +253,86 @@ class SafeNoOps(Base):
         for m in self.logs: self.assertNotIn(self.root, m); self.assertNotIn("Secret", m)
 
 
+class IndexState(Base):
+    """Item 3: the last game going really empties the tiles, an unreadable index never does (read_index tells the two apart)."""
+    def put(self, text):
+        os.makedirs(os.path.join(self.storage, "state"), exist_ok=True)
+        with open(os.path.join(self.storage, "state", "games.json"), "w") as f: f.write(text)
+
+    def test_read_index_tells_an_empty_index_from_a_bad_one(self):
+        self.assertIsNone(pt.read_index(self.storage))
+        for t in ("", "{", "[]", json.dumps({"schema": 2, "games": {}}), json.dumps({"schema": 1, "games": []}), json.dumps({"schema": 1})): self.put(t); self.assertIsNone(pt.read_index(self.storage), t)
+        self.put(json.dumps({"schema": 1, "games": {}})); self.assertEqual(pt.read_index(self.storage), {})
+
+    def test_removing_the_last_game_removes_its_tile_and_only_its_tile(self):
+        self.sync(self.index(self.entry(A, "One")))
+        foreign = os.path.join(self.gd, "MYHOMEBREW"); os.makedirs(foreign); open(os.path.join(foreign, "EBOOT.PBP"), "wb").write(b"mine")
+        self.put(json.dumps({"schema": 1, "games": {}}))
+        r = pt.sync_index(self.ms, self.storage, log=self.logs.append)
+        self.assertEqual(r["removed"], [A]); self.assertFalse(os.path.exists(self.tile(A)))
+        self.assertEqual(open(os.path.join(foreign, "EBOOT.PBP"), "rb").read(), b"mine")
+
+    def test_a_corrupt_or_missing_index_leaves_every_tile(self):
+        self.sync(self.index(self.entry(A, "One"))); before = tree(self.ms)
+        for t in (None, "", "{", "[]", json.dumps({"schema": 9, "games": {}})):
+            if t is not None: self.put(t)
+            self.assertEqual(pt.sync_index(self.ms, self.storage)["noop"], "no index"); self.assertEqual(tree(self.ms), before)
+
+
+class Watch(Base):
+    """Item 3: the keeper re-scans when the Games index changes, and asks the XMB to look again only when a tile changed."""
+    def put(self, *entries):
+        os.makedirs(os.path.join(self.storage, "state"), exist_ok=True)
+        p = os.path.join(self.storage, "state", "games.json")
+        with open(p, "w") as f: json.dump({"schema": 1, "games": self.index(*entries)}, f)
+        return p
+
+    def setUp(self):
+        super().setUp(); self.asked = []; self.w = pt.Watch(self.ms, self.storage, log=self.logs.append); self.rescan = lambda: self.asked.append(1) or True
+
+    def test_a_game_added_gets_its_tile_and_a_rescan(self):
+        self.put(self.entry(A, "One")); self.w.tick(self.rescan)
+        self.assertTrue(os.path.isdir(self.tile(A))); self.assertEqual(len(self.asked), 1)
+
+    def test_an_unchanged_index_is_not_read_again(self):
+        self.put(self.entry(A, "One")); self.w.tick(self.rescan); self.w.tick(self.rescan); self.w.tick(self.rescan)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_a_game_removed_loses_its_tile_and_the_xmb_looks_again(self):
+        p = self.put(self.entry(A, "One"), self.entry(B, "Two")); self.w.tick(self.rescan)
+        st = os.stat(p); self.put(self.entry(A, "One")); os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+        self.w.tick(self.rescan)
+        self.assertFalse(os.path.exists(self.tile(B))); self.assertTrue(os.path.isdir(self.tile(A))); self.assertEqual(len(self.asked), 2)
+
+    def test_the_last_game_removed_empties_the_tiles(self):
+        p = self.put(self.entry(A, "One")); self.w.tick(self.rescan)
+        st = os.stat(p); self.put(); os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+        self.w.tick(self.rescan)
+        self.assertFalse(os.path.exists(self.tile(A))); self.assertEqual(len(self.asked), 2)
+
+    def test_a_half_written_index_changes_nothing_and_is_tried_again(self):
+        p = self.put(self.entry(A, "One")); self.w.tick(self.rescan)
+        open(p, "w").write('{"schema": 1, "gam'); os.utime(p, ns=(1, 1))
+        self.w.tick(self.rescan)
+        self.assertTrue(os.path.isdir(self.tile(A))); self.assertEqual(len(self.asked), 1)
+        self.put(self.entry(A, "One"), self.entry(B, "Two")); os.utime(p, ns=(2, 2))
+        self.w.tick(self.rescan); self.assertTrue(os.path.isdir(self.tile(B))); self.assertEqual(len(self.asked), 2)
+
+    def test_a_new_index_with_the_same_tiles_does_not_restart_the_xmb(self):
+        p = self.put(self.entry(A, "One")); self.w.tick(self.rescan)
+        self.put(self.entry(A, "One")); os.utime(p, ns=(3, 3)); self.w.tick(self.rescan)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_a_rescan_the_emulator_refused_is_asked_again_next_time(self):
+        self.put(self.entry(A, "One")); answers = iter([False, True]); n = []
+        self.w.tick(lambda: n.append(1) or next(answers)); self.w.tick(lambda: n.append(1) or next(answers)); self.w.tick(lambda: n.append(1) or next(answers))
+        self.assertEqual(len(n), 2)
+
+    def test_a_failing_rescan_never_raises(self):
+        self.put(self.entry(A, "One"))
+        def boom(): raise OSError("gone")
+        self.w.tick(boom)
+
+
 if __name__ == "__main__":
     unittest.main()
