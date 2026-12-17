@@ -91,16 +91,12 @@ class DefaultCopy(unittest.TestCase):
                     continue
                 self.assertNotRegex(text, HOME_WORDS, q)
 
-    def test_sysbridge_and_the_settings_app_do_not_list_it(self):
-        for d in ("sysbridge", "settings-app", "connect"):
-            for r, _, fs in os.walk(os.path.join(ROOT, d)):
-                for f in fs:
-                    if f.endswith((".py", ".c", ".h", ".js", ".html", ".json")) and "tests" not in r:
-                        try:
-                            text = open(os.path.join(r, f), encoding="utf-8").read()
-                        except (UnicodeDecodeError, OSError):
-                            continue
-                        self.assertNotRegex(text, HOME_WORDS, os.path.join(r, f))
+    def test_the_settings_schema_of_a_default_build_lists_only_the_five_homes(self):
+        sys.path.insert(0, os.path.join(ROOT, "sysbridge"))
+        import schema
+        self.assertEqual(schema.MODES, ["3ds", "ds", "dsi", "hb", "twilight"])
+        self.assertEqual(schema.META["session.mode"]["choices"], ["3ds", "ds", "dsi", "hb", "twilight"])
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen-pages.py"), "--check"], check=True)
 
 
 if __name__ == "__main__":
@@ -118,6 +114,6 @@ class SysbridgeAccepts(unittest.TestCase):
             schema.extend_homes({"modes": {"psp": {"emulator": "ppsspp"}, "x": {"emulator": "melonds"}, "../y": {"emulator": "ppsspp"}, "z": "no"}})
             schema.extend_homes({"modes": {"psp": {"emulator": "ppsspp"}}})
             self.assertEqual(schema.MODES, before + ["psp"])
-            self.assertIn("psp", schema.KEYS["session.mode"]["choices"])    # the stored last system takes it too
+            self.assertIn("psp", schema.META["session.mode"]["choices"])    # the stored last system takes it too
         finally:
             schema.MODES[:] = before
