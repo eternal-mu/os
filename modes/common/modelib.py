@@ -284,9 +284,9 @@ def azahar_pad_ini(profile, base=None, sysfs="/sys/class/input"):
     if base is not None and "profiles\\size=" not in base: out.append("profiles\\size=1")
     for key, role in PAD_BUTTONS.items():
         if role in pad["buttons"]:
-            out += [f"{k}button_{key}\\default=false", f"{k}button_{key}=engine:sdl,guid:{pad['guid']},port:0,button:{pad['buttons'][role]}"]
+            out += [f"{k}button_{key}\\default=false", f"{k}button_{key}=\"engine:sdl,guid:{pad['guid']},port:0,button:{pad['buttons'][role]}\""]
     st = pad["stick"]
-    if st: out += [f"{k}circle_pad\\default=false", f"{k}circle_pad=engine:sdl,guid:{st['guid']},port:0,axis_x:{st['axis_x']},axis_y:{st['axis_y']},deadzone:0.100000"]
+    if st: out += [f"{k}circle_pad\\default=false", f"{k}circle_pad=\"engine:sdl,guid:{st['guid']},port:0,axis_x:{st['axis_x']},axis_y:{st['axis_y']},deadzone:0.100000\""]
     return "\n".join(out) + "\n"
 
 

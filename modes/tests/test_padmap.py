@@ -164,11 +164,11 @@ class Azahar(unittest.TestCase):
         self.assertTrue(f.startswith("[Controls]\n"))
         for name, idx in (("a", 1), ("b", 0), ("x", 2), ("y", 3), ("l", 4), ("r", 5), ("select", 8), ("start", 9), ("up", 13), ("down", 14), ("left", 15), ("right", 16)):
             self.assertIn("profiles\\1\\button_%s\\default=false\n" % name, f)
-            self.assertIn("profiles\\1\\button_%s=engine:sdl,guid:%s,port:0,button:%d\n" % (name, g, idx), f)
+            self.assertIn("profiles\\1\\button_%s=\"engine:sdl,guid:%s,port:0,button:%d\"\n" % (name, g, idx), f)
 
     def test_circle_pad_from_the_stick(self):
         f = self.frag(); g = padmap.sdl_guid(0x19, 0, 0, 0, "adc-joystick")
-        self.assertIn("profiles\\1\\circle_pad=engine:sdl,guid:%s,port:0,axis_x:0,axis_y:1" % g, f)
+        self.assertIn("profiles\\1\\circle_pad=\"engine:sdl,guid:%s,port:0,axis_x:0,axis_y:1" % g, f)
 
     def test_first_boot_adds_the_profile_array_once(self):
         self.assertIn("profiles\\size=1\n", self.frag(base="[UI]\nx=1\n"))
@@ -229,3 +229,12 @@ class RetroArch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QtQuoting(Azahar):
+    """Found on the RG DS 12-17: an unquoted value with commas is a string list to QSettings, so Azahar read every binding as empty,
+    fell back to its keyboard defaults and wrote those into its config: no physical button worked."""
+    def test_every_sdl_value_is_quoted(self):
+        import re
+        bad = [l for l in self.frag().splitlines() if "engine:sdl" in l and not re.search(r'="[^"]*"$', l)]
+        self.assertEqual(bad, [])
