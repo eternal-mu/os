@@ -179,6 +179,18 @@ class Shots(unittest.TestCase):
         self.assertNotIn("sbclient", rgds.NICKNAME)
         self.assertIn("python3 -B -", run.call_args.args[0])
 
+    def test_games_cart_launches_from_the_image_applet_folder(self):
+        # SR-05: melonDS forwards a guest's sysbridge requests only for the carts in the image's applet folder
+        # (melonds/eternalos/mailbox_gate.h). A cart started from any other path reads "Cannot reach the system".
+        for system in ("ds", "dsi"):
+            vm = VM(Path("/tmp"))
+            vm.mode = None
+            with patch.object(vm, "guest", return_value="yes") as guest, patch.object(vm, "bridge"), patch.object(vm, "wait"):
+                vm.switch(system + " games", "dark")
+            launch = [c.args[0] for c in guest.call_args_list if "eternalos-mode" in c.args[0]][-1]
+            self.assertIn(f"--game /usr/share/eternalos/applets/eternalos-games-{system}.nds", launch)
+            self.assertNotIn("/data/cart", launch)
+
     def test_dsi_needs_verified_image_before_switch(self):
         vm = VM(Path("/tmp"))
         with patch.object(vm, "guest", return_value="") as guest, self.assertRaises(Skip):

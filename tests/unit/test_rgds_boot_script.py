@@ -180,6 +180,18 @@ class Cmdline(unittest.TestCase):
         got = ev["bootargs"].replace("eternalos.slot=b", "eternalos.slot=@")
         self.assertEqual(got, want)
 
+    def test_a_hang_or_panic_resets_the_card(self):
+        """The shipped card must recover by itself (docs/ota.md: a hang costs a try): the initramfs arms the watchdog on eternalos.wdt=1, the kernel
+        must not feed one it did not open, a panic reboots after 5 s. Same words as the bench one-shot (boot-rocknix.cmd)."""
+        c = new_card(dict(boot_slot="a", boot_try=3, boot_ok=1))
+        ev, _ = power_on(c)
+        args = ev["bootargs"].split()
+        for want in ("eternalos.wdt=1", "watchdog.handle_boot_enabled=0", "panic=5"):
+            self.assertIn(want, args)
+        bench = re.search(r"setenv bootargs (.*)", open(os.path.join(REPO, "devices/rgds/boot/boot-rocknix.cmd")).read()).group(1).split()
+        for w in ("eternalos.wdt=1", "watchdog.handle_boot_enabled=0", "panic=5"):
+            self.assertIn(w, bench)
+
     def test_kernel_initrd_dtb_come_from_the_chosen_slots_partition(self):
         for slot, part in (("a", "2"), ("b", "3")):
             c = new_card(dict(boot_slot=slot, boot_try=3, boot_ok=1))
@@ -220,6 +232,14 @@ class BuiltScriptCheck(unittest.TestCase):
         r = self.run_check(self.uimage(broken))
         self.assertEqual(r.returncode, 1)
         self.assertIn("update, never confirmed", r.stdout)
+
+    def test_a_script_without_the_watchdog_arguments_fails_the_check(self):
+        for tok in ("eternalos.wdt=1 ", "watchdog.handle_boot_enabled=0 ", "panic=5 "):
+            broken = SCRIPT.replace(tok, "")
+            self.assertNotEqual(broken, SCRIPT, tok)
+            r = self.run_check(self.uimage(broken))
+            self.assertEqual(r.returncode, 1, tok)
+            self.assertIn(tok.split("=")[0], r.stdout)
 
     def test_a_non_script_image_is_refused(self):
         raw = bytearray(self.uimage(SCRIPT)); raw[30] = 2  # ih_type kernel

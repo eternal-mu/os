@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sysbridge: owns the Linux system for the 3DS HLE services. One JSON object per line over a Unix socket.
   -> {"id":1,"cmd":"wifi.scan"}      <- {"id":1,"ok":true,"result":{...}}   (or {"ok":false,"error":"code"})
-Commands: ping, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
+Commands: ping, wifi.join{ssid,security,passphrase}, homes.sync{home?,phase?}, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
 wifi.slot_delete{slot}, wifi.connect{slot}, wifi.disconnect, wifi.enable{enabled}; hello, settings.all/get/set,
 power.status, power.off/reboot/sleep (hybrid: sleep.*, app.poll/ack, docs/sleep.md), app.beat, time.get/set, screenshot.take, overlay.toggle/state, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
 import argparse
@@ -35,6 +35,7 @@ import guestpolicy  # noqa: E402
 import confirm as confirm_mod  # noqa: E402
 import crashwatch  # noqa: E402
 import report  # noqa: E402
+import homesync as homesync_mod  # noqa: E402
 import overlay  # noqa: E402
 import motion as motion_mod  # noqa: E402
 import firstboot as firstboot_mod  # noqa: E402
@@ -120,6 +121,10 @@ class Bridge:
                 self.fb.on_wifi = self._onboard_wifi
             if getattr(self.fb, "wifi_put", None) is None:   # the Wi-Fi Connect wrote into the card's setup.json (docs/firstboot.md): slot 1
                 self.fb.wifi_put, self.fb.wifi_drop = self._card_wifi_put, lambda: self.wifi.slot_delete(1)
+        self.homesync = None   # what the user changes inside a home reaches the host (docs/home-settings.md)
+        if self.fb is not None:
+            self.homesync = homesync_mod.HomeSync(self.fb, self.store, os.path.join(os.path.dirname(os.path.abspath(self.fb.path)), "homesync.json"),
+                                                  join=self._join_saved, log=self.fb.log)
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self.connect = connect or Connect(self.store, self.profile)  # no state_dir: in-memory, no systemd (docs/connect-wifi.md)
@@ -154,6 +159,10 @@ class Bridge:
             raise WifiError("busy", "Wait for the system update to finish before switching systems.")
 
     ONBOARD_WIFI_WAIT_S, ONBOARD_WIFI_STEP_S = 60, 2
+
+    def _join_saved(self, ssid, security, passphrase):
+        """A connection the user saved in the DS or DSi menu (homesync): a slot, then connect. Runs on its own thread; the radio can be rfkilled (reported, slot kept)."""
+        homesync_mod.join_network(self.wifi, ssid, security, passphrase)
 
     def _onboard_wifi(self, ssid, security, passphrase):
         """The access point the home's own Internet settings saved -> Wi-Fi slot 1, then connect in the background (never blocks the sync)."""
@@ -532,6 +541,15 @@ class Bridge:
                 return ota_hook.dispatch(self.ota, cmd, req)
             if cmd.startswith("firstboot."):
                 return self._firstboot(cmd, req)
+            if cmd == "wifi.join":   # a connection saved in a home's own network settings (3DS, DS, DSi, later the PSP home) -> slot + connect
+                return homesync_mod.join_network(w, req["ssid"], req.get("security", "open"), req.get("passphrase", ""),
+                                                 hidden=req.get("hidden") is True, connect=req.get("connect") is not False)
+            if cmd == "homes.sync":  # {home?, phase?}: read back what the home changed (docs/home-settings.md); home defaults to the running one
+                if self.homesync is None:
+                    return {"changed": [], "wifi": None, "baseline": False}
+                if req.get("phase", "stop") not in ("stop", "start", "poll"):
+                    raise ValueError("bad_value")
+                return self.homesync.sync(req.get("home") or report.read_mode(), phase=req.get("phase", "stop"))
             if cmd == "homes.status":
                 if self.fb is None:
                     raise WifiError("firstboot_unavailable")
@@ -874,6 +892,8 @@ def main():
                     localplay=lpemu.localplay_for(store, wifi, sleeper.emu))  # games storage: Bridge._games reads profile games.storage; local play: melonDS control line / Azahar room ops (docs/local-play.md)
     if bridge.fb is not None:  # native onboarding: the 3DS/DS home's first-run answers sync while it runs (docs/native-onboarding.md)
         threading.Thread(target=firstboot_mod.run_onboard_poll, args=(bridge.fb,), daemon=True).start()
+    if bridge.homesync is not None:  # a connection saved in a home's menu is joined while the home runs (docs/home-settings.md)
+        threading.Thread(target=homesync_mod.run_poll, args=(bridge.homesync, report.read_mode), daemon=True).start()
     if bridge.ota is not None:  # boot health: confirm this slot once HOME (or the setup screen) drew its first frame; a boot that never gets there rolls back
         health = firstboot_mod.BootHealth(["/run/eternalos/home-frame", "/run/eternalos/firstboot-frame"], lambda: ota_hook.dispatch(bridge.ota, "ota.mark_good", {}), timeout=a.health_timeout)
         threading.Thread(target=firstboot_mod.run_health, args=(health,), daemon=True).start()

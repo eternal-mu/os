@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from schema import KEYS, META, screen_coupling  # noqa: E402  (the key table lives in schema.py)
@@ -31,6 +32,7 @@ class Store:
     def __init__(self, path=None):
         self.path, self.lock, self.values = path, threading.Lock(), {k: d for k, (_, _, _, d) in KEYS.items()}
         self.readonly = False
+        self.stamps = {}  # key -> epoch seconds of the last accepted set (docs/home-settings.md: "last write wins" between EternalOS Settings and the homes)
         self.rev = 1  # bumped by every accepted set(): lets a poller (Azahar's NetBridge) skip settings.all while nothing changed
         if path and os.path.exists(path):
             try:
@@ -41,6 +43,9 @@ class Store:
                     for k, v in migrate(doc)["values"].items():
                         if k in KEYS and self._ok(k, v):
                             self.values[k] = v
+                    for k, t in (doc.get("stamps") or {}).items():  # additive: an older file has none, an older sysbridge ignores it
+                        if k in KEYS and isinstance(t, (int, float)) and not isinstance(t, bool):
+                            self.stamps[k] = float(t)
             except (ValueError, OSError):
                 pass
 
@@ -62,7 +67,13 @@ class Store:
     def set(self, key, v):
         self.set_many({key: v})
 
-    def set_many(self, changes):
+    def stamp(self, key):
+        """When `key` was last set (epoch seconds), 0 when never since stamps exist."""
+        return self.stamps.get(key, 0)
+
+    def set_many(self, changes, ts=None):
+        """`ts`: when the change really happened (a home's own write, found later); default now."""
+        ts = time.time() if ts is None else float(ts)
         for key, v in changes.items():
             if key not in KEYS or not self._ok(key, v):
                 raise ValueError("bad_value")
@@ -71,6 +82,7 @@ class Store:
                 extra = screen_coupling(self.values, key, v)
                 self.values[key] = v
                 self.values.update(extra)
+                self.stamps[key] = ts
             self.rev += 1
             self._save()
 
@@ -79,5 +91,8 @@ class Store:
             return
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         tmp = self.path + ".tmp"
-        json.dump({"schema": SCHEMA, "values": self.values}, open(tmp, "w"))
+        with open(tmp, "w") as f:
+            json.dump({"schema": SCHEMA, "values": self.values, "stamps": self.stamps}, f)
+            f.flush()
+            os.fsync(f.fileno())  # a power cut after a home's setting was read back must not lose it
         os.replace(tmp, self.path)
