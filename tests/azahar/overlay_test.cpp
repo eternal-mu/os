@@ -7,6 +7,7 @@
 #include "overlay_style.h"
 #include "core/eternalos/switch_rows.h"
 #include "core/eternalos/states_cheats.h"
+#include "core/eternalos/title_guard.h"
 
 static int fails = 0, runs = 0;
 #define CHECK(c) do { ++runs; if (!(c)) { ++fails; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -429,6 +430,19 @@ static void test_cheats_ra(const char* fixture) {
     CHECK(m2.Press(Input::A).empty());
 }
 
+// e2e 12-17: the overlay's 100 ms timer read the running title with no title loaded (Core::System::app_loader is a null unique_ptr before boot and after
+// Shutdown), so every stop for a mode switch aborted on the bits/unique_ptr.h assertion. The reader must not be touched unless a title runs.
+static void test_title_guard() {
+    int reads = 0;
+    auto read = [&reads](uint64_t& pid) { ++reads; pid = 0x0004000000D5B100ull; return true; };
+    CHECK(RunningTitleHex([] { return false; }, read).empty() && reads == 0);   // powered off (or shut down): the loader is never dereferenced
+    CHECK(RunningTitleHex([] { return true; }, read) == "0004000000D5B100" && reads == 1);
+    auto fail = [&reads](uint64_t&) { ++reads; return false; };
+    CHECK(RunningTitleHex([] { return true; }, fail).empty());                  // no program id: no title
+    auto zero = [](uint64_t& pid) { pid = 0; return true; };
+    CHECK(RunningTitleHex([] { return true; }, zero).empty());
+}
+
 int main(int argc, char** argv) {
     const char* fx = argc > 1 ? argv[1] : "overlay_rows.json";
     test_json();
@@ -437,6 +451,7 @@ int main(int argc, char** argv) {
     test_switch(argc > 1 ? argv[1] : "overlay_rows.json");
     test_slots4(fx); test_delete_rows(fx); test_load_block(fx); test_cheats_page(fx); test_cheats_ra(fx);
     test_style();
+    test_title_guard();
     std::printf("overlay_test: %d checks, %d failed\n", runs, fails);
     return fails ? 1 : 0;
 }
