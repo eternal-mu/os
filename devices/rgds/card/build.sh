@@ -16,6 +16,6 @@ STEPS=${*:-fetch uboot kernel gpu wsi firmware assemble sources preflight}
 $RUNNER build -q -t $IMG -f "$HERE/devices/rgds/card/Dockerfile" "$HERE/devices/rgds/card" >/dev/null
 for s in $STEPS; do
   echo "=== $s"; ARGS=""; [ "$s" = preflight ] && ARGS="/work/out/rgds-card/rgds-card-${VERSION:-0.1.0-beta1}.img"   # preflight checks the finished .img (it needs the file as an argument)
-  nice $RUNNER run --rm -v "$HERE":/work -v $VOL:/build -e NONFREE=$NONFREE -e VERSION="${VERSION:-0.1.0-beta1}" -e JOBS="${JOBS:-6}" \
+  nice $RUNNER run --rm -v "$HERE":/work -v $VOL:/build -e NONFREE=$NONFREE -e VERSION="${VERSION:-0.1.0-beta1}" -e RC_BUILD_BASE="${RC_BUILD_BASE:-100}" -e JOBS="${JOBS:-6}" \
     --cpus="${JOBS:-6}" $IMG bash "/work/devices/rgds/card/$s.sh" $ARGS
 done

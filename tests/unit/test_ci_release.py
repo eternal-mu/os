@@ -10,6 +10,40 @@ REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TOOL = os.path.join(REPO, "tools", "ci-release")
 
 
+class ReleaseFileTest(unittest.TestCase):
+    """B1 (readiness audit 12-17): the card's own ota-release.json must say the version and build the release is published as, or a fresh beta.1 card
+    offers beta.1 to itself. One mapping (version -> build) shared with plan(): the same numbers the manifest gets."""
+
+    def test_build_for_a_tag_is_the_plans_build(self):
+        for tag in ("v0.1.0-beta.1", "v0.1.0-beta.2", "v0.1.0", "v0.2.3", "v0.0.0-fulltest.9", "v0.0.0-citest.4"):
+            self.assertEqual(ci.release_build(tag[1:]), ci.plan(tag, True)["build"], tag)
+        self.assertEqual(ci.release_build("0.1.0-beta.1"), 100001)
+        self.assertEqual(ci.release_build("0.1.0"), 100999)
+
+    def test_local_rc_build_is_base_plus_rc_number_like_rc_build_publish(self):
+        self.assertEqual(ci.release_build("0.1.0-rc4"), 104)
+        self.assertEqual(ci.release_build("0.1.0-rc0", rc_base=200), 200)
+        self.assertEqual(ci.release_build("0.1.0-rc3", rc_base=200), 203)
+
+    def test_a_version_that_is_no_release_is_refused_never_guessed(self):
+        for v in ("0.1.0-beta1", "", "latest", "0.1.0-rgds-beta", "1.2", "v0.1.0"):
+            with self.assertRaises(CiError, msg=v):
+                ci.release_build(v)
+
+    def test_release_file_is_version_and_build(self):
+        self.assertEqual(ci.release_file("0.1.0-beta.1"), {"version": "0.1.0-beta.1", "build": 100001})
+        self.assertEqual(ci.release_file("0.1.0-rc4"), {"version": "0.1.0-rc4", "build": 104})
+
+    def test_cli_writes_it(self):
+        with tempfile.TemporaryDirectory() as t:
+            out = os.path.join(t, "ota-release.json")
+            p = subprocess.run([sys.executable, TOOL, "release-file", "--version", "0.1.0-beta.1", "--out", out], capture_output=True, text=True)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(json.load(open(out)), {"version": "0.1.0-beta.1", "build": 100001})
+            bad = subprocess.run([sys.executable, TOOL, "release-file", "--version", "0.1.0-beta1", "--out", out + "2"], capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0); self.assertFalse(os.path.exists(out + "2"))
+
+
 class ApprovalSummaryTest(unittest.TestCase):
     """SR-14: the plan job's step summary names the commits the reviewer is about to sign for, and warns when they are not on main."""
     TAG_SHA, SRC_SHA = "a" * 40, "b" * 40

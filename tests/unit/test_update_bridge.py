@@ -257,15 +257,17 @@ class ErrorTest(Base):
         self.assertEqual(e["result"], ub.result_code(desc, ub.ERRORS[ota_code][1]))
         return e
 
-    def test_no_network_server_down(self):
+    def test_no_network_server_down_is_no_update_right_now_and_no_error(self):
         self.env.publish("0.2.0", 20); self.env.serve(); self.glue()
         self.env.srv.shutdown(); self.env.srv.server_close(); self.env.srv = None
-        self.expect("network")
+        s = self.run_start()
+        self.assertEqual((s["phase"], s["error"], s["update"]), ("up_to_date", None, None))
 
-    def test_empty_server(self):
+    def test_empty_server_nothing_published_yet_is_no_update_right_now_and_no_error(self):
         self.env.serve(); self.glue()
         os.makedirs(os.path.join(self.env.host, "stable"), exist_ok=True)
-        self.expect_any(("empty_manifest", "network", "bad_manifest"))
+        s = self.run_start()
+        self.assertEqual((s["phase"], s["error"], s["update"]), ("up_to_date", None, None))
 
     def expect_any(self, codes):
         s = self.run_start()
@@ -526,6 +528,8 @@ class SocketTest(Base):
             cert_error.verify_code = verify_code
             with self.subTest(verify_code=verify_code), patch.object(fetcher.opener, "open", side_effect=URLError(cert_error)):
                 r = c.call(id=1, cmd="ota.check")
+                if expected == "network":   # any other certificate failure is "cannot reach the host": no update right now, no error
+                    self.assertTrue(r["result"]["unreachable"]); continue
                 self.assertEqual(r["error"], expected)
                 if expected == "clock":
                     self.assertIn("set the date", r["message"].lower())

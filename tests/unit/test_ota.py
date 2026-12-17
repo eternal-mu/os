@@ -109,16 +109,82 @@ class CheckTest(Base):
         self.env.publish("0.0.9", 5); self.assertFalse(e.check()["available"])
         self.assertEqual(self.code(e.stage), "nothing_to_apply")
 
+    def test_beta1_card_does_not_offer_beta1_to_itself(self):
+        """B1: a card stamped with the tag's own release file (ci.release_file) sees its own published build as up to date; the old fixed file (build 1) did not."""
+        from ota import ci
+        self.env.release = dict(self.env.release, **ci.release_file("0.1.0-beta.1"))
+        self.env.publish("0.1.0-beta.1", 100001, channel="beta"); self.env.serve(); e = self.env.boot(cfg_kw={"channel": "beta"})
+        self.assertFalse(e.check()["available"])
+        self.assertEqual(self.code(e.stage), "nothing_to_apply")
+        self.env.publish("0.1.0-beta.2", 100002, channel="beta")
+        self.assertTrue(e.check()["available"])
+
+    def test_the_old_fixed_release_file_offered_beta1_to_itself(self):
+        self.env.release = dict(self.env.release, version="0.1.0-rgds-beta", build=1)
+        self.env.publish("0.1.0-beta.1", 100001, channel="beta"); self.env.serve(); e = self.env.boot(cfg_kw={"channel": "beta"})
+        self.assertTrue(e.check()["available"])
+
     def test_min_build_blocks(self):
         e = self.v2(min_build=15)
         i = e.check()
         self.assertFalse(i["available"]); self.assertEqual(i["blocked"], "too_old")
 
-    def test_network_error_and_missing_manifest(self):
+    # ---- Kyle 12-17: beta.1 cards look on eternal-mu/os, private until 17:00 and without a ch-beta release until the first eternalos release.
+    # Not published yet (404), not allowed yet (401/403), a server error or no network at all: "no update right now", no error shown, the next check tries again.
+    def status_server(self, code):
+        import http.server, threading
+
+        class H(http.server.BaseHTTPRequestHandler):
+            hits = []
+
+            def do_GET(h):
+                H.hits.append(h.path); h.send_response(code); h.send_header("Content-Length", "0"); h.end_headers()
+
+            def log_message(h, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown)
+        return "http://127.0.0.1:%d/ch-beta/manifest.json" % srv.server_address[1], H
+
+    def test_not_published_not_allowed_or_down_is_no_update_right_now_with_no_error(self):
+        self.env.url = ""
+        for code in (404, 401, 403, 500, 503):
+            url, h = self.status_server(code)
+            e = self.env.boot(cfg_kw={"manifest_urls": {"stable": url, "beta": url}})
+            i = e.check()
+            self.assertFalse(i["available"], code); self.assertTrue(i["unreachable"], code)
+            st = e.status()
+            self.assertIsNone(st["last_error"], code); self.assertEqual(st["state"], "idle", code)
+            self.assertIsNone(e.st["update"], code)
+            self.assertTrue(h.hits, code)
+
+    def test_no_network_at_all_is_no_update_right_now_with_no_error(self):
         e = self.v2()
         self.env.srv.shutdown(); self.env.srv.server_close(); self.env.srv = None
-        self.assertEqual(self.code(e.check), "network")
-        self.assertEqual(e.status()["last_error"], "network")
+        i = e.check()
+        self.assertFalse(i["available"]); self.assertTrue(i["unreachable"])
+        self.assertIsNone(e.status()["last_error"]); self.assertEqual(e.status()["state"], "idle")
+        self.assertEqual(self.code(e.stage), "nothing_to_apply")
+
+    def test_the_next_check_retries_and_finds_the_release_once_it_exists(self):
+        self.env.publish("0.1.0", 10, channel="beta"); self.env.serve()   # the host answers, but nothing newer (and no stable manifest at all)
+        e = self.env.boot(cfg_kw={"channel": "stable"})
+        self.assertTrue(e.check()["unreachable"])
+        self.env.publish("0.2.0", 20, channel="stable")
+        i = e.check()
+        self.assertTrue(i["available"]); self.assertNotIn("unreachable", i)
+        self.assertEqual(e.status()["state"], "available")
+
+    def test_a_cached_update_survives_a_check_that_could_not_reach_the_host(self):
+        e = self.v2(); self.assertTrue(e.check()["available"])
+        self.env.srv.shutdown(); self.env.srv.server_close(); self.env.srv = None
+        self.assertTrue(e.check()["unreachable"])
+        self.assertEqual(e.status()["state"], "available"); self.assertIsNone(e.status()["last_error"])
+
+    def test_a_manifest_that_is_there_but_wrong_is_still_an_error(self):
+        e = self.v2(seed=OTHER_SEED)
+        self.assertEqual(self.code(e.check), "bad_signature")
 
     def test_empty_manifest_on_server_refused(self):
         self.v2()
@@ -128,7 +194,7 @@ class CheckTest(Base):
     def test_unsigned_manifest_on_server_refused(self):
         e = self.v2()
         os.unlink(os.path.join(self.env.host, "stable", "manifest.json.sig"))
-        self.assertEqual(self.code(e.check), "network")  # 404
+        self.assertTrue(e.check()["unreachable"])  # 404: the release is not (fully) published yet: no update right now
         open(os.path.join(self.env.host, "stable", "manifest.json.sig"), "w").write("")
         self.assertEqual(self.code(e.check), "unsigned")
 

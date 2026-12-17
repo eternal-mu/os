@@ -42,7 +42,7 @@ RetroAchievements are available for DS, DSi and classic console games. Sign in u
 
 ## Does online play work?
 
-Wi-Fi works for setup and updates. Local play between EternalOS devices and online services for DS are experimental.
+Wi-Fi works for setup and updates. Local play between EternalOS devices has not been tested yet, and online services for DS are experimental.
 
 ## How do updates work?
 
