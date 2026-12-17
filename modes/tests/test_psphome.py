@@ -552,7 +552,34 @@ class Keeper(Scratch):
         self.rt.pids = lambda n: [os.getpid()] if n == "PPSSPPSDL" else []
         json.dump({"mode": "psp", "game": None, "title_id": "psp"}, open(os.path.join(self.rt.RUN, "launch.json"), "w"))
         json.dump({"ok": True, "pid": os.getpid(), "ts": time.time() * 1000}, open(os.path.join(self.rt.RUN, "ppsspp-status.json"), "w"))
-        a = self.ag.Agent(self.root); self.assertTrue(a.beat()); self.assertEqual(self.beats, [])
+        a = self.ag.Agent(self.root); self.assertTrue(a.beat()); self.assertNotIn("app.beat", self.beats)      # it only asks the link for its Wi-Fi
+
+    def test_the_keeper_hands_a_saved_connection_to_the_device_and_follows_the_link(self):
+        self.rt.pids = lambda n: [os.getpid()] if n == "PPSSPPSDL" else []
+        json.dump({"mode": "psp", "game": None, "title_id": "psp"}, open(os.path.join(self.rt.RUN, "launch.json"), "w"))
+        json.dump({"ok": True, "pid": os.getpid(), "ts": time.time() * 1000}, open(os.path.join(self.rt.RUN, "ppsspp-status.json"), "w"))
+        lines = []
+        orig = psphome.ctl
+        def fake(sock, line, timeout=3):
+            lines.append(line)
+            return net_reply(auth=2) if line == "net.take" and lines.count("net.take") == 1 else {"ok": True, "net": None}
+        psphome.ctl = fake
+        joins = []
+        self.ag.sbclient.call = lambda cmd, **k: (joins.append((cmd, k)) or {"ok": True, "result": {"linked": True, "slot": 1}})
+        try:
+            a = self.ag.Agent(self.root); self.assertTrue(a.beat())
+            self.assertTrue(a.beat())                                    # within the interval: no second look
+        finally: psphome.ctl = orig
+        self.assertEqual(lines, ["net.take", "wlan on"])
+        self.assertIn(("wifi.join", {"ssid": "HomeNet", "security": "wpa2", "passphrase": "hunter2hunter2", "connect": True}), joins)
+
+    def test_the_keeper_looks_nowhere_with_a_stock_ppsspp(self):
+        self.rt.pids = lambda n: [os.getpid()] if n == "PPSSPPSDL" else []
+        json.dump({"mode": "psp", "game": None, "title_id": "psp"}, open(os.path.join(self.rt.RUN, "launch.json"), "w"))
+        orig = psphome.ctl
+        psphome.ctl = lambda *a, **k: self.fail("no control socket on a stock PPSSPP")
+        try: self.assertTrue(self.ag.Agent(self.root).beat())
+        finally: psphome.ctl = orig
 
     def test_home_and_close_leave_the_psp_menu_for_the_default_home(self):
         plan = ml.return_plan(None, "psp", MODES)

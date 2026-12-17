@@ -2,6 +2,7 @@
 // protocol as the melonDS patch (docs/melonds-patch.md). Pure functions, no PPSSPP dependency, host-tested (tests/ppsspp/ctl_test.cpp).
 //   status    the same object as ppsspp-status.json      ping    {"ok":true}      quit    close the window (the main thread does it)
 //   overlay toggle|open|close    the Resume / Close / switch-home popup over the screen
+//   net.take    a connection saved in the XMB's Network Settings, once (net.h)      wlan on|off    PPSSPP's own Wi-Fi follows the device's link
 // Anything else is {"ok":false,"error":"bad_command"}. `caps` lists only what this build does.
 #pragma once
 #include <cstdint>
@@ -10,11 +11,12 @@
 
 namespace EternalOS {
 
-constexpr const char* kCaps = R"(["status","ping","quit","overlay"])";
+constexpr const char* kCaps = R"(["status","ping","quit","overlay","net.take","wlan"])";
 
 struct CtlCmd {
-	enum class T { Bad, Status, Ping, Quit, Overlay } t = T::Bad;
+	enum class T { Bad, Status, Ping, Quit, Overlay, NetTake, Wlan } t = T::Bad;
 	int overlay = 0; ///< 0 toggle, 1 open, -1 close
+	bool wlan = false; ///< Wlan: on
 };
 
 inline CtlCmd ParseCtl(const std::string &line) {
@@ -27,6 +29,8 @@ inline CtlCmd ParseCtl(const std::string &line) {
 	if (verb == "status" && a.empty()) c.t = CtlCmd::T::Status;
 	else if (verb == "ping" && a.empty()) c.t = CtlCmd::T::Ping;
 	else if (verb == "quit" && a.empty()) c.t = CtlCmd::T::Quit;
+	else if (verb == "net.take" && a.empty()) c.t = CtlCmd::T::NetTake;
+	else if (verb == "wlan" && (a == "on" || a == "off")) { c.t = CtlCmd::T::Wlan; c.wlan = a == "on"; }
 	else if (verb == "overlay" && (a == "toggle" || a == "open" || a == "close")) {
 		c.t = CtlCmd::T::Overlay;
 		c.overlay = a == "open" ? 1 : a == "close" ? -1 : 0;

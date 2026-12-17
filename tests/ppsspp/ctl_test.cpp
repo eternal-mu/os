@@ -12,6 +12,10 @@ int main() {
 	CHECK(ParseCtl("overlay open").overlay == 1 && ParseCtl("overlay open").t == CtlCmd::T::Overlay);
 	CHECK(ParseCtl("overlay close").overlay == -1);
 	CHECK(ParseCtl("overlay toggle").overlay == 0 && ParseCtl("overlay toggle").t == CtlCmd::T::Overlay);
+	CHECK(ParseCtl("net.take").t == CtlCmd::T::NetTake);
+	CHECK(ParseCtl("wlan on").t == CtlCmd::T::Wlan && ParseCtl("wlan on").wlan);
+	CHECK(ParseCtl("wlan off").t == CtlCmd::T::Wlan && !ParseCtl("wlan off").wlan);
+	for (const char *bad : {"net.take now", "net", "wlan", "wlan maybe", "wlan on now", "net.take all"}) CHECK(ParseCtl(bad).t == CtlCmd::T::Bad);
 	for (const char *bad : {"", "stat", "status now", "quit now", "overlay", "overlay maybe", "overlay open now", "reboot", "STATUS", "pause", "lid open"})
 		CHECK(ParseCtl(bad).t == CtlCmd::T::Bad);
 	CHECK(ParseCtl(std::string(300, 'a')).t == CtlCmd::T::Bad);
@@ -19,7 +23,7 @@ int main() {
 	Status s; s.pid = 42; s.ts_ms = 1000; s.frames = 7; s.overlay_open = true;
 	const std::string j = StatusJson(s);
 	CHECK(j.find(R"("pid":42)") != std::string::npos && j.find(R"("overlay_open":true)") != std::string::npos);
-	CHECK(j.find(R"("caps":["status","ping","quit","overlay"])") != std::string::npos);
+	CHECK(j.find(R"("caps":["status","ping","quit","overlay","net.take","wlan"])") != std::string::npos);
 	CHECK(j.front() == '{' && j.back() == '}' && j.find('\n') == std::string::npos);
 	CHECK(ValidMode("ds") && ValidMode("psp") && ValidMode("twilight"));
 	for (const char *bad : {"", "DS", "a b", "x\"y", "../ds", "a\nb", "abcdefghijklmnopq"}) CHECK(!ValidMode(bad));

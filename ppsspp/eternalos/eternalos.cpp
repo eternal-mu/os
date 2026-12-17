@@ -3,6 +3,7 @@
 // EmuScreen pauses the emulation, so Resume is just closing it.
 #include "eternalos.h"
 #include "ctl.h"
+#include "net.h"
 
 #include <atomic>
 #include <chrono>
@@ -23,6 +24,7 @@
 #include <unistd.h>
 
 #include "Common/System/Request.h"
+#include "Core/Config.h"
 #include "Common/System/System.h"
 #include "Common/UI/PopupScreens.h"
 #include "Common/UI/ScreenManager.h"
@@ -36,6 +38,7 @@ namespace {
 struct Home { std::string id, label; };
 
 std::atomic<bool> g_run{false}, g_quit{false}, g_overlayOpen{false};
+std::atomic<int> g_wlanReq{0}; // 0 none, 1 on, 2 off (applied on the main thread)
 std::atomic<int> g_overlayReq{0}; // 0 none, 1 toggle, 2 open, 3 close
 std::atomic<int64_t> g_frames{0}, g_beats{0}, g_lastBeatMs{0};
 std::string g_runDir, g_sock;
@@ -132,6 +135,8 @@ std::string Handle(const CtlCmd &c) {
 	case CtlCmd::T::Status: return StatusJson(Snapshot());
 	case CtlCmd::T::Ping: return Reply(true);
 	case CtlCmd::T::Quit: g_quit = true; return Reply(true);
+	case CtlCmd::T::NetTake: return GlobalNet().Take(EpochMs());
+	case CtlCmd::T::Wlan: g_wlanReq = c.wlan ? 1 : 2; return Reply(true);
 	case CtlCmd::T::Overlay: g_overlayReq = c.overlay > 0 ? 2 : c.overlay < 0 ? 3 : 1; return Reply(true);
 	default: return BadCommand();
 	}
@@ -254,6 +259,7 @@ void Tick(ScreenManager *sm) {
 	if (!g_run) return;
 	++g_frames;
 	if (g_quit.exchange(false)) { System_ExitApp(); return; }
+	if (const int w = g_wlanReq.exchange(0)) g_Config.bEnableWlan = (w == 1);   // PPSSPP's own Wi-Fi follows the device's link
 	const int req = g_overlayReq.exchange(0);
 	if (!req || !sm) return;
 	if (g_overlay) {

@@ -69,6 +69,7 @@ class Agent:
         self.last_home = 0
         self.last_beat = 0
         self.last_arrange = 0
+        self.last_psp, self.psp_state = 0, {}
         self.real = runtime.Real(MODES, self.storage)
 
     def kb(self):
@@ -110,10 +111,24 @@ class Agent:
             self.gone_since = None
             ep = emulator_process(info)
             own = psp_patched() if ep == MODES.get("ppsspp", {}).get("process") else patched() if ep == MEL["process"] else None   # the patched emulator beats from its own loop
+            if own and ep == MODES.get("ppsspp", {}).get("process"): self.psp_tick()
             if time.time() - self.last_beat >= 3 and not own: self.last_beat = time.time(); sbclient.call("app.beat")
             return True
         self.gone_since = self.gone_since or time.time()
         return time.time() - self.gone_since < 10
+
+    PSP_EVERY = 2.0
+
+    def psp_tick(self):
+        """The running PSP home (patched PPSSPP): a connection saved in the XMB's Network Settings goes to wifi.join, and PPSSPP's Wi-Fi follows the device's link.
+        Every PSP_EVERY seconds; the key is passed straight through (modes/common/psphome.py network_tick) and never stored or logged."""
+        if time.time() - self.last_psp < self.PSP_EVERY: return
+        self.last_psp = time.time()
+        sock = f"{runtime.RUN}/ppsspp.sock"
+        try:
+            psphome.network_tick(sock, lambda **kw: sbclient.call("wifi.join", **kw), log=self.real.log)
+            psphome.wlan_tick(sock, psphome.link_up(sbclient.call), self.psp_state)
+        except Exception as e: self.real.log(f"psp: network tick failed ({type(e).__name__})")   # noqa: BLE001 (never ends the keeper)
 
     def sleep_poll(self):
         if patched() or emulator_process(launch_info()) != MEL["process"] or self.hardcore(): return   # RetroArch (older consoles, hardcore): no sleep-slot protocol; hardcore never saves or resumes a state
