@@ -13,9 +13,9 @@ U=$BUILD/uboot-out; K=$BUILD/kernel-out; G=$BUILD/gpu-out; F=$BUILD/fw-out; WSI=
 if [ "$NONFREE" = 1 ]; then [ -f "$U/uboot-rgds.bin" ] || die "no loader (run uboot.sh)"; [ -d "$G/usr/lib/eternalos-gpu" ] || die "no libmali (run gpu.sh)"
 else log "NO-NONFREE: the image will lack (1) the Rockchip DDR blob, so uboot-rgds.bin / idbloader.img (the card does not boot without a loader), (2) libmali: usr/lib/eternalos-gpu/* and the Arm EULA. Supply them or build with NONFREE=1."; fi
 KVER=$(cat "$K/kver"); BOOT_D=$REPO/devices/rgds/boot
-# ---- sizes (MiB): docs/image.md. gap+loader 16, esp 64, boot 256 x2, system = image+64 rounded to 16, data 2048 fixed, games 128 shipped (first boot grows it)
+# ---- sizes (MiB): docs/image.md. gap+loader 16, esp 64, boot 256 x2, system = image+64 rounded to 16, data 2048 fixed, games 1024 shipped (first boot grows it, keeping any files the user copied on first)
 mib() { echo $(( ($(stat -c %s "$1") + 1048575) / 1048576 )); }
-ESP_M=64; BOOT_M=256; SYS_M=$(( ($(mib "$SYSTEM_IMG") + 64 + 15) / 16 * 16 )); DATA_M=2048; GAMES_M=${GAMES_M:-128}
+ESP_M=64; BOOT_M=256; SYS_M=$(( ($(mib "$SYSTEM_IMG") + 64 + 15) / 16 * 16 )); DATA_M=2048; GAMES_M=${GAMES_M:-1024}
 # ---- licences: one tree, three places (esp/licences for a card reader, boot_a/licences, devpack /etc/eternalos/licences) + notices beside the blobs
 LIC=$A/licences; mkdir -p "$LIC"
 cp "$K"/licences/* "$LIC/"; cp "$WSI"/licences/* "$LIC/"; cp "$F/usr/share/licenses/linux-firmware-realtek/LICENCE.rtlwifi-firmware.txt" "$LIC/Realtek-firmware-LICENCE.rtlwifi-firmware.txt"; cp "$F/usr/share/licenses/linux-firmware-realtek/WHENCE" "$LIC/linux-firmware-WHENCE.txt"
@@ -42,7 +42,7 @@ make_fat "$A/boot.img" "$BOOT_M" ETERNALBOOT "$P"
 # ---- esp (partition 1): boot.scr + slot env + licences (readable in a card reader)
 E=$A/esp; mkdir -p "$E/eternalos"; mkimage -A arm64 -O linux -T script -C none -n eternalos-boot -d "$BOOT_D/boot.cmd" "$E/boot.scr" >/dev/null
 printf 'boot_slot=a\nboot_try=3\nboot_ok=1\n' > "$E/eternalos/env.txt"; cp -a "$LIC" "$E/licences"; make_fat "$A/esp.img" "$ESP_M" ETERNALESP "$E"
-# ---- data (2 GiB ext4 eternalos-data, fixed) and games (exFAT ETERNALOS, empty: the first boot grows it and creates the folders; exFAT cannot be filled without root)
+# ---- data (2 GiB ext4 eternalos-data, fixed) and games (exFAT ETERNALOS, empty, 1 GiB: it compresses to nothing; the first boot grows it, keeping any files copied there first, and creates the folders)
 truncate -s ${DATA_M}M "$A/data.img"; mkfs.ext4 -q -F -L eternalos-data -E lazy_itable_init=1,lazy_journal_init=1 "$A/data.img"
 truncate -s ${GAMES_M}M "$A/games.img"; mkfs.exfat -L ETERNALOS "$A/games.img" >/dev/null
 # ---- the disk

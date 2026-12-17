@@ -268,12 +268,16 @@ static int index_of(const sb_model *m, const sb_row *r, const char *raw)
 static void finish_action(sb_model *m, const sb_row *r, const char *reply)
 {
     char v[256];
+    int unreachable = 0;
     { sbm_cache_entry *e = cache_slot(m, r->cmd); snprintf(e->reply, SBM_REPLY, "%s", reply); }
     m->detail[0] = 0;
     setstatus(m, "Done", NULL);
     if (strcmp(r->cmd, "ota.check") == 0) {
         m->update_available = sb_field(reply, "available", v, sizeof v) && strcmp(v, "true") == 0;
-        if (m->update_available) {
+        if (!m->update_available && sb_field(reply, "unreachable", v, sizeof v) && !strcmp(v, "true")) {
+            unreachable = 1;   /* no connection: never "Up to date" (the server answering "nothing for you" still is) */
+            setstatus(m, "Couldn't check for updates. Check Wi-Fi and try again.", NULL);
+        } else if (m->update_available) {
             char ver[64] = "";
             sb_field(reply, "version", ver, sizeof ver);
             sb_field(reply, "notes", m->detail, sizeof m->detail);
@@ -293,6 +297,7 @@ static void finish_action(sb_model *m, const sb_row *r, const char *reply)
             setstatus(m, m->detail[0] ? "Report saved" : "No report yet. Choose Collect logs first.", NULL);
     }
     load_page(m, 1);
+    if (unreachable) m->failed = 1;   /* load_page's own requests succeeded; the check did not */
 }
 
 static void run_action(sb_model *m, const sb_row *r)

@@ -1,7 +1,7 @@
 # Crash and error reports
 
 EternalOS records crashes, boot failures and install/management errors on the device, asks the user once what to do with them, and sends them through the
-existing problem-report pipeline (`docs/bug-reports.md`): the same report-v2 ZIP, scrubbing, install id, offline queue and our hosted `diag-report` service (`dev/problem-reports.md` in the CE repo).
+existing problem-report pipeline (`docs/bug-reports.md`): the same report-v2 ZIP, scrubbing, install id, offline queue and hosted `diag-report` service.
 There is no second pipeline. Code: `sysbridge/crashwatch.py` (stdlib only, notices), `sysbridge/crashes.py` (records, consent, limits), `sysbridge/report.py`
 (the ZIP and upload).
 

@@ -6,7 +6,7 @@ EternalOS runs from a microSD card on the Anbernic RG DS. It boots straight into
 
 ## What do I need to supply?
 
-Use your own system files and games. Choose a starting system in EternalOS Connect. You can add the other systems later. On a computer, look for the drive labeled `ETERNALOS`.
+Use your own system files and games. Choose a starting system in EternalOS Connect. You can add the other systems later. Copy your files to the drive labeled `ETERNALOS` as soon as the card is written, before you put it in the device. See [install](install.md).
 
 - **DS:** Put `system/ds/bios7.bin`, `system/ds/bios9.bin` and `system/ds/firmware.bin` on the card.
 - **DSi:** Use the two DS BIOS files above, plus `system/dsi/bios7i.bin`, `system/dsi/bios9i.bin`, `system/dsi/firmware.bin` and `system/dsi/nand.bin`.
@@ -42,7 +42,7 @@ RetroAchievements are available for DS, DSi and classic console games. Sign in u
 
 ## Does online play work?
 
-Wi-Fi works for setup and updates. Local play between EternalOS devices and online services for DS are experimental.
+Wi-Fi works for setup and updates. Local play between EternalOS devices has not been tested yet, and online services for DS are experimental.
 
 ## How do updates work?
 

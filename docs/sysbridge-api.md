@@ -93,7 +93,7 @@ EternalOS Settings uses these commands for release information, configuration, a
 | cmd | args | result |
 |---|---|---|
 | `ota.status` | | `ota` (command-set version), `state`, `version`, `build`, `slot`, `channel`, `auto`, `update`, `pending_update`, `can_rollback`, `previous` (`{version,build}` or null), `progress` (`{piece,done,total}` or null), `last_result`, `last_error`, `busy` |
-| `ota.check` | | `{available, version, build, notes, released, download_bytes, boot_changed, checked_at}`, or `{available:false}` (`blocked:"too_old"` when the device is below the release's `min_build`). Verifies the signature before using anything |
+| `ota.check` | | `{available, version, build, notes, released, download_bytes, boot_changed, checked_at}`, or `{available:false}` (`unreachable:true` when the host could not be reached: connection, DNS, timeout, 5xx; a 404/401/403 is plain `{available:false}`; `update.check` turns it into error `check_failed`; `blocked:"too_old"` when the device is below the release's `min_build`). Verifies the signature before using anything |
 | `ota.apply` | `switch?` (default true) | Legacy install command. Starts the same worker as `update.start` and returns `{started}`. Poll `update.status`. With `switch:false`, only stage the release and poll `ota.status` for `state:"ready"` |
 | `ota.cancel` | | `{}`; the running download stops at the next chunk and can resume |
 | `ota.mark_good` | | `{slot,version}`: confirm the running slot. Called by the boot-health timer, not by clients |

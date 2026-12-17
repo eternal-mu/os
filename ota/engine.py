@@ -21,6 +21,7 @@ from .transfer import FileSink, HttpFetcher, extract_tar, hash_sink, stream_into
 
 SCHEMA = 1
 MAX_SIG = 4096
+NOT_PUBLISHED = (401, 403, 404)   # HTTP answers that mean "nothing for this device on that host (yet)", not "could not look"
 
 
 def _sync_dir(path):
@@ -222,8 +223,22 @@ class Engine:
         ch = self.st["channel"]
         try:
             url = self._manifest_url(ch)
-            raw = self.fetcher.get(url, mf.MAX_MANIFEST)
-            sig = self.fetcher.get(url + ".sig", MAX_SIG).decode("ascii", "replace")
+            try:
+                raw = self.fetcher.get(url, mf.MAX_MANIFEST)
+                sig = self.fetcher.get(url + ".sig", MAX_SIG).decode("ascii", "replace")
+            except OtaError as e:
+                if e.code != "network":
+                    raise
+                # The host answered 404/401/403 (not published yet, or a private repo: beta.1 cards look on eternal-mu/os, docs/ota.md): plain
+                # "no update right now". No connection, DNS, timeout, a dropped transfer or a 5xx: the same but `unreachable`, so a MANUAL check can say
+                # it could not look (update_bridge, the Settings apps) while the automatic one stays silent. Neither stores an error or caches anything:
+                # the next check (the page, the auto update) just asks again. A manifest that IS there but wrong (signature, channel, size) is an error below.
+                self.st["last_error"] = None
+                self._save()
+                info = {"available": False, "checked_at": self.clock(), "channel": ch}
+                if e.http not in NOT_PUBLISHED:
+                    info["unreachable"] = True
+                return info
             m = self._load_manifest(raw, sig)
         except OtaError as e:
             self.st["last_error"] = e.code

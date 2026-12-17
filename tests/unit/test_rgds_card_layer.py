@@ -90,6 +90,27 @@ def put(root, rel, text="x"):
     open(p, "w").write(text)
 
 
+def build_layer(t, **env):
+    """Run card/layer.sh on fake kernel / firmware / libmali / WSI outputs under t; returns (process, layer dir)."""
+    K, F, G, W, LIC = (os.path.join(t, n) for n in ("k", "f", "g", "w", "lic"))
+    put(K, "kver", "7.3.5\n")
+    put(K, "modroot/lib/modules/7.3.5/modules.dep", "")
+    put(K, "modroot/lib/modules/7.3.5/extra/mali_kbase.ko", "kbase")
+    put(F, "usr/lib/firmware/rtw88/rtw8821c_fw.bin", "fw")
+    put(F, "usr/share/licenses/linux-firmware-realtek/LICENCE.rtlwifi-firmware.txt", "lic")
+    put(F, "usr/share/licenses/linux-firmware-realtek/WHENCE", "whence")
+    put(G, "usr/lib/eternalos-gpu/libmali.so.1", "mali")
+    put(G, "usr/lib/eternalos-gpu/libMaliVulkan.so.1", "vk")
+    put(G, "usr/share/licenses/libmali/LES-PRE-20769.txt", "eula")
+    put(W, "usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so", "wsi")
+    put(W, "etc/vulkan/implicit_layer.d/VkLayer_window_system_integration.json", "{}")
+    put(LIC, "README.txt", "x")
+    out = os.path.join(t, "layer")
+    e = dict(os.environ, K=K, F=F, G=G, WSI=W, LIC=LIC, KVER="7.3.5", NONFREE="1", OUT=os.path.join(t, "o"), BUILD=os.path.join(t, "b"), CACHE=os.path.join(t, "c"))
+    e.pop("VERSION", None); e.pop("RC_BUILD_BASE", None)
+    return run(["bash", os.path.join(CARD, "layer.sh"), out], env=dict(e, **env)), out
+
+
 class CardLayer(unittest.TestCase):
     """devices/rgds/card/layer.sh on fake kernel / firmware / libmali / WSI outputs: the card's complete device layer, before it is squashed into devpack.sqfs."""
 
@@ -97,23 +118,7 @@ class CardLayer(unittest.TestCase):
     def setUpClass(cls):
         cls.t = tempfile.mkdtemp()
         cls.addClassCleanup(shutil.rmtree, cls.t, ignore_errors=True)
-        t = cls.t
-        K, F, G, W, LIC = (os.path.join(t, n) for n in ("k", "f", "g", "w", "lic"))
-        put(K, "kver", "7.3.5\n")
-        put(K, "modroot/lib/modules/7.3.5/modules.dep", "")
-        put(K, "modroot/lib/modules/7.3.5/extra/mali_kbase.ko", "kbase")
-        put(F, "usr/lib/firmware/rtw88/rtw8821c_fw.bin", "fw")
-        put(F, "usr/share/licenses/linux-firmware-realtek/LICENCE.rtlwifi-firmware.txt", "lic")
-        put(F, "usr/share/licenses/linux-firmware-realtek/WHENCE", "whence")
-        put(G, "usr/lib/eternalos-gpu/libmali.so.1", "mali")
-        put(G, "usr/lib/eternalos-gpu/libMaliVulkan.so.1", "vk")
-        put(G, "usr/share/licenses/libmali/LES-PRE-20769.txt", "eula")
-        put(W, "usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so", "wsi")
-        put(W, "etc/vulkan/implicit_layer.d/VkLayer_window_system_integration.json", "{}")
-        put(LIC, "README.txt", "x")
-        cls.out = os.path.join(t, "layer")
-        cls.proc = run(["bash", os.path.join(CARD, "layer.sh"), cls.out],
-                      env=dict(os.environ, K=K, F=F, G=G, WSI=W, LIC=LIC, KVER="7.3.5", NONFREE="1", OUT=os.path.join(t, "o"), BUILD=os.path.join(t, "b"), CACHE=os.path.join(t, "c")))
+        cls.proc, cls.out = build_layer(cls.t)
         cls.files = tree(cls.out) if cls.proc.returncode == 0 else set()
 
     def test_layer_builds(self):
@@ -127,6 +132,10 @@ class CardLayer(unittest.TestCase):
         for p in ("usr/lib/modules/7.3.5/modules.dep", "usr/lib/firmware/rtw88/rtw8821c_fw.bin", "usr/lib/eternalos-gpu/libmali.so.1", "usr/lib/eternalos-gpu/LES-PRE-20769.txt",
                   "etc/eternalos/storage.sh", "etc/eternalos/ota.json", "etc/eternalos/ota-release.json", "etc/eternalos/licences/README.txt"):
             self.assertIn(p, self.files)
+
+    def test_dev_build_without_a_release_version_keeps_the_static_release_file(self):
+        """A hand build (VERSION default 0.1.0-beta1, or an rc-less name) is no release: it keeps devices/rgds/ota-release.json and says so."""
+        self.assertEqual(json.load(open(os.path.join(self.out, "etc/eternalos/ota-release.json"))), json.load(open(os.path.join(REPO, "devices/rgds/ota-release.json"))))
 
     def test_vulkan_wsi_layer_is_in_the_card(self):
         for p in ("usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so", "etc/vulkan/implicit_layer.d/VkLayer_window_system_integration.json"):
@@ -307,3 +316,28 @@ class WsiLayer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CardLayerReleaseFile(unittest.TestCase):
+    """B1: the card (and, as boot_a's devpack.sqfs, every update piece) carries the version and build it is published as."""
+
+    def stamped(self, **env):
+        t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, ignore_errors=True)
+        p, out = build_layer(t, **env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        return json.load(open(os.path.join(out, "etc/eternalos/ota-release.json")))
+
+    def test_beta1_build_writes_the_tags_version_and_build(self):
+        self.assertEqual(self.stamped(VERSION="0.1.0-beta.1"), {"version": "0.1.0-beta.1", "build": 100001})
+
+    def test_stable_and_full_test_builds(self):
+        self.assertEqual(self.stamped(VERSION="0.1.0"), {"version": "0.1.0", "build": 100999})
+        self.assertEqual(self.stamped(VERSION="0.0.0-fulltest.9"), {"version": "0.0.0-fulltest.9", "build": 9})
+
+    def test_rc_build_uses_the_rc_base_like_rc_build_publish(self):
+        self.assertEqual(self.stamped(VERSION="0.1.0-rc4"), {"version": "0.1.0-rc4", "build": 104})
+        self.assertEqual(self.stamped(VERSION="0.1.0-rc4", RC_BUILD_BASE="300"), {"version": "0.1.0-rc4", "build": 304})
+
+    def test_the_card_build_hands_both_variables_to_the_builder_container(self):
+        b = read("devices/rgds/card/build.sh")
+        self.assertIn("-e VERSION=", b); self.assertIn("-e RC_BUILD_BASE=", b)

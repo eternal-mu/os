@@ -22,7 +22,7 @@ class Answer(unittest.TestCase):
         qid, flags, qd, an = struct.unpack(">HHHH", r[:8])
         self.assertEqual((flags, qd, an), (0x8400, 0, 1))                # response, authoritative, no question echoed (RFC 6762 6)
         self.assertTrue(r.endswith(socket.inet_aton("192.168.1.23")))
-        self.assertIn(b"\x06eternalos\x05local\x00", r)
+        self.assertIn(b"\x09eternalos\x05local\x00", r)
         self.assertEqual(struct.unpack(">HHIH", r[r.index(b"\x00", 12) + 1:r.index(b"\x00", 12) + 11]), (1, 0x8001, 120, 4))   # A, cache-flush IN, ttl, rdlen
 
     def test_name_match_ignores_case(self):

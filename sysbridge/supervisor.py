@@ -5,7 +5,7 @@ session scope, outside the service cgroup, so systemd drops its notifications.""
 import subprocess
 import threading
 import time
-from hw import host_run  # noqa: E402  (refuses host-changing commands off a EternalOS image)
+from hw import host_run  # noqa: E402  (refuses host-changing commands off an EternalOS image)
 
 
 class Supervisor:

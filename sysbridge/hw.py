@@ -7,7 +7,7 @@ import time
 
 PROFILE_PATHS = ("/etc/eternalos/device.json",)
 
-# Host-changing commands (time, zone, NTP, power, mixer, radios, services) run only on a EternalOS image, which ships this marker. On a dev machine, in CI or in
+# Host-changing commands (time, zone, NTP, power, mixer, radios, services) run only on an EternalOS image, which ships this marker. On a dev machine, in CI or in
 # a test that forgot its fake they are refused and never executed (a test once set the Linux workstation's zone for real, 2026-12-16).
 RELEASE_MARKER = "/etc/eternalos-release"
 _READ_ONLY = {"timedatectl": {"show", "status", "list-timezones"}, "systemctl": {"is-active", "is-enabled", "is-failed", "status", "show", "cat", "list-units"},
@@ -31,9 +31,9 @@ def changes_host(cmd):
 
 
 def host_run(cmd, marker=None, runner=None, **kw):
-    """subprocess.run that refuses host-changing commands off a EternalOS image (returncode 126, nothing executed)."""
+    """subprocess.run that refuses host-changing commands off an EternalOS image (returncode 126, nothing executed)."""
     if changes_host(cmd) and not on_image(marker):
-        return subprocess.CompletedProcess(cmd, 126, "" if kw.get("text") else b"", "refused: not a EternalOS image" if kw.get("text") else b"refused: not a EternalOS image")
+        return subprocess.CompletedProcess(cmd, 126, "" if kw.get("text") else b"", "refused: not an EternalOS image" if kw.get("text") else b"refused: not an EternalOS image")
     return (runner or subprocess.run)(cmd, **kw)
 
 

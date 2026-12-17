@@ -2,7 +2,7 @@
 
 ## Setup and the home menu
 
-- **First start takes longer.** When EternalOS shows **Setting Up**, keep the device on while it prepares your system files. The first run of your chosen system may ask its own setup questions.
+- **First start takes longer.** When EternalOS shows **Setting Up**, keep the device on while it prepares your system files. If you copied many files to the `ETERNALOS` drive before the first start, it also moves them while it makes the drive as big as the card. This can take a few minutes. The first run of your chosen system may ask its own setup questions.
 - **Settings service not available.** Press B or HOME to close Settings and try again after a restart. If it keeps happening, collect a report.
 
 ## Screen and picture
@@ -13,8 +13,8 @@
 ## Games
 
 - **Speed varies.** Some games run slowly, especially on 3DS. Try a lower internal resolution.
-- **Classic consoles have had limited testing on the RG DS.** PlayStation, Saturn and Dreamcast still need on-device play testing.
-- **Atari Lynx, Neo Geo Pocket (monochrome), ColecoVision, Intellivision, MSX and Sega CD are hidden.** We could not verify play and a return to HOME on these systems. Neo Geo Pocket Color works.
+- **Classic consoles have had limited testing on the RG DS.** NES, SNES, Game Boy, Game Boy Color, GBA, Genesis, PC Engine and PSP have been tested. PlayStation, Saturn, Dreamcast, Master System, Game Gear, SG-1000, Atari 2600, Atari 7800, Neo Geo Pocket Color, WonderSwan, WonderSwan Color and Pokémon mini show up but have not been play tested yet.
+- **Atari Lynx, Neo Geo Pocket (monochrome), ColecoVision, Intellivision, MSX and Sega CD are hidden.** We could not verify play and a return to HOME on these systems.
 - **N64 is hidden in the beta.** N64 games do not show up in the menu.
 - **PlayStation and Saturn need your own BIOS files.** See the [FAQ](faq.md) for the folders.
 - **PSP packages in `.pbp` format do not show up.** Use `.iso` or `.cso`.
@@ -29,6 +29,7 @@
 ## Updates
 
 - **Close games before updating.** From the DS menu, DSi Menu or 3DS HOME Menu, open **EternalOS Settings → Updates**. Choose **Check for updates**, then **Install update** if available.
+- **Installing updates on the device is new in this beta.** Checking works, but this is the first release where an update installs on the card itself. Back up your saves first (see [Recovery](recovery.md)).
 - **A failed update can take several boot attempts to roll back.** Back up your saves before updating. See [Recovery](recovery.md) if the device gets stuck.
 
 ## Where to report

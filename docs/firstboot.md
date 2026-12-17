@@ -19,7 +19,7 @@ Mockups: `mockups/firstboot/` (`node mockups/firstboot/shots.mjs` regenerates `s
 
 ## The card
 
-The card has a seventh partition, `games` (exFAT, label `ETERNALOS`, last, grown to fill the card on first boot), mounted at
+The card has a seventh partition, `games` (exFAT, label `ETERNALOS`, last, shipped at 1 GiB and grown to fill the card on first boot; files copied to it before that start are kept: `docs/image.md`), mounted at
 `/storage/eternalos`. A Windows or macOS computer reads it with a card reader. The folder names are a contract with the Connect site. **A plan path is a path on this volume**
 (`installer/site/lib/cardpath.mjs`: `system/3ds/sysdata/aes_keys.txt`, `system/ds/bios9.bin`, `system/setup.json`); Connect's `system` root
 is the volume's `system/` folder, so it PUTs the same entry as `3ds/sysdata/aes_keys.txt`. On a card reader the volume is the drive named

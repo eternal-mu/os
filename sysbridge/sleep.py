@@ -15,7 +15,7 @@ import os
 import subprocess
 import threading
 import time
-from hw import host_run  # noqa: E402  (refuses host-changing commands off a EternalOS image)
+from hw import host_run  # noqa: E402  (refuses host-changing commands off an EternalOS image)
 
 RESUME_SLOT = 99        # reserved emulator state slot: outside the UI's 1..10
 CRITICAL_PCT = 3        # awake and unplugged at or below this: save + power off (after LOWBATT_GRACE_S of HOME's own low-battery warning)

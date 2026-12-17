@@ -68,10 +68,10 @@ DISC_EXTS = {"cue", "iso", "bin", "img", "cso", "gdi", "cdi"}
 ALL_EXTS = CART_EXTS | DISC_EXTS | {"zip"}
 TITLE_MAX = 60
 
-# The BIOS files of a system, as our catalog lists them (rust/upstream-bios/src/catalog.rs in the pin-source repo: file names, sizes and the MD5 of
+# The BIOS files of a system, as the maintainers' catalog lists them (file names, sizes and the MD5 of
 # the commonly dumped images where it knows one). Checked by size and, when an MD5 is given, by MD5 of the user's own file; the digest is never logged or shown.
 # `any`: one of these is enough; `all`: every one. `optional`: the core runs without (mGBA and Flycast have a built-in BIOS), a real dump is only used when present.
-# A row with md5 None is checked by size alone (lists no known dump for it). name = the file name the core looks for.
+# A row with md5 None is checked by size alone (the catalog lists no known dump for it). name = the file name the core looks for.
 KIB = 1024
 BIOS = {
     "a78": {"dir": "a78", "optional": True, "any": [("7800 BIOS (U).rom", 4 * KIB, "0763f1ffb006ddbe32e52d497ee848ae"),

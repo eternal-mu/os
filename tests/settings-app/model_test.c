@@ -22,7 +22,7 @@ static char ra_user[40], ra_pass[40], ra_seen_user[40], ra_seen_pass[40];
 static int ra_logins, ra_logouts, ra_fail;
 static int rep_shots = 1, rep_begins, rep_queued, rep_offline;
 static int hb_new = 1, hb_updates, hb_missing;
-static int install_requests, reboot_requests;
+static int install_requests, reboot_requests, check_unreachable;
 static const char *install_phase = "downloading";
 static char home_cur[8] = "3ds", switched[8];   /* mode.current / the last mode.switch */
 static int home_dsi_on = 0, switches, switch_fail;
@@ -88,6 +88,7 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "ota.status")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"version\": \"0.3.0\", \"state\": \"idle\", \"channel\": \"%s\", \"auto\": %s}}", channel, auto_upd ? "true" : "false");
     else if (!strcmp(cmd, "ota.channel")) { sb_field(req, "channel", v, sizeof v); strcpy(channel, v); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"channel\": \"%s\"}}", channel); }
     else if (!strcmp(cmd, "ota.auto")) { sb_field(req, "enabled", v, sizeof v); auto_upd = !strcmp(v, "true"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"enabled\": %s}}", v); }
+    else if (!strcmp(cmd, "ota.check") && check_unreachable) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"available\": false, \"unreachable\": %s}}", check_unreachable == 1 ? "true" : "false");
     else if (!strcmp(cmd, "ota.check")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"available\": true, \"version\": \"0.4.0\", \"notes\": \"Fixes\\nMore fixes\"}}");
     else if (!strcmp(cmd, "update.start")) { install_requests++; snprintf(reply, cap, "{\"ok\":true,\"result\":{\"started\":true}}"); }
     else if (!strcmp(cmd, "update.status")) snprintf(reply, cap, "{\"ok\":true,\"result\":{\"phase\":\"%s\",\"error\":{\"text\":\"Save and close your game before updating.\"}}}", install_phase);
@@ -505,6 +506,12 @@ int main(void)
     CHECK(!m.failed && !*sbm_status(&m));
     sbm_activate(&m, row_index(p, "Check for updates"));
     CHECK(!m.failed && strstr(sbm_status(&m), "0.4.0"));
+    /* a manual check that could not reach the server says so; it is never "Up to date" (the server answering "nothing for you" still is) */
+    check_unreachable = 1; sbm_activate(&m, row_index(p, "Check for updates"));
+    CHECK(m.failed && !m.update_available && !strcmp(sbm_status(&m), "Couldn't check for updates. Check Wi-Fi and try again."));
+    check_unreachable = 2; sbm_activate(&m, row_index(p, "Check for updates"));
+    CHECK(!m.failed && !m.update_available && !strcmp(sbm_status(&m), "Up to date"));
+    check_unreachable = 0;
     hb_missing = 0; sbm_open_page(&m, p);
     r = row_index(p, "EternalOS version"); CHECK(!strcmp(sbm_row_value(&m, r), "0.3.0"));
     r = row_index(p, "Update channel"); CHECK(!strcmp(sbm_row_value(&m, r), "Stable"));

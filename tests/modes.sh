@@ -26,7 +26,7 @@ export QEMU_EXTRA="-drive file=$V/data.img,if=none,id=hd1,format=raw,readonly=on
 if [ "${SHARED:-0}" = 1 ]; then
   # the shared system image on the 7-partition test disk (image/assemble-disk.sh; modes, melonDS and its libs are in the image, the user's files go to
   # the `games` volume at /storage/eternalos/system like the installer will put them). DISK = a test disk whose data partition holds the user's 3DS files (HOME).
-  # It is a thin overlay on the disk, 2 GiB bigger: the first boot grows `games` into it (the user's DSi NAND does not fit in 128 MiB).
+  # It is a thin overlay on the disk, 2 GiB bigger: the first boot grows `games` into it (the shipped volume is 1 GiB; the extra 2 GiB lets the grow be seen).
   qemu-img create -q -f qcow2 -F qcow2 -b "${DISK:-$HOME/.cache/eternalos-build-vm/out/disk-qemu-arm64-private.qcow2}" $V/shared.qcow2 && qemu-img resize -q $V/shared.qcow2 +2G
   BOOTLINE=$(DISK=$V/shared.qcow2 tools/run-arm64.sh --headless --keep --two-screens | tail -1); echo "$BOOTLINE"
   trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT

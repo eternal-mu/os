@@ -57,7 +57,7 @@ echo "$out" | grep -q -- "--title 'EternalOS RG DS 0.1.0 rc0'" && ok "title is E
 echo "$out" | grep -q "rgds-card-0.1.0-rc0.img.xz" && echo "$out" | grep -q "rgds-card-0.1.0-rc0.img.xz.sha256" && ok "plan uploads the card and its sha256" || bad "card assets missing from the plan"
 echo "$out" | grep -q -- "--clobber" && ok "plan uploads the manifest" || bad "no manifest upload in the plan"
 [ ! -s "$W/gh.log" ] && ok "dry run made no gh call" || bad "dry run called gh: $(cat "$W/gh.log")"
-echo "$out" | grep -qiE "nintendo|3ds" && bad "plan names a console or game" || ok "plan names no console or game"
+echo "$out" | grep -qiE "nintendo|3ds" && bad "plan names a console" || ok "plan names no console"
 
 # --- the real default TMPDIR is /tmp: the scratch dir under it is fine (a shallow work dir is only refused for build)
 : > "$W/gh.log"; TMPDIR=/tmp "$RC" publish 0.1.0-rc0 --stage "$S" --dry-run >/dev/null 2>&1 && ok "publish works with TMPDIR=/tmp" || bad "publish refused a /tmp scratch dir"

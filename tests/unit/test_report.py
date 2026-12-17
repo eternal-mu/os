@@ -221,7 +221,7 @@ class Bundle(unittest.TestCase):
         m = json.loads(z.read("manifest.json"))
         self.assertEqual((m["format"], m["version"], m["category"], m["app"]["name"]), ("kdreport", 2, "bug", "eternalos"))
         self.assertEqual(m["frontend"], {"id": "eternalos", "version": "1.2.3"})
-        self.assertEqual([s["name"] for s in m["sections"]], ["logs", "system", "settings", "note", "moment"])   # our entry order
+        self.assertEqual([s["name"] for s in m["sections"]], ["logs", "system", "settings", "note", "moment"])   # the format's entry order
         self.assertEqual(set(m["consent"]["sections"]), {"logs", "system", "settings", "note", "moment"})
         self.assertEqual((m["consent"]["textVersion"], m["consent"]["upload"]), (R.CONSENT_TEXT_VERSION, True))
         self.assertRegex(meta["code"], CODE)
@@ -230,13 +230,13 @@ class Bundle(unittest.TestCase):
         self.assertEqual((d["eternalos"]["version"], d["eternalos"]["channel"], d["eternalos"]["model"], d["eternalos"]["mode"]), ("1.2.3", "beta", "RG DS", "3ds"))
 
     def test_manifest_matches_the_report_v2_shape(self):
-        """our `report-v2/manifest.json` (CE shared/diag test resources): same top-level key order, same row shape, same reason words."""
+        """The report-v2 manifest: same top-level key order, same row shape, same reason words."""
         g, z, _ = self.build()
         raw = z.read("manifest.json").decode()
         m = json.loads(raw)
         order = ["format", "version", "code", "created", "category", "app", "frontend", "device", "core", "game", "sections", "omitted", "repro", "crash", "redaction", "consent"]
         keys = list(m)
-        self.assertEqual(keys, [k for k in order if k in m])              # a subsequence of our order, nothing else
+        self.assertEqual(keys, [k for k in order if k in m])              # a subsequence of the format's order, nothing else
         self.assertEqual(list(m["app"]), ["name", "version", "build", "flavour", "debug"])
         self.assertEqual(list(m["frontend"]), ["id", "version"])
         self.assertEqual(list(m["consent"]), ["sections", "textVersion", "upload"])
@@ -340,7 +340,7 @@ class Bundle(unittest.TestCase):
 
 
 class Guard(unittest.TestCase):
-    """`system` and `settings` pass the guard: a string of a denylist shape is written as <removed> (our ReportGuard)."""
+    """`system` and `settings` pass the guard: a string of a denylist shape is written as <removed> (the format's ReportGuard)."""
     SHAPES = ["/home/kiosk/x", "/storage/games/a.3ds", "C:\\Users\\k\\a", "me@x.org", "content://acc/doc", "https://x.example/p", "a4:5e:60:12:34:56",
               "192.168.1.5", "0123456789abcdef0123456789abcdef01234567", "x" * 40, "123e4567-e89b-12d3-a456-426614174000"]
 
