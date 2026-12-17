@@ -108,6 +108,7 @@ def _arrange(modes, mode, real):
     e = getattr(real, "started_engine", None) or modes["modes"][mode]["emulator"]
     if e == "melonds": real.arrange()
     elif e == "retroarch": real.arrange_retro()
+    elif e == "ppsspp": real.arrange_psp()
 
 
 def switch_with_transition(mode, game, modes, real, storage, missing, origin=None):

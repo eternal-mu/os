@@ -12,7 +12,7 @@ Exits when melonDS is gone for 10 s (the session supervisor takes over)."""
 import json, os, select, struct, subprocess, sys, time, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import dshardcore, modelib, runtime, sbclient
+import dshardcore, modelib, psphome, runtime, sbclient
 
 MODES = modelib.load_modes()
 MEL = MODES["melonds"]
@@ -42,6 +42,11 @@ def patched():
     return st
 
 
+def psp_patched():
+    """The status file of the patched PPSSPP (ppsspp/eternalos/): fresh and naming a running PPSSPP (modes/common/psphome.py)."""
+    return psphome.read_status(f"{runtime.RUN}/ppsspp-status.json", pids=lambda: runtime.pids(MODES["ppsspp"]["process"]))
+
+
 def focus_window():
     runtime.swaymsg(f'[app_id="{MEL["app_id"]}" title="{MEL["title_top"]}"] focus')
     runtime.swaymsg(f'[app_id="{MEL["app_id"]}" title="^melonDS"] focus')
@@ -49,6 +54,7 @@ def focus_window():
 
 def emulator_process(info):
     """The process this session's keeper watches: RetroArch while an older-console game or a hardcore DS or DSi game runs, else melonDS."""
+    if (MODES["modes"].get(info.get("mode")) or {}).get("emulator") == "ppsspp": return MODES["ppsspp"]["process"]
     return MODES["retroarch"]["process"] if (MODES["modes"].get(info.get("mode")) or {}).get("game_only") or info.get("engine") == "retroarch" else MEL["process"]
 
 
@@ -102,7 +108,9 @@ class Agent:
         ps = runtime.pids(emulator_process(info))
         if any(runtime.alive(p) for p in ps):
             self.gone_since = None
-            if time.time() - self.last_beat >= 3 and (emulator_process(info) != MEL["process"] or not patched()): self.last_beat = time.time(); sbclient.call("app.beat")
+            ep = emulator_process(info)
+            own = psp_patched() if ep == MODES.get("ppsspp", {}).get("process") else patched() if ep == MEL["process"] else None   # the patched emulator beats from its own loop
+            if time.time() - self.last_beat >= 3 and not own: self.last_beat = time.time(); sbclient.call("app.beat")
             return True
         self.gone_since = self.gone_since or time.time()
         return time.time() - self.gone_since < 10

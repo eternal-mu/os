@@ -1,7 +1,7 @@
 """The PSP home on PPSSPP (modes/common/psphome.py, docs/spikes/psp-home.md): provisioning of the private NAND from the user's own updater (it
 overwrites a directory, so: refuse first, never delete what is not ours, a failure leaves the old tree whole), the command line, the config, the
 home's entry in modes.json and how the mode manager starts and stops it.   python3 -m unittest modes.tests.test_psphome"""
-import hashlib, json, os, sys, tempfile, unittest
+import hashlib, json, os, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "common"))
 import homes, modelib as ml, psphome  # noqa: E402
@@ -253,6 +253,128 @@ class ModeEntry(unittest.TestCase):
     def test_it_never_makes_setup_ready_alone(self):
         hs = [{"id": "psp", "enabled": True}]
         self.assertFalse(homes.ready(hs, MODES))
+
+
+class RealRuntime(Scratch):
+    """modes/common/runtime.py Real with PPSSPP: what runs, how it stops, its prepare/config/start and the window."""
+    def setUp(self):
+        super().setUp()
+        import runtime
+        self.rt = runtime
+        self.saved = (runtime.swaymsg, runtime.pids, runtime.alive, runtime.RUN, psphome.ctl, runtime.outputs)
+        self.sway = []; self.procs = {}
+        runtime.swaymsg = lambda *a: self.sway.append(a) or type("R", (), {"returncode": 0, "stderr": "", "stdout": "{}"})()
+        runtime.pids = lambda n: list(self.procs.get(n, []))
+        runtime.alive = lambda p: any(p in v for v in self.procs.values())
+        runtime.RUN = os.path.join(self.root, "run"); os.makedirs(runtime.RUN)
+        runtime.outputs = lambda: 2
+        self.ctl_lines = []
+        psphome.ctl = lambda sock, line, timeout=3: self.ctl_lines.append((sock, line)) or {"ok": True}
+        self.addCleanup(self.restore)
+        self.modes = json.loads(json.dumps(MODES)); self.modes["modes"]["psp"]["nand"] = self.nand
+        self.real = runtime.Real(self.modes, os.path.join(self.root, "storage"))
+
+    def restore(self):
+        (self.rt.swaymsg, self.rt.pids, self.rt.alive, self.rt.RUN, psphome.ctl, self.rt.outputs) = self.saved
+
+    def test_it_is_what_runs_when_its_process_runs(self):
+        self.assertIsNone(self.real.current_running())
+        self.procs["PPSSPPSDL"] = [4242]
+        self.assertEqual(self.real.current_running(), "ppsspp")
+
+    def test_stop_asks_the_emulator_to_quit_first_then_the_compositor(self):
+        self.procs["PPSSPPSDL"] = [4242]
+        def quit_(sock, line, timeout=3):
+            self.ctl_lines.append((sock, line)); self.procs["PPSSPPSDL"] = []; return {"ok": True}
+        psphome.ctl = quit_
+        self.assertTrue(self.real.stop("ppsspp"))
+        self.assertEqual(self.ctl_lines[0][1], "quit")
+        self.assertTrue(self.ctl_lines[0][0].endswith("/ppsspp.sock"))
+
+    def test_stop_falls_back_to_the_compositor_kill_when_nothing_answers(self):
+        self.procs["PPSSPPSDL"] = [4242]
+        psphome.ctl = lambda *a, **k: None
+        def kill(*a):
+            self.sway.append(a)
+            if any("kill" in x for x in a): self.procs["PPSSPPSDL"] = []
+            return type("R", (), {"returncode": 0, "stderr": "", "stdout": "{}"})()
+        self.rt.swaymsg = kill
+        self.assertTrue(self.real.stop("ppsspp"))
+        self.assertTrue(any(a[0] == '[app_id="PPSSPPSDL"] kill' for a in self.sway))
+
+    def test_prepare_installs_the_firmware_or_refuses_in_plain_words(self):
+        seen = []
+        orig = psphome.ensure
+        psphome.ensure = lambda modes, storage, install=None, log=None: seen.append(storage) or True
+        try: self.real.prepare("psp")
+        finally: psphome.ensure = orig
+        self.assertEqual(seen, [self.real.storage])
+        def refuse(*a, **k): raise psphome.ProvisionError("Add your own PSP updater (EBOOT.PBP) in EternalOS Connect first.")
+        psphome.ensure = refuse
+        try:
+            with self.assertRaises(ml.SwitchError) as e: self.real.prepare("psp")
+        finally: psphome.ensure = orig
+        self.assertIn("PSP updater", str(e.exception))
+
+    def test_write_config_makes_the_ini_and_the_command(self):
+        fake_install(None, self.nand); psphome.write_marker(self.nand, self.updater)
+        self.real.write_config("psp", None)
+        cfg, ms = psphome.run_paths(self.modes)
+        self.assertTrue(os.path.isfile(os.path.join(cfg, "ppsspp.ini")))
+        self.assertTrue(os.path.isdir(ms))
+        self.assertEqual(self.real.psp["argv"], psphome.argv(self.modes, self.nand, cfg, ms))
+        self.assertEqual(self.real.psp["env"]["ETERNALOS_CTL"], f"{self.rt.RUN}/ppsspp.sock")
+
+    def test_start_runs_the_binary_with_the_env_and_logs_to_a_file_not_the_terminal(self):
+        fake_install(None, self.nand); psphome.write_marker(self.nand, self.updater)
+        self.real.write_config("psp", None); self.real.start("psp", None)
+        cmd = [a for a in self.sway if a[0] == "exec"][-1][1]
+        self.assertIn("/opt/ppsspp/PPSSPPSDL", cmd); self.assertIn("--vsh", cmd); self.assertIn("ETERNALOS_CTL=", cmd)
+        self.assertIn("ppsspp.log", cmd)
+        self.assertEqual(self.real.started_engine, "ppsspp")
+
+    def test_arrange_puts_the_window_on_the_main_screen_fullscreen(self):
+        tree = {"type": "root", "nodes": [{"type": "workspace", "name": "2", "nodes": [{"id": 7, "app_id": "PPSSPPSDL", "rect": {"width": 640, "height": 480}}]}]}
+        self.rt.swaymsg = lambda *a: self.sway.append(a) or type("R", (), {"returncode": 0, "stderr": "", "stdout": json.dumps(tree)})()
+        self.assertEqual(self.real.arrange_psp(wait=1), 1)
+        cmds = [" ".join(a) for a in self.sway]
+        self.assertTrue(any("move container to workspace 1" in c or ("move" in c and "workspace" in c and "1" in c) for c in cmds), cmds)
+        self.assertTrue(any("fullscreen" in c and "enable" in c for c in cmds), cmds)
+
+    def test_arrange_gives_up_quietly_with_no_window(self):
+        self.rt.swaymsg = lambda *a: type("R", (), {"returncode": 0, "stderr": "", "stdout": "{}"})()
+        self.assertEqual(self.real.arrange_psp(wait=0.2), 0)
+
+
+class Keeper(Scratch):
+    """modes/common/agent.py: the session keeper watches PPSSPP and stays quiet while the patched PPSSPP beats for itself."""
+    def setUp(self):
+        super().setUp()
+        import agent, runtime
+        self.ag, self.rt = agent, runtime
+        self.saved = (runtime.RUN, runtime.pids, agent.sbclient.call)
+        runtime.RUN = os.path.join(self.root, "run"); os.makedirs(runtime.RUN)
+        self.beats = []
+        agent.sbclient.call = lambda cmd, **k: self.beats.append(cmd) or {"ok": True}
+        self.addCleanup(lambda: (setattr(runtime, "RUN", self.saved[0]), setattr(runtime, "pids", self.saved[1]), setattr(agent.sbclient, "call", self.saved[2])))
+
+    def test_the_process_it_watches_is_ppsspp_in_the_psp_home(self):
+        self.assertEqual(self.ag.emulator_process({"mode": "psp"}), "PPSSPPSDL")
+        self.assertEqual(self.ag.emulator_process({"mode": "ds"}), "melonDS")
+
+    def test_stock_ppsspp_gets_the_process_alive_beat(self):
+        self.rt.pids = lambda n: [os.getpid()] if n == "PPSSPPSDL" else []
+        json.dump({"mode": "psp", "game": None, "title_id": "psp"}, open(os.path.join(self.rt.RUN, "launch.json"), "w"))
+        a = self.ag.Agent(self.root); self.assertTrue(a.beat()); self.assertEqual(self.beats, ["app.beat"])
+
+    def test_a_fresh_status_file_means_ppsspp_beats_for_itself(self):
+        self.rt.pids = lambda n: [os.getpid()] if n == "PPSSPPSDL" else []
+        json.dump({"mode": "psp", "game": None, "title_id": "psp"}, open(os.path.join(self.rt.RUN, "launch.json"), "w"))
+        json.dump({"ok": True, "pid": os.getpid(), "ts": time.time() * 1000}, open(os.path.join(self.rt.RUN, "ppsspp-status.json"), "w"))
+        a = self.ag.Agent(self.root); self.assertTrue(a.beat()); self.assertEqual(self.beats, [])
+
+    def test_home_is_not_taken_over_by_the_keeper_in_the_psp_home(self):
+        self.assertFalse(ml.agent_handles_home("psp", MODES, ml.return_plan(None, "psp", MODES)))
 
 
 class Switching(unittest.TestCase):

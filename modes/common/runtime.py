@@ -2,7 +2,7 @@
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
 import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import dshardcore, modelib, retro, sbclient, twilight, wfc, workcopy
+import dshardcore, modelib, psphome, retro, sbclient, twilight, wfc, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -137,6 +137,7 @@ class Real(modelib.Controller):
     def current_running(self):
         if any(pids(n) for n in self._retro_procs()): return "retroarch"
         if pids(self.mel["process"]): return "melonds"
+        if "ppsspp" in self.modes and pids(self.modes["ppsspp"]["process"]): return "ppsspp"   # the PSP home exists only in a flagged build (tools/psp_gate.py)
         if pids(self.modes["modes"]["3ds"]["process"]): return "azahar"
         return None
 
@@ -147,10 +148,12 @@ class Real(modelib.Controller):
 
     def stop(self, kind):
         procs, app = (([self.mel["process"]], self.mel["app_id"]) if kind == "melonds"
+                      else ([self.modes["ppsspp"]["process"]], self.modes["ppsspp"]["app_id"]) if kind == "ppsspp"
                       else (self._retro_procs(), self.modes["retroarch"]["app_id"]) if kind == "retroarch"
                       else ([self.modes["modes"]["3ds"]["process"]], self.modes["modes"]["3ds"]["app_id"]))
         pids_of = lambda: [p for n in procs for p in pids(n)]
-        swaymsg(f'[app_id="{app}"] kill')           # the compositor's own close request: Qt runs its normal shutdown (config, saves)
+        if kind == "ppsspp": psphome.ctl(f"{RUN}/ppsspp.sock", "quit")     # PPSSPP closes its own window (config and saves written), the compositor's kill is the fallback
+        if not (kind == "ppsspp" and not any(alive(p) for p in pids_of())): swaymsg(f'[app_id="{app}"] kill')           # the compositor's own close request: Qt runs its normal shutdown (config, saves)
         gone = False
         for sig, wait in ((None, 10), (signal.SIGTERM, 5), (signal.SIGKILL, 3)):
             t = time.time() + wait
@@ -198,8 +201,15 @@ class Real(modelib.Controller):
             d = os.path.dirname(r["path"]); self._mkdir(d)           # melonDS (the session user) writes the guest's own changes back into the copy
             for n in os.listdir(d): self._own(os.path.join(d, n))
 
+    def _prepare_psp(self, mode):
+        """The PSP home: the private NAND from the user's own updater (modes/common/psphome.py), owned by the session user (PPSSPP writes its flash1 settings)."""
+        try: psphome.ensure(self.modes, self.storage, log=self.log)
+        except psphome.ProvisionError as e: raise modelib.SwitchError(str(e))
+        self._own_tree(psphome.nand_dir(self.modes))
+
     def prepare(self, mode):
-        """DSi: the NAND working copy and our tiles in it (modes/common/workcopy.py); a refusal stops the switch before anything starts."""
+        """DSi: the NAND working copy and our tiles in it (modes/common/workcopy.py); a refusal stops the switch before anything starts. PSP: its NAND."""
+        if self.modes["modes"].get(mode, {}).get("emulator") == "ppsspp": return self._prepare_psp(mode)
         try:
             r = workcopy.prepare(mode, self.modes, self.storage, log=self.log)
             fw = workcopy.prepare_firmware(mode, self.modes, self.storage)
@@ -385,7 +395,38 @@ class Real(modelib.Controller):
             time.sleep(0.5)
         return 0
 
+    def _write_psp(self, mode):
+        """ppsspp.ini (ours merged into the user's, 0600), the memory stick folder and the command; the control socket and status file go in the run dir."""
+        cfg, ms = psphome.run_paths(self.modes)
+        for d in (cfg, ms, f"{self.storage}/eternalos/log"): os.makedirs(d, exist_ok=True)
+        psphome.write_config(f"{cfg}/ppsspp.ini", sbclient.settings(), modelib.load_profile())
+        self._mkdir_run(RUN)
+        self._own_tree(cfg); self._own_tree(ms)
+        self.psp = {"argv": psphome.argv(self.modes, psphome.nand_dir(self.modes), cfg, ms), "env": psphome.env(self.modes, RUN)}
+
+    def arrange_psp(self, wait=20):
+        """PPSSPP's one window on the main (upper) screen, fullscreen by sway; the lower screen stays black. A single-screen device: the one screen. Returns the windows found."""
+        app = self.modes["ppsspp"]["app_id"]
+        t = time.time() + wait
+        while True:
+            r = swaymsg("-t", "get_tree", "-r")
+            try: tree = json.loads(r.stdout)
+            except ValueError: tree = {}
+            found = []
+            def walk(n):
+                if n.get("app_id") == app: found.append(n)
+                for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c)
+            walk(tree)
+            if found:
+                swaymsg(f'[app_id="{app}"]', "move", "container", "to", "workspace", "1")
+                swaymsg(f'[app_id="{app}"]', "fullscreen", "enable")
+                swaymsg(f'[app_id="{app}"]', "focus")
+                return len(found)
+            if time.time() > t: return 0
+            time.sleep(0.5)
+
     def write_config(self, mode, game):
+        if self.modes["modes"][mode]["emulator"] == "ppsspp": return self._write_psp(mode)
         if self.modes["modes"][mode]["emulator"] == "retroarch": return self._write_retro(mode, game)
         if self._ds_hardcore(mode): return self._write_ds_hardcore(mode, game)
         self._finish_ds_hardcore()      # a crashed hardcore run left RetroArch's save behind: home before melonDS opens the game
@@ -421,6 +462,13 @@ class Real(modelib.Controller):
             gid = modelib.game_id_of(f"{self.storage}/eternalos", game)
             info = dshardcore.launch_info(mode, game, gid) if ds_hc else {"mode": mode, "game": game, "title_id": "retro", "game_id": gid}
             with open(f"{RUN}/launch.json", "w") as f: json.dump(info, f)
+        elif m["emulator"] == "ppsspp":
+            dshardcore.end_session(RUN)
+            os.makedirs(RUN, exist_ok=True)
+            e = " ".join(f"{k}={shlex.quote(v)}" for k, v in self.psp["env"].items())
+            log = shlex.quote(f"{self.storage}/eternalos/log/ppsspp.log")
+            cmd = f"env {e} {' '.join(shlex.quote(x) for x in watched('PPSSPPSDL', self.psp['argv']))} >> {log} 2>&1"
+            with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": None, "title_id": "psp", "game_id": ""}, f)
         elif m["emulator"] == "azahar":
             dshardcore.end_session(RUN)
             cmd = " ".join(shlex.quote(x) for x in m["launch"] + ([game] if game else []))   # a .3dsx homebrew file: eternalos-azahar boots it instead of HOME
