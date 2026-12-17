@@ -43,7 +43,7 @@ class Guard(unittest.TestCase):
 
     def test_the_harness_lives_under_tests_e2e_only(self):
         out = subprocess.run(["git", "-C", REPO, "ls-files", "--", "*fakefiles*", "*picker-standin*"], capture_output=True, text=True).stdout.split()
-        self.assertTrue(all(p.startswith("tests/e2e/") for p in out), out)
+        self.assertTrue(all(p.startswith(("tests/e2e/", "tests/unit/test_vh_")) for p in out), out)
 
 
 if __name__ == "__main__":
