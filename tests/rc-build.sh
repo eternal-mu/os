@@ -39,7 +39,7 @@ RC_STAGE=/ "$RC" build 0.1.0-rc0 --dry-run >/dev/null 2>&1 && bad "accepted stag
 # --- build plan (dry run)
 out=$(RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run); r=$?
 [ $r = 0 ] && ok "build --dry-run exits 0" || bad "build --dry-run exit $r"
-want="clean azahar melonds ctrapp ndsapps forwarder ewdb twilight system card stage"
+want="clean azahar melonds retroarch mupen64plus ctrapp ndsapps forwarder ewdb twilight system card stage"
 [ "$(echo "$out" | sed -n 's/^  step //p' | tr '\n' ' ' | sed 's/ $//')" = "$want" ] && ok "plan lists every step in order" || bad "plan: $out"
 [ ! -e "$W/work" ] && ok "dry run created nothing" || bad "dry run created the work dir"
 RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run --steps "card nope" >/dev/null 2>&1 && bad "accepted an unknown step" || ok "unknown step refused"
@@ -83,10 +83,13 @@ M=$W/nin; rm -rf "$M" "$W/sq2"; cp -r "$S" "$M"; mkdir -p "$W/sq2/sysdata"; echo
 (cd "$M" && sha256sum system-arm64.img boot-rgds.img > pieces.sha256); refuse "$M" "system image holding a key file"
 
 # --- CI mode (docs/ci.md): --release names a release version, --native builds on this host; check runs the publish checks alone
-for v in 0.1.0 0.1.0-beta.2 0.1.0-citest.1 0.0.0-gatetest.1; do
+for v in 0.1.0 0.1.0-beta.2 0.1.0-citest.1 0.0.0-fulltest.1 0.0.0-gatetest.1; do
   RC_WORK=$W/work/r RC_STAGE=$W/out/r "$RC" build "$v" --release --native --dry-run >/dev/null 2>&1 && ok "--release accepts '$v'" || bad "--release refused '$v'"; done
 for v in 0.1.0-rc0 0.1 v0.1.0 "0.1.0; ls" 0.1.0-beta; do
   RC_WORK=$W/work/r RC_STAGE=$W/out/r "$RC" build "$v" --release --dry-run >/dev/null 2>&1 && bad "--release accepted '$v'" || ok "--release refused '$v'"; done
+# every step the CI jobs run exists, retroarch (the classic-console cores) is one of them, and a made-up step is refused
+RC_WORK=$W/work/r RC_STAGE=$W/out/r "$RC" build 0.1.0 --release --native --dry-run --steps "azahar melonds retroarch ctrapp ndsapps forwarder ewdb twilight system card stage" >"$W/o" 2>&1 && grep -q 'step retroarch' "$W/o" && ok "retroarch is a build step" || bad "retroarch step"
+RC_WORK=$W/work/r RC_STAGE=$W/out/r "$RC" build 0.1.0 --release --native --dry-run --steps "retroarch nosuchstep" >/dev/null 2>&1 && bad "an unknown step was accepted" || ok "an unknown step is refused"
 "$RC" build 0.1.0 --dry-run >/dev/null 2>&1 && bad "a release version passed as an rc without --release" || ok "an rc name still needs the rc form without --release"
 R=$W/rel; mkdir -p "$R"; cp -r "$S/." "$R/"; for f in rgds-card-0.1.0-rc0.img.xz rgds-card-0.1.0-rc0.img.xz.sha256; do mv "$R/$f" "$R/${f/0.1.0-rc0/0.1.0-beta.2}"; done
 sed -i 's/0.1.0-rc0/0.1.0-beta.2/' "$R/rgds-card-0.1.0-beta.2.img.xz.sha256"

@@ -1,0 +1,30 @@
+# Warms the ccache of the release build parts on the default branch (docs/ci.md "Caches"). A cache made by a tag run is readable by that tag only, but a cache made
+# on the default branch is readable by every tag: run this by hand (Actions, warm, Run workflow) a day or two before the release tag, and again after a pin change.
+# Builds the parts exactly as release.yml does, publishes nothing, signs nothing; the artifacts it makes are deleted at the end.
+name: warm
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  parts:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/parts.yml
+    with:
+      version: 0.0.0-fulltest.0
+      save-cache: true
+    secrets: inherit
+  cleanup:
+    needs: parts
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.run_id }}
+    steps:
+      - run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[].id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" >/dev/null
+          done

@@ -18,6 +18,7 @@ class CiError(Exception):
         self.code, self.detail = code, detail
 
 
+FULLTEST = re.compile(r"^v0\.0\.0-fulltest\.(\d+)$")   # the same, but a REAL arm64 build with the strict source bundle (test key, release-test environment, ch-citest)
 GATETEST = re.compile(r"^v0\.0\.0-gatetest\.(\d+)$")   # approval-gate test: runs against the `release` environment with fixture files; its sign step refuses to sign
 REPO_TRUST = os.path.join("stage", "overlay", "etc", "eternalos", "ota-pubkeys")
 
@@ -43,6 +44,9 @@ def plan(tag, allow_citest=False):
     if allow_citest and (m := CITEST.match(tag)):
         return {"kind": "citest", "version": tag[1:], "build": int(m.group(1)), "channel": "beta", "channel_tag": "ch-citest", "prerelease": "true",
                 "environment": "release-test", "strict": "0", "mode": "fixture", "title": f"Test {tag[1:]}"}
+    if allow_citest and (m := FULLTEST.match(tag)):
+        return {"kind": "citest", "version": tag[1:], "build": int(m.group(1)), "channel": "beta", "channel_tag": "ch-citest", "prerelease": "true",
+                "environment": "release-test", "strict": "1", "mode": "full", "title": f"Full test {tag[1:]}"}
     if allow_citest and (m := GATETEST.match(tag)):
         return {"kind": "gatetest", "version": tag[1:], "build": int(m.group(1)), "channel": "beta", "channel_tag": "ch-gatetest", "prerelease": "true",
                 "environment": "release", "strict": "0", "mode": "fixture", "title": f"Gate test {tag[1:]}"}

@@ -13,13 +13,13 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 NATIVE=0   # --native: the arm64 Linux host IS the builder (CI runner): no colima, no builder VM; image/build-all.sh runs here with sudo
-STEPS_ALL="clean azahar melonds ctrapp ndsapps forwarder ewdb twilight system card stage"
+STEPS_ALL="clean azahar melonds retroarch mupen64plus ctrapp ndsapps forwarder ewdb twilight system card stage"
 die() { echo "rc-build: $*" >&2; exit 1; }
 say() { echo "== $*"; }
 
 REL=0   # --release: <rc> is a release version (0.1.0, 0.1.0-beta.2) and not an rc name; CI (ci/github, docs/ci.md) uses it for build and check
 valid_rc() {
-  if [ "$REL" = 1 ]; then [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(beta|citest|gatetest)\.[0-9]+)?$ ]] || die "version must look like 0.1.0 or 0.1.0-beta.2, got '${1:-}'"
+  if [ "$REL" = 1 ]; then [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(beta|citest|fulltest|gatetest)\.[0-9]+)?$ ]] || die "version must look like 0.1.0 or 0.1.0-beta.2, got '${1:-}'"
   else [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]] || die "rc must look like 0.1.0-rc0, got '${1:-}'"; fi
 }
 # safe_dir <dir>: an absolute path at least 3 levels deep and not the home dir itself; guards every find -delete
@@ -32,6 +32,8 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
     clean) wipe_dir "$W"; mkdir -p "$W/input" "$W/logs";;
     azahar) host/mac/build.sh --azahar-only;;                                  # clones azahar/PIN fresh into $W/azahar-src, applies azahar/patches, volume $ETERNALOS_AZ_VOLUME
     melonds) melonds/build.sh;;                                                # pinned melonds/PIN commit, fresh checkout -f into $W/melonds-src
+    retroarch) RA_WORK="$W/retroarch" retroarch/build.sh;;                      # RetroArch + the pinned libretro cores (retroarch/cores/*.pin) -> $W/retroarch/out; builds the builder image the next step reuses
+    mupen64plus) M64_WORK="$W/mupen64plus" mupen64plus/build.sh;;              # N64 (stock Mupen64Plus) -> $W/mupen64plus/out; needs the retroarch step's builder image
     ctrapp) settings-app/3ds/build.sh "$W/app";;                               # eternalos-settings.cia + manifest (the release check vouches for it)
     ndsapps) settings-app/nds/build.sh "$W/applets";;
     forwarder) forwarder/build.sh "$W/fwd";;
@@ -42,6 +44,14 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
              EWDB_OUT="$W/ewdb" APPLETS_OUT="$W/applets" FWD_OUT="$W/fwd"
       if [ $NATIVE = 1 ]; then   # CI: this arm64 Linux host is the builder (mmdebstrap and squashfs-tools installed, passwordless sudo); same script the VM runs
         mkdir -p "$W/vm/tmp"
+        # a release image carries every component: build-system.sh treats the optional ones as absent when their dir is missing, so a part that was not built
+        # (or not downloaded from its CI job) would silently ship an image without it. Refuse instead.
+        if [ $REL = 1 ]; then
+          for f in azahar-out/azahar melonds-out/melonDS retroarch/out/retroarch mupen64plus/out/mupen64plus applets/eternalos-settings-ds.nds app/eternalos-settings.cia fwd/forwarder.tpl ewdb/ewdbd-arm64 twilight/BOOT.NDS; do
+            [ -e "$W/$f" ] || die "release image: missing $W/$f (a build part did not run or its output was not restored)"; done
+          ls "$W"/retroarch/out/cores/*.so >/dev/null 2>&1 || die "release image: no libretro cores in $W/retroarch/out/cores"
+          export RETROARCH_DIR=$W/retroarch/out MUPEN64PLUS_DIR=$W/mupen64plus/out
+        fi
         AZAHAR_DIR=$W/azahar-out MELONDS_DIR=$W/melonds-out APPLETS_DIR=$W/applets TWILIGHT_DIR=$W/twilight APP_DIR=$W/app FWD_DIR=$W/fwd EWDB_BIN=$W/ewdb/ewdbd-arm64 \
           T=$W/vm/tmp ARCH=arm64 STEPS=system image/build-all.sh && cp "$W/vm/out/system-arm64.img" "$W/vm/out/system-arm64.img.dpkg-status" "$W/input/"
       else

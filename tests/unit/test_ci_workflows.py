@@ -1,0 +1,63 @@
+"""ci/github workflows: drift checks between the workflow files and tools/rc-build.sh (a build step nobody runs would ship an image without its part)."""
+import glob, os, re, unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+GH = os.path.join(REPO, "ci", "github")
+
+
+def read(*p):
+    with open(os.path.join(REPO, *p)) as f:
+        return f.read()
+
+
+def rc_steps():
+    return re.search(r'^STEPS_ALL="([^"]+)"', read("tools", "rc-build.sh"), re.M).group(1).split()
+
+
+class WorkflowDrift(unittest.TestCase):
+    def test_every_build_step_runs_in_exactly_one_job(self):
+        parts = re.findall(r'steps: "([^"]+)"', read("ci", "github", "parts.yml"))
+        image = re.search(r'--steps "([^"]+)"', read("ci", "github", "release.yml")).group(1).split()
+        ran = [s for p in parts for s in p.split()] + image
+        for step in rc_steps():
+            if step == "clean":
+                continue    # the part jobs start on an empty work dir; `clean` would wipe the restored parts in the image job
+            self.assertEqual(ran.count(step), 1, f"rc-build step '{step}' must run in exactly one CI job (ran {ran.count(step)}x)")
+        self.assertEqual(set(ran) - set(rc_steps()), set(), "a CI job names a step rc-build does not have")
+
+    def test_each_part_packs_the_directories_its_steps_make(self):
+        dirs = {"azahar": "azahar-out", "melonds": "melonds-out", "retroarch": "retroarch/out", "mupen64plus": "mupen64plus/out", "ctrapp": "app", "ndsapps": "applets",
+                "forwarder": "fwd", "ewdb": "ewdb", "twilight": "twilight"}
+        packed = " ".join(re.findall(r'dirs: "([^"]+)"', read("ci", "github", "parts.yml"))).split()
+        self.assertEqual(sorted(packed), sorted(dirs.values()))
+        rb = read("tools", "rc-build.sh")   # the release image check in rc-build names the same outputs
+        for d in packed:
+            self.assertIn(d.split("/")[0], rb)
+
+    def test_the_image_job_unpacks_every_part_the_parts_job_uploads(self):
+        names = [m.group(1) for m in re.finditer(r'part: (\w+),', read("ci", "github", "parts.yml"))]
+        loop = re.search(r'for p in ([a-z ]+); do\n\s+\[ -f "\$RUNNER_TEMP/parts/part-', read("ci", "github", "release.yml")).group(1).split()
+        self.assertEqual(sorted(names), sorted(loop))
+
+    def test_every_action_is_pinned_to_a_commit(self):
+        for f in glob.glob(os.path.join(GH, "*.yml")):
+            for m in re.finditer(r'uses:\s+(\S+)', read("ci", "github", os.path.basename(f))):
+                if m.group(1).startswith("./"):
+                    continue
+                self.assertRegex(m.group(1), r'@[0-9a-f]{40}$', f"{os.path.basename(f)}: {m.group(1)}")
+
+    def test_sync_installs_every_workflow_the_staging_repo_needs(self):
+        sync = read("ci", "github", "sync.sh")
+        for f in ("release.yml", "parts.yml", "warm.yml"):
+            self.assertIn(f, re.search(r'^files=\(([^)]*)\)', sync, re.M).group(1))
+        self.assertTrue(os.path.exists(os.path.join(GH, "ci.yml")))
+
+    def test_only_the_sign_job_sees_the_key(self):
+        for f in glob.glob(os.path.join(GH, "*.yml")):
+            body = read("ci", "github", os.path.basename(f))
+            if os.path.basename(f) != "release.yml":
+                self.assertNotIn("OTA_SIGNING_KEY", body.replace("OTA_SIGNING_KEY is not", ""), os.path.basename(f))
+
+
+if __name__ == "__main__":
+    unittest.main()

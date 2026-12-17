@@ -30,6 +30,12 @@ class PlanTest(unittest.TestCase):
         for kind in ("v0.1.0-beta.1", "v0.1.0"):   # the non-strict switch exists for the test environment only
             self.assertEqual(ci.plan(kind, allow_citest=True)["strict"], "1")
 
+    def test_fulltest_is_a_real_build_in_the_test_environment_with_the_strict_bundle(self):
+        self.assertEqual(ci.plan("v0.0.0-fulltest.1"), {"kind": "ignore"})
+        f = ci.plan("v0.0.0-fulltest.7", allow_citest=True)
+        self.assertEqual((f["kind"], f["environment"], f["strict"], f["mode"], f["channel_tag"], f["version"], f["build"], f["prerelease"]),
+                         ("citest", "release-test", "1", "full", "ch-citest", "0.0.0-fulltest.7", 7, "true"))   # signs with the TEST key only (kind citest)
+
     def test_gate_test_runs_in_the_release_environment_but_can_never_sign(self):
         self.assertEqual(ci.plan("v0.0.0-gatetest.1"), {"kind": "ignore"})
         g = ci.plan("v0.0.0-gatetest.1", allow_citest=True)
