@@ -273,7 +273,8 @@ class Real(modelib.Controller):
         xdg = f"{run}/xdg"
         cfg = dshardcore.build_cfg(settings, mode, self.storage, game, self.modes, profile=modelib.load_profile(), ra_dir=f"{self.storage}/eternalos/ra",
                                    system_dir=sysdir, stage_dir=stage, run=run, xdg_config_home=xdg)
-        dshardcore.write_opts(xdg, dshardcore.core_options(mode, self.modes, settings))
+        rect = self._ds_window()
+        dshardcore.write_opts(xdg, dshardcore.core_options(mode, self.modes, settings, wide=bool(rect) and rect[2] > rect[3]))
         path = f"{run}/retroarch.cfg"
         retro.write_cfg(path, cfg, log=self.log)
         self._own_tree(run)
@@ -342,6 +343,20 @@ class Real(modelib.Controller):
         try: return dshardcore.window_rect([o for o in json.loads(r.stdout) if o.get("active")])
         except ValueError: return None
 
+    def _hold_window(self, app, rect):
+        """Float the window over rect and send the commands again while RetroArch's own resize (it sets its window size once the core's video starts, seen in the arm64 VM) puts it back."""
+        for _ in range(8):
+            for c in dshardcore.window_cmds(app, rect): swaymsg(c)
+            time.sleep(1.5)
+            try: tree = json.loads(swaymsg("-t", "get_tree", "-r").stdout)
+            except ValueError: return
+            got = []
+            def walk(n):
+                if n.get("app_id") == app and n.get("rect"): got.append((n["rect"]["width"], n["rect"]["height"]))
+                for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c)
+            walk(tree)
+            if not got or all(g == rect[2:] for g in got): return
+
     def arrange_retro(self, wait=20):
         """Put RetroArch's window on the upper panel and fullscreen it (sway's own fullscreen: nothing of RetroArch's UI is drawn)."""
         app = self.modes["retroarch"]["app_id"]
@@ -359,7 +374,7 @@ class Real(modelib.Controller):
                 swaymsg(f'[app_id="{app}"]', "move", "container", "to", "workspace", "1")
                 rect = self._ds_window() if getattr(self, "retro", {}).get("ds") else None
                 if rect:    # a DS game: one floating window across both panels (top screen on the upper one), not fullscreen on one
-                    for c in dshardcore.window_cmds(app, rect): swaymsg(c)
+                    self._hold_window(app, rect)
                 else: swaymsg(f'[app_id="{app}"]', "fullscreen", "enable")
                 swaymsg(f'[app_id="{app}"]', "focus")
                 return len(found)

@@ -78,10 +78,12 @@ def build_cfg(settings, mode, storage, game, modes, profile=None, ra_dir=None, s
     return c
 
 
-def core_options(mode, modes, settings):
+def core_options(mode, modes, settings, wide=False):
     """The melonDS DS core's options (<config>/retroarch/config/melonDS DS/melonDS DS.opt). The BIOS, firmware and NAND files are found by name in the staged
     system folder (stage_system), so no path options are written."""
-    layout = "bottom-top" if settings.get("screen.swap", False) is True else "top-bottom"
+    swap = settings.get("screen.swap", False) is True
+    # wide = the panels sit side by side: the screens go left and right, so each fills one panel (and 512x192 has the shape of 2 x 4:3 panels)
+    layout = ("right-left" if swap else "left-right") if wide else ("bottom-top" if swap else "top-bottom")
     mic = CORE_NAMES["mic"].get(settings.get("audio.mic.input", "device"), "microphone") if settings.get("audio.mic", True) else "silence"
     o = {
         "melonds_console_mode": "dsi" if modes["modes"][mode]["console_type"] == 1 else "ds",

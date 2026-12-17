@@ -210,6 +210,9 @@ class CoreOptions(Base):
         o = self.opts()
         self.assertEqual((o["melonds_number_of_screen_layouts"], o["melonds_screen_layout1"], o["melonds_screen_gap"]), ("1", "top-bottom", "0"))
         self.assertEqual(self.opts(settings={"screen.swap": True})["melonds_screen_layout1"], "bottom-top")
+        # panels side by side (the arm64 VM, 2 x 640x480): the two screens go left and right so each fills one panel (512x192 in 1280x480 is the same shape)
+        self.assertEqual(self.opts(wide=True)["melonds_screen_layout1"], "left-right")
+        self.assertEqual(self.opts(settings={"screen.swap": True}, wide=True)["melonds_screen_layout1"], "right-left")
 
     def test_audio_and_mic_follow_the_applet_settings(self):
         self.assertEqual(self.opts(settings={"audio.mic": False})["melonds_mic_input"], "silence")
@@ -415,13 +418,17 @@ class SideDoors(Base):
 
 
 class RealLaunch(Base):
+    def test_the_window_app_id_is_the_one_retroarch_really_sets(self):
+        # seen in the arm64 VM: RetroArch's Wayland driver sets app_id "com.libretro.RetroArch" (not "retroarch"); sway commands and arrange_retro match on it
+        self.assertEqual(MODES["retroarch"]["app_id"], "com.libretro.RetroArch")
+
     """runtime.Real end to end on a temp card and run dir: engine choice, the config/options/staged files, launch.json, the exit path. sway, sbclient and
     the compositor's processes are faked; nothing is started and nothing is sent anywhere."""
     def setUp(self):
         super().setUp()
         import runtime as rt
         self.rt = rt
-        self.saved = (rt.RUN, rt.sbclient.settings, rt.swaymsg, rt.watched, rt.Real._own)
+        self.saved = (rt.RUN, rt.sbclient.settings, rt.swaymsg, rt.watched, rt.Real._own, rt.time.sleep)
         rt.RUN = self.run
         self.settings = dict(ON)
         rt.sbclient.settings = lambda *a, **k: self.settings
@@ -439,7 +446,7 @@ class RealLaunch(Base):
 
     def tearDown(self):
         rt = self.rt
-        rt.RUN, rt.sbclient.settings, rt.swaymsg, rt.watched, rt.Real._own = self.saved
+        rt.RUN, rt.sbclient.settings, rt.swaymsg, rt.watched, rt.Real._own, rt.time.sleep = self.saved
         super().tearDown()
 
     def test_a_signed_in_hardcore_ds_game_picks_retroarch_and_everything_else_stays(self):
@@ -447,6 +454,25 @@ class RealLaunch(Base):
         self.settings["ra.hardcore"] = False
         self.assertEqual(self.real.engine("ds", self.game), "melonds")
         self.assertEqual(self.real.engine("ds", None), "melonds")
+
+    def test_a_window_the_client_resized_back_gets_its_size_again(self):
+        # seen in the arm64 VM: RetroArch resized itself to 640x480 after the first arrange; the commands are sent again until the size holds
+        self.real.engine("ds", self.game); self.put_files("ds"); self.real.write_config("ds", self.game)
+        outs = [{"active": True, "rect": {"x": 0, "y": 0, "width": 640, "height": 480}}, {"active": True, "rect": {"x": 640, "y": 0, "width": 640, "height": 480}}]
+        size = {"w": 640}                                                          # the window's current width; it only takes our resize on the second try
+        class R:
+            returncode, stderr = 0, ""
+            def __init__(s, o): s.stdout = json.dumps(o)
+        def sway(*a):
+            c = " ".join(map(str, a)); self.sway.append(c)
+            if "get_tree" in c: return R({"nodes": [{"app_id": MODES["retroarch"]["app_id"], "rect": {"x": 0, "y": 0, "width": size["w"], "height": 480}}]})
+            if "get_outputs" in c: return R(outs)
+            if "resize set" in c and len([x for x in self.sway if "resize set" in x]) >= 2: size["w"] = 1280
+            return R([])
+        self.rt.swaymsg = sway; self.rt.time.sleep = lambda s: None
+        self.real.arrange_retro(wait=1)
+        self.assertGreaterEqual(len([c for c in self.sway if "resize set 1280 480" in c]), 2)
+        self.assertEqual(size["w"], 1280)
 
     def test_the_launch_writes_cfg_opts_stage_and_the_command(self):
         self.put_files("ds"); self.settings["ra.hardcore"] = True
