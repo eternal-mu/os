@@ -18,4 +18,8 @@ fi
 cp "$WSI/usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so" "$L/usr/lib/eternalos-gpu/"
 mkdir -p "$L/etc/vulkan/implicit_layer.d"; cp "$WSI/etc/vulkan/implicit_layer.d/VkLayer_window_system_integration.json" "$L/etc/vulkan/implicit_layer.d/"
 # Updates: the shared RG DS ota.json (channels, keys, release file) with the card's A/B block (uboot: system_a/b, boot_a/b, eternalos/env.txt on the esp)
-mkdir -p "$L/etc/eternalos"; python3 "$REPO/devices/rgds/card/ota-config.py" "$REPO/devices/rgds/ota.json" "$REPO/devices/rgds/card/bootctl.json" "$L/etc/eternalos/ota.json"; cp "$REPO/devices/rgds/ota-release.json" "$L/etc/eternalos/ota-release.json"
+mkdir -p "$L/etc/eternalos"; python3 "$REPO/devices/rgds/card/ota-config.py" "$REPO/devices/rgds/ota.json" "$REPO/devices/rgds/card/bootctl.json" "$L/etc/eternalos/ota.json"
+# The card's own release file is the version and build this card is PUBLISHED as (B1: a fixed build 1 made a fresh beta.1 card offer beta.1 to itself). A release version
+# (0.1.0-beta.N, 0.1.0, 0.0.0-fulltest.N, 0.1.0-rcN) is stamped here from VERSION with the same numbers the manifest gets (ota/ci.py); a hand build (VERSION not a release) keeps the static file.
+if python3 "$REPO/tools/ci-release" release-file --version "$VERSION" --rc-base "${RC_BUILD_BASE:-100}" --out "$L/etc/eternalos/ota-release.json" 2>/dev/null; then log "ota-release.json: $(cat "$L/etc/eternalos/ota-release.json")"
+else cp "$REPO/devices/rgds/ota-release.json" "$L/etc/eternalos/ota-release.json"; log "NOTE VERSION '$VERSION' is not a release version: ota-release.json keeps the static dev file (build 1)"; fi

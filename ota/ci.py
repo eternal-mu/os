@@ -53,6 +53,25 @@ def plan(tag, allow_citest=False):
     return {"kind": "ignore"}
 
 
+RC = re.compile(r"^\d+\.\d+\.\d+-rc(\d+)$")   # tools/rc-build.sh local release candidates: build = RC_BUILD_BASE + rc number
+
+
+def release_build(version, rc_base=100):
+    """The OTA `build` a release version is published with: plan()'s number for a tag, rc_base + N for a local rcN (tools/rc-build.sh publish).
+    The card stamps the same number into its own ota-release.json (B1), so it never offers its own release as an update. Anything else is refused."""
+    if m := RC.match(version):
+        return rc_base + int(m.group(1))
+    p = plan("v" + version, allow_citest=True)
+    if p["kind"] == "ignore" or p["version"] != version:
+        raise CiError("bad_version", f"'{version}' is not a release version (0.1.0, 0.1.0-beta.N, 0.1.0-rcN)")
+    return p["build"]
+
+
+def release_file(version, rc_base=100):
+    """The card's /etc/eternalos/ota-release.json for this release."""
+    return {"version": version, "build": release_build(version, rc_base)}
+
+
 def on_main(repo_dir, sha):
     """'yes' if sha is in origin/main of the checkout at repo_dir, 'no' if the checkout has it but main does not, 'unknown' if the checkout lacks it
     or has no origin/main. Each commit is checked in its OWN repo's checkout (staging: the tag lives in the workflow repo, the source elsewhere)."""

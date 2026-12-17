@@ -109,6 +109,21 @@ class CheckTest(Base):
         self.env.publish("0.0.9", 5); self.assertFalse(e.check()["available"])
         self.assertEqual(self.code(e.stage), "nothing_to_apply")
 
+    def test_beta1_card_does_not_offer_beta1_to_itself(self):
+        """B1: a card stamped with the tag's own release file (ci.release_file) sees its own published build as up to date; the old fixed file (build 1) did not."""
+        from ota import ci
+        self.env.release = dict(self.env.release, **ci.release_file("0.1.0-beta.1"))
+        self.env.publish("0.1.0-beta.1", 100001, channel="beta"); self.env.serve(); e = self.env.boot(cfg_kw={"channel": "beta"})
+        self.assertFalse(e.check()["available"])
+        self.assertEqual(self.code(e.stage), "nothing_to_apply")
+        self.env.publish("0.1.0-beta.2", 100002, channel="beta")
+        self.assertTrue(e.check()["available"])
+
+    def test_the_old_fixed_release_file_offered_beta1_to_itself(self):
+        self.env.release = dict(self.env.release, version="0.1.0-rgds-beta", build=1)
+        self.env.publish("0.1.0-beta.1", 100001, channel="beta"); self.env.serve(); e = self.env.boot(cfg_kw={"channel": "beta"})
+        self.assertTrue(e.check()["available"])
+
     def test_min_build_blocks(self):
         e = self.v2(min_build=15)
         i = e.check()
