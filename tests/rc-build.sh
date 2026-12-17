@@ -73,6 +73,19 @@ echo "$out" | grep -q "releases/download/eternalos-rgds-0.1.0-rc0/manifest.json"
 
 # --- refusals: nothing may reach gh
 refuse() { : > "$W/gh.log"; "$RC" publish 0.1.0-rc0 --stage "$1" >"$W/o" 2>&1 && bad "$2: accepted" || { [ ! -s "$W/gh.log" ] && ok "$2: refused, gh never called" || bad "$2: gh was called"; }; }
+# --- a stage with the source bundle in parts: every part, SOURCES.sha256 and the README reach the release; a damaged part is refused before gh
+M=$W/withsrc; cp -r "$S" "$M"; head -c 90000 /dev/urandom > "$W/src.raw"; tar -cf - -C "$W" src.raw | xz -c > "$W/eternalos-source-0.1.0-rc0.tar.xz"
+python3 -I "$HERE/tools/source-release.py" split --archive "$W/eternalos-source-0.1.0-rc0.tar.xz" --version 0.1.0-rc0 --out "$M" --max-part-bytes 40000 >/dev/null && ok "source bundle split into parts" || bad "split failed"
+np=$(ls "$M" | grep -c '^eternalos-source-0.1.0-rc0.tar.xz.0'); [ "$np" -ge 3 ] && ok "stage holds $np source parts" || bad "expected >=3 parts, got $np"
+: > "$W/gh.log"; find "$W/remote" -mindepth 1 -delete; out=$("$RC" publish 0.1.0-rc0 --stage "$M" 2>&1); r=$?
+[ $r = 0 ] && ok "publish with source parts exits 0" || { bad "publish with parts exit $r"; echo "$out" | tail -15; }
+R=$W/remote/eternalos-rgds-0.1.0-rc0
+[ "$(ls "$R" | grep -c '^eternalos-source-0.1.0-rc0.tar.xz.0')" = "$np" ] && [ -f "$R/SOURCES.sha256" ] && [ -f "$R/eternalos-source-0.1.0-rc0.README.txt" ] && ok "release holds every source part, SOURCES.sha256 and the README" || { bad "source assets missing"; ls "$R"; }
+(cd "$R" && sha256sum -c --quiet SOURCES.sha256) && ok "uploaded parts match SOURCES.sha256" || bad "uploaded parts differ"
+echo "$out" | grep -q "part(s) ok" && ok "publish verifies the parts" || bad "no parts verification line"
+M2=$W/badsrc; cp -r "$M" "$M2"; printf x >> "$M2/eternalos-source-0.1.0-rc0.tar.xz.002"; refuse "$M2" "a corrupted source part"
+M3=$W/lostsrc; cp -r "$M" "$M3"; rm "$M3/eternalos-source-0.1.0-rc0.tar.xz.002"; refuse "$M3" "a missing source part"
+
 for f in rgds-card-0.1.0-rc0.img.xz system-arm64.img boot-rgds.img eternalos-settings.manifest.json pieces.sha256; do
   M=$W/m-$f; rm -rf "$M"; cp -r "$S" "$M"; rm "$M/$f"; refuse "$M" "missing $f"; done
 M=$W/bad-sha; rm -rf "$M"; cp -r "$S" "$M"; printf 'x' >> "$M/system-arm64.img"; refuse "$M" "system image changed after hashing"

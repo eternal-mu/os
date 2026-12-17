@@ -1,0 +1,126 @@
+"""tools/public-repo-check.py: scans every commit of a repo for secrets, console files, personal data and big blobs; non-zero exit on a hit."""
+import importlib.util, json, os, subprocess, sys, tempfile, unittest
+
+TOOL = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "public-repo-check.py")
+spec = importlib.util.spec_from_file_location("public_repo_check", TOOL)
+prc = importlib.util.module_from_spec(spec); spec.loader.exec_module(prc)
+
+
+class Repo:
+    def __init__(self):
+        self.d = tempfile.mkdtemp()
+        self.git("init", "-q", "-b", "main")
+    def git(self, *a):
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="1+t@users.noreply.github.com",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="1+t@users.noreply.github.com")
+        return subprocess.run(["git", "-C", self.d, *a], check=True, capture_output=True, text=True, env=env).stdout
+    def commit(self, files, msg="c", remove=()):
+        for p, c in files.items():
+            os.makedirs(os.path.dirname(os.path.join(self.d, p)) or self.d, exist_ok=True)
+            with open(os.path.join(self.d, p), "wb") as f:
+                f.write(c if isinstance(c, bytes) else c.encode())
+        for p in remove:
+            os.remove(os.path.join(self.d, p))
+        self.git("add", "-A"); self.git("commit", "-q", "-m", msg)
+
+
+def kinds(hits):
+    return sorted({h.kind for h in hits})
+
+
+class Scan(unittest.TestCase):
+    def test_clean_repo_has_no_hits(self):
+        r = Repo(); r.commit({"a.py": "print('hi')\n", "README.md": "hello\n"})
+        self.assertEqual(prc.scan_repo(r.d), [])
+
+    def test_secret_removed_later_is_still_a_hit_not_in_tree(self):
+        r = Repo(); r.commit({"cfg.txt": "token=ghp_" + "a" * 36 + "\n"})
+        r.commit({}, remove=["cfg.txt"])
+        hits = prc.scan_repo(r.d)
+        self.assertEqual(kinds(hits), ["secret"])
+        self.assertEqual(hits[0].path, "cfg.txt"); self.assertFalse(hits[0].in_tree)
+
+    def test_secret_patterns(self):
+        for body in ["-----BEGIN RSA PRIVATE KEY-----\nxx\n", "k = sk_live_" + "b" * 24, "AKIA" + "A" * 16,
+                     "jwt eyJ" + "a" * 20 + "." + "b" * 20 + "." + "c" * 20, 'password = "hunter2hunter2"']:
+            r = Repo(); r.commit({"f.txt": body + "\n"})
+            self.assertEqual(kinds(prc.scan_repo(r.d)), ["secret"], body)
+
+    def test_console_files_by_extension_even_when_empty(self):
+        for name in ["g.cia", "g.3ds", "g.nds", "x/boot9.bin", "x/nand.bin", "t.cxi", "t.cci", "g.nsp", "g.xci"]:
+            r = Repo(); r.commit({name: b"\0\0"})
+            self.assertEqual(kinds(prc.scan_repo(r.d)), ["nintendo-file"], name)
+
+    def test_large_blob_threshold(self):
+        r = Repo(); r.commit({"big.dat": os.urandom(2048)})
+        self.assertEqual(kinds(prc.scan_repo(r.d, max_blob=1024)), ["large-blob"])
+        self.assertEqual(prc.scan_repo(r.d, max_blob=4096), [])
+
+    def test_personal_data(self):
+        cases = ["ip 192.168.1.18:5555", "host 100.79.233.4", "box.tail1234.ts.net", "/home/alice/x", "by Kyle Eichlin"]
+        for body in cases:
+            r = Repo(); r.commit({"n.md": body + "\n"})
+            self.assertEqual(kinds(prc.scan_repo(r.d)), ["personal"], body)
+
+    def test_home_kyle_and_public_noreply_are_allowed(self):
+        r = Repo(); r.commit({"n.md": "/home/kyle/x and 8.8.8.8 and 10 apples\n"})
+        self.assertEqual(prc.scan_repo(r.d), [])
+
+    def test_image_users_and_unit_names_are_not_personal(self):
+        r = Repo(); r.commit({"n.md": "/home/kiosk/x /home/duo/y After=getty@tty1.service\n"})
+        self.assertEqual(prc.scan_repo(r.d), [])
+
+    def test_allowlist_by_rule_and_path_glob(self):
+        r = Repo(); r.commit({"tests/a.py": "ip 192.168.1.5\n", "docs/b.md": "ip 192.168.1.6\n"})
+        hits = prc.scan_repo(r.d, allow=[{"rule": "lan-ip", "path": "tests/*"}])
+        self.assertEqual([h.path for h in hits], ["docs/b.md"])
+        self.assertEqual(prc.scan_repo(r.d, allow=[{"rule": "*", "path": "*"}]), [])
+
+    def test_extra_terms_serials_and_games(self):
+        r = Repo(); r.commit({"t.json": '{"s": "0123456789abcdef", "g": "Example Game"}'})
+        self.assertEqual(prc.scan_repo(r.d), [])
+        hits = prc.scan_repo(r.d, terms={"personal": ["0123456789abcdef"], "game-name": ["Example Game"]})
+        self.assertEqual(kinds(hits), ["game-name", "personal"])
+
+    def test_commit_message_and_author_email_scanned(self):
+        r = Repo(); r.commit({"a": "x"}, msg="oops ghp_" + "c" * 36)
+        self.assertEqual(kinds(prc.scan_repo(r.d)), ["secret"])
+        r = Repo(); r.git("commit", "-q", "--allow-empty", "-m", "e", "--author=Bob <bob@example.com>")
+        self.assertEqual(kinds(prc.scan_repo(r.d)), ["personal"])
+
+    def test_every_branch_is_scanned(self):
+        r = Repo(); r.commit({"a": "x"}); r.git("checkout", "-q", "-b", "side")
+        r.commit({"s.txt": "ghp_" + "d" * 36}); r.git("checkout", "-q", "main")
+        self.assertEqual(kinds(prc.scan_repo(r.d)), ["secret"])
+
+    def test_hit_names_first_commit(self):
+        r = Repo(); r.commit({"a": "x"}); r.commit({"s.txt": "ghp_" + "e" * 36})
+        h = prc.scan_repo(r.d)[0]
+        self.assertEqual(h.commit, r.git("rev-parse", "HEAD").strip()); self.assertTrue(h.in_tree)
+
+
+class Cli(unittest.TestCase):
+    def run_cli(self, path, *a):
+        return subprocess.run([sys.executable, TOOL, path, *a], capture_output=True, text=True)
+
+    def test_exit_codes(self):
+        r = Repo(); r.commit({"a": "x"})
+        self.assertEqual(self.run_cli(r.d).returncode, 0)
+        r.commit({"s": "ghp_" + "f" * 36})
+        p = self.run_cli(r.d)
+        self.assertEqual(p.returncode, 1); self.assertIn("secret", p.stdout)
+
+    def test_allow_file_flag(self):
+        r = Repo(); r.commit({"t/a.py": "ip 192.168.1.5\n"})
+        f = os.path.join(r.d, "..", "allow-%d.json" % os.getpid()); json.dump([{"rule": "lan-ip", "path": "t/*"}], open(f, "w"))
+        self.assertEqual(self.run_cli(r.d, "--allow", f).returncode, 0)
+
+    def test_json_and_bad_path(self):
+        r = Repo(); r.commit({"s": "ghp_" + "f" * 36})
+        out = json.loads(self.run_cli(r.d, "--json").stdout)
+        self.assertEqual(out[0]["kind"], "secret")
+        self.assertEqual(self.run_cli("/nonexistent/zzz").returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

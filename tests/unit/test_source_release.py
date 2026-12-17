@@ -345,5 +345,87 @@ class FetchGit(unittest.TestCase):
         self.assertEqual([c for c in calls if c[0] == "remote"][0][1:], ("add", "origin", "https://example.org/o/core.git"))
 
 
+# ---- the bundle as numbered parts under GitHub's per-asset limit ------------------------------------------------------------------------
+class Parts(unittest.TestCase):
+    def setUp(self):
+        import io, lzma, shutil, tarfile
+        self.t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.t)
+        self.sr = load(); self.out = os.path.join(self.t, "out")
+        self.archive = os.path.join(self.t, "eternalos-source-9.tar.xz")
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            for n in ("a", "b", "c"):
+                d = os.urandom(3000); ti = tarfile.TarInfo("eternalos-source-9/upstream/" + n); ti.size = len(d); tf.addfile(ti, io.BytesIO(d))
+        open(self.archive, "wb").write(lzma.compress(buf.getvalue()))
+        self.size = os.path.getsize(self.archive)
+
+    def split(self, cap, *extra):
+        return subprocess.run([sys.executable, TOOL, "split", "--archive", self.archive, "--version", "9", "--out", self.out, "--max-part-bytes", str(cap), *extra], capture_output=True, text=True)
+
+    def verify(self, *extra):
+        return subprocess.run([sys.executable, TOOL, "verify", self.out, *extra], capture_output=True, text=True)
+
+    def parts(self): return sorted(f for f in os.listdir(self.out) if ".tar.xz." in f)
+
+    def test_over_the_cap_it_splits_into_numbered_parts_that_cat_back_to_the_archive(self):
+        cap = self.size // 3 + 1
+        p = self.split(cap); self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.parts(), ["eternalos-source-9.tar.xz.00%d" % i for i in (1, 2, 3)])
+        sizes = [os.path.getsize(os.path.join(self.out, f)) for f in self.parts()]
+        self.assertTrue(all(s <= cap for s in sizes)); self.assertEqual(sum(sizes), self.size)
+        joined = b"".join(open(os.path.join(self.out, f), "rb").read() for f in self.parts())
+        self.assertEqual(joined, open(self.archive, "rb").read())
+        self.assertTrue(os.path.isfile(os.path.join(self.out, "eternalos-source-9.README.txt")))
+        v = self.verify("--deep"); self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
+
+    def test_one_checksum_file_covers_every_part_in_sha256sum_format(self):
+        self.split(self.size // 2 + 1)
+        lines = open(os.path.join(self.out, "SOURCES.sha256")).read().splitlines()
+        self.assertEqual([l.split("  ")[1] for l in lines], self.parts())
+        for l in lines:
+            h, n = l.split("  "); self.assertEqual(h, sha(open(os.path.join(self.out, n), "rb").read()))
+        c = subprocess.run(["sha256sum", "-c", "--quiet", "SOURCES.sha256"], cwd=self.out, capture_output=True, text=True)
+        self.assertEqual(c.returncode, 0, c.stdout + c.stderr)
+
+    def test_under_the_cap_it_is_one_part(self):
+        p = self.split(self.size + 10); self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.parts(), ["eternalos-source-9.tar.xz.001"])
+        self.assertEqual(self.verify().returncode, 0)
+
+    def test_default_cap_is_under_the_github_limit_and_a_cap_over_it_is_refused(self):
+        self.assertLess(self.sr.DEFAULT_PART_BYTES, 2 * 1024 ** 3 - 1)
+        for bad in ("0", str(2 * 1024 ** 3)):
+            p = self.split(bad); self.assertNotEqual(p.returncode, 0, bad)
+            self.assertFalse(os.path.exists(os.path.join(self.out, "SOURCES.sha256")))
+
+    def test_missing_corrupted_extra_or_renumbered_part_fails_verify(self):
+        self.split(self.size // 3 + 1); names = self.parts()
+        self.assertEqual(self.verify().returncode, 0)
+        mid = os.path.join(self.out, names[1]); keep = open(mid, "rb").read()
+        os.remove(mid); p = self.verify(); self.assertNotEqual(p.returncode, 0); self.assertIn(names[1], p.stdout + p.stderr)
+        open(mid, "wb").write(keep[:-1] + bytes([keep[-1] ^ 1])); p = self.verify()
+        self.assertNotEqual(p.returncode, 0); self.assertIn(names[1], p.stdout + p.stderr)
+        open(mid, "wb").write(keep)
+        last = os.path.join(self.out, names[-1]); keep2 = open(last, "rb").read(); open(last, "wb").write(keep2[:-5])   # truncated
+        self.assertNotEqual(self.verify().returncode, 0); open(last, "wb").write(keep2)
+        open(os.path.join(self.out, "eternalos-source-9.tar.xz.004"), "wb").write(b"stray")                                  # unlisted part
+        p = self.verify(); self.assertNotEqual(p.returncode, 0); self.assertIn("004", p.stdout + p.stderr)
+        os.remove(os.path.join(self.out, "eternalos-source-9.tar.xz.004")); self.assertEqual(self.verify().returncode, 0)
+        os.remove(os.path.join(self.out, "SOURCES.sha256")); self.assertNotEqual(self.verify().returncode, 0)
+
+    def test_deep_verify_catches_parts_that_are_not_one_xz_tar(self):
+        open(self.archive, "wb").write(b"not an xz stream at all" * 50); self.size = os.path.getsize(self.archive)
+        self.split(400); self.assertEqual(self.verify().returncode, 0)   # checksums alone pass
+        self.assertNotEqual(self.verify("--deep").returncode, 0)
+
+    def test_refuses_to_overwrite_existing_parts(self):
+        self.split(self.size // 2 + 1); p = self.split(self.size // 2 + 1)
+        self.assertNotEqual(p.returncode, 0); self.assertIn("exists", p.stdout + p.stderr)
+
+    def test_bad_version_refused(self):
+        p = subprocess.run([sys.executable, TOOL, "split", "--archive", self.archive, "--version", "../x", "--out", self.out], capture_output=True, text=True)
+        self.assertNotEqual(p.returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

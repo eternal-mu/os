@@ -210,8 +210,12 @@ jobs:
           fi
           D="$RUNNER_TEMP/src/eternalos-source-$V"
           (cd "$D" && sha256sum -c --quiet sha256sums)     # the bundle verifies itself
-          tar -C "$RUNNER_TEMP/src" -cf - "eternalos-source-$V" | xz -T0 -6 > "$RUNNER_TEMP/source-out/eternalos-source-$V.tar.xz"
-          (cd "$RUNNER_TEMP/source-out" && sha256sum "eternalos-source-$V.tar.xz" > "eternalos-source-$V.tar.xz.sha256" && ls -l | awk 'NR>1{print $5, $9}')
+          # one tar.xz, cut into parts under GitHub's 2 GiB asset limit (1.9 GiB each) + SOURCES.sha256 + a README (docs/source-release.md)
+          tar -C "$RUNNER_TEMP/src" -cf - "eternalos-source-$V" | xz -T0 -6 > "$RUNNER_TEMP/eternalos-source-$V.tar.xz"
+          python3 -I tools/source-release.py split --archive "$RUNNER_TEMP/eternalos-source-$V.tar.xz" --version "$V" --out "$RUNNER_TEMP/source-out"
+          find "$RUNNER_TEMP/eternalos-source-$V.tar.xz" -delete
+          python3 -I tools/source-release.py verify "$RUNNER_TEMP/source-out" --deep
+          (cd "$RUNNER_TEMP/source-out" && ls -l | awk 'NR>1{print $5, $9}')
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: source-bundle
@@ -287,10 +291,12 @@ jobs:
           I="$RUNNER_TEMP/in"
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "release $TAG already exists: delete it (and re-run) to rebuild"; exit 1; fi
           PREARG=(); [ "$PRE" = true ] && PREARG=(--prerelease)
+          python3 -I tools/source-release.py verify "$I/source-bundle"     # every part and SOURCES.sha256 arrived intact
+          SRCARGS=(); for f in "$I"/source-bundle/*; do SRCARGS+=(--extra "$f"); done     # every part, SOURCES.sha256, the README
           tools/ci-release publish --out "$I/ota-release" --channel "$CHANNEL" --repo "$GITHUB_REPOSITORY" --tag "$TAG" --channel-tag "$CTAG" \
             --signed "$I/signed-manifest/manifest.json" --applet-manifest "$I/ota-release/eternalos-settings.manifest.json" --title "$TITLE" "${PREARG[@]}" \
             --extra "$I/card/rgds-card-$V.img.xz" --extra "$I/card/rgds-card-$V.img.xz.sha256" \
-            --extra "$I/source-bundle/eternalos-source-$V.tar.xz" --extra "$I/source-bundle/eternalos-source-$V.tar.xz.sha256"
+            "${SRCARGS[@]}"
       - name: Download it back and verify
         run: tools/ci-release verify --repo "$GITHUB_REPOSITORY" --tag "$TAG" --channel-tag "$CTAG" --channel "$CHANNEL" --kind "$KIND" --version "$V" --build "$BUILD" | tee -a "$GITHUB_STEP_SUMMARY"
 
