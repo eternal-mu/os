@@ -6,9 +6,10 @@ You need an Anbernic RG DS, a microSD card of **8 GB or more** and a card reader
 2. Right after the card is written, put your files on the `ETERNALOS` drive that shows up on the computer. Choose **Web install** and Connect copies them for you (Chrome or Edge), or choose **Manual** and copy them yourself:
    - Your system files for the DS, the DSi and the 3DS go in `system/ds/`, `system/dsi/` and `system/3ds/`. You need a complete set for each system you want to start. The [FAQ](faq.md) lists the files.
    - Your games go in `games/ds/`, `games/dsi/` and `games/3ds/`.
-3. Eject the card, put it in the RG DS and power it on.
+3. Connect asks your language and, if you want, your Wi-Fi name and password. Pick them now so you skip those steps on the device.
+4. Eject the card, put it in the RG DS and power it on.
 
-You do not need to start the device before you copy your files. The first start is the only one that takes longer: EternalOS makes the `ETERNALOS` drive as big as the card and puts your files back. Keep the device on and charged until the first start finishes. Your files are copied back and checked before EternalOS goes on. After that, the console you start in shows its own first-run setup. EternalOS has no setup screen of its own.
+You do not need to start the device before you copy your files. The first start is the only one that takes longer: EternalOS makes the `ETERNALOS` drive as big as the card and puts your files back. Keep the device on and charged until the first start finishes. Your files are copied back and checked before EternalOS goes on. The handheld skips the DS, DSi and 3DS setup screens, because Connect already asked. EternalOS removes your Wi-Fi password from the card after the first start. Change any of it later in the menu you start in.
 
 A few things to know:
 

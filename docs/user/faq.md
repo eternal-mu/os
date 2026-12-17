@@ -42,7 +42,7 @@ RetroAchievements are available for DS, DSi and classic console games. Add your 
 
 ## Does Wi-Fi play work?
 
-Wi-Fi works for setup and updates. Local play between EternalOS devices has not been tested yet, and internet services for DS games are experimental.
+Wi-Fi works for setup and updates. Join a network in the DS menu, DSi Menu or 3DS HOME Menu, and the handheld and the other menus use it. Local play between EternalOS devices has not been tested yet, and internet services for DS games are experimental.
 
 ## How do updates work?
 
@@ -51,6 +51,18 @@ In the DS menu, DSi Menu or 3DS HOME Menu, open **EternalOS Settings → Updates
 Choose **Check for updates**. If a newer version is available, choose **Install update** and confirm. Leave power connected until EternalOS restarts. See [Recovery](recovery.md) if an update fails.
 
 Under **Update channel**, choose **Stable** for tested releases or **Beta** to try changes sooner. Beta is the default on the RG DS.
+
+## Do my settings carry over between menus?
+
+Yes. Wi-Fi, name, birthday, language and color you set in the DS menu, DSi Menu or 3DS System Settings reach the handheld and the other menus. The clock and time zone change only in EternalOS Settings.
+
+## Why does Settings ask me to press L+R?
+
+Sensitive changes need L+R held together to confirm, so a stray tap cannot make them.
+
+## How do I change the theme?
+
+Pick one in EternalOS Settings and confirm. The menu restarts behind the logo and the theme applies right away.
 
 ## How do I report a bug?
 
