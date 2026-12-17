@@ -5,6 +5,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 PATCH = os.path.join(ROOT, "other", "patches", "0006-eternalos-control-and-heartbeat.patch")
 PATCH7 = os.path.join(ROOT, "other", "patches", "0007-eternalos-tile-refresh-and-serialized-close.patch")
+PATCH8 = os.path.join(ROOT, "other", "patches", "0008-eternalos-home-overlay-and-suspend.patch")
 PATCH9 = os.path.join(ROOT, "other", "patches", "0009-eternalos-pad-input-and-first-run.patch")
 CXX = os.environ.get("CXX") or shutil.which("c++") or shutil.which("g++")
 
@@ -93,7 +94,7 @@ class Patch7(unittest.TestCase):
         self.assertIn("EternalOS::Active()", m)         # the message boxes of a failed launch are for the desktop: a kiosk has no one to press OK
 
     def test_the_owner_thread_still_does_no_io(self):
-        body = patched_files(PATCH, PATCH7, PATCH9)["src/eternalos/eternalos.cpp"]
+        body = patched_files(PATCH, PATCH7, PATCH8, PATCH9)["src/eternalos/eternalos.cpp"]
         tick = body[body.index("uint32_t Tick(const Probe& p)") if "uint32_t Tick(const Probe& p)" in body else body.index("void Tick(const Probe& p)"):body.index("Impl* g_impl")]
         queued = tick[tick.index("Post([this]"):tick.index("});", tick.index("Post([this]"))]
         for io in ("::connect", "::write", "ofstream", "::bind", "SbRoundTrip", "sleep"): self.assertNotIn(io, tick.replace(queued, ""))
@@ -105,7 +106,7 @@ class Header(unittest.TestCase):
     def setUpClass(cls):
         cls.t = tempfile.mkdtemp(prefix="otherctl-")
         d = os.path.join(cls.t, "src"); os.makedirs(d)
-        for name, body in patched_files(PATCH, PATCH7, PATCH9).items():
+        for name, body in patched_files(PATCH, PATCH7, PATCH8, PATCH9).items():
             if name.endswith(".h") and name.startswith("src/eternalos/"):
                 with open(os.path.join(d, os.path.basename(name)), "w") as f: f.write(body)
         cls.exe = os.path.join(cls.t, "ctl_test")
@@ -124,7 +125,7 @@ class Header(unittest.TestCase):
         r = subprocess.run([self.exe, "print"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         j = json.loads(r.stdout)
-        self.assertEqual((j["ok"], j["v"], j["pid"], j["title_id"], j["caps"]), (True, 1, 42, "0005001010040100", ["status", "ping", "quit", "refresh", "press", "tap"]))
+        self.assertEqual((j["ok"], j["v"], j["pid"], j["title_id"], j["caps"]), (True, 1, 42, "0005001010040100", ["status", "ping", "quit", "refresh", "overlay", "key", "press", "tap"]))
         self.assertEqual((j["in_menu"], j["refreshes"], j["last_error"]), (False, 0, ""))
 
     def test_python_reader_accepts_the_status_object(self):

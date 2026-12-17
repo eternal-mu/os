@@ -6,7 +6,7 @@ Design: `docs//specs/2026-12-16-homes-and-games-design.md` (parts 6 and 1). Code
 - Scans `<storage>/games/{3ds,ds,dsi}/` (`/storage/eternalos` on the card; same layout as `sysbridge/firstboot.py` TREE and the Connect `games` root), recursive, regular
   non-symlink non-hidden files with a known extension (3ds: `3ds cci cxi app cia 3dsx`; ds, dsi: `nds dsi srl`).
 - Written atomically to `<storage>/state/games.json` (schema 1; a corrupt or foreign file reads as empty and the next scan rebuilds it). Icons: `<storage>/state/games-icons/<id>.png`.
-- **Id** = first 16 hex digits of sha256(`"eternalos-game-v1"` + size + sampled bytes): files up to 8 MiB whole, bigger ones by the first and last MiB and 32 evenly
+- **Id** = first 16 hex digits of sha256(`GAME_ID_TAG` (games/index.py: the product's first name + `-game-v1`, kept as published) + size + sampled bytes): files up to 8 MiB whole, bigger ones by the first and last MiB and 32 evenly
   spaced 64 KiB blocks. Same content = same id, whatever the name or folder. Sampling is a cache key, never a safety check: nothing destructive trusts it
   (install verifies the full sha256 from disk). A file's id/title/icon are cached by (path, size, mtime) so a boot scan reads only new or changed files.
 - Entry: `id, system, path (relative to games/, null once a 3DS game is installed and its file removed), size, mtime_ns, title, icon, homebrew, added, played, install`.

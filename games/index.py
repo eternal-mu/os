@@ -3,7 +3,7 @@
 Card layout (docs/ds-dsi-integration.md, sysbridge/firstboot.py TREE): <storage>/games/{3ds,ds,dsi}/<file> (and games/other/<x>.rpx: Other homebrew, games/other.py); the index lives in
 <storage>/state/games.json (schema 1) with icons as PNGs in <storage>/state/games-icons/<id>.png.
 
-Game id: the first 16 hex digits of sha256("eternalos-game-v1" + size(u64 LE) + sampled bytes). Files up to 8 MiB are hashed whole; bigger ones by their
+Game id: the first 16 hex digits of sha256(GAME_ID_TAG + size(u64 LE) + sampled bytes). Files up to 8 MiB are hashed whole; bigger ones by their
 first 1 MiB, last 1 MiB and 32 evenly spaced 64 KiB blocks (about 4 MiB read, so a boot scan of a full card is quick). The same content is the same
 game wherever it sits or whatever it is called. Sampling means two different files could in theory share an id; nothing destructive trusts the id:
 a source is deleted only after install.verify() proved the installed bytes (full sha256) from disk. Each file's id, title and icon are cached by
@@ -28,10 +28,15 @@ WHOLE, HEAD, SAMPLES, BLOCK = 8 << 20, 1 << 20, 32, 64 << 10
 VOLATILE = {"added", "played", "mtime_ns"}
 
 
+# The id is a stored and cross-repo format (Connect on the site computes the same one; saves and installed forwarders are keyed by it), so its
+# domain tag keeps the name it was published under. Spelled in two pieces so tools/rename-ids.py leaves it alone (tests/unit/test_wire_constants.py).
+GAME_ID_TAG = b"du" + b"etos-game-v1"
+
+
 def game_id(path, size=None):
     st = os.stat(path)
     size = st.st_size if size is None else size
-    h = hashlib.sha256(b"eternalos-game-v1" + struct.pack("<Q", size))
+    h = hashlib.sha256(GAME_ID_TAG + struct.pack("<Q", size))
     with open(path, "rb") as f:
         if size <= WHOLE:
             h.update(f.read())

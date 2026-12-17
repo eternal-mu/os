@@ -186,6 +186,7 @@ class Real(modelib.Controller):
         gone = gone or not any(alive(p) for p in pids_of())
         if gone and kind in ("retroarch", "ppsspp"): self._panel_off()
         if gone and kind == "retroarch": self._finish_ds_hardcore()
+        if gone and kind == "ppsspp": dshardcore.end_session(RUN)       # the PSP home's hardcore mark ends with PPSSPP, so no later door reads a stale yes
         if gone and kind == "melonds" and "twilight" in self.modes["modes"] and os.path.isdir(twilight.work_dir(self.modes)):
             twilight.finish(self.storage, self.modes, log=self.log)     # melonDS wrote its SD back into the folder: the saves go home
         return gone
@@ -434,14 +435,15 @@ class Real(modelib.Controller):
         """ppsspp.ini (ours merged into the user's, 0600), the memory stick folder and the command; the control socket and status file go in the run dir."""
         cfg, ms = psphome.run_paths(self.modes)
         for d in (cfg, ms, f"{self.storage}/eternalos/log"): os.makedirs(d, exist_ok=True)
-        psphome.write_config(f"{cfg}/ppsspp.ini", sbclient.settings(), modelib.load_profile(), linked=psphome.link_up(sbclient.call))
+        settings = sbclient.settings()
+        psphome.write_config(f"{cfg}/ppsspp.ini", settings, modelib.load_profile(), linked=psphome.link_up(sbclient.call))
         try:     # the Games index's PSP titles as XMB tiles, read when the XMB starts (modes/common/psptiles.py); never stops the home
             r = psptiles.sync_index(ms, self.storage, log=self.log)
             if r["added"] or r["updated"] or r["removed"]: self.log(f"psp: tiles +{len(r['added'])} ~{len(r['updated'])} -{len(r['removed'])}")
         except Exception as e: self.log(f"psp: tiles not updated ({type(e).__name__})")   # noqa: BLE001
         self._mkdir_run(RUN)
         self._own_tree(cfg); self._own_tree(ms)
-        self.psp = {"argv": psphome.argv(self.modes, psphome.nand_dir(self.modes), cfg, ms), "env": psphome.env(self.modes, RUN, self.storage)}
+        self.psp = {"argv": psphome.argv(self.modes, psphome.nand_dir(self.modes), cfg, ms), "env": psphome.env(self.modes, RUN, self.storage, settings)}
 
     def arrange_psp(self, wait=20):
         """PPSSPP's one window on the main (upper) screen, fullscreen by sway; the lower screen stays black. A single-screen device: the one screen. Returns the windows found."""
@@ -537,7 +539,7 @@ class Real(modelib.Controller):
             e = " ".join(f"{k}={shlex.quote(v)}" for k, v in self.psp["env"].items())
             log = shlex.quote(f"{self.storage}/eternalos/log/ppsspp.log")
             cmd = f"env {e} {' '.join(shlex.quote(x) for x in watched('PPSSPPSDL', self.psp['argv']))} >> {log} 2>&1"
-            with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": None, "title_id": "psp", "game_id": ""}, f)
+            with open(f"{RUN}/launch.json", "w") as f: json.dump(psphome.launch_info(self.psp["env"].get("ETERNALOS_RA_HARDCORE") == "1"), f)
         elif m["emulator"] == "other":
             dshardcore.end_session(RUN)
             os.makedirs(RUN, exist_ok=True)

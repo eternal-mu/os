@@ -7,7 +7,7 @@ That install replaces a directory, so every step here refuses first: the updater
 the NAND, the stage must be complete before it takes the NAND's place, and a directory is only ever deleted when our own marker file is in it."""
 import json, os, re, shutil, socket, subprocess, time
 
-import modelib
+import modelib, retro
 
 MIB = 1024 * 1024
 MIN_UPDATER, MAX_UPDATER = 1 * MIB, 256 * MIB      # a real updater is tens of MiB; this only catches an empty, truncated or wrong file
@@ -219,11 +219,27 @@ def argv(modes, nand, cfg_dir, memstick):
     return [modes["ppsspp"]["binary"], "--vsh", f"--nand={nand}", f"--memstick={memstick}", f"--config={cfg_dir}/ppsspp.ini", "--fullscreen"]
 
 
-def env(modes, run, storage=None):
+def ra_env(settings, storage):
+    """RetroAchievements for the PSP home (docs/retroachievements.md "PSP"): the patched PPSSPP reads the shared sign-in (<dir>/token.json, the one the DS, DSi and
+    3DS homes use) itself at start. Only the directory and two switches go in the environment: never the user name or the token. Hardcore needs `ra.hardcore` on,
+    `ra.enabled` on, RA_HARDCORE_ALLOWED and a valid shared sign-in; anything else is softcore."""
+    ra_dir = os.path.join(storage, "eternalos", "ra")
+    s = settings or {}
+    on = s.get("ra.enabled", True) is not False
+    hard = on and modelib.RA_HARDCORE_ALLOWED and s.get("ra.hardcore", False) is True and retro.ra_account(ra_dir) is not None
+    return {"ETERNALOS_RA_DIR": ra_dir, "ETERNALOS_RA_ENABLED": "1" if on else "0", "ETERNALOS_RA_HARDCORE": "1" if hard else "0"}
+
+
+def launch_info(hardcore=False):
+    """launch.json of the PSP home. A hardcore session also names its engine, so sysbridge's overlay shows the Hardcore badge and "Off in hardcore" rows."""
+    return {"mode": "psp", "game": None, "title_id": "psp", "game_id": "", **({"engine": "ppsspp", "hardcore": True} if hardcore else {})}
+
+
+def env(modes, run, storage=None, settings=None):
     """The patched PPSSPP's control socket and status file live in the run dir (docs/melonds-patch.md has the same protocol). ETERNALOS_GAMES: the games folder
-    the XMB's game tiles name their game in (ppsspp/eternalos/tile.h)."""
+    the XMB's game tiles name their game in (ppsspp/eternalos/tile.h). With a storage, the RetroAchievements switches too (`ra_env`)."""
     e = {"ETERNALOS_RUN": run, "ETERNALOS_CTL": f"{run}/ppsspp.sock"}
-    if storage: e["ETERNALOS_GAMES"] = os.path.join(storage, "games")
+    if storage: e["ETERNALOS_GAMES"] = os.path.join(storage, "games"); e.update(ra_env(settings, storage))
     return e
 
 

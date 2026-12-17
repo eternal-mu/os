@@ -39,11 +39,11 @@ class RetroAchievementsEnv(unittest.TestCase):
 
     def test_hardcore_never_reaches_the_patched_melonds(self):
         # hardcore DS/DSi games run in RetroArch's approved core (modes/common/dshardcore.py, tests/test_dshardcore.py); melonDS stays softcore even with the flag on
-        ml.RA_HARDCORE_ALLOWED = True
+        old = ml.RA_HARDCORE_ALLOWED; ml.RA_HARDCORE_ALLOWED = True
         try:
             _, env = cfg("ds", {"ra.hardcore": True})
             self.assertEqual((env["ETERNALOS_RA_HARDCORE"], env["ETERNALOS_RA_HARDCORE_ALLOWED"]), ("0", "0"))
-        finally: ml.RA_HARDCORE_ALLOWED = False
+        finally: ml.RA_HARDCORE_ALLOWED = old   # restore, never force: later suites (test_psphome) read the real value
 
     def test_flag_mirrors_the_schema(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'sysbridge'))

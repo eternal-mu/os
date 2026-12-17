@@ -32,6 +32,8 @@ struct OverlayHost {
     std::function<void(bool)> fast_forward;
     std::function<std::string()> ra_summary;         ///< "Achievements 12/40 · Hardcore" for the progress row; "" = no row (RetroAchievements off or no game)
     std::function<void()> screenshot;
+    std::function<bool()> has_lid;                   ///< this handheld has a lid switch: shows the "Lid closes the game's lid" row
+    std::function<void()> restart_game;              ///< "Restart game to apply": reset the running game
     std::function<bool()> save_for_switch;           ///< save a state before a switch (TWiLight cannot tell menu from game); false = it failed, do not switch
     std::function<std::string()> return_plan;        ///< /run/eternalos/home.json text ("" = none): the origin home HOME returns to (ds_rows.h ReturnPlan)
     std::function<void()> return_home;               ///< DSi: power-button tap (the guest goes to the DSi Menu); DS: boot the firmware menu
