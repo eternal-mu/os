@@ -1,0 +1,29 @@
+# Retroid Pocket 5, as EternalOS will see it. STUB, UNVERIFIED: nothing here was read from a device. Fill in from `evtest` on the first boot
+# (docs/rp5.md section 3: pad name, HOME/power/volume key codes). verified = false tells the daemon not to trust the names.
+name = "Retroid Pocket 5"
+verified = false
+
+[[input]]                       # the pad. UNVERIFIED name: replace with the evtest name
+names = ["Retroid Pocket Controller", "Retroid", "gamepad"]
+grab = true
+
+[[input]]                       # power and volume: none of them is a game key. UNVERIFIED names
+names = ["gpio-keys", "pwrkey"]
+grab = false
+
+[keys]
+home = "BTN_MODE"
+power = "KEY_POWER"
+volume_up = "KEY_VOLUMEUP"
+volume_down = "KEY_VOLUMEDOWN"
+
+# HOME tap = HOME Menu, HOME held 1 s = overlay, HOME + R = screenshot, HOME + L = flip top and bottom (one-screen DS family homes only; a no-op elsewhere).
+[home]
+hold = "overlay"
+hold_ms = 1000
+[home.with]
+BTN_TR = "screenshot"
+BTN_TL = "swap_screens"
+
+[timing]
+power_long_ms = 1000

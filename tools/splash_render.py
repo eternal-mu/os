@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
-from screens_conf import load
+from screens_conf import load, panels
 
 VOID = (12, 12, 18)
 
@@ -55,7 +55,7 @@ def main(toml, root):
     for directory in (share, etc):
         directory.mkdir(parents=True, exist_ok=True)
     with (etc / 'splash.conf').open('w') as f:
-        for panel in ('top', 'bottom'):
+        for panel in panels(d):
             s = d[panel]
             short = min(map(int, s['mode'].split('x')))
             file = share / f'splash-{panel}.bin'

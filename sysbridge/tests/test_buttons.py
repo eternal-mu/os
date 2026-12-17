@@ -28,7 +28,7 @@ class ScreenshotDefaultDir(unittest.TestCase):
 class ProfileTest(unittest.TestCase):
     def test_all_shipped_profiles_parse(self):
         ps = B.load_profiles(DEVICES)
-        self.assertTrue({"qemu", "qemu-arm64", "rgds", "duo", "thor", "dds"} <= set(ps))
+        self.assertTrue({"qemu", "qemu-arm64", "rgds", "duo", "thor", "dds", "rp5"} <= set(ps))
         for pid, p in ps.items():
             self.assertTrue(p["inputs"], pid)
             for need in ("home", "power"):
@@ -38,8 +38,13 @@ class ProfileTest(unittest.TestCase):
         ps = B.load_profiles(DEVICES)
         self.assertTrue(ps["qemu"]["verified"])
         self.assertEqual(ps["rgds"]["verified"], "names")  # names read from the device, keys not pressed
-        for pid in ("duo", "thor", "dds"):
+        for pid in ("duo", "thor", "dds", "rp5"):
             self.assertFalse(ps[pid]["verified"], pid)
+
+    def test_rp5_flips_the_screen_on_home_plus_l_and_the_rgds_does_not(self):
+        ps = B.load_profiles(DEVICES)
+        self.assertEqual(ps["rp5"]["home"]["with"][C["BTN_TL"]], "swap_screens")
+        self.assertNotIn("swap_screens", ps["rgds"]["home"]["with"].values())
 
     def test_inherit(self):
         ps = B.load_profiles(DEVICES)
@@ -67,7 +72,8 @@ class ProfileTest(unittest.TestCase):
         for pid, p in B.load_profiles(DEVICES).items():
             self.assertNotIn("chords", p, pid)
             for c in (p["home"]["with"] if p["home"] and not pid.startswith("qemu") else ()):
-                self.assertEqual(c, C["BTN_TR"], pid)
+                # R = screenshot everywhere; the one-screen device (rp5) adds L = flip the DS screen shown (docs/rp5.md)
+                self.assertIn(c, (C["BTN_TR"],) + ((C["BTN_TL"],) if pid == "rp5" else ()), pid)
 
     def test_home_scheme_on_devices_without_dedicated_keys(self):
         ps = B.load_profiles(DEVICES)
@@ -247,6 +253,14 @@ class ActionsTest(unittest.TestCase):
             a.run(n)
         self.assertEqual(self.taps, [(B.KEY_B, 0.1), (B.KEY_V, 0.3)])
         self.assertEqual([c["cmd"] for c in self.calls], ["power.sleep", "screenshot.take", "overlay.toggle"])
+
+    def test_swap_screens_flips_the_setting_and_taps_the_melonds_key(self):
+        self.vol["screen.swap"] = False
+        a = self.acts()
+        a.run("swap_screens"); self.assertIs(self.vol["screen.swap"], True)
+        a.run("swap_screens"); self.assertIs(self.vol["screen.swap"], False)
+        self.assertEqual(self.taps, [(B.KEY_N, 0.1), (B.KEY_N, 0.1)])
+        self.assertIn("swap_screens", B.HOME_ACTIONS)
 
     def press(self, up_at, tick_at=()):
         """Hold the power key down at t=0, release at `up_at`, ticking at `tick_at` on the way; run what the mapper decided."""
