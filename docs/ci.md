@@ -1,8 +1,7 @@
 # CI: releases by tag, and the host test suites (2026-12-16)
 
-Status: **pipeline built and proven on the staging repo `eternal-mu/docs` with a test tag** (fixture build, test key; see "What was proven").
-The full arm64 image build on a GitHub runner (`rc-build.sh build --release --native`) is written and unit-checked but **has not run on a real
-runner yet**. Moves to `eternal-mu/os` at release ("Move checklist").
+Status: **pipeline built and proven on the staging repo `eternal-mu/docs` with a real full build** (`v0.0.0-fulltest.N`: every part built on GitHub's arm64 runners, the card image, OTA blobs and the strict, split source bundle published and verified; TEST key, never the real one; see "What was proven").
+Moves to `eternal-mu/os` at release ("Move checklist").
 
 Source of truth for the workflows: `ci/github/` in this repo. `ci/github/sync.sh TARGET_DIR [--release-only]` installs them into a target repo's
 `.github/workflows/` (`--check` compares). The code the jobs run is in the repo too, so it is unit-tested: `ota/ci.py`, `tools/ci-release`
@@ -13,7 +12,7 @@ Source of truth for the workflows: `ci/github/` in this repo. `ci/github/sync.sh
 git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1      # beta: prerelease + beta channel
 git tag v0.1.0        && git push origin v0.1.0             # stable: release + stable channel
 ```
-Then open the run (Actions, `release`), check the "Manifest to approve" summary of the `build` job (version, build, sha256 of the system and boot
+A day before, run the **warm** workflow once (see "Caches") so the Azahar and core compiles hit ccache: the release run then takes about 50 minutes instead of 60. Then open the run (Actions, `release`), check the "Manifest to approve" summary of the `build` job (version, build, sha256 of the system and boot
 pieces) and click **Review deployments, Approve** for the `release` environment. Nothing else. Any other tag is ignored (the `plan` job reports
 `kind=ignore` and every later job skips). Pushing the tag is the announcement-day action; to redo a failed release delete the GitHub release
 (`gh release delete vX --cleanup-tag` as needed) and push the tag again.
@@ -65,13 +64,18 @@ instead. Last checked 2026-12-16, see "What was proven".
 - **ccache:** the Azahar, melonDS and RetroArch/Mupen64Plus compiles use ccache in a docker volume. `parts.yml` creates that volume bound to `$RUNNER_TEMP/ccache` and restores/saves it with `actions/cache` (caps 2G, 1G, 2G). A cache made by a tag run is readable by that tag only, but a cache made on the **default branch** is readable by every tag: so run the **`warm`** workflow by hand (Actions, warm, Run workflow; `workflow_dispatch`, builds only, nothing is published or signed) a day before the release tag and after a pin change. A cold part build takes about 3 times as long as a warm one.
 - **Not cached** (all cheap): the Debian system image (mmdebstrap from one snapshot, pinned), the card, the source bundle downloads (cached by the pin files in the `source` job).
 - **Debian keyring:** Ubuntu 24.04's `debian-archive-keyring` predates Debian 13, so the image job installs Debian's current keyring package from `deb.debian.org` (https) when `debian-archive-trixie-automatic.gpg` is missing; mmdebstrap then verifies the snapshot's signed Release files against it.
-- **Times (staging, 2026-12-17, wall time per job):** MEASURED_TIMES
+- **Times (staging, 2026-12-17, wall time per job):** cold (empty cache, `warm` run [49959459176](https://github.com/eternal-mu/docs/actions/runs/49959459176), 15m): parts azahar 12m19s, cores 14m45s, melonds 1m42s, apps 1m32s. Release-shaped run `v0.0.0-fulltest.6` ([49969350676](https://github.com/eternal-mu/docs/actions/runs/49969350676), 50m32s total, ccache warm): plan 7s; parts azahar 4m36s, cores 4m58s, melonds 1m47s, apps 2m22s (parallel, so 5m); **build (image job) 17m44s** (system image 95 s, card 876 s, checks and manifest the rest); **source (strict bundle) 21m14s**; sign 9s; publish 5m47s (uploads 2.8 GB and downloads it back to verify). A cold release run is about 10 minutes longer (the cores part). The job limit (355 min) is far away.
 
-## If the runner build fails on release day (fallback)
-The same assets come from the Mac: `tools/rc-build.sh build v0.1.0-beta.1`-style builds are what produced rc0 (`docs/release-rgds.md` "Release candidates"). With the release tag already pushed and its run failed:
-1. Fix or wait out the cause (a failed part can be re-run alone with "Re-run failed jobs"; its pins, `apply-patches.sh` and the build scripts are the same ones the Mac runs).
-2. If the runner stays broken, on the Mac (arm64, colima): `tools/rc-build.sh build 0.1.0-beta.1 --release` (builds every step, stages under `/Users/Shared/eternalos-rc/0.1.0-beta.1`), then on any host with `gh` and the key: `tools/rc-build.sh publish 0.1.0-beta.1 --stage <dir> --repo eternal-mu/os`. **That publish path signs with the TEST key and makes a `eternalos-rgds-<rc>` rc-style prerelease**, so it is for a test or a stopgap, not the beta channel: a real `ch-beta` manifest is signed only by the `release` environment's key through this workflow (never copy that key anywhere else). So the real fallback is: build the parts on the Mac (`--steps "azahar melonds retroarch mupen64plus ctrapp ndsapps forwarder ewdb twilight"`), upload them as the `part-<name>` artifacts is not possible by hand, hence instead **re-run the failed job**; the Mac build is the plan B for finding out *why* a job fails (same scripts, same pins).
-3. Do not delete a published release to retry unless it is yours (`gh release delete vX --cleanup-tag`, then push the tag again).
+## If the runner build fails on the day (fallback)
+First try the cheap thing: a failed job re-runs alone ("Re-run failed jobs"; the parts are independent, caches are warm). If a part needs a code fix, fix it on `main`, delete nothing, and push the tag again only if no release `<tag>` exists (`gh release delete vX --cleanup-tag` otherwise).
+
+If the GitHub runners themselves are the problem, the Mac builds the same assets with the same scripts and pins (`tools/rc-build.sh`, colima, qemu hvf):
+```
+tools/rc-build.sh build  0.1.0-beta.1 --release     # every step, stage under /Users/Shared/eternalos-rc/0.1.0-beta.1 (clean pinned trees, apply-patches strict)
+tools/rc-build.sh check  0.1.0-beta.1 --release --stage /Users/Shared/eternalos-rc/0.1.0-beta.1
+tools/rc-build.sh publish 0.1.0-rc<N> --stage <dir>  # the rc-style publisher: card image + OTA blobs as a prerelease `eternalos-rgds-<rc>`
+```
+**Open point (not solved here):** `publish` signs with the **TEST key** and uses rc names, so it cannot publish `v0.1.0-beta.1` on the `ch-beta` channel, and the real signing key must stay in the GitHub `release` environment only. Today, therefore, a Mac-built stage can be published as a test/stopgap prerelease, but the real beta channel manifest only comes out of this workflow after a reviewer approval. If the runners are down on the day, the options are to wait, or to give the workflow a "use this stage" input (the signed manifest would still be produced by `sign`); that is not built.
 
 ## Where the key lives, and rotation
 - Private key: GitHub environment secret `OTA_SIGNING_KEY` of `release` (64 hex digits, an ed25519 seed), plus one local copy

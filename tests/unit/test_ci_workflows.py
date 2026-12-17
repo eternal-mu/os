@@ -52,6 +52,15 @@ class WorkflowDrift(unittest.TestCase):
             self.assertIn(f, re.search(r'^files=\(([^)]*)\)', sync, re.M).group(1))
         self.assertTrue(os.path.exists(os.path.join(GH, "ci.yml")))
 
+    def test_jobs_after_the_skippable_parts_job_still_run_in_a_fixture_build(self):
+        rel = read("ci", "github", "release.yml")
+        for job, needs in (("build", ("parts",)), ("source", ("build",)), ("sign", ("build", "source")), ("publish", ("build", "source", "sign"))):
+            block = rel[rel.index(f"\n  {job}:\n"):]
+            cond = re.search(r"\n    if: (.*)", block).group(1)
+            self.assertIn("!cancelled()", cond, f"{job}: a skipped `parts` job (fixture tag) would skip it")
+            for n in needs:
+                self.assertIn(f"needs.{n}.result", cond, f"{job} must check the result of {n}")
+
     def test_every_workflow_is_valid_yaml(self):
         try:
             import yaml

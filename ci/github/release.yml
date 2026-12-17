@@ -178,8 +178,9 @@ jobs:
           if-no-files-found: error
 
   source:
+    # `parts` is skipped in a fixture build, and GitHub skips everything downstream of a skipped job unless `if` says otherwise: name the results that matter
     needs: [plan, build]
-    if: needs.plan.outputs.kind != 'ignore'
+    if: needs.plan.outputs.kind != 'ignore' && !cancelled() && needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -235,7 +236,7 @@ jobs:
   sign:
     # Waits for the reviewer of the `release` environment (a test tag uses `release-test`, no reviewer and the TEST key). Only this job sees OTA_SIGNING_KEY.
     needs: [plan, build, source]
-    if: needs.plan.outputs.kind != 'ignore'
+    if: needs.plan.outputs.kind != 'ignore' && !cancelled() && needs.build.result == 'success' && needs.source.result == 'success'
     runs-on: ubuntu-24.04
     environment: ${{ needs.plan.outputs.environment }}
     permissions:
@@ -269,7 +270,7 @@ jobs:
 
   publish:
     needs: [plan, build, source, sign]
-    if: needs.plan.outputs.kind != 'ignore'
+    if: needs.plan.outputs.kind != 'ignore' && !cancelled() && needs.build.result == 'success' && needs.source.result == 'success' && needs.sign.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
