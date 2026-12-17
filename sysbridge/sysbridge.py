@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sysbridge: owns the Linux system for the 3DS HLE services. One JSON object per line over a Unix socket.
   -> {"id":1,"cmd":"wifi.scan"}      <- {"id":1,"ok":true,"result":{...}}   (or {"ok":false,"error":"code"})
-Commands: ping, wifi.join{ssid,security,passphrase}, homes.sync{home?,phase?}, homes.apply{home,values,mtime?}, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
+Commands: ping, wifi.join{ssid,security,passphrase}, homes.sync{home?,phase?}, homes.apply{home,values,mtime?}, homes.cfg, homes.cfg_put{nickname?,birthday?,lang_id?}, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
 wifi.slot_delete{slot}, wifi.connect{slot}, wifi.disconnect, wifi.enable{enabled}; hello, settings.all/get/set,
 power.status, power.off/reboot/sleep (hybrid: sleep.*, app.poll/ack, docs/sleep.md), app.beat, time.get/set, screenshot.take, overlay.toggle/state, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
 import argparse
@@ -565,6 +565,12 @@ class Bridge:
                 if self.homesync is None:
                     raise WifiError("firstboot_unavailable")
                 return self.homesync.apply(req.get("home"), req.get("values"), mtime=req.get("mtime"))
+            if cmd == "homes.cfg":   # Azahar's CFG service, live: the user-set name, birthday ("M-D") and language id in 3DS terms; {} = answer from its own config file
+                return self.homesync.live_cfg() if self.homesync is not None else {}
+            if cmd == "homes.cfg_put":   # {nickname?, birthday?, lang_id?}: a change made in 3DS System Settings, straight to the store (not for guests)
+                if self.homesync is None:
+                    raise WifiError("firstboot_unavailable")
+                return self.homesync.cfg_put(req, mtime=req.get("mtime"))
             if cmd == "homes.status":
                 if self.fb is None:
                     raise WifiError("firstboot_unavailable")

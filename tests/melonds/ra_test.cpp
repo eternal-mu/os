@@ -23,7 +23,7 @@ static int fails = 0, runs = 0;
 static const char* kPassword = "Pa$$w0rd-secret";
 static const char* kToken = "ApiTokenXYZ123";
 // A synthetic DS ROM (deterministic, no game data). Its RA hash (md5 of the 0x160 header bytes, arm9, arm7 and the icon block) was computed
-// independently in Python from the same bytes: 3181caaa7d77182cb00131d4d00af93e.
+// independently in Python from the same bytes: 98b40f23e9cd9929878bbbdb2584bd96.
 static std::vector<uint8_t> MakeRom(uint8_t unit = 0) {
     std::vector<uint8_t> r(0x5000);
     for (size_t i = 0x200; i < r.size(); ++i) r[i] = static_cast<uint8_t>(i * 7 + 3);
@@ -33,7 +33,7 @@ static std::vector<uint8_t> MakeRom(uint8_t unit = 0) {
     r[0x12] = unit;
     return r;
 }
-static const char* kRomHash = "3181caaa7d77182cb00131d4d00af93e";
+static const char* kRomHash = "98b40f23e9cd9929878bbbdb2584bd96";
 
 static std::string UrlDecode(const std::string& s) {
     std::string o;

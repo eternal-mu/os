@@ -38,7 +38,16 @@ git clone --quiet --mirror --single-branch --branch main --no-tags --no-local --
 source_head=$(git -C "$source" rev-parse HEAD)
 source_count=$(git -C "$source" rev-list --count HEAD)
 if git filter-repo --version >/dev/null 2>&1; then
-    git -C "$source" filter-repo --paths-from-file "$drops" --invert-paths --replace-text "$stage/rules" --replace-message "$stage/rules" \
+    # --filename-callback: the same OLD==>NEW rules rename files and directories (rules are read once per run).
+    export ETERNALOS_BUILD_RULES="$stage/rules"
+    callback='import os
+r = globals().get("_rules")
+if r is None:
+    r = globals()["_rules"] = [l.split(b"==>") for l in open(os.environ["ETERNALOS_BUILD_RULES"], "rb").read().splitlines()]
+for o, n in r:
+    filename = filename.replace(o, n)
+return filename'
+    git -C "$source" filter-repo --paths-from-file "$drops" --invert-paths --replace-text "$stage/rules" --replace-message "$stage/rules" --filename-callback "$callback" \
         --prune-empty never --prune-degenerate never > "$stage/git.log" 2>&1 ||
         fail 'git filter-repo could not rewrite main'
 else

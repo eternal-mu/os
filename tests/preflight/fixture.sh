@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tiny fixture card image for devices/rgds/card/preflight.sh: fixture.sh <out.img> (variants by env: RELV RELB OTABC SCR=0|1|bad MODVER LOADER FIT SCR DATA_LABEL GAMES_LABEL GAMES_FS KCFG_DROP)
+# Tiny fixture card image for devices/rgds/card/preflight.sh: fixture.sh <out.img> (variants by env: RELV RELB OTABC SCR=0|1|bad MODVER LOADER FIT SCR DATA_LABEL GAMES_LABEL GAMES_FS KCFG_DROP NOFB=1: no first-start client in the system image)
 # Built with sfdisk/mkfs/mtools only (no root). Sparse: the 4 GiB data partition costs nothing.
 set -euo pipefail; export PATH=$PATH:/usr/sbin:/sbin
 REPO=$(cd "$(dirname "$0")/../.." && pwd); OUTIMG=${1:?out.img}; OTABC=${OTABC:-uboot}; MODVER=${MODVER:-7.3.5}; LOADER=${LOADER:-rkns}; FIT=${FIT:-1}; SCR=${SCR:-1}; DATA_LABEL=${DATA_LABEL:-eternalos-data}
@@ -40,7 +40,7 @@ mksquashfs dp devpack.sqfs -noappend -quiet -all-root >/dev/null
 mkdir -p boot/dtb boot/extlinux boot/licences; cp Image initrd.img devpack.sqfs boot/; cp rg.dtb boot/dtb/rk3568-anbernic-rg-ds.dtb; cp extlinux.conf boot/extlinux/; echo $KVER > boot/kver; echo l > boot/licences/README.txt
 truncate -s 40M boot.img; mkfs.vfat -F 32 -n ETERNALBOOT boot.img >/dev/null; mcopy -i boot.img -s boot/* ::/
 # system, data, games
-mkdir -p sys/opt/azahar/usr/bin sys/etc/eternalos; echo x > sys/opt/azahar/usr/bin/azahar; echo 00 > sys/etc/eternalos/ota-pubkeys; mksquashfs sys system.sqfs -noappend -quiet >/dev/null
+mkdir -p sys/opt/azahar/usr/bin sys/etc/eternalos; echo x > sys/opt/azahar/usr/bin/azahar; [ "${NOFB:-0}" = 1 ] || echo x > sys/opt/azahar/usr/bin/eternalos-firstboot; echo 00 > sys/etc/eternalos/ota-pubkeys; mksquashfs sys system.sqfs -noappend -quiet >/dev/null
 truncate -s 4M data.img; mkfs.ext4 -q -F -L "$DATA_LABEL" data.img
 truncate -s 16M games.img; if [ "$GAMES_FS" = exfat ]; then mkfs.exfat -L "$GAMES_LABEL" games.img >/dev/null; else mkfs.vfat -n "$GAMES_LABEL" games.img >/dev/null; fi
 # disk: esp 40M, boot_a 40M, boot_b 1M, system_a 4M, system_b 1M, data 4 GiB, games 16M

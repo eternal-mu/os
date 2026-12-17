@@ -280,8 +280,8 @@ class UBootEnv(BootControl):
         if s in SLOTS:
             return s
         for tok in self._cmdline().split():
-            if tok.startswith("eternalos.slot=") and tok[10:] in SLOTS:
-                return tok[10:]
+            if tok.startswith("eternalos.slot=") and tok.partition("=")[2] in SLOTS:
+                return tok.partition("=")[2]
         raise OtaError("bootctl_failed", "cannot tell which slot booted (no /run/eternalos/slot, no eternalos.slot= on the kernel command line)")
 
     def active(self): return self._read()["boot_slot"]
