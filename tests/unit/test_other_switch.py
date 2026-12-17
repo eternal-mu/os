@@ -34,9 +34,9 @@ class Base(unittest.TestCase):
 
 class Schema(unittest.TestCase):
     def test_other_is_a_mode_and_a_switch_row_and_its_requirement_matches_modes_json(self):
-        self.assertEqual(schema.MODES[-1], "other")
+        self.assertEqual(schema.MODES[-2:], ["psp", "other"])
         page = next(p for p in schema.PAGES if p["id"] == "switch")
-        self.assertEqual([r["val"] for r in page["rows"]], ["3ds", "ds", "dsi", "hb", "twilight", "other"])
+        self.assertEqual([r["val"] for r in page["rows"]], ["3ds", "ds", "dsi", "hb", "twilight", "psp", "other"])
         self.assertEqual(next(r["label"] for r in page["rows"] if r["val"] == "other"), "Other")
         with open(os.path.join(ROOT, "modes", "modes.json")) as f: m = json.load(f)["modes"]
         self.assertEqual(schema.MODE_REQUIRES, {k: v["requires"] for k, v in m.items() if v.get("requires")})

@@ -173,7 +173,7 @@ class HomeSync:
         fields = psphome.ini_fields(path, cur)
         if fields is None: return None
         fields = {k: v for k, v in fields.items() if k in cur}      # only keys this store has
-        return {"fields": fields, "aps": [], "mtime": os.stat(path).st_mtime}
+        return {"fields": fields, "aps": [], "mtime": os.stat(path).st_mtime, "offset": None}
 
     def _read(self, home, phase):
         """-> {"fields": {store key: value} or None, "aps": [access points], "mtime": float, "offset": seconds or None} or None when nothing could be read."""

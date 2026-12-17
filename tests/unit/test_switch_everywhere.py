@@ -23,7 +23,7 @@ class Page(unittest.TestCase):
         rows = self.page("switch")["rows"]
         self.assertEqual([r["val"] for r in rows], schema.MODES)
         self.assertTrue(all(r["kind"] == "action" and r["cmd"] == "mode.switch" and r["arg"] == "mode" and r["confirm"] for r in rows))
-        self.assertEqual([r["label"] for r in rows], ["3DS", "DS", "DSi", "3DS apps", "TWiLight Menu++", "Other"])
+        self.assertEqual([r["label"] for r in rows], ["3DS", "DS", "DSi", "3DS apps", "TWiLight Menu++", "PSP", "Other"])
 
     def test_no_new_home_tile(self):   # the approved 3DS home stays at seven tiles: Switch System is reached from About
         self.assertEqual(len(schema.PAGES) - 4, 7)   # + the Crash Reports, Switch System, Connect over Wi-Fi and Classic consoles sub-pages
