@@ -181,7 +181,8 @@ Rockchip U-Boot path turns out to want RAUC's installer features, `UBootEnv` can
 mark-good` / `mark-active` without touching the API above.
 
 ## Not done yet (honest list)
-- `AndroidAB` / `UBootEnv` have not run on a device; slot layouts are as described, not measured.
+- The GitHub loop (check, HTTPS download with redirects, verify, stage into slot b) has run against the real host from Linux (2026-12-17); inside the arm64 VM guest the same fetch still returned HTTP 404 (cause not found).
+- `AndroidAB` / `UBootEnv` have not run on a device (they need the standalone card, not the ROCKNIX one-shot, which has no slots); slot layouts are as described, not measured.
 - No NIM HLE and no settings app: both will call the `ota.*` sysbridge commands only.
 - No delta updates, no bridge-release chaining, no manifest `expires` (the device clock is unreliable).
 - The health check that calls `mark_good` is specified here, not yet wired into systemd.
