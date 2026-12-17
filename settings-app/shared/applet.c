@@ -10,7 +10,7 @@ static const Item home[] = {
     {"Internal\nResolution","Render 3D games at a higher resolution than the original hardware.",-1},
     {"Report a\nProblem","Send a report to the developers. You can leave out screenshots.",-1},
     {"Developer","Advanced tools for connecting a computer to this device.",-1},
-    {"About","Version, device, software licences, and your save backups.",-1}
+    {"About","Version, device, software licenses, and your save backups.",-1}
 };
 
 /* Display order differs from schema order. Keep info rows in the model for descriptions. */
@@ -58,7 +58,7 @@ static const Item menus[][10] = {
     [ABOUT] = {
         {"System Version","Installed system version.",0},
         {"Device","Device running EternalOS.",1},
-        {"Software Licences","Open-source software in this system and its licences.",2},
+        {"Software Licenses","Open-source software in this system and its licenses.",2},
         {"Backups","The last 5 backups, newest first: number, date, version, size.",3},
         {"Back Up Now","Copy all your saves into a new backup.",4},
         {"Restore Backup","Put a backup's saves back. Type its number from the list.\nYour current saves are kept in a backup first.",5},
@@ -365,7 +365,7 @@ static void activate(Applet *a, int confirmed)
     }
     m->detail[0] = 0;
     sbm_activate(m,row);
-    if (!strcmp(m->status,"Cancelled")) { a->play(BACK); return; }
+    if (!strcmp(m->status,"Canceled")) { a->play(BACK); return; }
     if (a->page == SWITCH) {   /* mode.switch: the session stops this app along with the system */
         static char going[64];
         if (m->failed) { message(a,"Could not switch.\nAdd its files in Connect,\nor try again in a moment.",0,ERROR_CUE); return; }

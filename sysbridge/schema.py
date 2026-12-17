@@ -254,7 +254,7 @@ PAGES = [
     {"id": "about", "title": "About", "rows": [
         {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version"},
         {"kind": "info", "cmd": "about.get", "field": "device", "label": "Device"},
-        {"kind": "action", "cmd": "about.licences", "label": "Open-source licences", "show": "text"},
+        {"kind": "action", "cmd": "about.licences", "label": "Open-source licenses", "show": "text"},
         {"kind": "info", "cmd": "saves.list", "field": "summary", "label": "Backups"},
         {"kind": "action", "cmd": "saves.backup", "label": "Back up now", "show": "message"},
         {"kind": "action", "cmd": "saves.restore", "label": "Restore backup", "confirm": True, "prompt": ["number"], "show": "message"},
@@ -310,7 +310,7 @@ DS_PAGES = [
         {"kind": "setting", "key": "gfx.resolution", "label": "3D Resolution",
          "help": "Draw 3D at a higher resolution than the original hardware. Auto picks 1x-4x from live frame times."},
         {"kind": "setting", "key": "gfx.filter"},
-        {"kind": "setting", "key": "ui.appearance", "help": "Colour theme for Settings and the overlay, in every system."},
+        {"kind": "setting", "key": "ui.appearance", "help": "Color theme for Settings and the overlay, in every system."},
     ]},
     {"id": "audio", "title": "Audio", "rows": [
         {"kind": "setting", "key": "audio.interp"},
@@ -356,7 +356,7 @@ DS_PAGES = [
         {"kind": "info", "cmd": "about.get", "field": "version", "label": "EternalOS version", "help": "The installed EternalOS release."},
         {"kind": "info", "cmd": "about.get", "field": "system", "label": "System", "help": "Name, language and the other settings of this system are in its own Settings."},
         {"kind": "info", "cmd": "about.get", "field": "files", "label": "System files", "help": "See whether this system uses your own files or the built-in ones."},
-        {"kind": "action", "cmd": "about.licences", "label": "Open-source licences", "show": "text", "help": "Open-source software and its licences."},
+        {"kind": "action", "cmd": "about.licences", "label": "Open-source licenses", "show": "text", "help": "Open-source software and its licenses."},
         {"kind": "info", "cmd": "saves.list", "field": "summary", "label": "Backups",
          "help": "Saves are copied here before every update. Newest first: number, date, version, size. The last 5 are kept."},
         {"kind": "action", "cmd": "saves.backup", "label": "Back up now", "show": "message", "help": "Copy all your saves into a new backup."},

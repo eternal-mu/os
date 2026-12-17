@@ -28,6 +28,16 @@ class UserStrings(unittest.TestCase):
         self.assertFalse(cus.OLD.search(cus.MACHINE.sub(" ", "/run/eternalos/x eternalos-adb.service ETERNALOS_CTL eos:sb eternalos.debug=1")))
         self.assertTrue(cus.OLD.search(cus.MACHINE.sub(" ", "the ds-os version")))
 
+    def test_american_english(self):
+        hits = cus.scan_british()
+        self.assertEqual(hits, [], "British spelling in user-visible text:\n" + "\n".join(f"{f}:{n}: {s}" for f, n, s in hits))
+
+    def test_british_guard_sees_planted_words(self):
+        for bad in ("Pick a colour", "Your favourites", "Behaviour", "centre it", "Customise", "Cancelled", "grey out", "Initialising"):
+            self.assertTrue(cus.BRIT_BAD.search(cus.BRIT_DROP.sub(" ", bad)), bad)
+        for ok in ("Pick a color", "user.colour key", "see licences/texts", "`colour`", "the license", "Canceled"):
+            self.assertFalse(cus.BRIT_BAD.search(cus.BRIT_DROP.sub(" ", ok)), ok)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,7 +23,7 @@ static const Home home_items[NHOME] = {
     {"Switch System", "swap", "Restart as another system.\nYour games and saves stay where they are.", PG_SWITCH},
     {"Report a Problem", "report", "Save a report on the card to share later.", 4},
     {"Developer", "developer", "Advanced tools for connecting a computer to this device.", 5},
-    {"About", "about", "Version, system files, licences and your save backups.", 6},
+    {"About", "about", "Version, system files, licenses and your save backups.", 6},
 };
 static const char *const page_icon[] = {"screen", "volume", "games", "updates", "report", "developer", "about", "report", "developer", "games"};
 
