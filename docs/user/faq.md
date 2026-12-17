@@ -2,7 +2,7 @@
 
 ## What is EternalOS?
 
-EternalOS runs from a microSD card on the Anbernic RG DS. It boots straight into the real HOME Menu of the 3DS, DSi or DS using your own console's system files. Choose your starting menu in EternalOS Connect. Your stock system stays as it is.
+EternalOS runs from a microSD card on the Anbernic RG DS. It boots straight into the real DS menu, DSi Menu or 3DS HOME Menu using your own console's system files. Choose your starting menu in EternalOS Connect. Your stock system stays as it is.
 
 ## What do I need to supply?
 
@@ -38,11 +38,11 @@ DS and DSi each have their own Settings app and EternalOS Games list. DSi can st
 
 ## Does it have achievements?
 
-RetroAchievements are available for DS, DSi and classic console games. Sign in under **Settings → Controls** in DS or DSi, or **Settings → Overlay** in 3DS.
+RetroAchievements are available for DS, DSi and classic console games. Add your RetroAchievements login under **Settings → Controls** in DS or DSi, or **Settings → Overlay** in 3DS.
 
-## Does online play work?
+## Does Wi-Fi play work?
 
-Wi-Fi works for setup and updates. Local play between EternalOS devices has not been tested yet, and online services for DS are experimental.
+Wi-Fi works for setup and updates. Local play between EternalOS devices has not been tested yet, and internet services for DS games are experimental.
 
 ## How do updates work?
 
