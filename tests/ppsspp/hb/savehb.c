@@ -22,6 +22,10 @@ int main(void) {
 		for (int y = 0; y < 272; y++) for (int x = 0; x < 480; x++) fb[y * 512 + x] = 0xFF000000u | ((x + f * 3) & 255) | (((y + f) & 255) << 8) | ((n * 40 & 255) << 16);
 		sceKernelDcacheWritebackAll();
 		sceDisplaySetMode(0, 480, 272); sceDisplaySetFrameBuf(fb, 512, PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME);
+		if (f % 60 == 0) {   // progress: the frame counter, so a run can tell a title that was brought back (counter continues) from one that started over (counter at 0)
+			int pf = sceIoOpen("ms0:/PSP/SAVEDATA/EOSHB0001/FRAMES.BIN", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+			if (pf >= 0) { sceIoWrite(pf, &f, sizeof f); sceIoClose(pf); }
+		}
 		sceDisplayWaitVblankStart();
 	}
 	return 0;
