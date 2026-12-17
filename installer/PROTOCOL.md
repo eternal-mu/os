@@ -5,7 +5,7 @@ service, `usbbridge/`). The host (the web page) talks to either over one USB ven
 `0x44`, protocol `0x53`, one bulk OUT (ep1) and one bulk IN (ep2). VID:PID `1209:0001` is the loader, `1209:0002` the
 running OS (pid.codes test PIDs; replace before release). Code: `site/lib/protocol.mjs` (host), `loader/eternalos-loader.c`
 (installer device), `usbbridge/` (running OS). Version 2 = version 1 plus HELLO `mode`/`caps` and the file service; a
-version-1 peer is refused at HELLO. All integers little-endian.
+version-1 peer is refused at HELLO. All integers little-endian. **The site must keep a v2 client forever**: shipped cards speak v2 and a card is never updated by visiting the site (a v3 may be added beside it, v2 is not removed).
 
 **One message = one USB transfer.** A message whose total size is a multiple of 512 gets one pad byte, so every
 transfer ends in a short packet and neither side relies on zero-length packets. The header `len` is exact.

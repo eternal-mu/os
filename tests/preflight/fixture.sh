@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tiny fixture card image for devices/rgds/card/preflight.sh: fixture.sh <out.img> (variants by env: RELV RELB OTABC SCR=0|1|bad MODVER LOADER FIT SCR DATA_LABEL GAMES_LABEL GAMES_FS KCFG_DROP)
-# Built with sfdisk/mkfs/mtools only (no root). Sparse: the 2 GiB data partition costs nothing.
+# Built with sfdisk/mkfs/mtools only (no root). Sparse: the 4 GiB data partition costs nothing.
 set -euo pipefail; export PATH=$PATH:/usr/sbin:/sbin
 REPO=$(cd "$(dirname "$0")/../.." && pwd); OUTIMG=${1:?out.img}; OTABC=${OTABC:-uboot}; MODVER=${MODVER:-7.3.5}; LOADER=${LOADER:-rkns}; FIT=${FIT:-1}; SCR=${SCR:-1}; DATA_LABEL=${DATA_LABEL:-eternalos-data}
 GAMES_LABEL=${GAMES_LABEL:-ETERNALOS}; GAMES_FS=${GAMES_FS:-exfat}; KCFG_DROP=${KCFG_DROP:-}; KVER=7.3.5
@@ -43,8 +43,8 @@ truncate -s 40M boot.img; mkfs.vfat -F 32 -n ETERNALBOOT boot.img >/dev/null; mc
 mkdir -p sys/opt/azahar/usr/bin sys/etc/eternalos; echo x > sys/opt/azahar/usr/bin/azahar; echo 00 > sys/etc/eternalos/ota-pubkeys; mksquashfs sys system.sqfs -noappend -quiet >/dev/null
 truncate -s 4M data.img; mkfs.ext4 -q -F -L "$DATA_LABEL" data.img
 truncate -s 16M games.img; if [ "$GAMES_FS" = exfat ]; then mkfs.exfat -L "$GAMES_LABEL" games.img >/dev/null; else mkfs.vfat -n "$GAMES_LABEL" games.img >/dev/null; fi
-# disk: esp 40M, boot_a 40M, boot_b 1M, system_a 4M, system_b 1M, data 2 GiB, games 16M
-S0=$(mib 16); E=$(mib 40); B=$(mib 1); SA=$(mib 4); D=$(mib 2048); G=$(mib 16)
+# disk: esp 40M, boot_a 40M, boot_b 1M, system_a 4M, system_b 1M, data 4 GiB, games 16M
+S0=$(mib 16); E=$(mib 40); B=$(mib 1); SA=$(mib 4); D=$(mib 4096); G=$(mib 16)
 P2=$((S0+E)); P3=$((P2+E)); P4=$((P3+B)); P5=$((P4+SA)); P6=$((P5+B)); P7=$((P6+D)); END=$((P7+G))
 rm -f "$OUTIMG"; truncate -s $(( (END+2048)*512 )) "$OUTIMG"
 sfdisk -q "$OUTIMG" <<S

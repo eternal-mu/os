@@ -53,6 +53,8 @@ confirms only the running slot and only while U-Boot's `boot_slot` is that slot,
 against a fake runner; neither has run on hardware.
 
 ## Manifest (one signed `manifest.json` per channel)
+**Frozen by shipped cards:** the manifest `format` stays `1`, and the channels stay `stable`/`beta` at the same URLs (release tags `ch-stable`, `ch-beta`), until a bridge release has moved every device off the old reader. The Wi-Fi tag `eternalos-connect-wifi-v1` is a protocol constant and is never renamed. Cards link to `https://eternal.mu/os/` and `https://eternal.mu/os/connect/`: both pages must stay alive.
+
 ```json
 {"format": 1, "channel": "stable", "version": "0.3.0", "build": 30, "released": "2026-12-20T10:00:00Z",
  "min_build": 20, "notes": "Faster HOME launch.",

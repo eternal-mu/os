@@ -117,7 +117,7 @@
         "path": "/home/kiosk/.local/share/azahar-emu",
         "include": ["sdmc/Nintendo 3DS/*/*/title/00040000/*/data/**", "sdmc/Nintendo 3DS/*/*/extdata/**", "nand/data/*/sysdata/**", "nand/data/*/extdata/**", "nand/*/title/*/*/data/**"]
       },
-      "eternalos-saves": {
+      "saves": {
         "path": "/storage/eternalos/saves",
         "include": ["**"]
       }
