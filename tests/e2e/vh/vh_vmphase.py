@@ -88,7 +88,7 @@ def run_vm_phase(a, R, out, env, sd, card_files, manifest, tag, srv, cleanup):
     R.check(PHASE, "every file Connect wrote is in place on the card in the handheld, byte for byte (after the grow)", not bad, f"{len(keep)} files" if not bad else "differs or missing: " + ", ".join(bad[:5]))
     hs = vm.bridge({"id": 1, "cmd": "homes.status"})
     homes = {h["id"]: h for h in hs.get("result", {}).get("homes", [])} if hs.get("ok") else {}
-    want = [h for h in manifest["homes"]]
+    want = [h for h in manifest["homes"] if h != "psp"]   # PSP is optional: not a home the OS counts
     bad_homes = [h for h in want if not homes.get(h, {}).get("enabled")]
     R.check(PHASE, "the OS finds the system files: the DS, DSi and 3DS homes are enabled", not bad_homes and homes != {}, "enabled: " + ", ".join(h for h in want if h not in bad_homes) + ("; not enabled: " + ", ".join(bad_homes) if bad_homes else ""))
     # ---- setup.json: language, Wi-Fi, psk ----

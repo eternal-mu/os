@@ -12,6 +12,7 @@ import lzma
 import os
 import plistlib
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -73,6 +74,12 @@ def attach(img):
 def mount_games(img, mount_dir, label="ETERNALOS"):
     """Attach and mount the games volume at mount_dir. Returns {dev, part, mount, label}."""
     os.makedirs(mount_dir, exist_ok=True)
+    if not shutil.which("hdiutil"):
+        # Linux without root or an exFAT driver (the Deck): the card's games partition must exist in the GPT, and a plain folder stands in for the mounted volume.
+        # That covers everything Connect does (it writes files into a directory handle); it does not cover exFAT itself or the VM.
+        if not any(p["n"] == GAMES_PART for p in gpt(img)):
+            raise RuntimeError(f"{img}: no partition {GAMES_PART} (the games volume) in its GPT")
+        return {"dev": None, "part": f"{img}#{GAMES_PART}", "mount": mount_dir, "label": label, "fs": "plain folder (no exFAT mount on this host)"}
     dev = attach(img)
     part = f"{dev}s{GAMES_PART}"
     subprocess.run(["diskutil", "mount", "-mountPoint", mount_dir, part], check=True, capture_output=True)
@@ -85,6 +92,8 @@ def mount_games(img, mount_dir, label="ETERNALOS"):
 def unmount(img_or_dev, mount_dir=None):
     """Unmount the volume and detach the image. `img_or_dev` is the whole-disk node (/dev/diskN) or the image path (found through hdiutil info)."""
     dev = img_or_dev
+    if not shutil.which("hdiutil"):
+        return True   # nothing was attached: the volume was a plain folder
     if not dev.startswith("/dev/"):
         info = _plist("hdiutil", "info", "-plist")
         real = os.path.realpath(img_or_dev)

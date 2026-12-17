@@ -42,6 +42,22 @@ class Fakes(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(data).hexdigest(), f["sha256"])
                 self.assertIn(b"FAKE", data[:2048], f["path"])  # the key list is text, so its marker is a comment line
 
+    def test_the_psp_update_stand_in_passes_the_check_connect_applies(self):
+        """Connect's isPspUpdater (site psp.ts): 1 MiB to 256 MiB, a PBP header, ascending section offsets, "PSAR" at DATA.PSAR. It is an optional extra, not a home."""
+        import struct
+        d = tempfile.mkdtemp()
+        m = fakefiles.generate(d, ("ds", "psp"))
+        (f,) = m["homes"]["psp"]
+        self.assertEqual(f["path"], "psp/EBOOT.PBP")
+        data = open(os.path.join(d, f["path"]), "rb").read()
+        self.assertTrue(2**20 <= len(data) <= 256 * 2**20)
+        self.assertEqual(data[:4], b"\0PBP")
+        offs = struct.unpack("<8I", data[8:40])
+        self.assertEqual(list(offs), sorted(offs))
+        self.assertEqual(data[offs[-1]:offs[-1] + 4], b"PSAR")
+        self.assertIn(b"FAKE", data[:2048])
+        self.assertNotIn("psp", fakefiles.HOMES)   # an optional extra, so the VM's "every home enabled" check never counts it
+
     def test_same_bytes_every_run(self):
         self.assertEqual(fakefiles.stream("a", 3000), fakefiles.stream("a", 3000))
         self.assertNotEqual(fakefiles.stream("a", 3000), fakefiles.stream("b", 3000))
