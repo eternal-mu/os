@@ -43,7 +43,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
       export WORK="$W/vm" OUT="$W/vm/out" SSH_PORT=$RC_VM_PORT AZAHAR_OUT="$W/azahar-out" MELONDS_OUT="$W/melonds-out" APP_CIA="$W/app/eternalos-settings.cia" \
              EWDB_OUT="$W/ewdb" APPLETS_OUT="$W/applets" FWD_OUT="$W/fwd"
       if [ $NATIVE = 1 ]; then   # CI: this arm64 Linux host is the builder (mmdebstrap and squashfs-tools installed, passwordless sudo); same script the VM runs
-        mkdir -p "$W/vm/tmp"
+        mkdir -p "$W/vm/tmp" "$W/input" "$W/logs"   # `clean` makes these on a one-host build; the CI image job starts from the downloaded parts
         # a release image carries every component: build-system.sh treats the optional ones as absent when their dir is missing, so a part that was not built
         # (or not downloaded from its CI job) would silently ship an image without it. Refuse instead.
         if [ $REL = 1 ]; then
