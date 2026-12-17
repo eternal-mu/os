@@ -474,6 +474,7 @@ class Controller:
     def prepare(self, mode): pass                          # after the old system stopped, before the config: files the mode runs on (DSi's NAND working copy)
     onboarding = False                                     # the target home runs its own first-run now (onboard_arm said so; docs/native-onboarding.md)
     def onboard_sync(self): pass                           # after a stop: sysbridge reads back what the stopped home's first-run wrote
+    def settings_sync(self, phase, mode=None): pass        # sysbridge reads back what the home changed in its own settings (docs/home-settings.md): "stop" = the home that just stopped, "start" = `mode`, before its config
     def theme_sync(self): pass                             # after a stop: sysbridge writes the HOME theme the user chose to apply now (docs/themes.md section 3)
     def onboard_arm(self, mode): return False              # before a melonDS home starts: its work copy marked "setup not done" once
     def agent(self, on): raise NotImplementedError         # heartbeat + HOME + sleep keeper for melonDS modes
@@ -514,6 +515,12 @@ def validate(mode, modes, game=None, missing=None):
     if miss: raise SwitchError(f"{m.get('label', mode)} is off: it needs your own files first ({', '.join(miss)}). Add them from EternalOS Connect.")
 
 
+def _settings_sync(ctl, phase, mode=None):
+    """Best effort, never stops a switch: a missing sysbridge or a bad guest file is logged by sysbridge and the switch goes on."""
+    try: getattr(ctl, "settings_sync", lambda *a: None)(phase, mode)
+    except Exception: pass
+
+
 def switch(mode, modes, ctl, game=None, missing=None):
     validate(mode, modes, game, missing)
     m = modes["modes"][mode]
@@ -523,8 +530,10 @@ def switch(mode, modes, ctl, game=None, missing=None):
     if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")
     getattr(ctl, "onboard_sync", lambda: None)()
     getattr(ctl, "theme_sync", lambda: None)()
+    _settings_sync(ctl, "stop")
     if eng == "melonds":
         getattr(ctl, "prepare", lambda m: None)(mode)
+        _settings_sync(ctl, "start", mode)       # before the config: a crash mid-switch must not let the launch override revert a change the home made
         ctl.onboarding = bool(getattr(ctl, "onboard_arm", lambda m: False)(mode))
         if mode == "dsi": getattr(ctl, "music_sync", lambda: None)()  # melonDS is stopped: the only moment the DSi SD folder may change
         if m.get("twilight") and game is None: game = getattr(ctl, "boot_game", lambda m: None)(mode)   # TWiLight's own BOOT.NDS from its SD folder

@@ -261,6 +261,13 @@ class WifiFromTheMenus(Base):
             if os.path.isfile(p):
                 with open(p, "rb") as f: self.assertNotIn(PSK.encode(), f.read(), n)
 
+    def test_a_lost_key_forgets_the_old_tags_instead_of_rejoining_everything(self):
+        self.ds_fw(200, aps=[g.ap_make("Cafe", "wep", "0123456789")]); self.h.sync("ds")
+        self.assertEqual(len(self.joined), 1)
+        os.remove(self.tmp + "/homesync.json.key")
+        h = self.make(); self.ds_fw(300, aps=[g.ap_make("Cafe", "wep", "0123456789")]); h.sync("ds")
+        self.assertEqual(len(self.joined), 1)
+
     def test_the_state_key_file_is_private(self):
         self.ds_fw(200, aps=[g.ap_make("Cafe", "wep", "0123456789")]); self.h.sync("ds")
         k = self.tmp + "/homesync.json.key"
@@ -321,6 +328,11 @@ class Commands(unittest.TestCase):
     def test_wifi_join_command(self):
         r = self.b.handle({"cmd": "wifi.join", "ssid": "Home", "security": "wpa2", "passphrase": PSK})
         self.assertTrue(r["linked"]); self.assertEqual(r["slot"], 1)
+
+    def test_the_azahar_launcher_and_the_switch_call_it(self):
+        root = os.path.join(HERE, "..", "..")
+        with open(os.path.join(root, "stage/overlay/usr/local/bin/eternalos-azahar")) as f:
+            self.assertIn('homes.sync", home="3ds", phase="start"', f.read())
 
     def test_homes_sync_command_with_nothing_to_read(self):
         r = self.b.handle({"cmd": "homes.sync", "home": "ds"})

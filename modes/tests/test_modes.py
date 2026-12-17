@@ -470,6 +470,46 @@ class Onboarding(unittest.TestCase):
         ml.switch("3ds", MODES, Ctl(), missing=[])
         self.assertEqual(calls, ["stop", "theme", "start"])
 
+    def test_switch_reads_back_the_stopped_home_then_the_target_before_its_config(self):
+        calls = []
+        class Ctl(ml.Controller):
+            def current_running(self): return "azahar"
+            def stop(self, k): calls.append("stop"); return True
+            def settings_sync(self, phase, mode=None): calls.append("sync %s %s" % (phase, mode))
+            def prepare(self, m): calls.append("prepare")
+            def write_config(self, m, g): calls.append("config")
+            def start(self, m, g): calls.append("start")
+            def set_mode(self, m): pass
+            def agent(self, on): pass
+        ml.switch("ds", MODES, Ctl(), missing=[])
+        self.assertEqual(calls, ["stop", "sync stop None", "prepare", "sync start ds", "config", "start"])
+
+    def test_a_failing_read_back_never_stops_a_switch(self):
+        seen = []
+        class Ctl(ml.Controller):
+            def current_running(self): return None
+            def settings_sync(self, phase, mode=None): seen.append(phase); raise OSError("sysbridge is down")
+            def write_config(self, m, g): pass
+            def start(self, m, g): pass
+            def set_mode(self, m): pass
+            def agent(self, on): pass
+        ml.switch("ds", MODES, Ctl(), missing=[])
+        self.assertEqual(seen, ["stop", "start"])
+
+    def test_runtime_asks_sysbridge_for_the_right_home(self):
+        import runtime, sbclient
+        got = []
+        old = sbclient.call
+        sbclient.call = lambda cmd, **a: got.append((cmd, a))
+        try:
+            runtime.Real.settings_sync(object.__new__(runtime.Real), "stop")
+            runtime.Real.settings_sync(object.__new__(runtime.Real), "start", "twilight")
+            runtime.Real.settings_sync(object.__new__(runtime.Real), "start", "hb")
+            runtime.Real.settings_sync(object.__new__(runtime.Real), "start", "retro")
+        finally: sbclient.call = old
+        self.assertEqual(got, [("homes.sync", {"phase": "stop", "timeout": 30}), ("homes.sync", {"phase": "start", "home": "dsi", "timeout": 30}),
+                               ("homes.sync", {"phase": "start", "home": "3ds", "timeout": 30})])    # a mode with no settings of its own asks for nothing
+
     def test_switch_syncs_after_the_stop_and_arms_the_target(self):
         calls = []
         class Ctl(ml.Controller):

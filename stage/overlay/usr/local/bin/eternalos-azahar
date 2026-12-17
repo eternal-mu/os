@@ -25,6 +25,7 @@ python3 - "$2" <<'PY' 2>/dev/null
 import sys; sys.path.insert(0, "/opt/eternalos/modes/common")
 import sbclient
 sbclient.call("firstboot.onboard_sync", home="3ds", timeout=30)
+sbclient.call("homes.sync", home="3ds", phase="start", timeout=30)   # what the 3DS settings changed last run reaches the host (docs/home-settings.md)
 if not (sys.argv[1:] and sys.argv[1] == "hb"): sbclient.call("firstboot.onboard_arm", home="3ds", timeout=30)
 PY
 # 3DS apps home (modes.json "hb", `eternalos-azahar dual hb`): boot the Homebrew Launcher itself, an updated copy on the card first (sysbridge hbmenu.update), else the
