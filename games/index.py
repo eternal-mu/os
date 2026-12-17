@@ -1,6 +1,6 @@
 """The games index: what is on the card, one entry per game, read by every home (3DS HOME forwarders, the DSi Menu importer, the DS Games cart).
 
-Card layout (docs/ds-dsi-integration.md, sysbridge/firstboot.py TREE): <storage>/games/{3ds,ds,dsi}/<file> (and games/other/<x>.rpx: Other homebrew, games/other.py); the index lives in
+Card layout (docs/ds-dsi-integration.md, sysbridge/firstboot.py TREE): <storage>/games/{3ds,ds,dsi}/<file> (and games/other/<x>.rpx or .wuhb: Other homebrew, games/other.py); the index lives in
 <storage>/state/games.json (schema 1) with icons as PNGs in <storage>/state/games-icons/<id>.png.
 
 Game id: the first 16 hex digits of sha256(GAME_ID_TAG + size(u64 LE) + sampled bytes). Files up to 8 MiB are hashed whole; bigger ones by their
@@ -23,7 +23,7 @@ from . import consoles, fmt
 
 SCHEMA = 1
 SYSTEMS = {"3ds": {"3ds", "cci", "cxi", "app", "cia", "3dsx"}, "ds": {"nds", "srl"}, "dsi": {"nds", "dsi", "srl"}}
-OPTIONAL_SYSTEMS = {"other": {"rpx"}}   # a folder only a Other card has (games/other.py): scanned like the others, never required to exist
+OPTIONAL_SYSTEMS = {"other": {"rpx", "wuhb"}}   # a folder only a Other card has (games/other.py): scanned like the others, never required to exist
 WHOLE, HEAD, SAMPLES, BLOCK = 8 << 20, 1 << 20, 32, 64 << 10
 VOLATILE = {"added", "played", "mtime_ns"}
 
