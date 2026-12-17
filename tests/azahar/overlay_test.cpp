@@ -108,10 +108,10 @@ static void test_model(const char* fixture) {
     CHECK(e.size() == 1 && e[0].id == "state.save" && e[0].slot == 2 && m.GetMode() == OverlayModel::Mode::Rows);
     // load: an empty slot is refused, a used one loads then closes
     m.TapRow(idx("state.load"));
-    CHECK(m.Describe() == "Slot 2 \xC2\xB7 Today 14:05");                              // opens on the first used slot
+    CHECK(m.Describe() == "State 2 \xC2\xB7 Today 14:05");                              // opens on the first used slot
     m.TapOption(0);
     m.Press(Input::A);
-    CHECK(m.GetMode() == OverlayModel::Mode::Modal && m.ModalText() == "This slot is empty." && !m.ModalCancellable());
+    CHECK(m.GetMode() == OverlayModel::Mode::Modal && m.ModalText() == "Choose a state with a date." && !m.ModalCancellable());
     m.Press(Input::A);
     CHECK(m.GetMode() == OverlayModel::Mode::Slots);
     m.TapOption(1);
@@ -288,7 +288,7 @@ static void test_switch(const char* path) {
         }
         t.TapRow(ti);
         t.Press(Input::A);
-        CHECK(t.GetMode() == OverlayModel::Mode::Modal && t.ModalText().find("Your game is saved as a state first") != std::string::npos);
+        CHECK(t.GetMode() == OverlayModel::Mode::Modal && t.ModalText().find("EternalOS saves your progress before switching") != std::string::npos);
         auto e = t.Press(Input::A);
         CHECK(e.size() == 1 && e[0].type == Effect::Type::Native && e[0].id == "switch.system" && e[0].json == "3ds" && e[0].arg == "save");
     }
@@ -321,7 +321,7 @@ static void test_slots4(const char* fixture) {
     CHECK(m.Slots().size() == 4 && m.Slots()[0].used && !m.Slots()[3].used);
     m.TapRow(RowIdx(m, "state.save"));
     for (int i = 0; i < 6; ++i) m.Press(Input::Down);
-    CHECK(m.Describe() == "Slot 4 \xC2\xB7 Empty slot");   // the list stops at 4
+    CHECK(m.Describe() == "State 4 \xC2\xB7 Empty");   // the list stops at 4
     auto e = m.Press(Input::A);
     CHECK(e.size() == 1 && e[0].id == "state.save" && e[0].slot == 4);
 }
@@ -329,7 +329,7 @@ static void test_slots4(const char* fixture) {
 static void test_delete_rows(const char* fixture) {
     OverlayModel m = MakeModel(fixture);
     const int d = RowIdx(m, "state.delete");
-    CHECK(d >= 0 && !m.Disabled(m.Rows()[d]).empty() && m.Disabled(m.Rows()[d]) == "No saved states yet.");
+    CHECK(d >= 0 && !m.Disabled(m.Rows()[d]).empty() && m.Disabled(m.Rows()[d]) == "Choose Save state first.");
     CHECK(m.TapRow(d).empty() && m.GetMode() == OverlayModel::Mode::Rows);       // greyed: nothing opens
     m.SetSlots({{false, ""}, {true, "Today 14:05"}, {true, "Today 15:00"}, {false, ""}});
     CHECK(m.Disabled(m.Rows()[d]).empty());
@@ -337,12 +337,12 @@ static void test_delete_rows(const char* fixture) {
     CHECK(m.GetMode() == OverlayModel::Mode::Slots);
     // an empty slot is a notice, not a delete
     m.TapOption(0);
-    CHECK(m.Press(Input::A).empty() && m.GetMode() == OverlayModel::Mode::Modal && m.ModalText() == "This slot is empty." && !m.ModalCancellable());
+    CHECK(m.Press(Input::A).empty() && m.GetMode() == OverlayModel::Mode::Modal && m.ModalText() == "Choose a state with a date." && !m.ModalCancellable());
     CHECK(m.Press(Input::A).empty() && m.GetMode() == OverlayModel::Mode::Slots);
     // a used slot asks first; B cancels with no effect; A deletes that slot only
     m.TapOption(1);
     CHECK(m.Press(Input::A).empty() && m.GetMode() == OverlayModel::Mode::Modal && m.ModalCancellable());
-    CHECK(m.ModalText().find("Delete slot 2") == 0 && m.ModalText().find("cannot be undone") != std::string::npos);
+    CHECK(m.ModalText().find("Delete state 2") == 0 && m.ModalText().find("cannot be undone") != std::string::npos);
     CHECK(m.Press(Input::B).empty() && m.GetMode() == OverlayModel::Mode::Slots);
     m.Press(Input::A);
     auto e = m.Press(Input::A);

@@ -3,7 +3,7 @@
 // Rule (docs/overlay.md): switching never happens over a running game, because the switch restarts the emulator and the game is lost.
 //   hb (3DS apps, Azahar)  the Homebrew Launcher in front = AtMenu: offered. A chained app or game running = Hidden: "Return to ..." first.
 //   twilight (melonDS)     TWiLight Menu++ starts games through nds-bootstrap inside the same emulator, so a menu cannot be told from a game:
-//                          always SaveFirst: offered behind "Your game is saved as a state first", the frontend saves a state, then switches.
+//                          always SaveFirst: offered behind "EternalOS saves your progress before switching", the frontend saves a state, then switches.
 //   3ds, ds, dsi           Hidden: their Settings app has Switch System (docs/ds-dsi-applets.md).
 // An entry needs the home list (homes.status): none known, or nothing enabled to go to, is no entry.
 #pragma once
@@ -65,7 +65,7 @@ inline void ApplySwitchRow(RowSet& rs, const std::string& mode, bool menu_in_fro
     row.id = "switch.system", row.kind = "choice", row.label = "Switch system", row.icon = "swap", row.src = "switch";
     row.help = "Restart as another system. Your games and saves stay where they are.";
     row.arg = rule == SwitchRule::SaveFirst ? "save" : "";
-    row.confirm = rule == SwitchRule::SaveFirst ? "Your game is saved as a state first." : "Your games and saves stay where they are.";
+    row.confirm = rule == SwitchRule::SaveFirst ? "EternalOS saves your progress before switching." : "Your games and saves stay where they are.";
     bool any = false;
     for (const auto& h : homes)
         if (h.id != mode) {

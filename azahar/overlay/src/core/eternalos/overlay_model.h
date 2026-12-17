@@ -167,7 +167,7 @@ public:
         if (r.id == "state.load" && !load_block_.empty())
             return load_block_;
         if ((r.id == "state.load" || r.id == "state.delete") && !any)
-            return "No saved states yet.";
+            return "Choose Save state first.";
         if (r.kind == "cheats")
             return !cheat_block_.empty() ? cheat_block_ : cheats_.empty() ? "No cheats for this game." : std::string();
         return {};
@@ -214,7 +214,7 @@ public:
             return cheats_[sub_sel_].name + " \xC2\xB7 " + (cheats_[sub_sel_].on ? "On" : "Off");
         if (mode_ == Mode::Slots) {
             const auto& s = slots_[sub_sel_];
-            return "Slot " + std::to_string(sub_sel_ + 1) + " \xC2\xB7 " + (s.used ? s.when : std::string("Empty slot"));
+            return "State " + std::to_string(sub_sel_ + 1) + " \xC2\xB7 " + (s.used ? s.when : std::string("Empty"));
         }
         if (mode_ == Mode::Choice && sub_sel_ >= 0) {
             const Row& a = rows_[sub_row_];
@@ -406,16 +406,16 @@ private:
         const Slot& s = slots_[sub_sel_];
         Effect e{Effect::Type::Native, {}, {}, {}, {}, r.id, sub_sel_ + 1};
         if ((load || del) && !s.used) {
-            OpenModal("This slot is empty.", false, {}, Mode::Slots);
+            OpenModal("Choose a state with a date.", false, {}, Mode::Slots);
             return {};
         }
         if (del) { // destructive: always asks, and the frontend deletes only this slot
-            OpenModal("Delete slot " + Num(sub_sel_ + 1) + "?\nThis cannot be undone.", true, {e}, Mode::Slots);
+            OpenModal("Delete state " + Num(sub_sel_ + 1) + "?\nThis cannot be undone.", true, {e}, Mode::Slots);
             return {};
         }
         if (s.used) {
-            OpenModal(load ? "Load slot " + Num(sub_sel_ + 1) + "?\nUnsaved progress will be lost."
-                           : "Replace the state in slot " + Num(sub_sel_ + 1) + "?",
+            OpenModal(load ? "Load state " + Num(sub_sel_ + 1) + "?\nUnsaved progress will be lost."
+                           : "Replace state " + Num(sub_sel_ + 1) + "?",
                       true, load ? std::vector<Effect>{e, {Effect::Type::Close, {}, {}, {}, {}, "resume", 0}} : std::vector<Effect>{e},
                       Mode::Slots);
             return {};

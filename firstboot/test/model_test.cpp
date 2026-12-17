@@ -27,7 +27,7 @@ static bool hasAny(const View& v, std::initializer_list<const char*> words) {
 int main() {
     { // install mode: progress, then done exits at once; a failure explains and exits so the session can show the missing screen
         Fake f; Wizard w(f, Mode::Install); CHECK(w.screen() == "setup"); CHECK(f.startCalls == 1); CHECK(w.view().step == -1);
-        CHECK(w.view().title == "Setting Up"); CHECK(w.view().body == "Preparing your system files…");
+        CHECK(w.view().label == "Installing system files"); CHECK(w.view().title == "Setting Up"); CHECK(w.view().body == "Preparing your system files…");
         f.inst = {true, 10, "x", "", ""}; w.tick(); CHECK(!w.finished()); CHECK(w.view().pct == 10); f.inst = {false, 100, "", "done", ""}; w.tick(); CHECK(w.finished());
         Fake g; Wizard x(g, Mode::Install); g.inst = {false, 5, "", "failed", "step_failed"}; x.tick(); CHECK(x.modalOpen()); CHECK(!x.finished()); x.key(Key::A); CHECK(x.finished());
         Fake h; Wizard y(h, Mode::Install); y.key(Key::B); CHECK(y.screen() == "setup"); CHECK(!y.modalOpen());   // nothing to go back to while installing

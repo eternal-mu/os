@@ -108,9 +108,9 @@ private:
 
     View build() const {
         View v; const std::string id = screen(); v.btns = buttons(); v.focus = st_.back().sel;
-        if (id == "setup") { v.icon = "clock"; v.title = "Setting Up"; v.body = "Preparing your system files…"; v.body2 = "This takes a few minutes the first time.\nKeep the system on."; v.label = label_.empty() ? "Installing 3DS system files" : label_; v.pct = pct_; }
-        else if (!files_.storage) { v.top = View::Warn; v.title = "Card storage not ready"; v.body = "The ETERNALOS storage on the card can't be used yet.\nA new card finishes preparing on its first start.\nIf this stays, set the card up again\nwith EternalOS Connect."; }
-        else { v.top = View::Warn; v.title = "System files missing"; v.body = "This card is missing its system files.\nSet the card up again with EternalOS Connect\non a computer: eternal.mu/os"; }
+        if (id == "setup") { v.icon = "clock"; v.title = "Setting Up"; v.body = "Preparing your system files…"; v.body2 = "This takes a few minutes the first time.\nKeep the system on."; v.label = label_.empty() ? "Installing system files" : label_; v.pct = pct_; }
+        else if (!files_.storage) { v.top = View::Warn; v.title = "Card storage not ready"; v.body = "A new card needs time to get ready.\nWait a moment, then choose Retry.\nIf that fails, set up the card again\nwith EternalOS Connect."; }
+        else { v.top = View::Warn; v.title = "System files missing"; v.body = "Open eternal.mu/os on a computer.\nUse EternalOS Connect to copy your system\nfiles to the card, then try again."; }
         if (modal_.open) { v.msg = modal_.text; v.btns.clear(); v.tabs = modal_.cancel ? std::vector<Tab>{{'l', "Cancel", 'B'}, {'r', "OK", 'A'}} : std::vector<Tab>{{'r', "OK", 'A'}}; }
         return v;
     }
