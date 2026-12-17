@@ -23,6 +23,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "modes", "common"))
 sys.path.insert(0, "/opt/eternalos/modes/common")
 import guestcfg  # noqa: E402
+import safeio  # noqa: E402
 import othercfg  # noqa: E402
 from backends import WifiError  # noqa: E402
 from firstboot import zone_ok  # noqa: E402
@@ -436,27 +437,9 @@ class HomeSync:
         return out
 
     def _atomic(self, path, data):
-        """Temp file in the same folder, fsync, replace: the file is the old one or the new one, never half. Owner and mode stay (sysbridge runs as root)."""
-        st = os.stat(path)
-        tmp = path + ".eternalos-tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IMODE(st.st_mode))
-        try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-                f.flush()
-                os.fsync(f.fileno())
-            try:
-                os.chown(tmp, st.st_uid, st.st_gid)
-            except OSError:
-                pass
-            os.chmod(tmp, stat.S_IMODE(st.st_mode))
-            os.replace(tmp, path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        """Temp file in the same folder, fsync, replace: the file is the old one or the new one, never half. Owner and mode stay (sysbridge runs as root).
+        The temp name is never followed if the emulator user planted a link there (SR-16, modes/common/safeio.py)."""
+        safeio.write_atomic(path, data)
 
     def _writable(self, home, path, original):
         if self.running() == home:
