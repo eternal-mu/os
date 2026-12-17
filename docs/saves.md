@@ -60,4 +60,4 @@ match the manifest (reads are bounded by the declared size); nothing in the zip 
 
 ## Not covered
 The real device (RG DS paths for nand/extdata, a real Chrome + cable run of the Connect page), the 3DS app's new home tile on a screen. The
-Connect site proper (the `eternalos/` pages on eternal.mu) is not in this repo: `saves-panel.mjs` is the piece to drop into its device page.
+Connect site proper (the `os/` pages on eternal.mu) is not in this repo: `saves-panel.mjs` is the piece to drop into its device page.
