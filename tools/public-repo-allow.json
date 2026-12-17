@@ -17,5 +17,8 @@
  {"rule": "name", "path": "tests/unit/test_public_repo_check.py"},
  {"rule": "name", "path": "tools/public-repo-check.py"},
  {"rule": "term", "path": "tests/unit/test_public_repo_check.py"},
- {"rule": "jwt", "path": "stage/overlay/etc/eternalos/report.json"}
+ {"rule": "jwt", "path": "stage/overlay/etc/eternalos/report.json"},
+ {"rule": "home-path", "path": "docs/history-audit.md"},
+ {"rule": "name", "path": "docs/history-audit.md"},
+ {"rule": "email", "path": "docs/history-audit.md"}
 ]
