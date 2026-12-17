@@ -104,6 +104,51 @@ class Fields(Base):
         self.assertEqual(sorted(r["changed"]), ["user.birthday", "user.language", "user.nickname"])
         self.assertEqual(self.store.stamp("user.nickname"), 200)          # stamped with when the home wrote it, not when we noticed
 
+    # a value the user picks in a home's own settings counts as set even when it equals the EternalOS default (one home's choice answers the others)
+    def assert_picked_defaults(self, r):
+        for k in ("user.nickname", "user.birthday", "user.language"):
+            self.assertIn(k, r["changed"]); self.assertIn(k, self.store.user_set()); self.assertEqual(self.store.stamp(k), 200)
+        self.assertEqual((self.store.get("user.nickname"), self.store.get("user.birthday"), self.store.get("user.language")), ("EternalOS", "1-1", "en"))
+
+    def test_3ds_a_pick_equal_to_the_default_is_set(self):
+        self.put(self.cfg_path(), cfg3ds("Ada", birthday=(3, 14), lang=2), 100); h = self.make(); h.sync("3ds")
+        self.put(self.cfg_path(), cfg3ds("EternalOS", birthday=(1, 1), lang=1), 200)
+        self.assert_picked_defaults(h.sync("3ds"))
+
+    def test_ds_a_pick_equal_to_the_default_is_set(self):
+        self.ds_fw(100, nick="Ada", lang=2, birthday=(3, 14)); h = self.make(); h.sync("ds")
+        self.ds_fw(200, nick="EternalOS", lang=1, birthday=(1, 1))
+        self.assert_picked_defaults(h.sync("ds"))
+
+    def test_dsi_a_pick_equal_to_the_default_is_set(self):
+        self.twl = {n: g.twl_make(nickname="Dee", language=2, colour=2, counter=1) for n in ("TWLCFG0.dat", "TWLCFG1.dat")}
+        self.put(self.tmp + "/storage/state/dsi/nand.bin", b"x", 100)
+        h = self.make(); h.sync("dsi")
+        self.twl["TWLCFG1.dat"] = g.twl_make(nickname="EternalOS", language=1, colour=2, counter=5)
+        self.put(self.tmp + "/storage/state/dsi/nand.bin", b"y", 200)
+        r = h.sync("dsi")
+        for k in ("user.nickname", "user.language"):
+            self.assertIn(k, r["changed"]); self.assertIn(k, self.store.user_set()); self.assertEqual(self.store.stamp(k), 200)
+
+    def test_a_field_the_home_did_not_change_stays_unset_even_when_it_equals_the_default(self):
+        self.ds_fw(100, nick="Ada", lang=1); h = self.make(); h.sync("ds")
+        self.ds_fw(200, nick="Bea", lang=1)                              # only the name changed; the language was already English
+        h.sync("ds")
+        self.assertEqual(self.store.user_set(), ["user.nickname"])
+
+    def test_an_older_host_stamp_is_still_beaten_and_a_newer_one_still_wins_for_a_default_pick(self):
+        self.ds_fw(100, nick="Ada"); h = self.make(); h.sync("ds")
+        self.store.set_many({"user.nickname": "Host"}, ts=500)
+        self.ds_fw(300, nick="EternalOS")                                # the pick is older than the host's own set
+        h.sync("ds")
+        self.assertEqual(self.store.get("user.nickname"), "Host")
+
+    def test_a_default_pick_is_one_set_the_same_value_again_changes_nothing(self):
+        self.ds_fw(100, nick="Ada"); h = self.make(); h.sync("ds")
+        self.ds_fw(200, nick="EternalOS"); h.sync("ds")
+        self.ds_fw(300, nick="EternalOS", colour=4)
+        self.assertEqual(h.sync("ds")["changed"], ["user.colour"]); self.assertEqual(self.store.stamp("user.nickname"), 200)
+
     def test_the_host_wins_when_it_changed_later(self):
         self.ds_fw(100); h = self.make(); h.sync("ds")
         self.store.set_many({"user.nickname": "Host"}, ts=500)
@@ -387,7 +432,9 @@ class PspHome(Base):
         self.ini("[SystemParam]\nNickName = Old_Name\n", 100); h.sync("psp")
         self.ini("[SystemParam]\nNickName = Kyle_D\nParamTimeFormat = 1\n", 200)
         r = h.sync("psp")
-        self.assertEqual(r["changed"], ["user.nickname"]); self.assertEqual(self.store.get("user.nickname"), "Kyle_D")
+        # the time format the home's file gained is the user's pick: it counts as set although it equals the default (12h)
+        self.assertEqual(r["changed"], ["user.nickname", "time.format"]); self.assertEqual(self.store.get("user.nickname"), "Kyle_D")
+        self.assertEqual(self.store.stamp("time.format"), 200)
 
     def test_missing_empty_and_broken_files_change_nothing(self):
         h = self.make()

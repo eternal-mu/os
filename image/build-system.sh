@@ -2,7 +2,7 @@
 # The shared read-only system image: Debian 13 + sway/cage + Azahar + overlay -> $OUT/system-$ARCH.img (squashfs, zstd); DEV_TOOLS=1 adds image/packages-dev.txt (perf) and writes system-$ARCH-dev.img instead.
 # No kernel, boot loader or firmware in it (per-device boot pieces carry those; see docs/image.md).
 # Runs as a normal user with sudo on any Debian/Ubuntu host (the builder VM from tools/build-vm.sh); needs mmdebstrap, squashfs-tools.
-#   ARCH=arm64|amd64  AZAHAR_DIR=<dir with 'azahar' (arch-matching ELF) and runtime-packages.txt>  [MELONDS_DIR=<dir with melonDS + runtime-packages.txt>] [APPLETS_DIR=<dir with the DS/DSi settings applets>] [TWILIGHT_DIR=<dir from image/fetch-twilight.sh: the TWiLight Menu++ home>] [HBMENU_DIR=<dir with boot.3dsx + VERSION>] [APP_DIR=<dir with eternalos-settings.cia + .manifest.json>] [OVERLAY=stage/overlay] [FIRSTBOOT_BIN=<firstboot/build.sh output>] [OUT] [T]
+#   ARCH=arm64|amd64  AZAHAR_DIR=<dir with 'azahar' (arch-matching ELF) and runtime-packages.txt>  [MELONDS_DIR=<dir with melonDS + runtime-packages.txt>] [APPLETS_DIR=<dir with the DS/DSi settings applets>] [TWILIGHT_DIR=<dir from image/fetch-twilight.sh: the TWiLight Menu++ home>] [HBMENU_DIR=<dir with boot.3dsx + VERSION>] [APP_DIR=<dir with eternalos-settings.cia + .manifest.json>] [OVERLAY=stage/overlay] FIRSTBOOT_BIN=<firstboot/build.sh output, required; ALLOW_NO_FIRSTBOOT=1 for a dev image without it> [OUT] [T]
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 ARCH=${ARCH:-arm64}; IMG=system-$ARCH${DEV_TOOLS:+-dev}   # DEV_TOOLS=1: a dev image with perf (image/packages-dev.txt, docs/performance.md D9), written under another name so nothing that picks up system-$ARCH.img can ship it
@@ -30,6 +30,10 @@ FWD_DIR=${FWD_DIR:-$([ -f /work/forwarder/forwarder.tpl ] && echo /work/forwarde
 # Boot splash (stage/splash): the program, its LD_PRELOAD hand-over library and the default splash.conf + images (qemu's two heads; a device layer carries its own).
 # Built here, not in a container: needs gcc, libdrm-dev, libwlroots-0.18-dev, python3-pil on the builder (tools/build-vm.sh installs them).
 FIRSTBOOT_BIN=${FIRSTBOOT_BIN:-$([ -f /work/firstboot/eternalos-firstboot ] && echo /work/firstboot/eternalos-firstboot || true)}
+# The first-start client is not optional: without it the 3DS files Connect copied are never installed and `.firstboot-installed` is never written (docs/firstboot.md;
+# fulltest.14 shipped without it). Refuse; ALLOW_NO_FIRSTBOOT=1 is the explicit dev flag (a test disk that never runs first start).
+[ -n "${ALLOW_NO_FIRSTBOOT:-}" ] || [ -f "${FIRSTBOOT_BIN:-}" ] || { echo "build-system: no first-start client (eternalos-firstboot: FIRSTBOOT_BIN='${FIRSTBOOT_BIN:-}', default /work/firstboot/eternalos-firstboot); build it with firstboot/build.sh, or set ALLOW_NO_FIRSTBOOT=1 for a dev image" >&2; exit 1; }
+[ -f "${FIRSTBOOT_BIN:-}" ] || FIRSTBOOT_BIN=
 EWDB_BIN=${EWDB_BIN:-/work/ewdb/ewdbd-$ARCH}
 X=$T/extra; [ -d "$X" ] && sudo find "${X:?}" -mindepth 1 -delete; mkdir -p "$X/opt/eternalos" "$X/opt/eternalos/tests" "$X/usr/local/bin" "$X/usr/lib/systemd/system-sleep"
 cp_tree() { mkdir -p "$2"; tar -C "$1" --exclude __pycache__ --exclude tests --exclude '._*' --exclude .DS_Store -cf - . | tar -C "$2" -xf -; }

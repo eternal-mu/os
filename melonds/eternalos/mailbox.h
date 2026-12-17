@@ -17,7 +17,7 @@
 
 namespace EternalOS::Mailbox {
 
-constexpr char kMagic[8] = {'D', 'S', 'O', 'S', 'M', 'B', 'X', '1'};
+constexpr char kMagic[8] = {'E', 'T', 'O', 'S', 'M', 'B', 'X', '1'};
 constexpr uint32_t kVersion = 1, kHeaderSize = 64;
 constexpr uint32_t kMinCap = 64, kMaxReqCap = 4096, kMaxRepCap = 16384;
 enum Off : uint32_t { oVersion = 8, oReqCap = 12, oRepCap = 16, oReqSeq = 20, oReqLen = 24, oRepSeq = 28, oRepLen = 32, oStatus = 36 };
@@ -84,7 +84,7 @@ public:
     /// Looks for the magic on 16-byte boundaries; accepts the first block whose header is sane.
     bool Find(const uint8_t* ram, size_t size) {
         for (size_t o = 0; o + kHeaderSize + 2 * kMinCap <= size; o += 16)
-            if (ram[o] == 'D' && std::memcmp(ram + o, kMagic, 8) == 0 && Valid(ram, size, o)) {
+            if (ram[o] == kMagic[0] && std::memcmp(ram + o, kMagic, 8) == 0 && Valid(ram, size, o)) {
                 off_ = o, bound_ = true, pending_ = false;
                 return true;
             }

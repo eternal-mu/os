@@ -1,7 +1,7 @@
 # CI: releases by tag, and the host test suites (2026-12-16)
 
 Status: **pipeline built and proven on the staging repo `eternal-mu/docs` with a real full build** (`v0.0.0-fulltest.N`: every part built on GitHub's arm64 runners, the card image, OTA blobs and the strict, split source bundle published and verified; TEST key, never the real one; see "What was proven").
-The public repo `eternal-mu/os` is created fresh at release ("Launch checklist"); the private source repo stays `eternal-mu/os`.
+The public repo `eternal-mu/os` is created fresh at release ("Launch checklist"); the private source repo keeps its name (repo variable `SOURCE_REPO`).
 
 Source of truth for the workflows: `ci/github/` in this repo. `ci/github/sync.sh TARGET_DIR [--release-only]` installs them into a target repo's
 `.github/workflows/` (`--check` compares). The code the jobs run is in the repo too, so it is unit-tested: `ota/ci.py`, `tools/ci-release`
@@ -24,7 +24,7 @@ pieces) and click **Review deployments, Approve** for the `release` environment.
 | Job | Runner / environment | What it does | Secrets |
 |---|---|---|---|
 | `plan` | ubuntu-24.04 | tag -> kind, version, build, channel, GitHub environment (`ota/ci.py plan`) | none |
-| `parts` (4 jobs, parallel) | **ubuntu-24.04-arm** (`parts.yml`, reusable) | `tools/rc-build.sh build <v> --release --native --steps "<part>"`: **azahar** (Azahar + `azahar/patches`), **melonds** (melonDS + `melonds/patches`; both patch steps go through `tools/apply-patches.sh`, strict), **cores** (`retroarch/build.sh`: RetroArch and every pinned libretro core incl. the RA-approved melonDS DS core, then `mupen64plus/build.sh`), **apps** (settings apps for 3DS and DS, forwarder, ewdbd, TWiLight). Each packs its outputs as `part-<name>.tar.zst`. Full builds only (a fixture test tag skips it) | `ETERNALOS_SOURCE_KEY` (staging checkout only) |
+| `parts` (4 jobs, parallel) | **ubuntu-24.04-arm** (`parts.yml`, reusable) | `tools/rc-build.sh build <v> --release --native --steps "<part>"`: **azahar** (Azahar + `azahar/patches`, then the first-start client `firstboot/build.sh` in the same build image; the image job refuses a release without `firstboot/eternalos-firstboot`, and `image/build-system.sh` refuses any image without it unless `ALLOW_NO_FIRSTBOOT=1`), **melonds** (melonDS + `melonds/patches`; both patch steps go through `tools/apply-patches.sh`, strict), **cores** (`retroarch/build.sh`: RetroArch and every pinned libretro core incl. the RA-approved melonDS DS core, then `mupen64plus/build.sh`), **apps** (settings apps for 3DS and DS, forwarder, ewdbd, TWiLight). Each packs its outputs as `part-<name>.tar.zst`. Full builds only (a fixture test tag skips it) | `ETERNALOS_SOURCE_KEY` (staging checkout only) |
 | `build` (the image job) | **ubuntu-24.04-arm** | downloads the four parts, `rc-build.sh build <v> --release --native --steps "system card stage"` (system image via `image/build-all.sh` with sudo; the splash is built in a Debian trixie container because the Ubuntu runner has no wlroots 0.18; card via `devices/rgds/card/build.sh`, preflight must pass; a release build refuses to start if any part's output is missing), then `rc-build.sh check` (sha256, xz, no PEM key in the card, `tools/release check`: no Nintendo or key files), then `tools/ci-release prepare`: OTA blobs named by sha256 and the **unsigned** channel manifest with absolute asset URLs. Prints the manifest summary to approve. Gets the bug-report build config from the Actions variables `ETERNALOS_REPORT_URL` / `ETERNALOS_REPORT_ANON_KEY` (public client config; a release build fails without them) | none |
 | `source` | ubuntu-24.04, after `build` | `tools/source-release.py build --strict --image-packages <the image's dpkg status> --kernel-config <the card's kernel.config.card>` (the GPL source bundle, `docs/source-release.md`; both inputs come from the `build` job's `source-inputs` artifact, written by `rc-build.sh stage`), `sha256sum -c` on the bundle, then `tar | xz` into one `eternalos-source-<v>.tar.xz` and `source-release.py split` into numbered parts of at most 1.9 GiB (`.tar.xz.001`, `.002` ...) + `SOURCES.sha256` + a README, `verify --deep`. The cut is what keeps a strict bundle past 2 GiB publishable: GitHub refuses a larger asset. Downloads are cached by the pin files | none |
 | `sign` | ubuntu-24.04, **environment `release`** (required reviewer) | after the reviewer approves: `tools/ci-release sign` checks the manifest says exactly the plan (channel, version, build, blobs named by bare `<sha256>.img|boot` file name only), signs the exact bytes with `OTA_SIGNING_KEY`, verifies the signature | `OTA_SIGNING_KEY`, only here |
@@ -92,19 +92,19 @@ tools/rc-build.sh publish 0.1.0-rc<N> --stage <dir>  # the rc-style publisher: c
 
 ## Staging (now) and the launch checklist (release day)
 Now: the workflow runs in **`eternal-mu/docs`** (public) and checks out the private source with a **read-only deploy key** (repo secret `ETERNALOS_SOURCE_KEY`; the key
-is on the private `eternal-mu/os`), at the ref in repo variable `SOURCE_REF`. Repo variables `SOURCE_REPO`, `SOURCE_REF`, `ALLOW_CITEST`; environments `release`
+is on the private source repo), at the ref in repo variable `SOURCE_REF`. Repo variables `SOURCE_REPO`, `SOURCE_REF`, `ALLOW_CITEST`; environments `release`
 (required reviewer `likeich`, tags `v*` only, secret `OTA_SIGNING_KEY` = real key) and `release-test` (no reviewer, TEST key).
 
 Launch on release day: create the public repo `eternal-mu/os` fresh (no slug swap; `tools/public-repo-build.sh` builds its scrubbed history):
 1. History audit done (`docs/release-rgds.md` row 14) and the repo public (free runners for the arm64 build and environment reviewers need a public repo on the free plan).
 2. `ci/github/sync.sh <eternalos checkout>` (installs `release.yml` and `ci.yml`), commit, push to `main`.
 3. Settings, Environments: create **`release`** (required reviewer = the release owner, deployment tags `v*`) and add secret `OTA_SIGNING_KEY`
-   (`gh secret set OTA_SIGNING_KEY --env release -R eternal-mu/os < ~/.config/eternalos-secrets/ota-signing-key`). Do **not** create `release-test` or the variables
+   (`gh secret set OTA_SIGNING_KEY --env release -R <source-repo> < ~/.config/eternalos-secrets/ota-signing-key`). Do **not** create `release-test` or the variables
    `SOURCE_REPO`, `SOURCE_REF`, `ALLOW_CITEST` there, and no `ETERNALOS_SOURCE_KEY` (the real repo builds itself with the built-in token).
 4. Devices already point at the real repo (Kyle 12-17): beta.1, the first public image, ships an `ota.json` whose `manifest_url` is `updates.eternal.mu/os/beta|stable` (redirects to `eternal-mu/os` `ch-beta`/`ch-stable`)
    (`docs/ota.md` "Hosting"), so no old-channel hop is needed. Docs staging builds and tags beta.1 only; every later release is cut on `eternal-mu/os` after this move.
    Until the first release exists (and while it is private) a card's check gets 404/401 and reports no update right now, without an error.
-5. Clean up staging (cards never follow docs, so this is safe once beta.1 is built): delete the deploy key (`gh repo deploy-key delete <id> -R eternal-mu/os`), `gh secret delete ETERNALOS_SOURCE_KEY -R eternal-mu/docs`, the docs variables,
+5. Clean up staging (cards never follow docs, so this is safe once beta.1 is built): delete the deploy key (`gh repo deploy-key delete <id> -R <source-repo>`), `gh secret delete ETERNALOS_SOURCE_KEY -R eternal-mu/docs`, the docs variables,
    environments and `.github/workflows/release.yml`, and the test releases (`ch-citest`, `v0.0.0-citest.*`).
 6. Cut the first real tag (`v0.1.0-beta.1`), approve, and check the `verify` step in the summary.
 

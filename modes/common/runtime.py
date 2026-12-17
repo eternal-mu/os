@@ -259,7 +259,7 @@ class Real(modelib.Controller):
         home = ((r or {}).get("result") or {}).get("home")
         if home: sbclient.call("firstboot.onboard_sync", home=home, timeout=60)
 
-    SETTINGS_HOME = {"3ds": "3ds", "hb": "3ds", "ds": "ds", "dsi": "dsi", "twilight": "dsi", "psp": "psp"}   # the settings files a mode runs on; retro has none
+    SETTINGS_HOME = {"3ds": "3ds", "hb": "3ds", "ds": "ds", "dsi": "dsi", "twilight": "dsi", "psp": "psp", "other": "other"}   # the settings files a mode runs on; retro has none
 
     def settings_sync(self, phase, mode=None):
         """sysbridge reads back what the user changed in a home's own settings and joins a Wi-Fi connection saved in a DS/DSi menu (docs/home-settings.md).
