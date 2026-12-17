@@ -1,0 +1,4 @@
+# dependency of the melonDS DS core (retroarch/cores/melondsds.pin): what its cmake/FetchDependencies.cmake fetches at v1.4.0 (ref `v1.3.2`), pinned to the full commit so a build never fetches anything else. FetchContent name = this file's name.
+repo=https://github.com/madler/zlib
+commit=da607da739fa6047df13e66a2af6b8bec7c2a498
+licence=Zlib

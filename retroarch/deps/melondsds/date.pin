@@ -1,0 +1,4 @@
+# dependency of the melonDS DS core (retroarch/cores/melondsds.pin): what its cmake/FetchDependencies.cmake fetches at v1.4.0 (ref `v3.0.5`), pinned to the full commit so a build never fetches anything else. FetchContent name = this file's name.
+repo=https://github.com/HowardHinnant/date
+commit=179a6b921ccd6179b5b04dce812a89f71a51b4df
+licence=MIT

@@ -1,5 +1,12 @@
 # RetroAchievements hardcore for DS, DSi and 3DS (research, 2026-12-16)
 
+## Status (2026-12-16): option a is built
+
+Kyle chose option (a): "lets do A". A DS or DSi game played with `ra.hardcore` on and a signed-in RetroAchievements account runs in RetroArch with the RA-approved libretro **melonDS DS** core (JesseTG/melonds-ds **v1.4.0**, commit `f394adbacb5722ee97c1b37c8064da9a25818310`, GPL-3.0-or-later, built unmodified; `retroarch/cores/melondsds.pin`, its dependencies pinned in `retroarch/deps/melondsds/`), behind the normal mode-switch transition. Softcore and off stay on our patched melonDS, which never gets hardcore any more (`ETERNALOS_RA_HARDCORE*` are always "0"). Code: `modes/common/dshardcore.py` (decision, retroarch.cfg, core options, staged system folder, save bridge, window, session mark); wiring in `modelib.switch`, `runtime.Real`, the keeper, `eternalos-mode`, sysbridge. Details and the rules enforced: `retroachievements.md`, "DS and DSi hardcore in RetroArch". Not yet run on a device or against RA (needs Kyle's go); the device checks are listed there.
+
+Limits that follow from RA needing the content named at launch (`ra-hardcore-spike.md`): only a game started from the Games list (or an app tile) can be hardcore. A game picked inside the firmware's DS menu, the DSi Menu or TWiLight starts on patched melonDS and stays softcore. A DS-only game on a DSi console stays softcore as rcheevos decides.
+
+
 Research only; nothing was sent to RA. Existing client work: `docs/retroachievements.md`.
 Sources: [compliance](https://docs.retroachievements.org/general/hardcore-compliance-requirements), [supported emulators](https://docs.retroachievements.org/general/emulator-support-and-issues), [unsupported](https://docs.retroachievements.org/developer-docs/unsupported-emulators-and-cores), [melonDS DS core](https://docs.libretro.com/library/melonds_ds/), [melonds-ds repo](https://github.com/JesseTG/melonds-ds).
 

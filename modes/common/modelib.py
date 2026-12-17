@@ -5,7 +5,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path: sys.path.insert(0, _HERE)
 import padmap
 
-RA_HARDCORE_ALLOWED = False   # mirrors sysbridge/schema.py RA_HARDCORE_ALLOWED (a test keeps them equal): softcore only in this release
+RA_HARDCORE_ALLOWED = True    # mirrors sysbridge/schema.py RA_HARDCORE_ALLOWED (a test keeps them equal): DS and DSi hardcore runs in the RA-approved melonDS DS core (modes/common/dshardcore.py)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LANGS = {"ja": 0, "en": 1, "fr": 2, "de": 3, "it": 4, "es": 5}
@@ -402,9 +402,9 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
            "XDG_CONFIG_HOME": f"{run_dir(storage, mode)}/xdg",
            # RetroAchievements (docs/retroachievements.md): melonDS reads these at start; the token lives only in ETERNALOS_RA_DIR/token.json (0600)
            "ETERNALOS_RA_ENABLED": "1" if settings.get("ra.enabled", True) is not False else "0",
-           # softcore only while ra.hardcore_allowed (schema.RA_HARDCORE_ALLOWED) is False: a stored ra.hardcore never reaches melonDS
-           "ETERNALOS_RA_HARDCORE_ALLOWED": "1" if RA_HARDCORE_ALLOWED else "0",
-           "ETERNALOS_RA_HARDCORE": "1" if RA_HARDCORE_ALLOWED and settings.get("ra.hardcore", False) is True else "0",
+           # our patched melonDS is never a hardcore client (RA has not approved it): a stored ra.hardcore never reaches it. Hardcore DS and DSi games run in
+           # RetroArch's approved melonDS DS core (modes/common/dshardcore.py); what stays on melonDS is softcore
+           "ETERNALOS_RA_HARDCORE_ALLOWED": "0", "ETERNALOS_RA_HARDCORE": "0",
            "ETERNALOS_RA_DIR": f"{storage}/eternalos/ra"}
     return to_toml(c), env
 
@@ -476,6 +476,9 @@ class Controller:
     def onboard_sync(self): pass                           # after a stop: sysbridge reads back what the stopped home's first-run wrote
     def onboard_arm(self, mode): return False              # before a melonDS home starts: its work copy marked "setup not done" once
     def agent(self, on): raise NotImplementedError         # heartbeat + HOME + sleep keeper for melonDS modes
+    def engine(self, mode, game):
+        """The emulator this launch runs on: the mode's own, unless the system decides otherwise (a hardcore DS or DSi game runs on RetroArch, dshardcore.engine_for)."""
+        return (getattr(self, "modes", None) or load_modes())["modes"][mode]["emulator"]
 
 
 def applet_path(modes, mode, applets_dir=None):
@@ -513,17 +516,20 @@ def validate(mode, modes, game=None, missing=None):
 def switch(mode, modes, ctl, game=None, missing=None):
     validate(mode, modes, game, missing)
     m = modes["modes"][mode]
-    if m["emulator"] == "azahar": ctl.agent(False)
+    eng = ctl.engine(mode, game) if hasattr(ctl, "engine") else m["emulator"]   # fakes and older controllers have no choice to make
+    if eng == "azahar": ctl.agent(False)
     run = ctl.current_running()
     if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")
     getattr(ctl, "onboard_sync", lambda: None)()
-    if m["emulator"] == "melonds":
+    if eng == "melonds":
         getattr(ctl, "prepare", lambda m: None)(mode)
         ctl.onboarding = bool(getattr(ctl, "onboard_arm", lambda m: False)(mode))
         if mode == "dsi": getattr(ctl, "music_sync", lambda: None)()  # melonDS is stopped: the only moment the DSi SD folder may change
         if m.get("twilight") and game is None: game = getattr(ctl, "boot_game", lambda m: None)(mode)   # TWiLight's own BOOT.NDS from its SD folder
         ctl.write_config(mode, game)
-    elif m["emulator"] == "retroarch": ctl.write_config(mode, game)
+    elif eng == "retroarch":
+        if m["emulator"] == "melonds": getattr(ctl, "prepare", lambda m: None)(mode)   # a DS or DSi game on RetroArch: the core runs on the same firmware and NAND work copies
+        ctl.write_config(mode, game)
     ctl.start(mode, game)
     ctl.set_mode(mode)
-    if m["emulator"] in ("melonds", "retroarch"): ctl.agent(True)
+    if eng in ("melonds", "retroarch"): ctl.agent(True)

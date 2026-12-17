@@ -1,0 +1,4 @@
+# dependency of the melonDS DS core (retroarch/cores/melondsds.pin): what its cmake/FetchDependencies.cmake fetches at v1.4.0 (ref `6f14f47`), pinned to the full commit so a build never fetches anything else. FetchContent name = this file's name.
+repo=https://github.com/g-truc/glm
+commit=6f14f4792a0cde5d0cf2c910506724d61cb95834
+licence=MIT

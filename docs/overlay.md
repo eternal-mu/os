@@ -27,7 +27,7 @@ Save (melonDS: both screens at 320 px; Azahar: the render window's screenshot). 
 The sleep keeper's slot (`slot99`, melonDS `ETERNALOS_STATE_SLOT`) is never listed, and `DeleteSlot` refuses it, any slot outside 1..4, an odd system or id, and anything that is not a
 regular file (a symlink in a slot position is not followed). With no game id (firmware menu, a file outside the index) melonDS keeps its own state folder and
 the list reads it. Old states in the previous folders (`states/<mode>/<rom>.mlN`, `<user>/states/<TID>.NN.cst`) are not shown.
-RetroAchievements: loads stay blocked while hardcore is on (`RA_HARDCORE_ALLOWED` is False, so hardcore never starts; the `Load state` row greys with the reason if it ever does, from `RaHooks::Permits(StateLoad)`).
+RetroAchievements: loads stay blocked while hardcore is on (in patched melonDS hardcore never starts: DS and DSi hardcore runs in RetroArch, where the overlay shows a "Hardcore" badge and the rows RA forbids read "Off in hardcore", `retroachievements.md`).
 
 **Cheats.** User files, copied in with EternalOS Connect's file manager or USB, in each emulator's own text format; no codes are bundled or fetched:
 

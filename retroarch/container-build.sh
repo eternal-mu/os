@@ -36,13 +36,17 @@ for p in /ctx/pins/*.pin; do
   n=$(basename "$p" .pin)
   case ",${CORES:-}," in *",$n,"*) ;; *) continue;; esac
   echo "== core $n"
-  unset install target; . "$p"   # repo commit licence submodules build dir args out [install: the installed file name when it differs from the built one]
+  unset install target deps; . "$p"   # repo commit licence submodules build dir args out [install: the installed file name when it differs from the built one] [deps: the dependency pins in /ctx/deps/<deps>]
   cd "/src/$n/$dir"; git clean -fdxq
   if [ "$build" = make ]; then
     eval make -j"$J" $args CC="'$CC'" CXX="'$CXX'" > /out/log/$n.log 2>&1 || { echo "core $n FAILED"; tail -25 /out/log/$n.log; exit 1; }
     f=$(realpath "$out")
   else
     mkdir -p /tmp/b-$n; cd /tmp/b-$n
+    if [ -n "${deps:-}" ]; then   # FetchContent finds each pinned dependency already in <build>/_deps/<name>-src and fetches nothing (FULLY_DISCONNECTED)
+      mkdir -p _deps; args="$args -DFETCHCONTENT_FULLY_DISCONNECTED=ON"
+      for dp in /ctx/deps/$deps/*.pin; do d=$(basename "$dp" .pin); [ -e "_deps/$d-src" ] || ln -s "/src/$n-deps-$d" "_deps/$d-src"; done
+    fi
     eval cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=/tmp/toolchain.cmake $args "/src/$n/$dir" > /out/log/$n.log 2>&1 || { echo "core $n FAILED (cmake)"; tail -25 /out/log/$n.log; exit 1; }
     ninja -j"$J" ${target:-} >> /out/log/$n.log 2>&1 || { echo "core $n FAILED"; tail -25 /out/log/$n.log; exit 1; }
     f=$(realpath "$(find . -name "$(basename "$out")" | head -1)")

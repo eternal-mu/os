@@ -194,8 +194,23 @@ class RaTest(unittest.TestCase):
     def test_schema_has_one_definition_for_all_three_applets(self):
         cmds = lambda pages, pid: [(r.get("cmd"), r.get("key")) for p in pages if p["id"] == pid for r in p["rows"] if (r.get("cmd") or r.get("key") or "").startswith("ra.")]
         self.assertEqual(cmds(schema.PAGES, "overlay"), cmds(schema.DS_PAGES, "controls"))
-        self.assertEqual(cmds(schema.PAGES, "overlay"), [("ra.status", None), ("ra.login", None), ("ra.logout", None), (None, "ra.enabled"), (None, "ra.classic.hardcore")])
-        self.assertNotIn("ra.hardcore", [r.get("key") for p in schema.PAGES + schema.DS_PAGES for r in p["rows"]])
+        self.assertEqual(cmds(schema.PAGES, "overlay"), [("ra.status", None), ("ra.login", None), ("ra.logout", None), (None, "ra.enabled"), (None, "ra.hardcore"), (None, "ra.classic.hardcore")])
+
+    def test_the_hardcore_row_is_in_every_applet_one_tap_default_off_and_says_what_it_does(self):
+        self.assertIs(schema.RA_HARDCORE_ALLOWED, True)
+        for pages, page in ((schema.PAGES, "overlay"), (schema.DS_PAGES, "controls")):
+            rows = [r for p in pages if p["id"] == page for r in p["rows"] if r.get("key") == "ra.hardcore"]
+            self.assertEqual(len(rows), 1, page)
+        self.assertEqual(schema.KEYS["ra.hardcore"], (bool, None, None, False))        # a plain toggle: one tap, off by default
+        m = schema.META["ra.hardcore"]
+        self.assertNotEqual(m["label"], schema.META["ra.classic.hardcore"]["label"])    # two rows, two names
+        for word in ("RetroArch", "loading states", "cheats", "rewind", "slow motion"): self.assertIn(word, m["help"])
+        self.assertNotIn("approved EternalOS", m["help"])                                  # the old "until RetroAchievements approves EternalOS" text is gone
+
+    def test_flag_off_removes_the_row_again(self):
+        import importlib
+        self.assertTrue(schema.ra_rows(False) and "ra.hardcore" not in [r.get("key") for r in schema.ra_rows(False)])
+        self.assertIn("ra.hardcore", [r.get("key") for r in schema.ra_rows(True)])
         self.assertEqual(len(schema.PAGES), 11)   # home stays 7 tiles + the Crash Reports, Switch System, Connect over Wi-Fi and Classic consoles sub-pages
 
 

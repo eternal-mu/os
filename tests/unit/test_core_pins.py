@@ -162,6 +162,32 @@ class RealPins(unittest.TestCase):
         for system, core in modes["retroarch"]["cores"].items():
             self.assertIn(core, outs, "%s: no pin builds %s" % (system, core))
 
+    def test_the_ds_hardcore_core_is_pinned_unmodified_with_every_dependency_pinned(self):
+        # docs/ra-hardcore.md option a: the RA-approved melonDS DS core at a release tag, no patches, nothing fetched at build time beyond the pins
+        core = open(os.path.join(ROOT, "retroarch", "cores", "melondsds.pin")).read()
+        self.assertRegex(core, r"(?m)^tag=v1\.4\.0$")
+        self.assertRegex(core, r"(?m)^commit=f394adbacb5722ee97c1b37c8064da9a25818310$")
+        self.assertRegex(core, r"(?m)^licence=GPL-3\.0-or-later$")
+        self.assertRegex(core, r"(?m)^deps=melondsds$")
+        self.assertFalse(glob.glob(os.path.join(ROOT, "retroarch", "patches", "melondsds*")), "the RA-approved core must stay unmodified")
+        modes = json.load(open(os.path.join(ROOT, "modes", "modes.json")))
+        self.assertEqual(modes["retroarch"]["ds_core"], "melondsds_libretro.so")
+        self.assertIn("melondsds_libretro.so", core)
+        deps = sorted(glob.glob(os.path.join(ROOT, "retroarch", "deps", "melondsds", "*.pin")))
+        self.assertGreaterEqual(len(deps), 11)
+        try:
+            import tomllib
+            entries = {e["pinfile"] for e in tomllib.load(open(os.path.join(ROOT, "licences", "source-pins.toml"), "rb"))["source"] if e.get("pinfile")}
+        except ImportError:                                                        # pragma: no cover
+            entries = None
+        for d in deps:
+            rel, t = os.path.relpath(d, ROOT), open(d).read()
+            self.assertRegex(t, r"(?m)^commit=[0-9a-f]{40}$", rel)
+            self.assertRegex(t, r"(?m)^repo=https://\S+$", rel)
+            self.assertRegex(t, r"(?m)^licence=\S+", rel)
+            if entries is not None:
+                self.assertIn(rel, entries, rel + " is not in licences/source-pins.toml")
+
 
 if __name__ == "__main__":
     unittest.main()

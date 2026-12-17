@@ -121,7 +121,7 @@ RetroArch's own RetroAchievements client is used with the same sign-in the setti
 a password is never written; `retro.describe` redacts the token and user name. **No live call to RetroAchievements has been made or tested.**
 
 The "Hardcore" row (`ra.classic.hardcore`, default off, on the same page as the other RA rows in every applet) maps to `cheevos_hardcore_mode_enable` (a separate
-key from the DS/DSi/3DS `ra.hardcore`, which another task owns) and turns `savestate_auto_load` off. In hardcore the overlay model (`sysbridge/overlay.py`,
+key from the DS/DSi `ra.hardcore`, which runs in the melonDS DS core: `retroachievements.md`) and turns `savestate_auto_load` off. In hardcore the overlay model (`sysbridge/overlay.py`,
 `rows(schema, hardcore=True)`) shows these rows unavailable with "Off in hardcore": loading a saved state, cheats, rewind, slow motion and frame advance.
 That list is taken from RetroArch's source (libretro/RetroArch at the pinned commit): state loading, rewind, slow motion (ratio below 1), frame advance and
 seeking are refused by the core runtime in hardcore; applying a cheat drops hardcore for the session. Saving a state and fast forward at 1x or faster stay

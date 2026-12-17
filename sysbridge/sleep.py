@@ -194,11 +194,12 @@ def suspend_count(path="/sys/power/suspend_stats/success"):
 
 class Sleeper:
     def __init__(self, store, battery, power, emu, marker, rtc=None, backlight=None, clock=time.time, wait=time.sleep,
-                 count=suspend_count, sync=None, runner=None, spawn=None, kiosk="kiosk.service"):
+                 count=suspend_count, sync=None, runner=None, spawn=None, kiosk="kiosk.service", hardcore=None):
         self.store, self.battery, self.power, self.emu, self.marker = store, battery, power, emu, marker
         self.rtc, self.backlight, self.clock, self.wait, self.count = rtc or Rtc(), backlight, clock, wait, count
         self.sync = sync or os.sync
         self.run, self.kiosk = runner or host_run, kiosk
+        self.hardcore = hardcore or (lambda: False)   # True while a hardcore RetroAchievements session runs: no state is saved or resumed then
         self.spawn = spawn or (lambda f: threading.Thread(target=f, daemon=True).start())
         self.state, self.lock, self.lowbatt_since, self.last_deep = "awake", threading.Lock(), None, None
 
@@ -289,8 +290,13 @@ class Sleeper:
         with self.lock:
             self.state = "saving"
         marker = None
-        alive = self.emu.alive()
-        log("deep_off(%s): emulator alive=%s" % (reason, alive))
+        hc = self.hardcore()   # a hardcore RetroArch run keeps no sleep state (loading one drops hardcore), and nothing flushes its save but exiting
+        alive = self.emu.alive() and not hc
+        log("deep_off(%s): emulator alive=%s hardcore=%s" % (reason, alive, hc))
+        if hc and reason in ("timer", "manual"):   # only the battery may end a hardcore run without a save: stay up with the game intact
+            with self.lock:
+                self.state = "sleeping"
+            return False
         if alive:
             ack = self.emu.request("save", SAVE_TIMEOUT_S, slot=RESUME_SLOT)
             log("save ack: %s" % (ack,))

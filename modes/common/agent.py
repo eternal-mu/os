@@ -12,7 +12,7 @@ Exits when melonDS is gone for 10 s (the session supervisor takes over)."""
 import json, os, select, struct, subprocess, sys, time, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import modelib, runtime, sbclient
+import dshardcore, modelib, runtime, sbclient
 
 MODES = modelib.load_modes()
 MEL = MODES["melonds"]
@@ -44,8 +44,8 @@ def focus_window():
 
 
 def emulator_process(info):
-    """The process this session's keeper watches: RetroArch while an older-console game runs, else melonDS."""
-    return MODES["retroarch"]["process"] if (MODES["modes"].get(info.get("mode")) or {}).get("game_only") else MEL["process"]
+    """The process this session's keeper watches: RetroArch while an older-console game or a hardcore DS or DSi game runs, else melonDS."""
+    return MODES["retroarch"]["process"] if (MODES["modes"].get(info.get("mode")) or {}).get("game_only") or info.get("engine") == "retroarch" else MEL["process"]
 
 
 class Agent:
@@ -67,8 +67,13 @@ class Agent:
             self.kbd = uikbd.Keyboard()
         return self.kbd
 
+    def hardcore(self):
+        """A hardcore RetroArch session runs: nothing of ours may save or load a state, replay input or answer the sleep poll (docs/retroachievements.md)."""
+        return dshardcore.hardcore_session(runtime.RUN)
+
     # ---- state save / load through melonDS's own shortcuts
     def save_state(self, timeout=30):
+        if self.hardcore(): return None
         f = state_file(launch_info(), self.storage)
         before = os.path.getmtime(f) if os.path.exists(f) else 0
         focus_window(); self.kb().tap("shift", f"f{SLOT}")
@@ -81,6 +86,7 @@ class Agent:
         return None
 
     def load_state(self):
+        if self.hardcore(): return "hardcore_blocked"
         f = state_file(launch_info(), self.storage)
         if not os.path.exists(f): return "state_missing"
         focus_window(); self.kb().tap(f"f{SLOT}")
@@ -98,7 +104,7 @@ class Agent:
         return time.time() - self.gone_since < 10
 
     def sleep_poll(self):
-        if patched() or emulator_process(launch_info()) != MEL["process"]: return   # older consoles: no sleep-slot protocol yet (docs/classic-consoles.md)
+        if patched() or emulator_process(launch_info()) != MEL["process"] or self.hardcore(): return   # RetroArch (older consoles, hardcore): no sleep-slot protocol; hardcore never saves or resumes a state
         if not self.poll_ok and time.time() < self.next_poll: return
         info = launch_info()
         r = sbclient.call("app.poll", session=self.session, title_id=info["title_id"], boot_file=info.get("game") or "")
@@ -147,7 +153,7 @@ class Agent:
             if not self.beat(): return
             info = launch_info()
             if emulator_process(info) == MEL["process"] and time.time() - self.last_arrange > 3: self.last_arrange = time.time(); self.real.arrange(0)
-            if modelib.agent_handles_home(info["mode"], MODES, runtime.read_plan()):
+            if info.get("engine") == "retroarch" or modelib.agent_handles_home(info["mode"], MODES, runtime.read_plan()):   # RetroArch has no DSi power-button binding: HOME is ours
                 if self.home_pressed(fds, 0.5) and time.time() - self.last_home > 3:
                     self.last_home = time.time()
                     subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "eternalos-mode"), "return"],

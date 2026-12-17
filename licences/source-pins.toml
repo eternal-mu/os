@@ -165,3 +165,63 @@ paths = ["mupen64plus"]
 component = "retroarch"
 kind = "repo"
 paths = ["retroarch"]
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/melondsds.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/deps/melondsds/date.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/deps/melondsds/embed-binaries.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/deps/melondsds/fmt.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/deps/melondsds/glm.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/deps/melondsds/libretro-common.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/deps/melondsds/libslirp.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/deps/melondsds/melonds.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/deps/melondsds/pntr.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/deps/melondsds/span-lite.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/deps/melondsds/yamc.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/deps/melondsds/zlib.pin"
