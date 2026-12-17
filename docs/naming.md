@@ -1,6 +1,6 @@
 # Naming
 
-The product is **EternalOS** (one word), part of (eternal.mu). Keep it one word.
+The product is **EternalOS** (one word), part of (eternal.mu).
 One name everywhere: user-visible text, and also env vars (`ETERNALOS_*`), units, binaries, paths, namespaces, file and directory
 names, test names and CI files. Nothing older is kept: no aliases, no migration, no fallback reads of an earlier name.
 

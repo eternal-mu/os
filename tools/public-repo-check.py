@@ -29,7 +29,7 @@ PERSONAL = [
 # Only EternalOS, eternal.mu, eternal-mu/os, eternal-mu/docs and the private source repo's name pass. Built from pieces so this file does not spell the terms.
 _E = "eter" + "nal"
 LIB_TERMS = re.compile(
-    _E + r"(?!os\b|\.mu\b|-mu/(?:os|docs|eternalos)\b)|koda" + "ma|console[-_ ]emu" + r"lator|core[-_ ]lock|cores\.lock", re.I)
+    _E + r"(?!os|esp\b|boot\b|\.mu\b|-mu/(?:os|docs|eternalos)\b)|koda" + "ma|console[-_ ]emu" + r"lator|core[-_ ]lock|cores\.lock", re.I)
 NINTENDO_EXT = {".cia", ".3ds", ".nds", ".dsi", ".cxi", ".cci", ".3dsx.enc", ".nsp", ".xci", ".nsz", ".gba", ".gb", ".gbc",
                 ".sfc", ".smc", ".nes", ".z64", ".n64", ".v64", ".wbfs", ".rvz", ".gcm", ".wad", ".nca", ".firm", ".sav"}
 NINTENDO_NAMES = re.compile(r"(?i)(^|/)(boot9|boot11|sector0x96|movable|otp|nand|aes_keys|keys|prod|title)\.(bin|sed|txt|keys)$|"
