@@ -174,7 +174,7 @@ class FailsafeIsBenchOnly(unittest.TestCase):
     """5.3: bench-failsafe.sh polls every 2 s; on a release card systemd must never start it (the flag file is written by tryboot.sh only)."""
 
     def test_unit_is_conditioned_on_the_flag(self):
-        build = (SCRIPT.parent / "build.sh").read_text()
+        build = (SCRIPT.parent.parent / "layer" / "install.sh").read_text()   # the bench pieces now install from the shared layer script
         unit = next(l for l in build.splitlines() if "eternalos-bench-failsafe.service\"" in l and "printf" in l)
         self.assertIn("ConditionPathExists=/run/eternalos/boot/eternalos/bench-failsafe", unit)
 

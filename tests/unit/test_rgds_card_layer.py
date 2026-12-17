@@ -7,6 +7,7 @@ card; the WSI layer comes from a pinned upstream source, never from ROCKNIX."""
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -95,6 +96,7 @@ class CardLayer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.t = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.t, ignore_errors=True)
         t = cls.t
         K, F, G, W, LIC = (os.path.join(t, n) for n in ("k", "f", "g", "w", "lic"))
         put(K, "kver", "7.3.5\n")
@@ -203,6 +205,7 @@ class SharedLayer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.t = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.t, ignore_errors=True)
         cls.rel, cls.bench = os.path.join(cls.t, "rel"), os.path.join(cls.t, "bench")
         cls.r1 = run(["bash", LAYER, cls.rel])
         cls.r2 = run(["bash", LAYER, cls.bench, "--bench"])
