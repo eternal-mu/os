@@ -37,6 +37,46 @@ for _i in range(1, 17):
 KEY_B, KEY_V = 48, 47  # Azahar's default keyboard bindings: Home = B, Power = V
 
 
+def physical_input(path, sysroot="/sys"):
+    """True when evdev node `path` is a real input device. A uinput device sits under /sys/devices/virtual: group `input` (kiosk is in it)
+    can make one, so its keys must never count as a person at the device (SR-06). An unknown node is not physical."""
+    try:
+        real = os.path.realpath(os.path.join(sysroot, "class", "input", os.path.basename(path)))
+    except OSError:
+        return False
+    if not os.path.exists(real):
+        return False
+    return not (real + "/").startswith(os.path.realpath(os.path.join(sysroot, "devices", "virtual")) + "/")
+
+
+class ConfirmFeed:
+    """Key presses and releases of the physical inputs to sysbridge's root-only input socket (confirm.py: the chord that confirms a
+    dangerous setting). Best effort: with no listener the events are dropped, and it tries again every second."""
+
+    def __init__(self, path="/run/sysbridge-input.sock"):
+        self.path, self.s, self.retry_at = path, None, 0
+
+    def send(self, code, value):
+        if value not in (0, 1):
+            return
+        if self.s is None:
+            if time.monotonic() < self.retry_at:
+                return
+            self.retry_at = time.monotonic() + 1
+            try:
+                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                s.settimeout(0.2)
+                s.connect(self.path)
+                self.s = s
+            except OSError:
+                return
+        try:
+            self.s.sendall(b"%d %d\n" % (code, value))
+        except OSError:
+            self.s.close()
+            self.s = None
+
+
 def keycode(k):
     if isinstance(k, int):
         return k
@@ -369,6 +409,8 @@ def main():
     kb = Uinput("eternalos-system", [KEY_B, KEY_V])
     actions = Actions(lambda r: bridge_call(a.socket, r), kb.tap, log)
     open_devs = {}  # path -> (fd, clone or None)
+    feed = ConfirmFeed()
+    phys = {}       # path -> real device (not uinput): only those feed the confirmation chord
     last_scan = 0
     while True:
         now = time.monotonic()
@@ -386,6 +428,7 @@ def main():
                                 clone = clone_of(fd, "eternalos-clone " + name)
                                 fcntl.ioctl(fd, EVIOCGRAB, 1)
                             open_devs[path] = (fd, clone)
+                            phys[path] = physical_input(path)
                             log("buttons: reading %s (%s)%s" % (path, name, " grabbed" if clone else ""))
                         except OSError as e:
                             log("buttons: cannot open %s: %s" % (path, e))
@@ -409,6 +452,7 @@ def main():
             if not data:
                 log("buttons: lost %s" % path)
                 del open_devs[path]
+                phys.pop(path, None)
                 os.close(fd)
                 if clone is not None:
                     clone.close()
@@ -417,6 +461,8 @@ def main():
                 _s, _u, typ, code, val = struct.unpack(EVFMT, data[i:i + EVSZ])
                 fwd = True
                 if typ == EV_KEY:
+                    if phys.get(path):
+                        feed.send(code, val)
                     acts, fwd = mapper.feed(code, val, time.monotonic())
                     for k, n in acts:
                         if k == "action":

@@ -83,7 +83,7 @@ int main(void)
             }
         }
         tick_clock();
-        if (++frames % 60 == 0 && !ui.quit) ui_poll(&ui);   /* update progress or theme, about once a second */
+        if (++frames % 15 == 0 && !ui.quit && (ui.model.conf_on || frames % 60 == 0)) ui_poll(&ui);   /* update progress or theme, about once a second; a request held for the chord on the device, four times a second */
         if (ui.dirty) show();
     }
 #endif

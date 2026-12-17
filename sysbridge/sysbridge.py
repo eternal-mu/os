@@ -32,6 +32,7 @@ import localplay as localplay_mod  # noqa: E402
 import lpemu  # noqa: E402
 import crashes  # noqa: E402
 import guestpolicy  # noqa: E402
+import confirm as confirm_mod  # noqa: E402
 import crashwatch  # noqa: E402
 import report  # noqa: E402
 import overlay  # noqa: E402
@@ -84,7 +85,8 @@ class Bridge:
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, connect=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
                  mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, themes=None, games=None,
-                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None, localplay=None, screens=None):
+                 licences_dir="/usr/share/eternalos/licences", ra=None, hbmenu=None, localplay=None, screens=None, confirm=None):
+        self.confirm = confirm  # confirm.Confirm or None: the physical confirmation for the commands that open a way in (SR-06; main() always wires it)
         self.panels = screenfit.panels_from_screens(screens)  # /etc/eternalos/screens.json: both panels' pixel and physical sizes, {} when unknown
         self.games_view = games  # gameslist.GamesView or None: built from the profile on first use (games.list / mode.switch {game})
         self.mode_runner, self.mode_file = mode_runner or run_mode_switch, mode_file
@@ -485,8 +487,19 @@ class Bridge:
         except ThemesError as e:
             raise WifiError(e.code)
 
-    def handle(self, req):
+    def handle(self, req, _confirmed=False):
         cmd, w = req.get("cmd"), self.wifi
+        if cmd == "confirm.status":   # {token?}: the pending confirmation's prompt, or the asker's answer (confirm.py)
+            return self.confirm.status(req.get("token")) if self.confirm is not None else {"state": "idle"}
+        if self.confirm is not None and not _confirmed:   # SR-06: held until the chord on the device; `_confirmed` is only ever set by our own closure below
+            what = confirm_mod.needs_confirm(req, self.store)
+            if what:
+                try:
+                    held = self.confirm.request(req, lambda: self.handle(req, _confirmed=True), what)
+                except confirm_mod.Busy:
+                    raise WifiError("confirm_busy", "Another confirmation is waiting. Finish or cancel it first.")
+                if held:
+                    raise confirm_mod.ConfirmPending(held["token"], held["expires_s"], held["prompt"])
         try:
             if cmd == "ping":
                 return {"pong": True}
@@ -727,13 +740,14 @@ def make_server(path, bridge):
                         if not isinstance(req, dict):
                             raise ValueError("bad_request")
                     rid = req.get("id")
-                    if via and guestpolicy.refused(req):
+                    if via and guestpolicy.refused(req, gated=bridge.confirm is not None):
                         raise WifiError("not_from_guest", "Not allowed from an app: use the device itself.")
                     out = {"v": API, "id": rid, "ok": True, "result": bridge.handle(req)}
                 except WifiError as e:
                     out = {"v": API, "id": rid, "ok": False, "error": e.code}
                     if e.message:
                         out["message"] = e.message
+                    out.update(getattr(e, "extra", {}))
                 except ValueError as e:
                     out = {"v": API, "id": rid, "ok": False, "error": str(e) if str(e) in ("bad_request", "unknown_cmd", "bad_value") else "bad_request"}
                 except Exception as e:  # never die on a backend fault
@@ -829,7 +843,10 @@ def main():
     fbk.prepare()  # the card's user folders (system/3ds ..., games/..., updates/) when the ETERNALOS volume is mounted
     hbm = hbmenu_mod.Hbmenu(os.path.join(firstboot_mod.STORAGE, "system", "hbmenu"), "/usr/share/eternalos/system/hbmenu",
                             hbmenu_mod.EngineSource(ota.e) if ota is not None else _NoSource(), running=lambda: bridge._running_mode() == "hb")
-    bridge = Bridge(wifi, scan_every=6, firstboot=fbk, hbmenu=hbm, sleeper=sleeper, battery=battery, backlight=backlight,
+    cf = confirm_mod.from_profile(prof)   # SR-06: the chord on the device; the keys come from buttons.py over a root-only socket
+    confirm_mod.serve_input(confirm_mod.INPUT_SOCKET, cf)
+    threading.Thread(target=confirm_mod.tick_loop, args=(cf,), daemon=True).start()
+    bridge = Bridge(wifi, scan_every=6, confirm=cf, firstboot=fbk, hbmenu=hbm, sleeper=sleeper, battery=battery, backlight=backlight,
                     mixer=mixer, store=store, audio=audio, dev=dev, adb=adb, connect=connect, reports=reports, crash=crash,
                     profile=prof, screens=screens, report=report_src,
                     screenshot=Screenshot((prof.get("screenshots") or {}).get("dir", SCREENSHOT_DIR)),

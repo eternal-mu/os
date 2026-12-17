@@ -2,6 +2,10 @@
   "profile": 1,
   "name": "qemu-vm",
   "buttons": "qemu",
+  "confirm": {
+    "chord": ["KEY_F5", "KEY_F6"],
+    "label": "F5 + F6"
+  },
   "screens": [
     {
       "id": "main",
