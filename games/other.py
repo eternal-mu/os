@@ -113,9 +113,10 @@ def meta_xml(tid, title):
 
 
 def tga(w, h, bpp, rgb):
-    """An uncompressed true-colour TGA of one flat colour (bpp 24 or 32; 32 carries 8 alpha bits, origin bottom-left, as the system titles' textures do)."""
+    """An uncompressed true-colour TGA of one flat colour (bpp 24 or 32; 32 carries 8 alpha bits, origin bottom-left), ending in the TGA 2.0 footer like
+    the system titles' textures: the menu shows a "?" tile for an icon without it (observed on the Deck)."""
     px = bytes((rgb[2], rgb[1], rgb[0])) + (b"\xff" if bpp == 32 else b"")
-    return struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, bpp, 8 if bpp == 32 else 0) + px * (w * h)
+    return struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, bpp, 8 if bpp == 32 else 0) + px * (w * h) + bytes(8) + b"TRUEVISION-XFILE.\0"
 
 
 def colour(gid):

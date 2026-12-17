@@ -71,10 +71,12 @@ class Detect(unittest.TestCase):
         try:
             W.write_title(os.path.join(d, "t"), "0123456789abcdef", "Hello Homebrew", "hello.rpx", rpx())
             m = os.path.join(d, "t", "meta")
-            self.assertEqual(tga_dims(os.path.join(m, "iconTex.tga")), (128, 128, 32, 2, 18 + 128 * 128 * 4))
-            self.assertEqual(tga_dims(os.path.join(m, "bootTvTex.tga")), (1280, 720, 24, 2, 18 + 1280 * 720 * 3))
-            self.assertEqual(tga_dims(os.path.join(m, "bootDrcTex.tga")), (854, 480, 24, 2, 18 + 854 * 480 * 3))
-            self.assertEqual(tga_dims(os.path.join(m, "bootLogoTex.tga")), (170, 42, 32, 2, 18 + 170 * 42 * 4))
+            self.assertEqual(tga_dims(os.path.join(m, "iconTex.tga")), (128, 128, 32, 2, 18 + 128 * 128 * 4 + 26))
+            self.assertEqual(tga_dims(os.path.join(m, "bootTvTex.tga")), (1280, 720, 24, 2, 18 + 1280 * 720 * 3 + 26))
+            self.assertEqual(tga_dims(os.path.join(m, "bootDrcTex.tga")), (854, 480, 24, 2, 18 + 854 * 480 * 3 + 26))
+            self.assertEqual(tga_dims(os.path.join(m, "bootLogoTex.tga")), (170, 42, 32, 2, 18 + 170 * 42 * 4 + 26))
+            for n in ("iconTex", "bootTvTex", "bootDrcTex", "bootLogoTex"):      # the system titles' textures end in the TGA 2.0 footer; the menu shows a "?" tile without it
+                self.assertTrue(open(os.path.join(m, n + ".tga"), "rb").read().endswith(b"\0" * 8 + b"TRUEVISION-XFILE.\0"))
         finally:
             shutil.rmtree(d)
 
