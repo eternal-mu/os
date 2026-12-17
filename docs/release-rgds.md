@@ -49,7 +49,7 @@ An rc is two commands, the same for every rc (`0.1.0-rc0`, `-rc1`, ...); test: `
    its own builder VM (own ssh port), then the card (`devices/rgds/card/build.sh`, preflight must pass), and stages `rgds-card-<rc>.img.xz` + `.sha256`, `system-arm64.img`,
    `boot-rgds.img` (the card's `boot_a`, the OTA boot piece) and the applet manifest in `/Users/Shared/eternalos-rc/<rc>`; then deletes all its scratch. `--steps "system card stage"` resumes part-way.
 2. **`tools/rc-build.sh publish <rc> --from HOST:DIR`** (or `--stage DIR`) on Linux: checks (sha256, xz, no PEM key in the card, `tools/release check`, `tools/release build/verify` with the test key),
-   - Fast path from Linux: `--from kyle@MAC-LAN-IP:/Users/Shared/eternalos-rc/<rc>` (the Mac on the LAN). Over a slow link (`mac:...`) 1.3 GB crawled at about 1.4 MB/s.
+   - Fast path from Linux: `--from <user>@<mac-lan-address>:/Users/Shared/eternalos-rc/<rc>` (the Mac on the LAN). Over a slow link (`mac:...`) 1.3 GB crawled at about 1.4 MB/s.
    signs the beta manifest with the **test key**, creates prerelease `eternalos-rgds-<rc>` on `eternal-mu/docs` holding the card, its sha256, the OTA blobs and the manifest (absolute asset URLs),
    downloads everything back and verifies it with the device's own manifest parser. `--dry-run` prints the `gh` plan. The `ch-beta` channel release is **not** touched.
 The build number is 100 + the rc number (`RC_BUILD_BASE`). The production key and the move to `eternal-mu/os` are separate (checklist rows 7, 8).
