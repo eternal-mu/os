@@ -15,3 +15,4 @@ sysbridge/crash*.py	eternalos-usbd	systemd unit file name used to read its journ
 sysbridge/rescue.py	(eternalos-(rescue|usbnet|ssh)$|eternalos\\.\(\?:mode)	systemd unit names and the kernel-argument key the rescue listener reads; machine identifiers, never shown
 ota/ci.py	eternalos	the path of the image trust file in the repo (stage/overlay/etc/eternalos/ota-pubkeys); a build-side CI tool, no UI
 modes/tests/test_padmap.py	^eternalos-clone gpio-keys-control$	uinput clone device name of buttons.py, the test builds a fake /sys with it; shown in no UI
+devices/rgds/boot/morning-stage.sh	eternalos-boot\.conf	file name on the boot partition (bench staging script), never shown to a user
