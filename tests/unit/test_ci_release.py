@@ -10,6 +10,36 @@ REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TOOL = os.path.join(REPO, "tools", "ci-release")
 
 
+class ApprovalSummaryTest(unittest.TestCase):
+    """SR-14: the plan job's step summary names the commits the reviewer is about to sign for, and warns when they are not on main."""
+    TAG_SHA, SRC_SHA = "a" * 40, "b" * 40
+
+    def run_summary(self, tag_on_main, source_on_main):
+        p = subprocess.run([sys.executable, TOOL, "summary", "--tag", "v0.1.0-beta.1", "--tag-sha", self.TAG_SHA, "--source-sha", self.SRC_SHA,
+                            "--tag-on-main", tag_on_main, "--source-on-main", source_on_main], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout.splitlines()
+
+    def test_shows_full_shas_and_on_main_for_each(self):
+        out = self.run_summary("yes", "yes")
+        self.assertIn(f"tag commit: `{self.TAG_SHA}` (on main: yes)", out)
+        self.assertIn(f"source commit (SOURCE_REF): `{self.SRC_SHA}` (on main: yes)", out)
+        self.assertFalse([l for l in out if "NOT on main" in l])
+
+    def test_not_on_main_warns_at_the_top(self):
+        for t, s in (("no", "yes"), ("yes", "no"), ("no", "no"), ("unknown", "yes")):
+            out = self.run_summary(t, s)
+            self.assertEqual(out[0], "**NOT on main: do not approve**", (t, s))
+            self.assertIn("(on main: " + t + ")", " ".join(out))
+
+    def test_workflow_plan_job_writes_the_summary(self):
+        wf = open(os.path.join(REPO, "ci", "github", "release.yml")).read()
+        plan_job = wf.split("\n  parts:")[0]
+        self.assertIn("tools/ci-release summary", plan_job)
+        self.assertIn("GITHUB_STEP_SUMMARY", plan_job)
+        self.assertIn("fetch-depth: 0", plan_job)
+
+
 class PlanTest(unittest.TestCase):
     def test_beta_and_stable(self):
         b = ci.plan("v0.1.0-beta.2")

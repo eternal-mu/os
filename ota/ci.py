@@ -53,6 +53,19 @@ def plan(tag, allow_citest=False):
     return {"kind": "ignore"}
 
 
+def approval_summary(tag, tag_sha, source_sha, tag_on_main, source_on_main):
+    """Markdown lines for the plan job's step summary (SR-14): which commits the reviewer approves signing, and whether each is on main.
+    *_on_main is 'yes', 'no' or 'unknown'; anything but 'yes' puts the warning on the first line."""
+    lines = []
+    if "yes" != tag_on_main or "yes" != source_on_main:
+        lines += ["**NOT on main: do not approve**", ""]
+    lines += ["### Commit to approve",
+              f"tag `{tag}`",
+              f"tag commit: `{tag_sha}` (on main: {tag_on_main})",
+              f"source commit (SOURCE_REF): `{source_sha}` (on main: {source_on_main})"]
+    return lines
+
+
 def trusted_keys(repo_root):
     with open(os.path.join(repo_root, REPO_TRUST)) as f:
         return mf.load_pubkeys(f.read())

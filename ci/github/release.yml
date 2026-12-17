@@ -42,12 +42,18 @@ jobs:
           ref: ${{ env.SRC_REF }}
           ssh-key: ${{ secrets.ETERNALOS_SOURCE_KEY }}
           persist-credentials: false
+          fetch-depth: 0   # the summary below asks whether the commits are on main
       - id: plan
         env:
           TAG: ${{ github.ref_name }}
+          TAG_SHA: ${{ github.sha }}
           ALLOW_CITEST: ${{ vars.ALLOW_CITEST }}
         run: |
           set -euo pipefail
+          # SR-14: what the reviewer sees before Approve: the commits being signed for and whether they are on main (unknown = not in this checkout)
+          on_main() { if ! git cat-file -e "$1^{commit}" 2>/dev/null; then echo unknown; elif git merge-base --is-ancestor "$1" origin/main 2>/dev/null; then echo yes; else echo no; fi; }
+          SRC_SHA=$(git rev-parse HEAD)
+          tools/ci-release summary --tag "$TAG" --tag-sha "$TAG_SHA" --source-sha "$SRC_SHA" --tag-on-main "$(on_main "$TAG_SHA")" --source-on-main "$(on_main "$SRC_SHA")" >> "$GITHUB_STEP_SUMMARY"
           tools/ci-release plan --tag "$TAG" ${ALLOW_CITEST:+--allow-citest} | tee -a "$GITHUB_OUTPUT" | grep -E '^(kind|version|build|environment)='
 
   parts:

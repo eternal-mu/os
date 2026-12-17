@@ -23,7 +23,7 @@ Counts: critical 0, high 2 (both fixed), medium 7 (5 fixed, 1 accepted and docum
 | SR-11 | Hosted service | low | Details withheld. | | Fixed. |
 | SR-12 | Hosted service | low | Details withheld. | | Fixed. |
 | SR-13 | OTA freshness | low | A hostile update server can replay an older signed manifest to freeze updates, and can roll the `hbmenu` component back to an older signed version (OS builds cannot go down: `build <= current` is refused). | Add `expires` to the signed manifest and a monotonic `version` check for components. | Open. |
-| SR-14 | CI release signing | low | The `sign` job runs `tools/ci-release` from the tagged commit with the key after approval; the approval screen does not show which commit or whether it is on `main`. | Print commit SHA and "on main: yes/no" in the `plan` summary; reviewer reads the diff since the last release. | Open. |
+| SR-14 | CI release signing | low | The `sign` job runs `tools/ci-release` from the tagged commit with the key after approval; the approval screen does not show which commit or whether it is on `main`. | Print commit SHA and "on main: yes/no" in the `plan` summary; reviewer reads the diff since the last release. | Fixed: the `plan` summary prints the full tag and source SHAs with "on main: yes/no" and a "NOT on main: do not approve" first line. |
 | SR-15 | USB bridge (WebUSB, gadget) | info | The cable is trusted (no password); the page needs the user's WebUSB permission. | Checked: every verb goes through `usbbridge/files.py`, same path rules as Wi-Fi. | OK. |
 | SR-16 | Hosted service | low | Details withheld. | | Fixed. |
 | SR-17 | Hosted service | low | Details withheld. | | Fixed. |
