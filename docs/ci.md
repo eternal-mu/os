@@ -54,9 +54,24 @@ there is no dpkg status or kernel config to pin the source bundle with, so a tes
 marked (the workflow prints `TEST-ONLY non-strict source bundle`); only `kind=citest` and `kind=gatetest` get `strict=0` (unit-tested), and every beta and stable
 tag builds with `--strict` and the real inputs, failing the release if a Debian source is unpinned or the kernel config is missing.
 
+`v0.0.0-fulltest.N` (same `ALLOW_CITEST` rule) is the **real-build test**: the same pipeline as a beta tag (all four parts, the image job, the **strict** source bundle) but in the `release-test` environment with the TEST key and channel `ch-citest`, so a test never touches `ch-beta`. It takes about the time of a release build. Delete its release and tags afterwards (`gh release delete v0.0.0-fulltest.N -R eternal-mu/docs --cleanup-tag -y`, and `ch-citest`).
+
 `v0.0.0-gatetest.N` (same `ALLOW_CITEST` rule) is the **approval-gate test**: fixture files, but the real `release` environment, so the `sign` job
 waits for the reviewer. `ci.sign` refuses kind `gatetest` outright (no key, test or real, is ever used), so approving it would only fail the job: cancel the run
 instead. Last checked 2026-12-16, see "What was proven".
+
+## Caches, runner facts and times
+- **Runner:** `ubuntu-24.04-arm` is free for public repos and the org has it (the staging runs below used it). 4 vCPU, 145 GB disk (about 110 GB free after a part), so disk is not a risk; the preinstalled dotnet/android toolchains are deleted at the start anyway. Docker is native arm64: no qemu, no cross compile (the RetroArch builder image installs the arm64 libraries as native ones).
+- **ccache:** the Azahar, melonDS and RetroArch/Mupen64Plus compiles use ccache in a docker volume. `parts.yml` creates that volume bound to `$RUNNER_TEMP/ccache` and restores/saves it with `actions/cache` (caps 2G, 1G, 2G). A cache made by a tag run is readable by that tag only, but a cache made on the **default branch** is readable by every tag: so run the **`warm`** workflow by hand (Actions, warm, Run workflow; `workflow_dispatch`, builds only, nothing is published or signed) a day before the release tag and after a pin change. A cold part build takes about 3 times as long as a warm one.
+- **Not cached** (all cheap): the Debian system image (mmdebstrap from one snapshot, pinned), the card, the source bundle downloads (cached by the pin files in the `source` job).
+- **Debian keyring:** Ubuntu 24.04's `debian-archive-keyring` predates Debian 13, so the image job installs Debian's current keyring package from `deb.debian.org` (https) when `debian-archive-trixie-automatic.gpg` is missing; mmdebstrap then verifies the snapshot's signed Release files against it.
+- **Times (staging, 2026-12-17, wall time per job):** MEASURED_TIMES
+
+## If the runner build fails on release day (fallback)
+The same assets come from the Mac: `tools/rc-build.sh build v0.1.0-beta.1`-style builds are what produced rc0 (`docs/release-rgds.md` "Release candidates"). With the release tag already pushed and its run failed:
+1. Fix or wait out the cause (a failed part can be re-run alone with "Re-run failed jobs"; its pins, `apply-patches.sh` and the build scripts are the same ones the Mac runs).
+2. If the runner stays broken, on the Mac (arm64, colima): `tools/rc-build.sh build 0.1.0-beta.1 --release` (builds every step, stages under `/Users/Shared/eternalos-rc/0.1.0-beta.1`), then on any host with `gh` and the key: `tools/rc-build.sh publish 0.1.0-beta.1 --stage <dir> --repo eternal-mu/os`. **That publish path signs with the TEST key and makes a `eternalos-rgds-<rc>` rc-style prerelease**, so it is for a test or a stopgap, not the beta channel: a real `ch-beta` manifest is signed only by the `release` environment's key through this workflow (never copy that key anywhere else). So the real fallback is: build the parts on the Mac (`--steps "azahar melonds retroarch mupen64plus ctrapp ndsapps forwarder ewdb twilight"`), upload them as the `part-<name>` artifacts is not possible by hand, hence instead **re-run the failed job**; the Mac build is the plan B for finding out *why* a job fails (same scripts, same pins).
+3. Do not delete a published release to retry unless it is yours (`gh release delete vX --cleanup-tag`, then push the tag again).
 
 ## Where the key lives, and rotation
 - Private key: GitHub environment secret `OTA_SIGNING_KEY` of `release` (64 hex digits, an ed25519 seed), plus one local copy
