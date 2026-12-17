@@ -24,7 +24,9 @@ valid_rc() {
 }
 # safe_dir <dir>: an absolute path at least 3 levels deep and not the home dir itself; guards every find -delete
 safe_dir() { local d=${1:?safe_dir needs a directory} min=${2:-3}; [[ "$d" == /* ]] || die "not absolute: $d"; [ "$(echo "$d" | tr -cd / | wc -c)" -ge "$min" ] || die "refusing a shallow path: $d"; [ "$d" != "${HOME:-/nonexistent}" ] || die "refusing \$HOME"; }
-wipe_dir() { local d=${1:?}; safe_dir "$d"; mkdir -p "$d"; find "${d:?}" -mindepth 1 -delete; }
+wipe_dir() { local d=${1:?}; safe_dir "$d"; mkdir -p "$d"
+  # --native (a CI runner): the image build runs as root through sudo and docker, so some scratch files are root-owned; delete those with sudo, same guarded path
+  find "${d:?}" -mindepth 1 -delete 2>/dev/null || { [ $NATIVE = 1 ] && sudo find "${d:?}" -mindepth 1 -delete; } || die "cannot empty $d"; }
 
 # ---------------------------------------------------------------------------------------------------------------- build
 build_step() { # name -> commands (run from the repo root, env prepared by cmd_build)
