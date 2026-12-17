@@ -76,11 +76,12 @@ the time zone is `time.zone` (a DS/DSi default of UTC until the wizard or Settin
 |---|---|---|
 | `install` | HOME not installed, the 3DS files are there | `eternalos-firstboot install`: Setting Up with progress |
 | `missing` | HOME not installed, no home has its files (removed, card swapped, a new card) | `eternalos-firstboot missing`: "System files missing": the card is missing its files, set it up again with EternalOS Connect (eternal.mu/os). Power Off, and one Retry that re-checks once; nothing polls, and there is no add-files flow on the device |
-| `home` | HOME Menu is installed | no client; Azahar starts |
+| `home` | HOME Menu is present and the installation has a completion marker | no client; Azahar starts |
 
 There is no `wizard` phase any more (`phase()` ignores `done`): the 3DS onboarding is HOME's own initial setup, which starts with Azahar
 (`eternalos-azahar` arms it first). Crash-report consent is not asked at first boot (`reports.auto` stays "ask"). A client that crashes three times, or a phase that never moves on (8 loops), falls through to Azahar: a fault in setup is never a
-black screen. The HOME Menu is found by title (`00040030/<region id>`, HOME ids only), whatever its region.
+black screen. The launcher opens Azahar without a HOME title if installation is incomplete and no explicit title was requested.
+The HOME Menu is found by title (`00040030/<region id>`, HOME ids only), whatever its region.
 
 No home's files are required on their own: setup needs at least one complete home (3DS, DS or DSi, any one; `homes.status`, docs/sysbridge-api.md). Homes without files are off until the files arrive (EternalOS Connect Manage; the settings apps say "Add its files in Connect"). A DS or DSi only card skips the 3DS install (phase `home`); the 3DS install runs once its files arrive. With no complete home the boot shows the missing-files screen.
 
@@ -95,7 +96,11 @@ No home's files are required on their own: setup needs at least one complete hom
 - System files: `3ds/sysdata`, `3ds/nand`, `3ds/sdmc` are copied into `/home/kiosk/.local/share/azahar-emu` (merging, regular files
   only, no symlinks), every package in `3ds/firmware` is decrypted (`tools/decrypt_cia.py`, needs `python3-cryptography`) and installed
   (`tools/install_cias.py`), then everything written is handed to the kiosk user. The user's source files are never changed or deleted.
-  The install refuses and touches nothing unless the required 3DS files are all present.
+  After the writes have reached storage, first boot creates `.firstboot-installed` in the Azahar directory. Without the
+  marker, an existing HOME Menu file is treated as an incomplete install. If the source files are available, the next
+  boot reruns the install and clears leftover `.firstboot-tmp-*` directories directly inside the Azahar directory.
+  The installer leaves similarly named files, symlinks and directories elsewhere in place. If the required files are
+  missing, it leaves the destination untouched.
 - Nothing of the user's files, and no hash or name of one, is in the repo. The checks look at layout, size and package headers.
 
 ## First-run dialogs (HOME and Azahar)
