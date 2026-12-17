@@ -117,6 +117,19 @@ class BacklightPair(unittest.TestCase):
             bl.panel(True)
             self.assertEqual([open(x + "/bl_power").read() for x in (a, b)], ["0", "0"])
 
+    def test_missing_panel_node_never_raises(self):
+        """qemu preflight R1/R2 2026-12-16: the profile names backlight nodes the guest lacks (or a panel not probed yet at boot);
+        sysbridge's start-up set() raised FileNotFoundError and crash-looped. A missing node is remembered, like no backlight."""
+        with tempfile.TemporaryDirectory() as t:
+            gone = t + "/gone"
+            bl = SysfsBacklight([gone])
+            bl.set(40)
+            self.assertEqual(bl.get(), 40)
+            bl.panel(False)
+            a = self.mk(t + "/a")
+            half = SysfsBacklight([gone, a]); half.set(25)
+            self.assertEqual(open(a + "/brightness").read(), str(round(1666 * 25 / 100)))  # the present panel still follows
+
     def test_one_path_and_none_still_work(self):
         with tempfile.TemporaryDirectory() as t:
             a = self.mk(t + "/a")
@@ -124,6 +137,45 @@ class BacklightPair(unittest.TestCase):
             self.assertEqual(open(a + "/brightness").read(), "1666")
         self.assertEqual(SysfsBacklight(None).get(), 100)
         self.assertEqual(SysfsBacklight([]).get(), 100)
+
+
+class RgdsDataRoots(unittest.TestCase):
+    """E2E 2026-12-16: every Connect write (music, games, BIOS, theme) failed with "root directory missing": the card's data dirs were never
+    created, the games root pointed at /home/kiosk/games (the game scan and eternalos-azahar use /storage/eternalos/games) and there was no themes block."""
+
+    def test_games_and_screenshots_roots_match_what_the_device_uses(self):
+        roots = profile()["usb_bridge"]["roots"]
+        self.assertEqual(roots["games"]["path"], "/storage/eternalos/games")   # sysbridge GamesView(storage=/storage/eternalos) scans <storage>/games
+        self.assertEqual(roots["screenshots"]["path"], "/storage/eternalos/screenshots")   # where screenshot.take writes
+
+    def test_themes_block_makes_the_themes_api(self):
+        from themes.api import from_profile
+        p = profile()
+        self.assertIsNotNone(from_profile(p))
+        self.assertTrue(p["themes"]["library_dir"].startswith("/storage/eternalos/"))
+        self.assertEqual(p["themes"]["azahar"], p["saves"]["roots"]["azahar"]["path"])
+
+    def test_boot_roots_script_creates_every_root_that_lives_on_the_data_partition(self):
+        import subprocess
+        out = subprocess.run([sys.executable, "-I", str(ROOT / "devices/rgds/boot/roots-tmpfiles.py"), str(ROOT / "devices/rgds/device.json")],
+                             capture_output=True, text=True, check=True).stdout.splitlines()
+        want = {"/storage/eternalos/games", "/storage/eternalos/music", "/storage/eternalos/transfer", "/storage/eternalos/system",
+                "/storage/eternalos/art", "/storage/eternalos/themes", "/storage/eternalos/screenshots", "/storage/eternalos/state", "/storage/eternalos"}
+        self.assertEqual({l.split()[1] for l in out if l.startswith("d ")}, want)
+        shots = [l for l in out if l.split()[1] == "/storage/eternalos/screenshots"][0].split()
+        self.assertEqual(shots[3:5], ["kiosk", "kiosk"])   # grim runs as the kiosk user
+        for need in ("/storage/eternalos", "/storage/eternalos/state"):
+            st = [l for l in out if l.split()[1] == need][0].split()
+            self.assertEqual(st[3:5], ["kiosk", "kiosk"], need)   # modelib/runtime make state/, run/, log/, saves/ under it as the session user   # e2e 2026-12-16: `eternalos-mode ds` runs as kiosk (run_mode_switch) and makes /storage/eternalos/{state,run,log,saves}/..; root-owned = PermissionError, no DS/DSi mode
+        self.assertTrue(all(l.split()[2] == "0755" for l in out))
+
+    def test_state_script_makes_the_states_root_after_the_bind(self):
+        text = (ROOT / "devices/rgds/boot/eternalos-state.sh").read_text()
+        self.assertRegex(text, r'mkdir -p "\$U/states"')
+        self.assertLess(text.index('mount --bind "$D" "$U"'), text.index('mkdir -p "$U/states"'))
+
+    def test_build_installs_the_roots_tmpfiles(self):
+        self.assertIn("roots-tmpfiles.py", (ROOT / "devices/rgds/boot/build.sh").read_text())
 
 
 if __name__ == "__main__":

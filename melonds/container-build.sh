@@ -2,12 +2,8 @@
 # runs INSIDE the melonds builder container: /src (bind), /build (volume), /out (bind), /ctx/patches.
 set -euo pipefail
 J=${1:-8}
-# ds-os new files first (the patches only reference them)
-mkdir -p /src/src/frontend/qt_sdl/eternalos && cp -R /ctx/eternalos/. /src/src/frontend/qt_sdl/eternalos/
-for p in /ctx/patches/*.patch; do [ -f "$p" ] || continue
-  if git -C /src apply --reverse --check "$p" 2>/dev/null; then echo "patch already applied: $(basename $p)"
-  else git -C /src apply "$p" && echo "applied: $(basename $p)"; fi
-done
+# ds-os new files first (the patches only reference them), after the clean checkout, then every patch strict (tools/apply-patches.sh)
+APPLY_PATCHES_BEFORE='mkdir -p src/frontend/qt_sdl/eternalos && cp -R /ctx/eternalos/. src/frontend/qt_sdl/eternalos/' /ctx/apply-patches.sh /src /ctx/patches "${MELONDS_PIN_COMMIT:-}"
 cd /build
 [ -f build.ninja ] || cmake /src -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
     -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_LINKER_TYPE=LLD \
