@@ -66,10 +66,20 @@ class Scan(unittest.TestCase):
         r = Repo(); r.commit({"n.md": "/home/kyle/x and 8.8.8.8 and 10 apples\n"})
         self.assertEqual(prc.scan_repo(r.d), [])
 
-    def test_extra_terms_serials_and_games(self):
-        r = Repo(); r.commit({"t.json": '{"s": "DEVICE-SERIAL", "g": "Example Game"}'})
+    def test_image_users_and_unit_names_are_not_personal(self):
+        r = Repo(); r.commit({"n.md": "/home/kiosk/x /home/duo/y After=getty@tty1.service\n"})
         self.assertEqual(prc.scan_repo(r.d), [])
-        hits = prc.scan_repo(r.d, terms={"personal": ["DEVICE-SERIAL"], "game-name": ["Example Game"]})
+
+    def test_allowlist_by_rule_and_path_glob(self):
+        r = Repo(); r.commit({"tests/a.py": "ip 192.168.1.5\n", "docs/b.md": "ip 192.168.1.6\n"})
+        hits = prc.scan_repo(r.d, allow=[{"rule": "lan-ip", "path": "tests/*"}])
+        self.assertEqual([h.path for h in hits], ["docs/b.md"])
+        self.assertEqual(prc.scan_repo(r.d, allow=[{"rule": "*", "path": "*"}]), [])
+
+    def test_extra_terms_serials_and_games(self):
+        r = Repo(); r.commit({"t.json": '{"s": "0123456789abcdef", "g": "Example Game"}'})
+        self.assertEqual(prc.scan_repo(r.d), [])
+        hits = prc.scan_repo(r.d, terms={"personal": ["0123456789abcdef"], "game-name": ["Example Game"]})
         self.assertEqual(kinds(hits), ["game-name", "personal"])
 
     def test_commit_message_and_author_email_scanned(self):
@@ -99,6 +109,11 @@ class Cli(unittest.TestCase):
         r.commit({"s": "ghp_" + "f" * 36})
         p = self.run_cli(r.d)
         self.assertEqual(p.returncode, 1); self.assertIn("secret", p.stdout)
+
+    def test_allow_file_flag(self):
+        r = Repo(); r.commit({"t/a.py": "ip 192.168.1.5\n"})
+        f = os.path.join(r.d, "..", "allow-%d.json" % os.getpid()); json.dump([{"rule": "lan-ip", "path": "t/*"}], open(f, "w"))
+        self.assertEqual(self.run_cli(r.d, "--allow", f).returncode, 0)
 
     def test_json_and_bad_path(self):
         r = Repo(); r.commit({"s": "ghp_" + "f" * 36})

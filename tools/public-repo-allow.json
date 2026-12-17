@@ -1,0 +1,21 @@
+[
+ {"rule": "lan-ip", "path": "tests/*"},
+ {"rule": "lan-ip", "path": "mockups/*"},
+ {"rule": "lan-ip", "path": "sysbridge/backends.py"},
+ {"rule": "lan-ip", "path": "tools/build-vm.sh"},
+ {"rule": "lan-ip", "path": "docs/ds-dsi-integration.md"},
+ {"rule": "lan-ip", "path": "docs/local-play.md"},
+ {"rule": "lan-ip", "path": "devices/rgds/*"},
+ {"rule": "password", "path": "tests/*"},
+ {"rule": "password", "path": "mockups/*"},
+ {"rule": "password", "path": "connect/app.js"},
+ {"rule": "private-key", "path": "tests/*"},
+ {"rule": "email", "path": "tests/*"},
+ {"rule": "email", "path": "installer/site/vendor/android-fastboot.LICENSE"},
+ {"rule": "home-path", "path": "tests/*"},
+ {"rule": "tailnet-*", "path": "tests/unit/test_public_repo_check.py"},
+ {"rule": "name", "path": "tests/unit/test_public_repo_check.py"},
+ {"rule": "name", "path": "tools/public-repo-check.py"},
+ {"rule": "term", "path": "tests/unit/test_public_repo_check.py"},
+ {"rule": "jwt", "path": "stage/overlay/etc/eternalos/report.json"}
+]

@@ -2,10 +2,10 @@
 """Scan every commit of a git repo (all refs) before it goes public. Exit 1 on any hit, 2 on a bad path.
 
 Kinds: secret, nintendo-file, large-blob, personal, game-name. Usage:
-  public-repo-check.py REPO [--json] [--max-blob-mb 5] [--terms terms.json] [--bench-serials]
+  public-repo-check.py REPO [--json] [--max-blob-mb 5] [--terms terms.json] [--bench-serials] [--allow allow.json]
 terms.json: {"personal": [...], "game-name": [...]} extra literal strings (case-insensitive) to refuse in content.
 --bench-serials adds the device serials from ~/.config//devices.json as personal terms."""
-import argparse, collections, dataclasses, json, os, re, subprocess, sys
+import argparse, fnmatch, collections, dataclasses, json, os, re, subprocess, sys
 
 SECRETS = [
     ("private-key", r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----"),
@@ -21,9 +21,9 @@ PERSONAL = [
     ("lan-ip", r"\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b"),
     ("tailnet-ip", r"\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b"),
     ("tailnet-host", r"\b[\w.-]+\.ts\.net\b"),
-    ("home-path", r"/(?:home|Users)/(?!kyle\b)[A-Za-z][\w.-]*"),
+    ("home-path", r"(?<![\w.~-])/(?:home|Users)/(?!(?:kyle|kiosk|duo|Shared)\b)[A-Za-z][\w.-]*"),
     ("name", r"Kyle Eichlin|eichlinkyle"),
-    ("email", r"\b[\w.+-]+@(?!users\.noreply\.github\.com)(?!example\.)[\w-]+\.[a-z]{2,}\b"),
+    ("email", r"\b[\w.+-]+@(?!users\.noreply\.github\.com)(?!example\.)[\w-]+\.(?!(?:service|socket|timer|target|mount|path|slice)\b)[a-z]{2,}\b"),
 ]
 NINTENDO_EXT = {".cia", ".3ds", ".nds", ".dsi", ".cxi", ".cci", ".3dsx.enc", ".nsp", ".xci", ".nsz", ".gba", ".gb", ".gbc",
                 ".sfc", ".smc", ".nes", ".z64", ".n64", ".v64", ".wbfs", ".rvz", ".gcm", ".wad", ".nca", ".firm", ".sav"}
@@ -78,7 +78,7 @@ def read_blobs(repo, shas):
     return {s: int(l.split()[2]) for s, l in zip(shas, p.stdout.decode().splitlines())}
 
 
-def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None):
+def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=()):
     terms = terms or {}
     blobs = first_blob_commits(repo)
     intree = head_blobs(repo)
@@ -86,6 +86,8 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None):
     found = collections.OrderedDict()
 
     def add(kind, rule, path, commit, tree, detail=""):
+        if any(fnmatch.fnmatchcase(rule, a.get("rule", "*")) and fnmatch.fnmatchcase(path, a.get("path", "*")) for a in allow):
+            return
         k = (kind, rule, path, detail)
         if k in found:
             found[k].in_tree = found[k].in_tree or tree
@@ -153,13 +155,17 @@ def main(argv=None):
     ap.add_argument("repo"); ap.add_argument("--json", action="store_true")
     ap.add_argument("--max-blob-mb", type=float, default=5); ap.add_argument("--terms")
     ap.add_argument("--bench-serials", action="store_true")
+    ap.add_argument("--allow", help="json list of triaged {rule, path-glob} to ignore (default: public-repo-allow.json beside this script)")
+    ap.add_argument("--no-allow", action="store_true")
     a = ap.parse_args(argv)
     if not os.path.isdir(a.repo) or subprocess.run(["git", "-C", a.repo, "rev-parse", "--git-dir"], capture_output=True).returncode:
         print(f"not a git repo: {a.repo}", file=sys.stderr); return 2
     terms = json.load(open(a.terms)) if a.terms else {}
     if a.bench_serials:
         terms.setdefault("personal", []).extend(bench_serials())
-    hits = scan_repo(a.repo, int(a.max_blob_mb * 1024 * 1024), terms)
+    default = os.path.join(os.path.dirname(os.path.abspath(__file__)), "public-repo-allow.json")
+    allow = [] if a.no_allow else json.load(open(a.allow or default)) if (a.allow or os.path.exists(default)) else []
+    hits = scan_repo(a.repo, int(a.max_blob_mb * 1024 * 1024), terms, allow)
     if a.json:
         print(json.dumps([dataclasses.asdict(h) for h in hits], indent=1))
     else:
