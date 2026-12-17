@@ -13,6 +13,7 @@ no Nintendo data. Every write here goes to an EternalOS work copy (the caller's 
   DSi  TWLCFG0/1.dat in the NAND's shared1 (melonDS src/DSi_NAND.h DSiFirmwareSystemSettings): SHA-1 at 0 over 0x88..0x1AF, version 0x80,
        update counter 0x81, country 0x8D, language 0x8E, RTC offset 0x90, colour 0xCC, birthday 0xCE, nickname 0xD0 (UTF-16, 10 chars)."""
 import hashlib
+import re
 import struct
 import zlib
 
@@ -161,6 +162,50 @@ def cfg_read(buf):
     return r
 
 
+# ---- host -> home writers (docs/home-settings.md). Bytes in, bytes out; the caller writes the file, atomically, never while the home runs ----
+def _name16(nickname):
+    """At most 10 UTF-16 code units (20 bytes), cut on a character boundary; ValueError for an empty name."""
+    out = b""
+    for ch in nickname.strip():
+        c = ch.encode("utf-16-le")
+        if len(out) + len(c) > 20: break
+        out += c
+    if not out: raise ValueError("bad_value")
+    return out
+
+
+def cfg_set_user(buf, nickname=None, birthday=None, lang_id=None):
+    """The 3DS config's name (UTF-16, 10 units; the rest of the block is the guest's), birthday (month, day) and language id. A missing block is created.
+    Bad input raises before a byte changes; a file that is not a config savegame raises FormatError."""
+    bl = cfg_blocks(buf)                       # FormatError for a wrong size or header
+    n = _name16(nickname) if nickname is not None else None
+    if birthday is not None and not (isinstance(birthday, tuple) and len(birthday) == 2 and _birthday(*birthday)): raise ValueError("bad_value")
+    if lang_id is not None and lang_id not in LANG: raise ValueError("bad_value")
+    b = bytes(buf)
+    if n is not None:
+        old = bl.get(USERNAME_BLOCK, bytes(0x1C))
+        if len(old) < 20: raise FormatError("config block has another size")
+        b = cfg_put(b, USERNAME_BLOCK, n.ljust(20, b"\0") + old[20:], ACCESS_GLOBAL)
+    if birthday is not None: b = cfg_put(b, BIRTHDAY_BLOCK, bytes(birthday), ACCESS_GLOBAL)
+    if lang_id is not None: b = cfg_put(b, LANGUAGE_BLOCK, bytes([lang_id]), ACCESS_GLOBAL)
+    return b
+
+
+def cfg_set_wifi(buf, index, ssid, security, passphrase):
+    """Connection slot `index` (0..2) of the 3DS config: one network, CRC32 set (3dbrew layout, as `cfg_wifi` reads it)."""
+    if index not in (0, 1, 2) or security not in ("open", "wep", "wpa", "wpa2"): raise ValueError("bad_value")
+    if not 1 <= len(ssid.encode()) <= 32 or len(passphrase.encode()) > 63: raise ValueError("bad_value")
+    cfg_blocks(buf)
+    return cfg_put(buf, WIFI_BLOCKS[index], cfg_wifi_make(ssid, security, passphrase), ACCESS_GLOBAL)
+
+
+def cfg_set_time_offset(buf, ms=0):
+    """The user time offset (milliseconds) of a config that already has the block; absent = unchanged (Azahar's default is no offset)."""
+    v = cfg_blocks(buf).get(USER_TIME_OFFSET_BLOCK)
+    if v is None or len(v) != 8 or v == struct.pack("<q", ms): return bytes(buf)
+    return cfg_put(buf, USER_TIME_OFFSET_BLOCK, struct.pack("<q", ms), ACCESS_SYSTEM)
+
+
 # ---- DS / DSi firmware ----
 def fw_user_offset(fw):
     if len(fw) not in (0x20000, 0x40000, 0x80000):
@@ -253,6 +298,64 @@ def fw_access_points(fw):
         a = _ap(bytes(fw[off - 0x400 + i * 0x100:off - 0x300 + i * 0x100]))
         if a: out.append(a)
     return out
+
+
+def wep_key(passphrase):
+    """The key bytes of a WEP passphrase: 5 or 13 ASCII characters, or 10 or 26 hex digits. ValueError otherwise (16-byte WEP has no slot here)."""
+    if len(passphrase) in (5, 13) and passphrase.isascii() and passphrase.isprintable(): return passphrase.encode()
+    if len(passphrase) in (10, 26) and re.fullmatch(r"[0-9a-fA-F]+", passphrase): return bytes.fromhex(passphrase)
+    raise ValueError("bad_value")
+
+
+def _slot_ok(ssid):
+    if not isinstance(ssid, str) or not 1 <= len(ssid.encode()) <= 32: raise ValueError("bad_value")
+
+
+def _put_slot(fw, rel, size, data):
+    off = fw_user_offset(fw)
+    b = bytearray(fw); at = off - rel
+    b[at:at + size] = data
+    return bytes(b)
+
+
+def fw_set_ap(fw, slot, ssid, security, passphrase):
+    """DS connection slot 0..2 (open or WEP) of a firmware image, CRC set. Bad input raises before a byte changes."""
+    fw_user_offset(fw)
+    if slot not in (0, 1, 2) or security not in ("open", "wep"): raise ValueError("bad_value")
+    _slot_ok(ssid)
+    key = wep_key(passphrase).hex() if security == "wep" else ""
+    return _put_slot(fw, 0x400 - slot * 0x100, 0x100, ap_make(ssid, security, key))
+
+
+def fw_set_ext_ap(fw, slot, ssid, security, passphrase):
+    """DSi WPA slot 0..2 (slots 4-6 in the DSi menu): WPA or WPA2, a passphrase of 8-63 characters or a 64-hex key (stored as its 32 bytes)."""
+    fw_user_offset(fw)
+    if slot not in (0, 1, 2) or security not in ("wpa", "wpa2"): raise ValueError("bad_value")
+    _slot_ok(ssid)
+    hexkey = re.fullmatch(r"[0-9a-fA-F]{64}", passphrase) is not None
+    if not hexkey and not (8 <= len(passphrase) <= 63 and passphrase.isascii() and passphrase.isprintable()): raise ValueError("bad_value")
+    a = bytearray(ap_ext_make(ssid, security, "" if hexkey else passphrase))
+    if hexkey: a[0x100:0x120] = bytes.fromhex(passphrase)
+    struct.pack_into("<H", a, 0x1FE, crc16(a[0x100:0x1FE], 0))
+    return _put_slot(fw, 0xA00 - slot * 0x200, 0x200, bytes(a))
+
+
+def fw_slot_state(fw, kind, i):
+    """("empty"|"ap"|"bad", access point or None) for DS slot i (kind "ds") or DSi WPA slot i (kind "ext"). Empty = all 0xFF or all 0; "bad" = something
+    that is not a valid connection (never overwritten)."""
+    off = fw_user_offset(fw)
+    a = bytes(fw[off - 0x400 + i * 0x100:off - 0x300 + i * 0x100]) if kind == "ds" else bytes(fw[off - 0xA00 + i * 0x200:off - 0x800 + i * 0x200])
+    if not a.strip(b"\xff") or not a.strip(b"\0"): return "empty", None
+    ap = _ap(a) if kind == "ds" else None
+    if kind != "ds" and struct.unpack_from("<H", a, 0x1FE)[0] == crc16(a[0x100:0x1FE], 0) and a[0x181] in EXT_SECURITY and _ap(a[:0x100]):
+        ap = _ext_ap(a)
+    return ("ap", ap) if ap else ("bad", None)
+
+
+def _ext_ap(a):
+    base = _ap(a[:0x100])
+    pw = _ascii(a[0x120:0x160]) or bytes(a[0x100:0x120]).hex()
+    return {"ssid": base["ssid"], "security": EXT_SECURITY[a[0x181]], "passphrase": pw}
 
 
 def fw_read(fw):

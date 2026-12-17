@@ -67,6 +67,11 @@ class Store:
     def set(self, key, v):
         self.set_many({key: v})
 
+    def user_set(self):
+        """The user.* keys the user set (in EternalOS Settings, or in a home that was read back): a stamp, or a value other than the default.
+        Everything else is EternalOS's own default, which is never written into a home (docs/home-settings.md)."""
+        return sorted(k for k in KEYS if k.startswith("user.") and (self.stamps.get(k, 0) > 0 or self.get(k) != KEYS[k][3]))
+
     def stamp(self, key):
         """When `key` was last set (epoch seconds), 0 when never since stamps exist."""
         return self.stamps.get(key, 0)

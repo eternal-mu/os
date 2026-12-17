@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sysbridge: owns the Linux system for the 3DS HLE services. One JSON object per line over a Unix socket.
   -> {"id":1,"cmd":"wifi.scan"}      <- {"id":1,"ok":true,"result":{...}}   (or {"ok":false,"error":"code"})
-Commands: ping, wifi.join{ssid,security,passphrase}, homes.sync{home?,phase?}, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
+Commands: ping, wifi.join{ssid,security,passphrase}, homes.sync{home?,phase?}, homes.apply{home,values,mtime?}, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
 wifi.slot_delete{slot}, wifi.connect{slot}, wifi.disconnect, wifi.enable{enabled}; hello, settings.all/get/set,
 power.status, power.off/reboot/sleep (hybrid: sleep.*, app.poll/ack, docs/sleep.md), app.beat, time.get/set, screenshot.take, overlay.toggle/state, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
 import argparse
@@ -39,7 +39,7 @@ import homesync as homesync_mod  # noqa: E402
 import overlay  # noqa: E402
 import motion as motion_mod  # noqa: E402
 import firstboot as firstboot_mod  # noqa: E402
-from schema import MODES, GAME_MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
+from schema import MODES, MODE_REQUIRES, GAME_MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
 import hbmenu as hbmenu_mod  # noqa: E402
 import update_bridge  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -74,6 +74,10 @@ def hardcore_running(info, signed_in, classic=False):
     modes/common/dshardcore.py). RetroArch enforces the rules; this only keeps our rows and badge honest."""
     if not signed_in: return False
     return bool(classic) or (info.get("engine") == "retroarch" and info.get("hardcore") is True)
+
+
+def _running_mode():
+    return report.read_mode()   # module-level: Bridge.__init__ has a parameter named report
 
 
 class Bridge:
@@ -124,7 +128,8 @@ class Bridge:
         self.homesync = None   # what the user changes inside a home reaches the host (docs/home-settings.md)
         if self.fb is not None:
             self.homesync = homesync_mod.HomeSync(self.fb, self.store, os.path.join(os.path.dirname(os.path.abspath(self.fb.path)), "homesync.json"),
-                                                  join=self._join_saved, log=self.fb.log)
+                                                  join=self._join_saved, log=self.fb.log, wifi=self.wifi, clock=self.clock, on_apply=self._apply,
+                                                  running=_running_mode)
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self.connect = connect or Connect(self.store, self.profile)  # no state_dir: in-memory, no systemd (docs/connect-wifi.md)
@@ -291,6 +296,12 @@ class Bridge:
                 return not (emu and emu.alive() and title.startswith(("00040010", "00040030")))
             return False
 
+    def _modes(self):
+        """The homes this device can have: MODES without those whose capability (schema.MODE_REQUIRES) the device profile does not list (Other: other-home)."""
+        caps = self.profile.get("capabilities")
+        caps = {c for c in caps if isinstance(c, str)} if isinstance(caps, list) else set()
+        return [m for m in MODES if all(c in caps for c in MODE_REQUIRES.get(m, []))]
+
     def _running_mode(self):
         try:
             cur = open(self.mode_file).read().strip()
@@ -353,7 +364,7 @@ class Bridge:
                  "page": m.get("page"), "quick": bool(m.get("quick"))}
             if t is int:
                 e["min"], e["max"] = lo, hi
-            ch = m.get("choices") or (["default"] + self.reserved_keys() if m.get("choices_from") else None)
+            ch = (self._modes() if k == "session.mode" else None) or m.get("choices") or (["default"] + self.reserved_keys() if m.get("choices_from") else None)
             if ch:
                 e["choices"] = ch
             if m.get("help"):
@@ -550,6 +561,10 @@ class Bridge:
                 if req.get("phase", "stop") not in ("stop", "start", "poll"):
                     raise ValueError("bad_value")
                 return self.homesync.sync(req.get("home") or report.read_mode(), phase=req.get("phase", "stop"))
+            if cmd == "homes.apply":  # {home, values: {nickname, birthday, language, colour, zone, time_format, date_format, epoch}, mtime?}: a home that keeps its settings elsewhere (the PSP home)
+                if self.homesync is None:
+                    raise WifiError("firstboot_unavailable")
+                return self.homesync.apply(req.get("home"), req.get("values"), mtime=req.get("mtime"))
             if cmd == "homes.status":
                 if self.fb is None:
                     raise WifiError("firstboot_unavailable")
@@ -564,7 +579,7 @@ class Bridge:
                 return self._themes(cmd, req)
             if cmd == "settings.all":
                 with self.store.lock:
-                    return {"values": dict(self.store.values), "rev": self.store.rev}
+                    return {"values": dict(self.store.values), "rev": self.store.rev, "user_set": self.store.user_set()}
             if cmd == "settings.rev":  # an in-memory counter, bumped by every accepted settings.set: Azahar fetches settings.all only when it moved
                 return {"rev": self.store.rev}
             if cmd == "settings.get":
@@ -588,11 +603,11 @@ class Bridge:
             if cmd == "about.get":
                 return {"version": self.release.get("version", "dev"), "build": self.release.get("build", 0),
                         "device": self.profile.get("display_name") or self.profile.get("name"), "api": API, "files": self.files_probe(),
-                        "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi", "hb": "3DS apps", "twilight": "TWiLight Menu++"}[self._running_mode()]}
+                        "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi", "hb": "3DS apps", "twilight": "TWiLight Menu++", "other": "Other"}[self._running_mode()]}
             if cmd == "about.licences":  # the generated folder (tools/gen-licences): index.json for the list, index.txt as the text page
                 return self.licences()
             if cmd == "mode.current":  # the running system (what eternalos-mode wrote to /run/eternalos/mode), else the stored last-used one
-                return {"mode": self._running_mode(), "modes": list(MODES)}
+                return {"mode": self._running_mode(), "modes": self._modes()}
             if cmd == "applet.open":  # the running DS/DSi mode's settings applet, direct-booted as the cart (docs/ds-dsi-applets.md 1)
                 mode = self._running_mode()
                 game = os.path.join(self.applet_dir, "eternalos-settings-%s.nds" % ("dsi" if mode == "twilight" else mode))   # TWiLight Menu++ is DSi mode: the DSi applet
@@ -613,7 +628,7 @@ class Bridge:
             if cmd == "classic.bios":  # {consoles: [{system, games, files, present, ...}], missing[]}: which consoles with games on the card still need their BIOS file (Connect asks for them)
                 return self._games().classic_bios()
             if cmd == "mode.switch":  # {mode, origin?, game?}: the session stops the running emulator, writes the next config and starts the new one
-                if req.get("mode") not in MODES and req.get("mode") not in GAME_MODES:
+                if req.get("mode") not in self._modes() and req.get("mode") not in GAME_MODES:
                     raise ValueError("bad_value")
                 if req.get("mode") in GAME_MODES and req.get("game") in (None, ""):
                     raise ValueError("bad_value")        # older consoles only run a game: there is no retro home
@@ -644,6 +659,7 @@ class Bridge:
                 return {}
             if cmd == "settings.set":
                 self._check_user(req["key"], req["value"])
+                if req["key"] == "session.mode" and req["value"] not in self._modes(): raise ValueError("bad_value")
                 self._check_hotkeys(req["key"], req["value"])
                 key, value = req["key"], req["value"]
                 if key in AUDIO_SETTINGS:
@@ -714,6 +730,8 @@ class Bridge:
                 return {"epoch": self.clock.get(), "zone": self.store.get("time.zone")}
             if cmd == "time.set":
                 self.clock.set(int(req["epoch"]))
+                if self.homesync is not None:
+                    self.homesync.note_clock()   # a home's older clock change no longer counts (docs/home-settings.md)
                 return {}
             if cmd == "wifi.scan":
                 idle = self.scan_delay(1.0) >= self.SCAN_IDLE_S

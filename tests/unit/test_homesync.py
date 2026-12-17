@@ -229,7 +229,7 @@ class WifiFromTheMenus(Base):
         h = self.make(); h.sync("dsi")
         self.put(self.dsi_fw_path(), firmware(None, ext_aps=[g.ap_ext_make("Home", "wpa2", PSK), g.ap_ext_make("Work", "wpa", "another-pw-1")]), 200)
         h.sync("dsi", phase="poll")
-        self.assertEqual(self.joined, [("Work", "wpa", "another-pw-1")])
+        self.assertEqual(self.joined, [("Home", "wpa2", PSK), ("Work", "wpa", "another-pw-1")])   # "Home" was there before the first look: joined then, once
 
     def test_a_changed_password_for_the_same_name_is_joined_again(self):
         self.ds_fw(200, aps=[g.ap_make("Cafe", "wep", "0123456789")]); self.h.sync("ds")
@@ -253,7 +253,7 @@ class WifiFromTheMenus(Base):
         h = self.make(); h.sync("dsi")
         self.put(self.dsi_fw_path(), firmware(None, ext_aps=[g.ap_ext_make("Home", "wpa2", "Other-" + PSK)]), 200)
         h.sync("dsi", phase="poll")
-        self.assertEqual(self.joined, [("Home", "wpa2", "Other-" + PSK)])
+        self.assertEqual(self.joined, [("Home", "wpa2", PSK), ("Home", "wpa2", "Other-" + PSK)])
         for text in (self.read_state_text(), "\n".join(self.logs), repr(h.sync("dsi", phase="poll"))):
             self.assertNotIn(PSK, text)
         for n in os.listdir(self.tmp):                                    # and no file of ours holds it
@@ -338,6 +338,87 @@ class Commands(unittest.TestCase):
         r = self.b.handle({"cmd": "homes.sync", "home": "ds"})
         self.assertEqual(r["changed"], [])
         with self.assertRaises(ValueError): self.b.handle({"cmd": "homes.sync", "home": "../x"})
+
+
+class PspHome(Base):
+    """The PSP home keeps its settings in ppsspp.ini (modes/common/psphome.py): the same baseline, stamps and last-write-wins as the other homes."""
+    def ini_path(self): return self.tmp + "/psp/config/ppsspp.ini"
+
+    def ini(self, text, mtime):
+        self.put(self.ini_path(), text.encode(), mtime)
+
+    def make(self):
+        h = super().make(); h.psp_ini = self.ini_path(); return h
+
+    def test_the_first_look_is_a_baseline_then_a_name_set_in_the_xmb_reaches_the_host(self):
+        h = self.make()
+        self.ini("[SystemParam]\nNickName = Old_Name\nGameLanguage = 1\n", 100)
+        self.assertTrue(h.sync("psp")["baseline"]); self.assertEqual(self.store.get("user.nickname"), "EternalOS")
+        self.ini("[SystemParam]\nNickName = Kyle_D\nGameLanguage = 4\n", 200)
+        r = h.sync("psp")
+        self.assertEqual(sorted(r["changed"]), ["user.language", "user.nickname"])
+        self.assertEqual((self.store.get("user.nickname"), self.store.get("user.language")), ("Kyle_D", "de"))
+
+    def test_the_host_wins_when_it_changed_later(self):
+        h = self.make()
+        self.ini("[SystemParam]\nNickName = Old_Name\n", 100); h.sync("psp")
+        self.ini("[SystemParam]\nNickName = Kyle_D\n", 200)
+        self.store.set_many({"user.nickname": "HostSet"}, ts=300)
+        self.assertEqual(h.sync("psp")["changed"], []); self.assertEqual(self.store.get("user.nickname"), "HostSet")
+
+    def test_what_we_seeded_is_not_a_change(self):
+        import psphome
+        h = self.make()
+        self.ini("[SystemParam]\nNickName = Old_Name\n", 100); h.sync("psp")
+        self.store.set_many({"user.nickname": "Kyle_D", "user.language": "fr", "time.zone": "America/Chicago"}, ts=150)
+        sp = psphome.system_param({k: self.store.get(k) for k in ("user.nickname", "user.language", "time.zone")})
+        self.ini("[SystemParam]\n" + "".join(f"{k} = {v}\n" for k, v in sp.items()), 200)       # the seed, written after the host's change
+        self.assertEqual(h.sync("psp")["changed"], []); self.assertEqual(self.store.get("time.zone"), "America/Chicago")
+
+    def test_a_time_zone_picked_in_the_xmb_is_a_fixed_zone_in_the_store(self):
+        h = self.make()
+        self.store.set_many({"time.zone": "America/Chicago"}, ts=50)
+        self.ini("[SystemParam]\nTimeZone = -360\n", 100); h.sync("psp")
+        self.ini("[SystemParam]\nTimeZone = 540\n", 200)
+        self.assertEqual(h.sync("psp")["changed"], ["time.zone"]); self.assertEqual(self.store.get("time.zone"), "Etc/GMT-9")
+
+    def test_a_key_the_store_does_not_have_yet_is_dropped_not_a_crash(self):
+        h = self.make()
+        self.ini("[SystemParam]\nNickName = Old_Name\n", 100); h.sync("psp")
+        self.ini("[SystemParam]\nNickName = Kyle_D\nParamTimeFormat = 1\n", 200)
+        r = h.sync("psp")
+        self.assertEqual(r["changed"], ["user.nickname"]); self.assertEqual(self.store.get("user.nickname"), "Kyle_D")
+
+    def test_missing_empty_and_broken_files_change_nothing(self):
+        h = self.make()
+        self.assertFalse(h.sync("psp")["changed"])                       # no ini at all
+        self.ini("", 100); h.sync("psp")
+        for text in ("garbage \x00\xff", "[SystemParam]\nNickName = \n", "[SystemParam]\nNickName = ab\nGameLanguage = 99\nTimeZone = zz\n"):
+            self.ini(text, 300)
+            self.assertEqual(h.sync("psp")["changed"], [], text)
+        self.assertEqual(self.store.get("user.nickname"), "EternalOS")
+
+    def test_no_wifi_comes_from_the_ini(self):
+        h = self.make()
+        self.ini("[SystemParam]\nNickName = Old_Name\n", 100); h.sync("psp")
+        self.ini("[SystemParam]\nNickName = Kyle_D\n[Network]\nEnableWlan = True\n", 200); h.sync("psp")
+        self.assertEqual(self.joined, [])
+
+    def test_poll_notices_the_file_changing(self):
+        h = self.make()
+        self.ini("[SystemParam]\nNickName = Old_Name\n", 100)
+        self.assertTrue(h.poll("psp"))                                   # the first stat is a baseline sync
+        self.assertFalse(h.poll("psp"))                                  # nothing changed since
+        self.ini("[SystemParam]\nNickName = Kyle_D\n", 200)
+        self.assertTrue(h.poll("psp")); self.assertEqual(self.store.get("user.nickname"), "Kyle_D")
+
+    def test_a_default_image_without_the_psp_home_reads_nothing(self):
+        h = super().make()                                           # no psp_ini, and modes.json has no psp home in a default image
+        import modelib
+        orig = modelib.load_modes
+        modelib.load_modes = lambda *a, **k: {"modes": {}}
+        try: self.assertEqual(h.sync("psp")["changed"], [])
+        finally: modelib.load_modes = orig
 
 
 if __name__ == "__main__":
