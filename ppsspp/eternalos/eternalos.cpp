@@ -5,6 +5,7 @@
 #include "ctl.h"
 #include "net.h"
 #include "sleep.h"
+#include "ra_host.h"
 
 #include <atomic>
 #include <chrono>
@@ -285,7 +286,10 @@ void RunSleepJobs() {
 		return [which](SaveState::Status st, std::string_view, std::string_view) { std::lock_guard<std::mutex> l(g_mu); g_job.*which = st == SaveState::Status::FAILURE ? 2 : 1; };
 	};
 	if (!saveTmp.empty() && !SaveState::Save(Path(saveTmp), -1, done(&SleepJob::saveResult))) { std::lock_guard<std::mutex> l(g_mu); g_job.saveResult = 2; }
-	if (!loadPath.empty() && !SaveState::Load(Path(loadPath), -1, done(&SleepJob::loadResult))) { std::lock_guard<std::mutex> l(g_mu); g_job.loadResult = 2; }
+	if (!loadPath.empty()) {
+		RaResumeSoftcore();   // a resumed state ends hardcore for this session (docs/retroachievements.md), before the load
+		if (!SaveState::Load(Path(loadPath), -1, done(&SleepJob::loadResult))) { std::lock_guard<std::mutex> l(g_mu); g_job.loadResult = 2; }
+	}
 }
 
 bool SleepWait(int ms, const std::function<bool()> &until) {
