@@ -258,7 +258,7 @@ def valid_install_id(v):
 
 def plan_parts(data, part=PART_BYTES, max_parts=MAX_PARTS):
     """[{n, offset, bytes, sha256, trim}]: the file cut into byte ranges of at most `part`. `trim` is always false: the hosted 30-day trim may
-    delete only parts made wholly of logs, and a EternalOS report is a few hundred KB, so nothing is flagged and nothing is trimmed by mistake."""
+    delete only parts made wholly of logs, and an EternalOS report is a few hundred KB, so nothing is flagged and nothing is trimmed by mistake."""
     if not data:
         raise ValueError("empty")
     out = [{"n": i // part + 1, "offset": i, "bytes": len(data[i:i + part]), "sha256": hashlib.sha256(data[i:i + part]).hexdigest(), "trim": False}

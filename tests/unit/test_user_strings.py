@@ -1,4 +1,4 @@
-"""No old product name (ds-os / eternalos / eternalos) in anything a user sees: see tools/check_user_strings.py and docs/naming.md."""
+"""No old product name (EternalOS / ds-os / eternalos / eternalos) in anything a user sees: see tools/check_user_strings.py and docs/naming.md."""
 import os
 import sys
 import unittest
@@ -14,7 +14,16 @@ class UserStrings(unittest.TestCase):
 
     def test_guard_sees_a_planted_hit(self):
         self.assertTrue(cus.OLD.search("Install ds-os") and cus.OLD.search("Duo 3DS") and cus.OLD.search("ETERNALOS"))
-        self.assertFalse(cus.OLD.search("EternalOS"))
+        for old in ("EternalOS", "ETERNALOS", "EternalOS", "EternalOS Connect", "Install EternalOS now"):
+            self.assertTrue(cus.OLD_NAME.search(old), old)
+        for ok in ("EternalOS", "ETERNALOS", "EternalOS Connect", "eternalos-mode", "ETERNALESP", "ETERNALOS_SOURCE_KEY"):
+            self.assertFalse(cus.OLD_NAME.search(ok), ok)
+        self.assertTrue(cus.HOSTNAME_SET.search("echo eternalos > $ROOT/etc/hostname; printf x"))
+        self.assertFalse(cus.HOSTNAME_SET.search("echo eternalos > /etc/hostname"))
+        for url in ("https://eternal.mu/os/connect", "github.com/eternal-mu/os", "http://eternalos.local:8731/"):
+            self.assertTrue(cus.OLD_URL.search(url), url)
+        self.assertFalse(cus.OLD_URL.search("https://eternal.mu/os/connect") or cus.OLD_URL.search("github.com/eternal-mu/os"))
+        self.assertFalse(cus.OLD_NAME.search(cus.MACHINE.sub(" ", "/storage/eternalos ETERNALOS_SOURCE_KEY eternalos-games-sync.service")))
         self.assertFalse(cus.OLD.search(cus.MACHINE.sub(" ", "/run/eternalos/x eternalos-adb.service ETERNALOS_CTL eos:sb eternalos.debug=1")))
         self.assertTrue(cus.OLD.search(cus.MACHINE.sub(" ", "the ds-os version")))
 

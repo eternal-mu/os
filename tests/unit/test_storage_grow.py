@@ -184,6 +184,8 @@ class EmptyVolume(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(len(self.n("sfdisk -q")), 1)
         self.assertEqual(len(self.n("mkfs")), 1)
+        self.assertIn("-L ETERNALOS ", self.n("mkfs")[0] + " ")   # the drive the user sees is named ETERNALOS, never the old ETERNALOS
+        self.assertNotIn("ETERNALOS", self.n("mkfs")[0])
         self.assertTrue(self.mark.exists())
         self.assertFalse(self.stash.exists())
         self.assertIn("games grown", self.log())

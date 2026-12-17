@@ -1,5 +1,5 @@
 """The homes' own settings files, read and marked for native onboarding (docs/native-onboarding.md). Pure bytes in, bytes out: no file I/O,
-no Nintendo data. Every write here goes to a EternalOS work copy (the caller's job); the user's original files are never passed in to be written.
+no Nintendo data. Every write here goes to an EternalOS work copy (the caller's job); the user's original files are never passed in to be written.
 
   3DS  the config savegame (Azahar: nand/data/<id0>/sysdata/00010017/00000000/config, 0x8000 bytes). Layout and block ids from azahar-src
        src/core/hle/service/cfg/cfg.{h,cpp}: header u16 entries, u16 data offset (0x455C), then 1479 entries {u32 id, u32 offset_or_data,

@@ -15,7 +15,7 @@ OUT = Path(__file__).resolve().parents[2] / 'assets/banner/title.png'
 SIZE = (256, 128)
 LEFT = 6                                    # texels
 LINES = [                                   # text, weight, tracking (1000-unit em), em in texels, baseline row, fill
-    ('EternalOS', wordmark.WEIGHT, wordmark.TRACK, 52, 64, '#f5f3ff'),
+    ('EternalOS', wordmark.WEIGHT, wordmark.TRACK, 43, 62, '#f5f3ff'),
     ('Settings', 450, 0, 30, 98, '#c4b5fd'),
 ]
 

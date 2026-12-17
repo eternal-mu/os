@@ -321,7 +321,7 @@ class Real(modelib.Controller):
         os.makedirs(d, exist_ok=True); self._own(d)
 
     def _panel_on(self, system):
-        """The lower screen: a EternalOS panel (console name, "HOME: back") as the second output's background (sway's own `output bg`). One output: nothing to do."""
+        """The lower screen: an EternalOS panel (console name, "HOME: back") as the second output's background (sway's own `output bg`). One output: nothing to do."""
         r = swaymsg("-t", "get_outputs", "-r")
         try: outs = [o for o in json.loads(r.stdout) if o.get("active")]
         except ValueError: outs = []
