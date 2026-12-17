@@ -6,8 +6,8 @@ import os, re, shutil, subprocess, tempfile, unittest
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 BUILD = os.path.join(REPO, "tools", "public-repo-build.sh")
-O1 = "EternalOS" + "OS"
-O2 = "eternalos" + "os"
+O1 = "Du" + "et" + "OS"
+O2 = "du" + "et" + "os"
 O3 = "ds" + "os"
 O4 = "DS" + "OS"
 OLD = re.compile(r"(?i)due" + "tos|ds" + "os|due" + "t")
