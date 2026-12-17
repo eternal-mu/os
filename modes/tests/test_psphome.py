@@ -396,7 +396,7 @@ class RealRuntime(Scratch):
         super().setUp()
         import runtime
         self.rt = runtime
-        self.saved = (runtime.swaymsg, runtime.pids, runtime.alive, runtime.RUN, psphome.ctl, runtime.outputs)
+        self.saved = (runtime.swaymsg, runtime.pids, runtime.alive, runtime.RUN, psphome.ctl, runtime.outputs); self.saved_screens = runtime.load_screens
         self.sway = []; self.procs = {}
         runtime.swaymsg = lambda *a: self.sway.append(a) or type("R", (), {"returncode": 0, "stderr": "", "stdout": "{}"})()
         runtime.pids = lambda n: list(self.procs.get(n, []))
@@ -526,6 +526,32 @@ class RealRuntime(Scratch):
         self.rt.swaymsg = lambda *a: type("R", (), {"returncode": 0, "stderr": "", "stdout": "{}"})()
         self.assertEqual(self.real.arrange_psp(wait=0.2), 0)
 
+    OUTS = [{"name": "DSI-2", "active": True, "rect": {"x": 0, "y": 0, "width": 640, "height": 480}}, {"name": "DSI-1", "active": True, "rect": {"x": 640, "y": 0, "width": 640, "height": 480}}]
+    TREE = {"type": "root", "nodes": [{"type": "workspace", "name": "2", "nodes": [{"id": 7, "app_id": "PPSSPPSDL", "rect": {"width": 640, "height": 480}}]}]}
+
+    SCR = {"bottom": {"output": "DSI-1"}, "top": {"output": "DSI-2"}, "touch": {"bottom": "Goodix Capacitive TouchScreen", "bottom_path": "platform-b", "top_path": "platform-a"}}
+
+    def _sway(self, outs):
+        self.rt.load_screens = lambda: self.SCR; self.addCleanup(lambda: setattr(self.rt, "load_screens", self.saved_screens))
+        def f(*a):
+            self.sway.append(a)
+            return type("R", (), {"returncode": 0, "stderr": "", "stdout": json.dumps(outs if "get_outputs" in a else self.TREE)})()
+        self.rt.swaymsg = f
+
+    def test_the_lower_screen_gets_the_touch_zone_panel_when_the_window_is_placed(self):
+        self._sway(self.OUTS); self.assertEqual(self.real.arrange_psp(wait=1), 1)
+        bg = [a for a in self.sway if a[:3] == ("output", "DSI-1", "bg")]
+        self.assertEqual(len(bg), 1); self.assertTrue(bg[0][3].startswith(self.rt.RUN)); self.assertEqual(open(bg[0][3], "rb").read(8), b"\x89PNG\r\n\x1a\n")
+
+    def test_one_screen_means_no_panel(self):
+        self._sway(self.OUTS[:1]); self.assertEqual(self.real.arrange_psp(wait=1), 1)
+        self.assertFalse([a for a in self.sway if a[:1] == ("output",)])
+
+    def test_the_panel_goes_when_the_psp_home_stops(self):
+        self._sway(self.OUTS); self.real.arrange_psp(wait=1); self.sway.clear()
+        self.real.stop("ppsspp")
+        self.assertIn(("output", "DSI-1", "bg", "#000000", "solid_color"), self.sway)
+
 
 class Keeper(Scratch):
     """modes/common/agent.py: the session keeper watches PPSSPP and stays quiet while the patched PPSSPP beats for itself."""
@@ -607,6 +633,37 @@ class Keeper(Scratch):
             psphome.ctl = lambda s, l, timeout=3: None; self.assertFalse(psphome.rescan("x.sock"))
             psphome.ctl = lambda s, l, timeout=3: {"ok": True, "rescanning": False, "why": "game"}; self.assertTrue(psphome.rescan("x.sock"))   # a title runs: the XMB lists the folder when it exits
         finally: psphome.ctl = saved
+
+    def test_a_tap_on_the_lower_screen_reaches_the_emulator_as_a_control_line(self):
+        import pspbottom, struct
+        self._running(); r, w = os.pipe(); lines = []
+        saved = (psphome.ctl, pspbottom.open_touch, self.rt.sway_outputs, self.rt.load_screens)
+        psphome.ctl = lambda sock, line, timeout=3: lines.append((sock, line)) or {"ok": True}
+        outs = [{"name": "A", "active": True, "rect": {"x": 0, "y": 0, "width": 640, "height": 480}}, {"name": "B", "active": True, "rect": {"x": 640, "y": 0, "width": 640, "height": 480}}]
+        self.rt.sway_outputs = lambda: outs; self.rt.load_screens = lambda: {"bottom": {"output": "B"}, "touch": {"bottom": "ts"}}
+        opened = []
+        pspbottom.open_touch = lambda name, region, path=None, proc=None: opened.append((name, region, path)) or (r, pspbottom.Touch((0, 639), (0, 479), pspbottom.own_region()))
+        try:
+            a = self.ag.Agent(self.root); self.assertTrue(a.beat()); self.assertTrue(a.bottom)
+            ok = next(z for z in pspbottom.ZONES if z.id == "ok")
+            ev = lambda t, c, v: struct.pack("llHHi", 0, 0, t, c, v)
+            os.write(w, ev(3, 0, int((ok.x0 + ok.x1) / 2 * 639)) + ev(3, 1, int((ok.y0 + ok.y1) / 2 * 479)) + ev(1, 0x14a, 1) + ev(0, 0, 0))
+            t = time.time() + 3
+            while not [l for l in lines if l[1] == "key cross"] and time.time() < t: time.sleep(0.02)
+            self.assertIn((os.path.join(self.rt.RUN, "ppsspp.sock"), "key cross"), lines); self.assertEqual(opened[0][0], "ts")
+            self.rt.pids = lambda n: []; a.beat()                                         # PPSSPP gone: the reader stops
+            self.assertIsNone(a.bottom)
+        finally:
+            psphome.ctl, pspbottom.open_touch, self.rt.sway_outputs, self.rt.load_screens = saved
+            if a.bottom: a.bottom.stop()
+            os.close(w)
+
+    def test_no_touch_device_is_not_an_error(self):
+        import pspbottom
+        self._running(); saved = (pspbottom.open_touch, self.rt.sway_outputs)
+        self.rt.sway_outputs = lambda: []
+        try: a = self.ag.Agent(self.root); self.assertTrue(a.beat()); self.assertIsNone(a.bottom)
+        finally: pspbottom.open_touch, self.rt.sway_outputs = saved
 
     def test_the_keeper_looks_nowhere_with_a_stock_ppsspp(self):
         self.rt.pids = lambda n: [os.getpid()] if n == "PPSSPPSDL" else []

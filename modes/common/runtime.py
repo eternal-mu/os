@@ -2,7 +2,7 @@
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
 import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import otherhome, dshardcore, homes, modelib, psphome, psptiles, retro, sbclient, twilight, wfc, workcopy
+import otherhome, dshardcore, homes, modelib, pspbottom, psphome, psptiles, retro, sbclient, twilight, wfc, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -94,6 +94,21 @@ def swaymsg(*args):
     return as_user(["swaymsg", *args])
 
 
+def sway_outputs():
+    """sway's active outputs as dicts ([] when sway does not answer)."""
+    try: o = json.loads(swaymsg("-t", "get_outputs", "-r").stdout)
+    except ValueError: return []
+    return [x for x in o if isinstance(x, dict) and x.get("active")] if isinstance(o, list) else []
+
+
+def load_screens(path="/etc/eternalos/screens.json"):
+    """The device's screen map (outputs, touch controllers); {} on a device without one."""
+    try:
+        with open(path) as f: d = json.load(f)
+    except (OSError, ValueError): return {}
+    return d if isinstance(d, dict) else {}
+
+
 def outputs():
     r = swaymsg("-t", "get_outputs", "-r")
     try: return len([o for o in json.loads(r.stdout) if o.get("active")])
@@ -169,7 +184,8 @@ class Real(modelib.Controller):
                     try: os.kill(p, sig)
                     except OSError: pass
         gone = gone or not any(alive(p) for p in pids_of())
-        if gone and kind == "retroarch": self._panel_off(); self._finish_ds_hardcore()
+        if gone and kind in ("retroarch", "ppsspp"): self._panel_off()
+        if gone and kind == "retroarch": self._finish_ds_hardcore()
         if gone and kind == "melonds" and "twilight" in self.modes["modes"] and os.path.isdir(twilight.work_dir(self.modes)):
             twilight.finish(self.storage, self.modes, log=self.log)     # melonDS wrote its SD back into the folder: the saves go home
         return gone
@@ -444,9 +460,24 @@ class Real(modelib.Controller):
                 swaymsg(f'[app_id="{app}"]', "move", "container", "to", "workspace", "1")
                 swaymsg(f'[app_id="{app}"]', "fullscreen", "enable")
                 swaymsg(f'[app_id="{app}"]', "focus")
+                self._psp_panel_on()
                 return len(found)
             if time.time() > t: return 0
             time.sleep(0.5)
+
+    def _psp_panel_on(self):
+        """The lower screen of a two-screen handheld: the touch-zone panel (modes/common/pspbottom.py) as that output's background, like the classic consoles' panel.
+        One screen: nothing to do. The keeper reads the touch controller (modes/common/agent.py)."""
+        try:
+            p = pspbottom.plan(load_screens(), sway_outputs())
+            if not p: return
+            png = f"{RUN}/psp/panel.png"
+            self._mkdir_run(os.path.dirname(png))
+            with open(png, "wb") as f: f.write(pspbottom.panel_png(int(p["w"] or 640), int(p["h"] or 480)))
+            self._own(png)
+            self.panel_output = p["output"]
+            swaymsg("output", p["output"], "bg", png, "fit", "#1e1b2e")
+        except OSError as e: self.log(f"psp: lower screen panel not drawn ({type(e).__name__})")
 
     def _write_other(self, mode):
         """The Other home: its settings.xml (offline, the user's mlc) and the command line for the menu the user's own firmware has. Raises
