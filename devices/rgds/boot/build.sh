@@ -53,6 +53,8 @@ echo 'z /dev/dma_heap/system 0660 root video -' > "$L/etc/tmpfiles.d/eternalos-d
 # runtime dir of the fade script / splash hand-over / sysbridge helpers (/run/eternalos/{splash.log,splash-done,azahar-start,azahar-run.log}): the splash unit that owns it via RuntimeDirectory= is masked
 # here, and the kiosk user's fade script cannot mkdir under /run, so it never ran and every window stayed at opacity 0 (black). World-writable like that unit made it.
 printf 'd /run/eternalos 0777 root root -\nd /data/crash 0755 root root -\n' > "$L/etc/tmpfiles.d/eternalos-runtime.conf"
+# the Connect roots on the data partition (games, music, transfer, system, art, themes, screenshots): Connect writes fail with "root directory missing" without them (roots-tmpfiles.py)
+python3 "$HERE/devices/rgds/boot/roots-tmpfiles.py" "$HERE/devices/rgds/device.json" > "$L/etc/tmpfiles.d/eternalos-roots.conf"
 mkdir -p "$L/etc/sysctl.d"; echo 'kernel.core_pattern=|/etc/eternalos/corehook.sh %p %e %s %t' > "$L/etc/sysctl.d/99-eternalos-core.conf"
 # sway's background is /usr/share/eternalos/splash-{top,bottom}.png; the shared build only renders them on the Mac (tools/splash_render.py needs rsvg-convert + PIL, not in the builder):
 # plain #0B0814 panels (the splash colour, no mark) so sway has no config error and no swaynag bar. The devpack only overlays /etc and three /usr/lib dirs, so they live in
