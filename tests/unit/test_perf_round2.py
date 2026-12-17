@@ -292,5 +292,63 @@ class RfkillFromSysfs(unittest.TestCase):
         self.assertRegex(src, r"NMWifi\(rfkill_dir=")
 
 
+import io  # noqa: E402
+import subprocess  # noqa: E402
+import tarfile  # noqa: E402
+
+sys.path.insert(0, ROOT)
+from ota import publish  # noqa: E402
+
+
+class DevTools(unittest.TestCase):
+    """D9: perf (py-spy is not in Debian 13) ships in a dev build of the system image only (DEV_TOOLS=1 image/build-system.sh -> system-<arch>-dev.img);
+    the release guard refuses any image that holds it."""
+
+    def tar(self, names):
+        f = tempfile.NamedTemporaryFile(suffix=".tar", delete=False)
+        self.addCleanup(os.unlink, f.name)
+        with tarfile.open(f.name, "w") as t:
+            for n in names:
+                i = tarfile.TarInfo(n); i.size = 1
+                t.addfile(i, io.BytesIO(b"x"))
+        return f.name
+
+    def test_release_check_refuses_perf_and_py_spy(self):
+        for n in ("usr/bin/perf", "./usr/bin/perf", "usr/bin/py-spy", "usr/local/bin/py-spy", "usr/libexec/perf-core/perf"):
+            probs = publish.check_artifact(self.tar(["usr/bin/true", n]))
+            self.assertTrue(any("dev tool" in p for p in probs), (n, probs))
+
+    def test_a_dev_build_can_be_checked_with_the_allowance(self):
+        self.assertEqual(publish.check_artifact(self.tar(["usr/bin/perf"]), allow_dev_tools=True), [])
+
+    def test_the_allowance_does_not_lift_the_other_rules(self):
+        probs = publish.check_artifact(self.tar(["usr/bin/perf", "aes_keys.txt"]), allow_dev_tools=True)
+        self.assertTrue(any("aes_keys" in p for p in probs))
+
+    def test_an_ordinary_image_is_clean(self):
+        self.assertEqual(publish.check_artifact(self.tar(["usr/bin/python3", "usr/lib/python3/perf_helpers.py", "usr/share/doc/perf-notes"])), [])
+
+    def test_release_check_cli_has_the_allowance_flag(self):
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "release"), "check", "--help"], capture_output=True, text=True)
+        self.assertIn("--allow-dev-tools", r.stdout)
+
+    def test_the_build_script_adds_them_only_for_dev_tools(self):
+        text = open(os.path.join(ROOT, "image", "build-system.sh")).read()
+        self.assertIn("packages-dev.txt", text)
+        self.assertRegex(text, r'DEV_TOOLS')
+        # the dev packages join --include only behind the switch, and the output is a different file: nothing that globs system-<arch>.img can pick a dev image up
+        self.assertRegex(text, r'\[ -z "\$\{DEV_TOOLS:-\}" \] \|\| grep -v \'\^#\' "\$HERE/image/packages-dev.txt"')
+        self.assertRegex(text, r'IMG=system-\$ARCH\$\{DEV_TOOLS:\+-dev\}')
+        self.assertRegex(text, r'release" check \$\{DEV_TOOLS:\+--allow-dev-tools\}')
+        code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+        self.assertNotIn("system-$ARCH.img", code.split("IMG=", 1)[1].split("\n", 1)[1])   # every output goes through $IMG
+
+    def test_the_package_list_names_perf_and_not_the_release_list(self):
+        dev = open(os.path.join(ROOT, "image", "packages-dev.txt")).read()
+        rel = open(os.path.join(ROOT, "image", "packages.txt")).read()
+        self.assertIn("linux-perf", dev)
+        self.assertNotRegex(rel, r"linux-perf|py-spy")
+
+
 if __name__ == "__main__":
     unittest.main()
