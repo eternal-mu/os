@@ -4,6 +4,7 @@
 #include "eternalos.h"
 #include "ctl.h"
 #include "net.h"
+#include "sleep.h"
 
 #include <atomic>
 #include <chrono>
@@ -12,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -29,6 +31,10 @@
 #include "Common/System/NativeApp.h"
 #include "Common/System/Request.h"
 #include "Core/System.h"
+#include "Core/Core.h"
+#include "Core/CoreTiming.h"
+#include "Core/SaveState.h"
+#include "Core/Util/PathUtil.h"
 #include "Core/HLE/sceKernelModule.h"
 #include "UI/MiscScreens.h"
 #include "Core/Config.h"
@@ -39,6 +45,8 @@
 #include "Common/UI/ViewGroup.h"
 #include "ext/gason/gason.h"
 
+bool EternalOSBootFromXmb(const std::string &game);   // Core/HLE/sceKernelModule.cpp (patch 0004): boot `game` from the running XMB, as a tile does
+
 namespace EternalOS {
 namespace {
 
@@ -48,6 +56,7 @@ std::atomic<bool> g_run{false}, g_quit{false}, g_overlayOpen{false};
 std::atomic<int> g_wlanReq{0}; // 0 none, 1 on, 2 off (applied on the main thread)
 std::atomic<int> g_overlayReq{0}; // 0 none, 1 toggle, 2 open, 3 close
 std::atomic<int64_t> g_frames{0}, g_beats{0}, g_lastBeatMs{0};
+std::atomic<int> g_pollGap{kPollIntervalMs}; // ms until the next app.poll
 std::string g_runDir, g_sock;
 std::vector<std::thread> g_threads;
 int g_srv = -1;
@@ -222,6 +231,143 @@ void JobsThread() {
 	}
 }
 
+// ---- deep sleep (sleep.h, docs/sleep.md): answers sysbridge's app.poll like melonDS and Azahar. The main thread publishes what runs (Observe) and does the
+// emulator calls (Save/Load/boot need it); SleepThread polls, decides with the pure rules in sleep.h and waits for the main thread, so the beats never stall behind a save.
+struct Obs {
+	bool xmb = true, running = false;   // the XMB is what runs / a title is booted and its core is going
+	std::string titleId, bootFile, stateDir;
+	uint64_t timeUs = 0;                // the emulated clock: moves only while the core runs
+	int bootCount = 0;
+};
+std::mutex g_obsMu;
+Obs g_obs;
+struct SleepJob {
+	std::string saveTmp, loadPath, bootGame;   // asked by SleepThread, taken by the main thread
+	int saveResult = 0, loadResult = 0;        // 0 pending, 1 ok, 2 failed
+	bool saveQueued = false, loadQueued = false;
+} g_job;
+std::atomic<bool> g_closeOverlayForSave{false};
+
+Obs ObsCopy() { std::lock_guard<std::mutex> l(g_obsMu); return g_obs; }
+
+/// Main thread, every frame.
+void Observe() {
+	Obs o;
+	o.xmb = PSP_CoreParameter().fileToStart.GetFilename() == "vshmain.prx";
+	o.running = !o.xmb && PSP_IsInited() && (coreState == CORE_RUNNING_CPU || coreState == CORE_NEXTFRAME);
+	o.bootCount = PSP_GetBootCount();
+	o.timeUs = PSP_IsInited() ? CoreTiming::PeekGlobalTimeUs() : 0;
+	if (!o.xmb && PSP_IsInited()) {
+		static int idBoot = -1;
+		static std::string idFile, idTitle;   // the id is worked out once per boot
+		if (idBoot != o.bootCount) { idBoot = o.bootCount; idFile = PSP_CoreParameter().fileToStart.ToString(); idTitle = SaveState::GetGamePrefix(g_paramSFO); }
+		o.bootFile = idFile;
+		o.titleId = idTitle;
+	}
+	o.stateDir = GetSysDirectory(DIRECTORY_SAVESTATE).ToString();
+	std::lock_guard<std::mutex> l(g_obsMu);
+	g_obs = std::move(o);
+}
+
+/// Main thread: starts what SleepThread asked for.
+void RunSleepJobs() {
+	std::string saveTmp, loadPath, bootGame;
+	{
+		std::lock_guard<std::mutex> l(g_mu);
+		if (!g_job.saveTmp.empty() && !g_job.saveQueued) { saveTmp = g_job.saveTmp; g_job.saveQueued = true; }
+		if (!g_job.loadPath.empty() && !g_job.loadQueued) { loadPath = g_job.loadPath; g_job.loadQueued = true; }
+		bootGame.swap(g_job.bootGame);
+	}
+	if (!bootGame.empty() && !EternalOSBootFromXmb(bootGame)) { std::lock_guard<std::mutex> l(g_mu); g_job.loadResult = 2; }
+	auto done = [](int SleepJob::*which) {
+		return [which](SaveState::Status st, std::string_view, std::string_view) { std::lock_guard<std::mutex> l(g_mu); g_job.*which = st == SaveState::Status::FAILURE ? 2 : 1; };
+	};
+	if (!saveTmp.empty() && !SaveState::Save(Path(saveTmp), -1, done(&SleepJob::saveResult))) { std::lock_guard<std::mutex> l(g_mu); g_job.saveResult = 2; }
+	if (!loadPath.empty() && !SaveState::Load(Path(loadPath), -1, done(&SleepJob::loadResult))) { std::lock_guard<std::mutex> l(g_mu); g_job.loadResult = 2; }
+}
+
+bool SleepWait(int ms, const std::function<bool()> &until) {
+	for (int waited = 0; waited < ms && g_run; waited += 50) {
+		if (until()) return true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	}
+	return until();
+}
+int JobResult(int SleepJob::*which) { std::lock_guard<std::mutex> l(g_mu); return g_job.*which; }
+void ClearJob() { std::lock_guard<std::mutex> l(g_mu); g_job = SleepJob(); }
+void Ack(const Want &w, bool ok, const std::string &title, const std::string &boot, const std::string &state, const std::string &err, bool dirty = false) {
+	SbRoundTrip(AckLine(w.seq, ok, title, boot, state, err, dirty), 3000);
+}
+
+void DoSave(const Want &w) {
+	const Obs o = ObsCopy();
+	const bool resumable = o.running && ValidTitleId(o.titleId) && InsideGames(o.bootFile);
+	if (const std::string why = SaveRefusal(w, o.running, resumable); !why.empty()) return Ack(w, false, "", "", "", why);
+	const std::filesystem::path dst = std::filesystem::path(o.stateDir) / StateName(o.titleId);
+	std::error_code ec;
+	std::filesystem::create_directories(dst.parent_path(), ec);
+	DropTmp(dst);   // a half file from an earlier crash is ours to drop
+	ClearJob();
+	g_closeOverlayForSave = true;   // a popup over the game pauses the core, and a save is captured while it runs
+	{ std::lock_guard<std::mutex> l(g_mu); g_job.saveTmp = TmpPath(dst.string()); }
+	if (!SleepWait(kSaveTimeoutMs, [] { return JobResult(&SleepJob::saveResult) != 0; })) { DropTmp(dst); ClearJob(); return Ack(w, false, "", "", "", "save_timeout"); }
+	const bool wrote = JobResult(&SleepJob::saveResult) == 1;
+	ClearJob();
+	const std::string err = wrote ? CommitState(TmpPath(dst.string()), dst) : (DropTmp(dst), std::string("save_failed"));
+	if (!err.empty()) return Ack(w, false, "", "", "", err);
+	Ack(w, true, o.titleId, o.bootFile, dst.string(), "");
+}
+
+void DoLoad(const Want &w) {
+	Obs o = ObsCopy();
+	if (const std::string why = LoadRefusal(w, o.stateDir); !why.empty()) return Ack(w, false, "", "", "", why);
+	const std::string state = (std::filesystem::path(o.stateDir) / StateName(w.titleId)).string();
+	ClearJob();
+	if (o.xmb) {
+		{ std::lock_guard<std::mutex> l(g_mu); g_job.bootGame = w.bootFile; }
+		const int boots = o.bootCount;
+		bool up = false;
+		SleepWait(kLoadBootTimeoutMs, [&] { const Obs n = ObsCopy(); up = !n.xmb && n.running && n.bootCount != boots && n.bootFile == w.bootFile; return up || JobResult(&SleepJob::loadResult) == 2; });
+		if (!up) return Ack(w, false, "", "", "", "boot_timeout", true);
+		SleepWait(1000, [] { return false; });   // let the title run a moment: a load right after the boot is applied over a half-started game
+	} else if (o.bootFile != w.bootFile) {
+		return Ack(w, false, "", "", "", "busy");   // another title is running: it is not ours to replace
+	}
+	o = ObsCopy();
+	if (o.titleId != w.titleId) return Ack(w, false, o.titleId, "", "", "wrong_title", true);
+	SaveState::BootInfo info;
+	std::string perr;
+	if (!SaveState::PeekBootInfo(Path(state), &info, &perr) || w.titleId.compare(0, info.discID.size() + 1, info.discID + "_") != 0) return Ack(w, false, "", "", "", "state_invalid", true);
+	{ std::lock_guard<std::mutex> l(g_mu); g_job.loadPath = state; }
+	if (!SleepWait(15000, [] { return JobResult(&SleepJob::loadResult) != 0; })) return Ack(w, false, "", "", "", "load_timeout", true);
+	if (JobResult(&SleepJob::loadResult) != 1) return Ack(w, false, "", "", "", "load_failed", true);
+	const uint64_t t0 = ObsCopy().timeUs;   // alive: the same title, running, with its clock moving
+	const bool alive = SleepWait(kLoadAliveTimeoutMs, [&] { const Obs n = ObsCopy(); return n.running && n.titleId == w.titleId && n.timeUs > t0 + 50000; });
+	if (!alive) return Ack(w, false, "", "", "", "load_dead", true);
+	const Obs n = ObsCopy();
+	Ack(w, true, n.titleId, n.bootFile, state, "");
+}
+
+void SleepThread() {
+	const auto start = std::chrono::steady_clock::now();
+	const std::string session = std::to_string((int)::getpid()) + "-" + std::to_string(EpochMs());
+	while (g_run) {
+		SleepWait(g_pollGap, [] { return false; });
+		g_pollGap = kPollIntervalMs;
+		const Obs o = ObsCopy();
+		const bool resumable = o.running && ValidTitleId(o.titleId) && InsideGames(o.bootFile);
+		const int64_t since = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+		if (!ShouldPoll(o.xmb, resumable, since)) continue;
+		const std::string reply = SbRoundTrip(PollLine(session, resumable ? o.titleId : "", resumable ? o.bootFile : ""), 1500);
+		if (reply.find("unknown_cmd") != std::string::npos) { g_pollGap = 10000; continue; }   // a sysbridge without the sleep module: ask again later
+		Want w;
+		if (!ParseWant(reply, w)) continue;
+		if (w.op == "save") DoSave(w);
+		else if (w.op == "load") DoLoad(w);
+		else Ack(w, false, "", "", "", "bad_op");   // room_host and the rest are Azahar's
+	}
+}
+
 // ---- the overlay: Resume, Close (the home at the XMB, the title while one runs), and one row per other enabled home. Never over a running game decision here: a PSP title is run 2's.
 class OverlayScreen;
 OverlayScreen *g_overlay = nullptr;
@@ -312,6 +458,7 @@ void Init() {
 	if (g_srv >= 0) g_threads.emplace_back(ControlThread);
 	g_threads.emplace_back(StatusThread);
 	g_threads.emplace_back(JobsThread);
+	g_threads.emplace_back(SleepThread);
 }
 
 void Tick(ScreenManager *sm) {
@@ -321,6 +468,9 @@ void Tick(ScreenManager *sm) {
 	if (const int w = g_wlanReq.exchange(0)) g_Config.bEnableWlan = (w == 1);   // PPSSPP's own Wi-Fi follows the device's link
 	g_inXmb = PSP_CoreParameter().fileToStart.GetFilename() == "vshmain.prx";
 	TickKeys();
+	Observe();
+	RunSleepJobs();
+	if (g_closeOverlayForSave.exchange(false) && g_overlay) g_overlay->Close();
 	if (g_closeGameReq.exchange(false) && !g_inXmb) __KernelRequestExitToVSH();   // the core stops and the XMB boots again, like a title that quits itself
 	if (g_rescanReq.exchange(false) && g_inXmb && !g_overlay) System_PostUIMessage(UIMessage::REQUEST_GAME_RESET);   // the XMB boots again and lists the Games tiles that changed
 	const int req = g_overlayReq.exchange(0);

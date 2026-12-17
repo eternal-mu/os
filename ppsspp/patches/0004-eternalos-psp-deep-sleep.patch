@@ -1,0 +1,34 @@
+diff --git a/Core/HLE/sceKernelModule.cpp b/Core/HLE/sceKernelModule.cpp
+--- a/Core/HLE/sceKernelModule.cpp
++++ b/Core/HLE/sceKernelModule.cpp
+@@ -3317,6 +3317,19 @@
+ 	return GetExitToVSHRequest(&request);
+ }
+ 
++// EternalOS deep-sleep resume (UI/eternalos/sleep.h): from the running XMB, boot `game` the way a launched tile does, so Close still returns to the XMB.
++// False when the XMB is not what runs. Called on the main thread, like __KernelRequestExitToVSH above.
++bool EternalOSBootFromXmb(const std::string &game) {
++	if (PSP_CoreParameter().fileToStart.GetFilename() != "vshmain.prx") {
++		return false;
++	}
++	BootRequest request;
++	request.fileToStart = Path(game);
++	request.launchedFromVSH = VSHLaunch{ PSP_CoreParameter().fileToStart, g_vshmainArgs };
++	PSP_RequestBoot(request);
++	return true;
++}
++
+ bool __KernelRequestExitToVSH() {
+ 	BootRequest request;
+ 	if (!GetExitToVSHRequest(&request)) {
+diff --git a/UI/CMakeLists.txt b/UI/CMakeLists.txt
+--- a/UI/CMakeLists.txt
++++ b/UI/CMakeLists.txt
+@@ -53,6 +53,7 @@
+ 	eternalos/eternalos.h
+ 	eternalos/eternalos.cpp
+ 	eternalos/tile.h
++	eternalos/sleep.h
+ 	eternalos/net.h
+ 	ImposeHome.h
+ 	ImposeHome.cpp
