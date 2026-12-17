@@ -48,6 +48,8 @@ case_ "data: wrong label"                            fail data "DATA_LABEL=stora
 case_ "games: exFAT label ETERNALOS"                    pass games ""
 case_ "games: wrong label"                           fail games "GAMES_LABEL=GAMES"
 case_ "games: FAT instead of exFAT"                  fail games "GAMES_FS=vfat"
+case_ "system: Azahar, OTA key and the first-start client present" pass system ""
+case_ "system: no first-start client (eternalos-firstboot) in the system image" fail system "NOFB=1"
 case_ "licences: SOURCES.txt lists every pin"        pass licences ""
 SRCF=$T/SOURCES-nolibmali.txt case_ "licences: libmali missing from SOURCES.txt" fail licences ""
 # gpt variants edit the good image with sfdisk
