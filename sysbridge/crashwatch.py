@@ -14,6 +14,7 @@ process, signal or exit code, mode, uptime, and for errors the step and code.
 A stop that was asked for (the wrapper got SIGTERM/SIGINT/SIGHUP, or systemd's stop) is never an event."""
 import json
 import os
+import re
 import secrets
 import signal
 import subprocess
@@ -30,6 +31,9 @@ STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 # $EXIT_STATUS of a signalled unit is the signal's name without SIG
 _SYSTEMD_BAD = {"exit-code", "signal", "core-dump", "timeout", "watchdog", "oom-kill", "resources", "start-limit-hit"}
 KINDS = ("crash", "error")
+CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"   # report ids: no 0 O 1 I L (read aloud, typed on a d-pad)
+CODE_BODY = r"KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}"
+CODE = re.compile("^" + CODE_BODY + "$")   # the one definition: sysbridge/report.py and usbbridge/service.py use it
 PROCESS_OF_UNIT = {"eternalos-usbd": "usbd"}   # what the user reads is the process name, not the unit file's
 
 

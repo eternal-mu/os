@@ -70,7 +70,7 @@ against a fake runner; neither has run on hardware.
   install a system whose boot piece is missing).
 - `url` is either a path relative to the manifest's URL or an **absolute http(s) URL** (GitHub release assets are absolute:
   `https://github.com/<owner>/<repo>/releases/download/<tag>/<sha256>.img`). The host must be the manifest's own host or one
-  listed in `ota.json` `hosts`, else `bad_host` before any request; the scheme must be HTTPS (`insecure_url`; plain http only with
+  listed in `ota.json` `hosts`, else `bad_host` (052-0915) before any request; the scheme must be HTTPS (`insecure_url`, 052-0916; plain http only with
   the test-only `allow_http`). Blobs are named by sha256, so a re-uploaded release cannot change a blob under a signed manifest, and
   every blob is hash-checked: the host is untrusted, the signature and the hashes are the security.
 - `components` (optional): independently updated pieces that are not part of the system image. Today one: `"hbmenu": {"version": "v2.4.5", "url": ..., "size": N, "sha256": "<64 hex>"}`, upstream's release `boot.3dsx` of the Homebrew Launcher. `url` follows the same host rules as blobs; the file is the raw `boot.3dsx` (not upstream's zip). A malformed entry is dropped, never fatal. Only a release that passed `tests/homebrew/verify-hbmenu.sh` is added (`tools/ota-make-release build --components FILE`). The device side is `sysbridge/hbmenu.py` (docs/homebrew.md section 2.1): hash and 3DSX-magic check, no downgrade, previous copy kept, atomic swap, never while the 3DS apps home runs.

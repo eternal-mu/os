@@ -23,7 +23,7 @@ NET = ("wifi", "usbnet")   # the transports that are WebSockets (usbbridge/wifi.
 MAX_CHUNK = 256 * 1024
 FAILS = {"IO": "io", "VERIFY": "verify"}   # the codes that are the device's fault; a refused file, a full card or a bad path are answers
 UNKNOWN = 0xFFFFFFFFFFFFFFFF
-CRASH_CODE = re.compile(r"^KR-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$")  # sysbridge/report.py CODE
+CRASH_CODE = crashwatch.CODE if crashwatch else None   # the one definition (sysbridge/crashwatch.py)
 
 
 def _json(payload):
@@ -164,7 +164,7 @@ class Bridge:
                 raise ProtocolError(ERR["UNSUPPORTED"], "no crash reports on this device")
             o = _json(p)
             code, logs = o.get("id"), o.get("include_logs")
-            if not (isinstance(code, str) and CRASH_CODE.match(code)) or not isinstance(logs, bool):
+            if not (isinstance(code, str) and CRASH_CODE and CRASH_CODE.match(code)) or not isinstance(logs, bool):
                 raise ProtocolError(ERR["BAD_REQUEST"], "need {id: report code, include_logs: bool}")
             try:
                 return _jr(self.crash_fn("crashes.send_one", {"code": code, "include_logs": logs}))
