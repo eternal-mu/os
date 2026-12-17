@@ -356,6 +356,7 @@ class Engine:
                 sg[key] = 0
                 raise OtaError("hash_mismatch", piece)
             if tar_dir is not None:
+                sink.truncate(p["size"])
                 new = tar_dir.rstrip("/") + ".new"
                 extract_tar(sink.path, new)
                 old = tar_dir.rstrip("/") + ".old"

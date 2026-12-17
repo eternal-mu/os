@@ -6,7 +6,7 @@ from ota import manifest as mf  # noqa: E402
 from ota.bootctl import FakeBootControl  # noqa: E402
 from ota.errors import OtaError  # noqa: E402
 from ota.testkey import OTHER_SEED, TEST_PUBLIC  # noqa: E402
-from ota.transfer import HttpFetcher, Response  # noqa: E402
+from ota.transfer import HttpFetcher, Response, extract_tar  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -270,6 +270,25 @@ class StageTest(Base):
         self.env.bc.target = lambda kind, slot, _o=self.env.bc.target: d if kind == "boot" and slot == "b" else _o(kind, slot)
         e = self.env.boot(); e.check(); e.stage()
         self.assertEqual(open(os.path.join(d, "dtb", "rk.dtb"), "rb").read(), b"dt")
+
+    def test_tar_extractor_receives_only_the_signed_bytes(self):
+        archive = tar_of({"Image": b"kernel"})
+        e = self.v2(boot=archive, kind="tar")
+        target = self.env.bc.target
+        directory = os.path.join(self.env.tmp, "bootdir_b")
+        self.env.bc.target = lambda kind, slot: directory if (kind, slot) == ("boot", "b") else target(kind, slot)
+        staging = os.path.join(e.dir, "staging")
+        os.makedirs(staging)
+        with open(os.path.join(staging, "boot.tar"), "wb") as f:
+            f.truncate(2 * len(archive))
+
+        def extract(path, dest):
+            self.assertEqual(os.path.getsize(path), len(archive))
+            extract_tar(path, dest)
+
+        e.check()
+        with patch("ota.engine.extract_tar", side_effect=extract):
+            e.stage()
 
     def test_unsafe_tar_refused(self):
         t = tar_of({"../../evil": b"x"})
