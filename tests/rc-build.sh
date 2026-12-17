@@ -42,7 +42,7 @@ out=$(env -u RC_WORK RC_STAGE=$W/out/dflt "$RC" build 0.1.0-rc0 --dry-run 2>&1);
 # --- build plan (dry run)
 out=$(RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run); r=$?
 [ $r = 0 ] && ok "build --dry-run exits 0" || bad "build --dry-run exit $r"
-want="clean azahar melonds retroarch mupen64plus ctrapp ndsapps forwarder ewdb twilight system card stage"
+want="clean azahar melonds retroarch mupen64plus ctrapp ndsapps forwarder firstboot ewdb twilight system card stage"
 [ "$(echo "$out" | sed -n 's/^  step //p' | tr '\n' ' ' | sed 's/ $//')" = "$want" ] && ok "plan lists every step in order" || bad "plan: $out"
 [ ! -e "$W/work" ] && ok "dry run created nothing" || bad "dry run created the work dir"
 RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run --steps "card nope" >/dev/null 2>&1 && bad "accepted an unknown step" || ok "unknown step refused"
@@ -52,7 +52,11 @@ out=$(RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run --
 ndsapps=$(sed -n 's/^    ndsapps) \([^;]*\);;.*$/\1/p' "$RC")
 case "$ndsapps" in *"settings-app/nds/build.sh \"\$W/applets\""*"gamescart/build.sh \"\$W/applets\""*) ok "ndsapps builds the Games carts into \$W/applets";; *) bad "ndsapps does not build the Games carts: $ndsapps";; esac
 req=$(grep -m1 'for f in azahar-out/azahar' "$RC")
-for f in applets/eternalos-games-ds.nds applets/eternalos-games-dsi.nds; do case "$req" in *"$f"*) ok "release image requires $f";; *) bad "release image does not require $f";; esac; done
+for f in applets/eternalos-games-ds.nds applets/eternalos-games-dsi.nds firstboot/eternalos-firstboot; do case "$req" in *"$f"*) ok "release image requires $f";; *) bad "release image does not require $f";; esac; done
+# --- the first-start client (docs/firstboot.md) is built by its own step and handed to the image build on both paths (fulltest.14 shipped without it)
+sysstep=$(sed -n '/^    system)/,/^    card)/p' "$RC")
+[ "$(printf '%s\n' "$sysstep" | grep -c 'FIRSTBOOT_BIN=')" -ge 2 ] && ok "system step passes FIRSTBOOT_BIN on the CI and builder-VM paths" || bad "system step does not pass FIRSTBOOT_BIN on both paths"
+grep -q '^    firstboot) .*firstboot/build.sh' "$RC" && ok "firstboot step runs firstboot/build.sh" || bad "no firstboot build step"
 
 # --- publish dry run: prints the plan, calls gh for nothing, creates nothing
 : > "$W/gh.log"
@@ -110,7 +114,7 @@ for v in 0.1.0 0.1.0-beta.2 0.1.0-citest.1 0.0.0-fulltest.1 0.0.0-gatetest.1; do
 for v in 0.1.0-rc0 0.1 v0.1.0 "0.1.0; ls" 0.1.0-beta; do
   RC_WORK=$W/work/r RC_STAGE=$W/out/r "$RC" build "$v" --release --dry-run >/dev/null 2>&1 && bad "--release accepted '$v'" || ok "--release refused '$v'"; done
 # every step the CI jobs run exists, retroarch (the classic-console cores) is one of them, and a made-up step is refused
-RC_WORK=$W/work/r RC_STAGE=$W/out/r "$RC" build 0.1.0 --release --native --dry-run --steps "azahar melonds retroarch ctrapp ndsapps forwarder ewdb twilight system card stage" >"$W/o" 2>&1 && grep -q 'step retroarch' "$W/o" && ok "retroarch is a build step" || bad "retroarch step"
+RC_WORK=$W/work/r RC_STAGE=$W/out/r "$RC" build 0.1.0 --release --native --dry-run --steps "azahar melonds retroarch ctrapp ndsapps forwarder firstboot ewdb twilight system card stage" >"$W/o" 2>&1 && grep -q 'step retroarch' "$W/o" && ok "retroarch is a build step" || bad "retroarch step"
 RC_WORK=$W/work/r RC_STAGE=$W/out/r "$RC" build 0.1.0 --release --native --dry-run --steps "retroarch nosuchstep" >/dev/null 2>&1 && bad "an unknown step was accepted" || ok "an unknown step is refused"
 "$RC" build 0.1.0 --dry-run >/dev/null 2>&1 && bad "a release version passed as an rc without --release" || ok "an rc name still needs the rc form without --release"
 R=$W/rel; mkdir -p "$R"; cp -r "$S/." "$R/"; for f in rgds-card-0.1.0-rc0.img.xz rgds-card-0.1.0-rc0.img.xz.sha256; do mv "$R/$f" "$R/${f/0.1.0-rc0/0.1.0-beta.2}"; done

@@ -13,7 +13,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 NATIVE=0   # --native: the arm64 Linux host IS the builder (CI runner): no colima, no builder VM; image/build-all.sh runs here with sudo
-STEPS_ALL="clean azahar melonds retroarch mupen64plus ctrapp ndsapps forwarder ewdb twilight system card stage"
+STEPS_ALL="clean azahar melonds retroarch mupen64plus ctrapp ndsapps forwarder firstboot ewdb twilight system card stage"
 die() { echo "rc-build: $*" >&2; exit 1; }
 say() { echo "== $*"; }
 
@@ -39,22 +39,23 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
     ctrapp) settings-app/3ds/build.sh "$W/app";;                               # eternalos-settings.cia + manifest (the release check vouches for it)
     ndsapps) settings-app/nds/build.sh "$W/applets" && gamescart/build.sh "$W/applets";;   # settings applets + the Games carts: the SR-05 mailbox gate serves only carts in the image applet folder
     forwarder) forwarder/build.sh "$W/fwd";;
+    firstboot) mkdir -p "$W/firstboot" && R="$W/fb" firstboot/build.sh && cp "$W/fb/firstboot-build/eternalos-firstboot.stripped" "$W/firstboot/eternalos-firstboot";;   # the first-start client (docs/firstboot.md): the image build refuses to ship without it
     ewdb) third_party/ewdb/build.sh "$W/ewdb" arm64;;
     twilight) image/fetch-twilight.sh "$W/twilight";;
     system)
       export WORK="$W/vm" OUT="$W/vm/out" SSH_PORT=$RC_VM_PORT AZAHAR_OUT="$W/azahar-out" MELONDS_OUT="$W/melonds-out" APP_CIA="$W/app/eternalos-settings.cia" \
-             EWDB_OUT="$W/ewdb" APPLETS_OUT="$W/applets" FWD_OUT="$W/fwd"
+             EWDB_OUT="$W/ewdb" APPLETS_OUT="$W/applets" FWD_OUT="$W/fwd" FIRSTBOOT_BIN="$W/firstboot/eternalos-firstboot"
       if [ $NATIVE = 1 ]; then   # CI: this arm64 Linux host is the builder (mmdebstrap and squashfs-tools installed, passwordless sudo); same script the VM runs
         mkdir -p "$W/vm/tmp" "$W/input" "$W/logs"   # `clean` makes these on a one-host build; the CI image job starts from the downloaded parts
         # a release image carries every component: build-system.sh treats the optional ones as absent when their dir is missing, so a part that was not built
         # (or not downloaded from its CI job) would silently ship an image without it. Refuse instead.
         if [ $REL = 1 ]; then
-          for f in azahar-out/azahar melonds-out/melonDS retroarch/out/retroarch mupen64plus/out/mupen64plus applets/eternalos-settings-ds.nds applets/eternalos-games-ds.nds applets/eternalos-games-dsi.nds app/eternalos-settings.cia fwd/forwarder.tpl ewdb/ewdbd-arm64 twilight/BOOT.NDS; do
+          for f in azahar-out/azahar melonds-out/melonDS retroarch/out/retroarch mupen64plus/out/mupen64plus applets/eternalos-settings-ds.nds applets/eternalos-games-ds.nds applets/eternalos-games-dsi.nds app/eternalos-settings.cia fwd/forwarder.tpl firstboot/eternalos-firstboot ewdb/ewdbd-arm64 twilight/BOOT.NDS; do
             [ -e "$W/$f" ] || die "release image: missing $W/$f (a build part did not run or its output was not restored)"; done
           ls "$W"/retroarch/out/cores/*.so >/dev/null 2>&1 || die "release image: no libretro cores in $W/retroarch/out/cores"
           export RETROARCH_DIR=$W/retroarch/out MUPEN64PLUS_DIR=$W/mupen64plus/out
         fi
-        AZAHAR_DIR=$W/azahar-out MELONDS_DIR=$W/melonds-out APPLETS_DIR=$W/applets TWILIGHT_DIR=$W/twilight APP_DIR=$W/app FWD_DIR=$W/fwd EWDB_BIN=$W/ewdb/ewdbd-arm64 \
+        AZAHAR_DIR=$W/azahar-out MELONDS_DIR=$W/melonds-out APPLETS_DIR=$W/applets TWILIGHT_DIR=$W/twilight APP_DIR=$W/app FWD_DIR=$W/fwd FIRSTBOOT_BIN=$W/firstboot/eternalos-firstboot EWDB_BIN=$W/ewdb/ewdbd-arm64 \
           T=$W/vm/tmp ARCH=arm64 STEPS=system SPLASH_IN_DOCKER=1 image/build-all.sh 2>&1 | tee "$W/logs/system.log"; [ "${PIPESTATUS[0]}" = 0 ] || { echo "system image build failed; mmdebstrap log tail:"; tail -n 25 "$W/vm/tmp/mmdebstrap.log" 2>/dev/null; die "system image build failed"; } && cp "$W/vm/out/system-arm64.img" "$W/vm/out/system-arm64.img.dpkg-status" "$W/input/"
       else
         tools/build-vm.sh up && tools/build-vm.sh sync && tools/build-vm.sh push "$W/twilight/" /work/twilight/

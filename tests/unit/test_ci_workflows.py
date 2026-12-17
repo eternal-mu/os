@@ -27,7 +27,7 @@ class WorkflowDrift(unittest.TestCase):
 
     def test_each_part_packs_the_directories_its_steps_make(self):
         dirs = {"azahar": "azahar-out", "melonds": "melonds-out", "retroarch": "retroarch/out", "mupen64plus": "mupen64plus/out", "ctrapp": "app", "ndsapps": "applets",
-                "forwarder": "fwd", "ewdb": "ewdb", "twilight": "twilight"}
+                "forwarder": "fwd", "firstboot": "firstboot", "ewdb": "ewdb", "twilight": "twilight"}
         packed = " ".join(re.findall(r'dirs: "([^"]+)"', read("ci", "github", "parts.yml"))).split()
         self.assertEqual(sorted(packed), sorted(dirs.values()))
         rb = read("tools", "rc-build.sh")   # the release image check in rc-build names the same outputs

@@ -72,8 +72,11 @@ def rewrite_index(rules, drops):
                 "hash-object", "-w", "--stdin", data=scrubbed
             ).strip()
             cached.write_bytes(new_oid)
-        if new_oid != oid:
-            changes.append(b" ".join((mode, new_oid, stage)) + b"\t" + name + b"\0")
+        new_name = replace(name, rules)             # file and directory names carry the old names too
+        if new_name != name:
+            changes.append(b"0 " + b"0" * 40 + b" 0\t" + name + b"\0")
+        if new_oid != oid or new_name != name:
+            changes.append(b" ".join((mode, new_oid, stage)) + b"\t" + new_name + b"\0")
     if changes:
         git("update-index", "-z", "--index-info", data=b"".join(changes))
 
