@@ -85,7 +85,7 @@ Boot mode (DSi/DS) is hidden until those modes exist. `screen.swap` (panel swap)
   drawn on in both themes (disabled text >= 3:1, focus ring >= 3:1). The fill colour `violet` is #7E50F0 (white text 4.9:1), a little deeper than the
   Qt overlay's #8B5CF6 (4.2:1 with white); the Qt overlay and `mockups/` keep theirs.
 - **The theme reaches an open applet.** `ui.appearance` (`dark`|`light`, sysbridge store) is read at start, when Appearance is saved, and again about
-  once a second while the applet runs (`app_tick` in 3DS `main.c`, `ui_poll_theme` in the DS/DSi `main.c`), so a change made in the quick overlay or in
+  once a second while the applet runs (`app_tick` in 3DS `main.c`, `ui_poll` in the DS/DSi `main.c`), so a change made in the quick overlay or in
   another applet restyles an open applet within a second. A failed poll changes nothing and shows no error.
 - **Checks.** `tests/settings-app/layout_test.c` (grid, window, scrolling, touch gutter, label + value fit), `palette_test.c` (contrast),
   `model_test.c` (`theme_follows`), `render3ds.c`: renders every page, row, choice and message of the 3DS applet in both themes against a real sysbridge

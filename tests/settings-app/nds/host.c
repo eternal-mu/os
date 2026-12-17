@@ -159,6 +159,73 @@ static void labels_fit(void)
         }
 }
 
+/* Only the updater is simulated. Never install or reboot the host. */
+static int starts, reboots, available;
+static const char *phase = "downloading";
+static int update_rt(void *ctx, const char *req, size_t n, char *reply, size_t cap)
+{
+    if (strstr(req, "\"ota.check\""))
+        snprintf(reply, cap, "{\"ok\":true,\"result\":{\"available\":%s,\"version\":\"0.6.0\",\"notes\":\"Fixes\"}}", available ? "true" : "false");
+    else if (strstr(req, "\"ota.status\""))
+        snprintf(reply, cap, "{\"ok\":true,\"result\":{\"channel\":\"stable\",\"auto\":true}}");
+    else if (strstr(req, "\"update.start\"")) {
+        starts++;
+        snprintf(reply, cap, "{\"ok\":true,\"result\":{\"started\":true}}");
+    } else if (strstr(req, "\"update.status\""))
+        snprintf(reply, cap, "{\"ok\":true,\"result\":{\"phase\":\"%s\",\"text\":\"Save and close your game before updating.\"}}", phase);
+    else if (strstr(req, "\"update.reboot\"")) {
+        reboots++;
+        snprintf(reply, cap, "{\"ok\":true,\"result\":{}}");
+    } else return rt(ctx, req, n, reply, cap);
+    return 0;
+}
+
+static void install_update(UI *u)
+{
+    int first = checks, row;
+    const sb_page *p = &sb_pages[3];
+    for (row = 0; row < p->nrows; row++) if (!strcmp(p->rows[row].label, "Install update")) break;
+    CHECK(row < p->nrows, "Install update is on Updates");
+    if (row == p->nrows) return;
+    u->model.tr.roundtrip = update_rt;
+    ui_goto(u, 3, row);
+    press(u, K_A, 1);
+    CHECK(u->modal.on && !u->modal.cancel && strstr(u->modal.text, "Check for updates") && !starts, "check first");
+    press(u, K_A, 1);
+    for (int pass = 0; pass < 3; pass++) {
+        available = pass != 0;
+        ui_goto(u, 3, 0);
+        press(u, K_A, 1);
+        CHECK(u->modal.on && strstr(u->modal.text, available ? "0.6.0" : "Up to date"), "check result (%s)", u->modal.text);
+        press(u, K_A, 1);
+        press(u, K_DOWN, row);
+        press(u, K_A, 1);
+        if (!available) {
+            CHECK(u->modal.on && !u->modal.cancel && !starts, "no update to install");
+            continue;
+        }
+        CHECK(u->modal.cancel && strstr(u->modal.text, "restart") && starts == pass - 1, "confirm restart first");
+        shot(u, "install-confirm");
+        press(u, K_B, 1);
+        CHECK(!u->modal.on && starts == pass - 1, "cancel does not install");
+        press(u, K_A, 2);
+        CHECK(starts == pass && u->model.update_in_progress && strstr(u->modal.text, "Installing"), "install started");
+        shot(u, "install-progress");
+        press(u, K_B, 1); press(u, K_A, 2);
+        phase = "downloading";
+        ui_poll(u);
+        CHECK(u->modal.on && starts == pass && !reboots, "wait for download without a second start");
+        phase = pass == 1 ? "error" : "reboot_required";
+        u->dirty = 0;
+        ui_poll(u);
+        CHECK(u->dirty && !u->model.update_in_progress && u->modal.on, "show final status");
+        if (pass == 1) CHECK(!reboots && strstr(u->modal.text, "close your game"), "error without reboot");
+        else CHECK(reboots == 1 && strstr(u->modal.text, "Restarting"), "restart once");
+    }
+    u->model.tr = tr;
+    printf("%s: Install update: %d checks\n", modename, checks - first);
+}
+
 static void roundtrips(UI *u)
 {
     int p, r;
@@ -205,6 +272,7 @@ int main(int argc, char **argv)
     CHECK(strcmp(ui.cur, modename) == 0, "mode.current = %s (got %s)", modename, ui.cur);
     CHECK(strcmp(ui.version, "0.5.0") == 0, "version from about.get (%s)", ui.version);
     labels_fit();
+    install_update(&ui);
     roundtrips(&ui);
 
     /* the overlay hotkey and the fast-forward key never match: choosing the other's value is refused with a message */
@@ -291,10 +359,10 @@ int main(int argc, char **argv)
     raw("{\"id\":1,\"cmd\":\"settings.set\",\"key\":\"ui.appearance\",\"value\":\"dark\"}", rep, sizeof rep);
     ui_init(&ui, tr, strcmp(modename, "dsi") == 0);
     ui.dirty = 0;
-    CHECK(ui_poll_theme(&ui) == 0 && !ui.light && !ui.dirty, "poll with nothing changed");
+    CHECK(ui_poll(&ui) == 0 && !ui.light && !ui.dirty, "poll with nothing changed");
     raw("{\"id\":1,\"cmd\":\"settings.set\",\"key\":\"ui.appearance\",\"value\":\"light\"}", rep, sizeof rep);
-    CHECK(ui_poll_theme(&ui) == 1 && ui.light && ui.dirty, "a theme change elsewhere restyles the open applet");
-    CHECK(ui_poll_theme(&ui) == 0 && ui.light, "poll again: unchanged");
+    CHECK(ui_poll(&ui) == 1 && ui.light && ui.dirty, "a theme change elsewhere restyles the open applet");
+    CHECK(ui_poll(&ui) == 0 && ui.light, "poll again: unchanged");
     raw("{\"id\":1,\"cmd\":\"settings.set\",\"key\":\"ui.appearance\",\"value\":\"dark\"}", rep, sizeof rep);
     /* choosing Appearance in the applet changes the applet's own theme at once */
     memset(&ui, 0, sizeof ui);

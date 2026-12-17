@@ -51,9 +51,16 @@ static void refresh_basics(UI *u)
     if (call(u, "mode.current", NULL, NULL, r, sizeof r)) sb_field(r, "mode", u->cur, sizeof u->cur);
 }
 
-int ui_poll_theme(UI *u)
+static void report_result(UI *u);
+
+int ui_poll(UI *u)
 {
     char v[16];
+    if (u->model.update_in_progress) {
+        if (!sbm_poll_update(&u->model)) return 0;
+        report_result(u);
+        return 1;
+    }
     if (!sbm_get(&u->model, "ui.appearance", v, sizeof v) || (strcmp(v, "light") == 0) == u->light) return 0;
     u->light = !u->light;
     u->dirty = 1;
@@ -152,6 +159,7 @@ static void open_page(UI *u, int page)
     f = &u->st[++u->sp];
     memset(f, 0, sizeof *f);
     f->page = page, f->row = -1;
+    u->model.update_available = 0;
     if (page >= 0) sbm_open_page(&u->model, page);
     if (page == PG_SWITCH) refresh_homes(u);
 }
@@ -185,7 +193,16 @@ static void report_result(UI *u)
 
 static void run_row(UI *u, int row)
 {
-    sbm_activate(&u->model, row);
+    sb_model *m = &u->model;
+    const char *cmd = sb_pages[m->page].rows[row].cmd;
+    if (cmd && !strcmp(cmd, "ota.check")) m->update_available = 0;
+    sbm_activate(m, row);
+    if (cmd && !strcmp(cmd, "ota.check") && m->update_available) {
+        char t[144];
+        snprintf(t, sizeof t, "%s.\nChoose Install update to continue.", m->status);
+        ui_modal(u, t, 0, 0, M_INFO, 0);
+        return;
+    }
     report_result(u);
 }
 
@@ -196,6 +213,13 @@ static void activate_row(UI *u, int row)
     if (r->kind == SB_ROW_INFO) return; /* read-only: its value shows with its description on the upper screen */
     if (row_dim(u, cur(u)->page, row)) return;
     if (sbm_choice_count(&u->model, row) > 0) { open_choice(u, row); return; }
+    if (r->cmd && !strcmp(r->cmd, "update.start")) {
+        if (!u->model.update_available)
+            ui_modal(u, "Choose Check for updates first.", 0, 0, M_INFO, 0);
+        else
+            ui_modal(u, "Install the update and restart?\nKeep power connected.", 0, 1, M_ACTION, row);
+        return;
+    }
     if (r->kind == SB_ROW_ACTION && r->confirm) {
         char t[96];
         snprintf(t, sizeof t, "%s?\n%s", r->label, r->cmd && strcmp(r->cmd, "ota.rollback") == 0 ? "EternalOS will restart." : "Are you sure?");
@@ -241,6 +265,7 @@ static void commit_choice(UI *u)
     const sb_row *r = &sb_pages[f->page].rows[f->row];
     if (sbm_choose(&u->model, f->row, f->pending)) {
         if (r->key && strcmp(r->key, "ui.appearance") == 0) u->light = strcmp(sbm_choice_label(&u->model, f->row, f->pending), "Light") == 0;
+        if (r->cmd && !strcmp(r->cmd, "ota.channel")) u->model.update_available = 0;
         pop(u);
     } else if (r->key && (strcmp(r->key, "ff.key") == 0 || strcmp(r->key, "overlay.hotkey") == 0))
         ui_modal(u, "That combination is already in use.", 0, 0, M_INFO, 0);
@@ -364,7 +389,7 @@ static int tabs(const UI *u, Tab *t)
 void ui_key(UI *u, UiKey k, int x, int y)
 {
     u->dirty = 1;
-    if (u->quit) return;
+    if (u->quit || u->model.update_in_progress) return;
     if (k == K_TOUCH) {
         Tab t[2];
         int n = tabs(u, t), i;
@@ -610,5 +635,5 @@ void ui_draw_bottom(const UI *u, uint16_t *fb)
         }
     }
     gfx_clip(0, 0, GW, GH);
-    draw_tabs(u, fb);
+    if (!u->model.update_in_progress) draw_tabs(u, fb);
 }

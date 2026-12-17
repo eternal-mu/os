@@ -318,9 +318,10 @@ DS_PAGES = [
         {"kind": "action", "cmd": "@page", "arg": "classic", "label": "Classic consoles", "help": "Settings for NES, SNES, Game Boy, GBA, Genesis, PlayStation and other older consoles."},
     ]},
     {"id": "updates", "title": "Updates", "rows": [
-        {"kind": "action", "cmd": "ota.check", "label": "Check for updates", "help": "Look for a newer EternalOS on the current channel."},
+        {"kind": "action", "cmd": "ota.check", "label": "Check for updates", "help": "Look for a newer version of EternalOS. This won't install it."},
+        {"kind": "action", "cmd": "update.start", "label": "Install update", "confirm": True, "help": "Choose Check for updates first. Save and close your game and plug in power before installing."},
         {"kind": "choice", "cmd": "ota.channel", "arg": "channel", "read": ["ota.status", "channel"],
-         "choices": ["stable", "beta"], "label": "Channel",
+         "choices": ["stable", "beta"], "label": "Update channel",
          "help": "Stable gets tested releases. Beta gets new features sooner and may have bugs."},
         {"kind": "toggle", "cmd": "ota.auto", "arg": "enabled", "read": ["ota.status", "auto"], "label": "Automatic updates", "help": "Download while charging. You are always asked before one is applied."},
         {"kind": "info", "cmd": "ota.check", "field": "notes", "label": "What's new", "lazy": True, "help": "What changed in the latest version. Choose Check for updates first."},

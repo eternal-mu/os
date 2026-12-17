@@ -83,7 +83,7 @@ int main(void)
             }
         }
         tick_clock();
-        if (++frames % 60 == 0 && !ui.quit) ui_poll_theme(&ui);   /* about once a second: the theme may change under an open applet */
+        if (++frames % 60 == 0 && !ui.quit) ui_poll(&ui);   /* update progress or theme, about once a second */
         if (ui.dirty) show();
     }
 #endif
