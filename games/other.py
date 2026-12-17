@@ -15,6 +15,7 @@ import hashlib
 import os
 import re
 import shutil
+import socket
 import struct
 from xml.sax.saxutils import escape
 
@@ -215,3 +216,25 @@ def uninstall(mlc, gid, rec):
         return True
     except (OSError, KeyError, TypeError):
         return False
+
+
+def refresh_running(sock=None):
+    """Tell a running patched Other (control line $ETERNALOS_CTL, default $ETERNALOS_RUN/other.sock, other/patches/0007) to rescan its title list, so a new or removed
+    title shows in its menu. True when it answered ok; False when nobody listens or it does not know `refresh` (a stock Other, patch 0006 only)."""
+    sock = sock or os.environ.get("ETERNALOS_CTL") or os.path.join(os.environ.get("ETERNALOS_RUN") or "/run/eternalos", "other.sock")
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(15)
+    try:
+        s.connect(sock)
+        s.sendall(b"refresh\n")
+        buf = b""
+        while not buf.endswith(b"\n") and len(buf) < 4096:
+            c = s.recv(1024)
+            if not c:
+                break
+            buf += c
+        return b'"ok":true' in buf
+    except OSError:
+        return False
+    finally:
+        s.close()

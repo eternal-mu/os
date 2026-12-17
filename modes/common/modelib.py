@@ -455,7 +455,7 @@ def next_switch(mode, game, origin, persisted, cur_mode, modes, boot=False, appl
     running (crash, supervisor restart, reboot), so it boots the origin's home instead of a blank DS mode. A plain switch clears a stale origin;
     the settings applet keeps it so its Close goes home."""
     if origin is not None and not valid_origin(origin): raise SwitchError(f"bad origin {origin!r}")
-    leaving = mode == "return" or (boot and persisted and modes["modes"].get(mode, {}).get("emulator") in ("melonds", "retroarch"))
+    leaving = mode == "return" or (boot and persisted and modes["modes"].get(mode, {}).get("emulator") in ("melonds", "retroarch", "other"))
     if leaving:
         p = return_plan(persisted, cur_mode if mode == "return" else mode, modes, applets_dir, exists)
         return p["mode"], p["game"], None

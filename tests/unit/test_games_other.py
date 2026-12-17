@@ -215,6 +215,32 @@ class Sync(Base):
         self.assertEqual(r["forwarders"].get("errors"), {})
         self.assertFalse(os.path.exists(os.path.join(self.user, "sdmc")))
 
+    def test_a_running_other_is_told_to_refresh_on_install_and_removal_only(self):
+        calls = []
+        self.lib.other_changed = lambda: calls.append(1)
+        p = self.put("other/hello.rpx", rpx())
+        self.lib.sync()
+        self.assertEqual(len(calls), 1)
+        self.lib.sync()
+        self.assertEqual(len(calls), 1)                    # nothing changed: no rescan
+        os.unlink(p)
+        self.lib.sync()
+        self.assertEqual(len(calls), 2)
+        os.makedirs(os.path.join(self.storage, "games", "ds"))
+        self.put("ds/x.nds", bytes(1024))
+        self.lib.sync()
+        self.assertEqual(len(calls), 2)                    # a DS game is not Other's business
+
+    def test_a_failing_refresh_never_fails_the_sync(self):
+        import games.other as GW
+        old = GW.refresh_running
+        GW.refresh_running = lambda *a: (_ for _ in ()).throw(RuntimeError("boom"))
+        try:
+            self.put("other/hello.rpx", rpx())
+            self.assertEqual(len(self.lib.sync()["installed"]), 1)
+        finally:
+            GW.refresh_running = old
+
     def test_the_other_systems_still_index_alongside(self):
         os.makedirs(os.path.join(self.storage, "games", "ds"))
         self.put("ds/x.nds", bytes(1024))

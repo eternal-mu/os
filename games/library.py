@@ -35,6 +35,13 @@ class Library:
     def games(self):
         return X.load(self.path)
 
+    def other_changed(self):
+        """A Other title was installed or removed: a running patched Other rescans (best effort, never fails the sync)."""
+        try:
+            W.refresh_running()
+        except Exception as e:          # noqa: BLE001
+            self.log("other refresh: %s" % e)
+
     def art_status(self, offset=0, limit=200, include_all=False):
         """-> {games: [{id, system, title, missing: [slot...]}], total, slots}: the ART verb. A DS or 3DS game with an icon of its own misses nothing (its own art
         always wins); every other game misses the slots the art root has no usable file for. By default only games that miss something, sorted by title."""
@@ -102,6 +109,8 @@ class Library:
         d = X.diff(old, new)
         d.update(report)
         X.save(self.path, new)
+        if any((new.get(g) or old.get(g) or {}).get("system") == "other" for g in d["added"] + d["removed"] + d["installed"]):
+            self.other_changed()                                 # after the index is saved: a running Other rescans its titles
         d["forwarders"] = self._forwarders(new)
         return d
 

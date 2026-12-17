@@ -110,8 +110,20 @@ class Agent:
         if ep == MODES.get("other", {}).get("process"): return bool(other_patched())
         return ep == MEL["process"] and bool(patched())
 
+    def sync_origin(self, info):
+        """Other's session only: while a title runs inside the Other Menu the origin on record is `other`, so HOME / Return (eternalos-mode return) and a crash
+        restart land in a fresh menu; back at the menu it is spent. A stock, stale or absent status changes nothing; no other origin is touched."""
+        if emulator_process(info) != MODES["other"]["process"]: return
+        st = other_patched()
+        if not st or "in_menu" not in st: return
+        cur = runtime.read_origin(self.storage)
+        if st.get("title_running") and not st["in_menu"]:
+            if cur != "other": runtime.write_origin(self.storage, "other", modelib.return_plan("other", "other", MODES))
+        elif cur == "other": runtime.clear_origin(self.storage)
+
     def beat(self):
         info = launch_info()
+        self.sync_origin(info)
         ps = runtime.pids(emulator_process(info))
         if any(runtime.alive(p) for p in ps):
             self.gone_since = None

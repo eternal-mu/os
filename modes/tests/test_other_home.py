@@ -370,3 +370,80 @@ class KeeperGate(Tmp):
     def test_melonds_gate_is_unchanged(self):
         a = self.agent.Agent.__new__(self.agent.Agent)
         self.assertFalse(a.self_beating({"mode": "ds"}))        # no melonds-status.json
+
+
+class Origin(KeeperGate):
+    """Slice 2: a title running inside the Other Menu makes `other` the recorded origin, so HOME / Return (eternalos-mode return) restarts the menu and a
+    crash restart after a game lands in the menu, not in a blank home. Back at the menu the origin is spent."""
+    def status(self, **kw):
+        d = {"pid": 4242, "ts": int(time.time() * 1000), "title_running": True, "in_menu": False, "title_id": "00050000dc0dc8a0"}
+        with open(os.path.join(self.run, "other-status.json"), "w") as f: json.dump(dict(d, **kw), f)
+
+    def agent_obj(self):
+        a = self.agent.Agent.__new__(self.agent.Agent); a.storage = self.storage; return a
+
+    def test_other_is_an_origin_that_returns_to_the_other_home(self):
+        self.assertTrue(modelib.valid_origin("other"))
+        p = modelib.return_plan("other", "other", MODES)
+        self.assertEqual((p["origin"], p["mode"], p["game"], p["label"]), ("other", "other", None, "Return to Other Menu"))
+
+    def test_return_from_a_running_title_switches_to_the_other_home(self):
+        self.assertEqual(modelib.next_switch("return", None, None, "other", "other", MODES)[:2], ("other", None))
+
+    def test_a_crash_restart_with_the_origin_on_record_boots_the_menu(self):
+        # --boot into the Other home after a game died: the origin's home (a fresh menu), and the record is spent
+        self.assertEqual(modelib.next_switch("other", None, None, "other", "other", MODES, boot=True), ("other", None, None))
+
+    def test_a_title_in_the_menu_records_the_origin_and_the_menu_clears_it(self):
+        a = self.agent_obj()
+        self.status(); a.sync_origin({"mode": "other"})
+        self.assertEqual(self.rt.read_origin(self.storage), "other")
+        self.status(in_menu=True, title_id="0005001010040100"); a.sync_origin({"mode": "other"})
+        self.assertIsNone(self.rt.read_origin(self.storage))
+
+    def test_other_origins_and_other_homes_are_left_alone(self):
+        a = self.agent_obj()
+        self.rt.write_origin(self.storage, "dscart", self.rt.modelib.return_plan("dscart", "ds", MODES))
+        self.status(in_menu=True); a.sync_origin({"mode": "other"})
+        self.assertEqual(self.rt.read_origin(self.storage), "dscart")       # only a "other" origin is cleared
+        self.status(); a.sync_origin({"mode": "ds"})
+        self.assertEqual(self.rt.read_origin(self.storage), "dscart")       # and only Other's session writes one
+
+    def test_a_stock_or_stale_other_changes_nothing(self):
+        a = self.agent_obj()
+        a.sync_origin({"mode": "other"})                                       # no status file
+        self.assertIsNone(self.rt.read_origin(self.storage))
+        self.status(ts=int(time.time() * 1000) - 9000); a.sync_origin({"mode": "other"})
+        self.assertIsNone(self.rt.read_origin(self.storage))
+
+    def test_the_origin_survives_for_eternalos_mode_when_other_is_started_with_one(self):
+        # eternalos-mode records an origin for a Other start too (a title started from another home), like melonDS and RetroArch
+        src = open(os.path.join(HERE, "..", "eternalos-mode")).read()
+        self.assertIn('("melonds", "retroarch", "other")', src)
+
+
+class RefreshHook(Tmp):
+    """games/other.refresh_running: after an install or removal the library tells a running patched Other to rescan its title list."""
+    def serve(self, sock, reply):
+        import socket, threading
+        s = socket.socket(socket.AF_UNIX); s.bind(sock); s.listen(1); got = []
+        def run():
+            c, _ = s.accept(); got.append(c.makefile().readline().strip()); c.sendall(reply); c.close(); s.close()
+        threading.Thread(target=run, daemon=True).start()
+        return got
+
+    def test_sends_refresh_to_the_control_line(self):
+        sys.path.insert(0, os.path.join(HERE, "..", ".."))
+        from games import other as W_
+        sock = os.path.join(self.t, "other.sock"); got = self.serve(sock, b'{"ok":true}\n')
+        self.assertTrue(W_.refresh_running(sock))
+        self.assertEqual(got, ["refresh"])
+
+    def test_nobody_listening_is_quiet_false(self):
+        from games import other as W_
+        self.assertFalse(W_.refresh_running(os.path.join(self.t, "none.sock")))
+
+    def test_a_other_that_does_not_know_refresh_is_false(self):
+        from games import other as W_
+        sock = os.path.join(self.t, "old.sock"); self.serve(sock, b'{"ok":false,"error":"bad_command"}\n')
+        self.assertFalse(W_.refresh_running(sock))

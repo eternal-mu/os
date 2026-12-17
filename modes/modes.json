@@ -57,7 +57,8 @@
     "dscart": {"mode": "ds", "label": "Return to Games", "cart": "eternalos-games-ds.nds"},
     "dsicart": {"mode": "dsi", "label": "Return to Games", "cart": "eternalos-games-dsi.nds"},
     "hb": {"mode": "hb", "label": "Return to 3DS apps"},
-    "twilight": {"mode": "twilight", "label": "Return to TWiLight Menu++"}
+    "twilight": {"mode": "twilight", "label": "Return to TWiLight Menu++"},
+    "other": {"mode": "other", "label": "Return to Other Menu"}
   },
   "transition": {
     "_note": "eternalos-mode's switch overlay (modes/common/transition.py): fade out, the Fold logo while the next system starts (at least min_hold_ms), fade into it once it drew a real frame; timeout_s then falls back to 3DS under the logo.",

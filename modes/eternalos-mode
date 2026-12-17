@@ -91,7 +91,7 @@ def main(argv=None):
         plan = modelib.return_plan(origin, mode, modes)
         modelib.validate(mode, modes, a.game, missing)
         real.native_home = plan["native"]
-        if origin and modes["modes"][mode]["emulator"] in ("melonds", "retroarch"): runtime.write_origin(storage, origin, plan)
+        if origin and modes["modes"][mode]["emulator"] in ("melonds", "retroarch", "other"): runtime.write_origin(storage, origin, plan)
         else:
             runtime.clear_origin(storage)        # a plain switch, or into 3DS: whatever origin was recorded is spent
             if modes["modes"][mode]["emulator"] == "melonds" and not plan["native"]: runtime.write_plan(plan)   # DS home = the Games cart
