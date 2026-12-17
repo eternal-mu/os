@@ -161,14 +161,14 @@ class WordmarkTest(unittest.TestCase):
         self.assertEqual(len(re.findall(r'<path ', svg)), len('EternalOS'))
         self.assertIn("TEXT, WEIGHT, TRACK = 'EternalOS', 585, -35",
                       (ROOT / 'tools/brand/wordmark.py').read_text())
-        self.assertIn('width="3390"', svg)   # Outfit 585 advances for D u e t O S
+        self.assertIn('width="4436"', svg)   # Outfit 585 advances for E t e r n a l O S
 
     def test_lockup_fits_the_wordmark(self):
         lock = (BRAND / 'lockup.svg').read_text()
         width = int(re.search(r'width="(\d+)"', lock)[1])
-        self.assertEqual(width, 226 + round(3390 * .16) + 2)
+        self.assertEqual(width, 226 + round(4436 * .16) + 2)
         self.assertIn(f'viewBox="0 0 {width} 200"', lock)
-        self.assertEqual(len(re.findall(r'<path transform="translate', lock)), 6)
+        self.assertEqual(len(re.findall(r'<path transform="translate', lock)), 9)
 
 
 if __name__ == '__main__':

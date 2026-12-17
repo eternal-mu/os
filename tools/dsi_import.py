@@ -2,7 +2,7 @@
 """EternalOS DSi Menu tiles: add/remove EternalOS titles (the Settings applet, DSi-mode homebrew) in EternalOS' WORKING COPY of the
 user's DSi NAND, and keep the map file melonDS' launch hook reads (melonds/eternalos/dsi_launch.h, docs/ds-dsi-applets.md s.1).
 
-  dsi-import add <app.nds> --code ZDxx [--name NAME]   copy the .nds with a EternalOS title ID, import it, record it in the map
+  dsi-import add <app.nds> --code ZDxx [--name NAME]   copy the .nds with an EternalOS title ID, import it, record it in the map
   dsi-import remove ZDxx                               remove the title from the NAND copy, its map entry and its .nds copy
   dsi-import list                                      the map, and the EternalOS titles the NAND copy holds
 

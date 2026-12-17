@@ -16,7 +16,7 @@ import struct
 import subprocess
 import threading
 import time
-from hw import host_run  # noqa: E402  (refuses host-changing commands off a EternalOS image)
+from hw import host_run  # noqa: E402  (refuses host-changing commands off an EternalOS image)
 
 OUTPUTS = ("speaker", "headphones")
 VOLUME_KEYS = {output: "audio.volume." + output for output in OUTPUTS}

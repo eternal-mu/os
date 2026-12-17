@@ -36,11 +36,11 @@ def plan(tag, allow_citest=False):
     if m := STABLE.match(tag):
         a = tuple(int(x) for x in m.groups())
         return {"kind": "stable", "version": tag[1:], "build": build_number(*a), "channel": "stable", "channel_tag": "ch-stable", "prerelease": "false",
-                "environment": "release", "strict": "1", "mode": "full", "title": f"EternalOS {tag[1:]} for RG DS"}
+                "environment": "release", "strict": "1", "mode": "full", "title": f"EternalOS {tag[1:]}"}
     if m := BETA.match(tag):
         a = tuple(int(x) for x in m.groups())
         return {"kind": "beta", "version": tag[1:], "build": build_number(*a[:3], a[3]), "channel": "beta", "channel_tag": "ch-beta", "prerelease": "true",
-                "environment": "release", "strict": "1", "mode": "full", "title": f"EternalOS {tag[1:]} for RG DS"}
+                "environment": "release", "strict": "1", "mode": "full", "title": f"EternalOS {tag[1:]}"}
     if allow_citest and (m := CITEST.match(tag)):
         return {"kind": "citest", "version": tag[1:], "build": int(m.group(1)), "channel": "beta", "channel_tag": "ch-citest", "prerelease": "true",
                 "environment": "release-test", "strict": "0", "mode": "fixture", "title": f"Test {tag[1:]}"}

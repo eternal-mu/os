@@ -20,7 +20,7 @@ export class WebUsbTransport {
         if (a.interfaceClass === 0xff && a.interfaceSubclass === 0x44 && a.interfaceProtocol === 0x53) found = { i, a };
       }
     }
-    if (!found) throw new Error('This device is not a EternalOS device');
+    if (!found) throw new Error('This device is not an EternalOS device');
     await d.claimInterface(found.i.interfaceNumber);
     const eps = found.a.endpoints;
     this.inEp = eps.find((e) => e.direction === 'in' && e.type === 'bulk').endpointNumber;
