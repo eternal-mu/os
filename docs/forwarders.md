@@ -46,12 +46,18 @@ built and its game id is listed in `over_limit` in `forwarders.json` for Setting
 | Launcher | 0x1560 | 60 x 0x22 bytes UTF-16LE name, not terminated (17 characters) |
 | Launcher | 0x1D58 | 60 x u32 folder number |
 `fill_folders` creates the folder (first free slot, position after the highest top-level one) and moves each listed title in (position = next free index inside it). A folder holds 60 icons and
-there are 60 folders; past either the tile stays where it is and is reported (`full`, `folder_limit`). A title HOME has not listed yet waits. Only these arrays change.
+there are 60 folders; past either the tile stays where it is and is reported (`full`, `folder_limit`). A title that is not in SaveData.dat yet waits (the folder pass lists it first). Only these arrays change.
 **Never move a tile the user moved**: every title we file is stamped in `eternalos-folders.json` (Azahar user dir); a stamped title is never touched again, a title already in some folder counts as
-filed, and stamps of titles no longer wanted are dropped (a reinstalled game is filed again). HOME honours a patched file only for titles whose `Cache.dat` entry exists (`docs/image.md`), so the
-watcher waits until HOME has **listed** the new tiles (SaveData.dat holds them, size and mtime stable), then, under the same lock as `eternalos-home-layout.service`, stops `kiosk`, files them,
-starts `kiosk` (one HOME restart, only when something moved; at the 10-minute timeout it files what HOME listed).
-**Not verified against a running HOME in this change** (see the report): the offsets above are from 3dbrew and the unit tests; the VM check has to show HOME drawing the folder.
+filed, and stamps of titles no longer wanted are dropped (a reinstalled game is filed again). HOME honours a patched file only for titles whose `Cache.dat` entry exists (`docs/image.md`), and **HOME does not write a new title into `SaveData.dat`/`Cache.dat` by itself**: it lists it in memory (a gift box) and
+writes it only when a tile is launched (VM, 2026-12-17: ten minutes, page flips, unwrap, a restart and a SIGINT changed nothing; pressing Open on a tile wrote both files at once, with exactly the titles HOME had in memory).
+So the watcher does not wait for HOME: once HOME's files are there and quiet (size and mtime stable), under the same lock as `eternalos-home-layout.service` it stops `kiosk`, **lists** the new titles itself
+(`list_titles`: first free SaveData slot, the position after every other one, no folder; the first free `Cache.dat` entry with the flags HOME writes for a known title, its `0xB48` used byte set, and that entry's
+`CacheD.dat` icon slot emptied so HOME fills it from the title), files them and starts `kiosk` (one HOME restart, only when something changed). A title HOME can not see (the synthetic cart of `tests/games-vm.sh`
+is never shown) is dropped again by HOME's next write and listed again at the next boot.
+**Filing into the folders is off (`home_layout.FILE_INTO_FOLDERS = False`).** The VM shows HOME draws the folder we create (name, tile), but its list is empty: HOME ignores the folder id we set for the title in
+`SaveData.dat` (0xF80), and its next write moves the title back to the top level (position 14, folder -1) and leaves the empty folder. So today only the listing runs and no folder is made (an empty "DS" folder on HOME is worse
+than none). Open: the field that really holds a title's membership (3dbrew was unreachable, 403; a folder made on HOME's own touch screen, then a diff of both files, will show it). `tests/forwarders-vm.sh` checks the listing and
+leaves the folder check off until then.
 
 
 Older consoles (mode `retro`): one tile per game in a folder per console, drawn icons and the `<storage>/art/<game id>/{icon.png,banner.png}` slot; see `docs/classic-consoles.md`.

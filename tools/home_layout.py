@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Put our own title first in HOME's icon grid (docs/image.md "Applets: where HOME shows the tile").
   home_layout.py apply <azahar-emu user dir> <title id>     patch once, print waiting | placed | first | unknown format
+  home_layout.py listed <azahar-emu user dir> <title id>    print True when HOME's SaveData.dat and Cache.dat list the title
   home_layout.py watch <azahar-emu user dir> <title id>     first boot: after HOME's first start writes Launcher.dat, prime its layout, restart HOME once
 Folders (fill_folders / apply_folders / watch_folders; the tiles come from games/ via `python3 -m games folders`): the DS and Homebrew folders of the forwarders.
 HOME (Nintendo's own code, run by Azahar) appends a title it has not seen before to the end of its grid, behind the system apps, and writes its
@@ -39,11 +40,14 @@ L_FOLDER_CURSOR, L_FOLDER_SCROLL = 0x1470, 0x14E8   # 60 x u16 each (default 0)
 L_FOLDER_NAME = 0x1560                  # 60 x 0x22 bytes UTF-16LE, not terminated: at most 17 characters
 L_FOLDER_NUMBER = 0x1D58                # 60 x u32: each folder's number
 FOLDER_NAME_MAX = 17
+# VM 2026-12-17: HOME shows the folder we create (name, tile) but its list is empty: it ignores the folder id we set in SaveData.dat for a listed forwarder, and its next
+# write puts the title back at the top level (position 14, folder -1). Until the real membership field is found the folder pass only lists titles; flip this to file them.
+FILE_INTO_FOLDERS = False
 FOLDER_STAMP = "eternalos-folders.json"    # {"placed": {title id: folder name}} in the Azahar user dir: tiles we filed once are never filed again
 
 
 class NotReady(Exception):
-    """HOME has not listed the title yet (its first start has not written the layout)."""
+    """HOME has not written its layout files yet."""
 
 
 class Unknown(Exception):
@@ -95,6 +99,46 @@ def place_first(save, launcher, tid):
     return bytes(s), bytes(l)
 
 
+CACHE_KNOWN = 0x100000000               # Cache.dat: the u64 after a title id, as HOME writes it for a title it knows (the system apps hold their own values)
+CACHE_USED = 0xB48                      # SaveData.dat: 360 x u8 by Cache.dat entry, 1 = the entry is in use (HOME's own write sets exactly the used ones)
+
+
+def _cache_ids(cache):
+    return [struct.unpack_from("<Q", cache, 8 + 16 * i)[0] for i in range(SLOTS)]
+
+
+def list_titles(save, launcher, cache, tids):
+    """Write the titles in `tids` into HOME's list the way HOME does when it has seen them: HOME itself only does this when a tile is launched (VM, 2026-12-17: an
+    installed title stays out of SaveData.dat and Cache.dat, as a gift box, however long HOME runs). A title not in SaveData.dat gets the first free slot, the position
+    after every other one, no folder; a title not in Cache.dat gets the first free entry (known flag, entry marked used). Titles already in both are not touched,
+    nor is anything else (the icon cache slot of a new entry is emptied by apply_folders). -> (SaveData.dat', Cache.dat', [titles written]). Unknown: a size is not HOME's."""
+    _check(save, SAVE_SIZE, SAVE_POS); _check(launcher, LAUNCHER_SIZE, LAUNCHER_POS)
+    if len(cache) != CACHE_SIZE:
+        raise Unknown("Cache.dat size %d, expected %d" % (len(cache), CACHE_SIZE))
+    s, c = bytearray(save), bytearray(cache)
+    added = []
+    for tid in dict.fromkeys(tids):
+        if tid == EMPTY:
+            continue
+        slots, ids = _slots(bytes(s)), _cache_ids(bytes(c))
+        k = slots.index(tid) if tid in slots else (slots.index(EMPTY) if EMPTY in slots else None)
+        j = ids.index(tid) if tid in ids else (ids.index(EMPTY) if EMPTY in ids else None)
+        if (tid in slots and tid in ids) or k is None or j is None:
+            continue
+        pos = max([p for p in _positions(bytes(s), SAVE_POS) + _positions(launcher, LAUNCHER_POS) if p != NONE], default=-1) + 1
+        if tid not in slots and pos >= SLOTS:
+            continue
+        if tid not in slots:
+            struct.pack_into("<Q", s, SLOT0 + 8 * k, tid)
+            struct.pack_into("<H", s, SAVE_POS + 2 * k, pos)
+            struct.pack_into("<b", s, SAVE_FOLDER_ID + k, -1)
+        if tid not in ids:
+            struct.pack_into("<QQ", c, 8 + 16 * j, tid, CACHE_KNOWN)
+            s[CACHE_USED + j] = 1
+        added.append(tid)
+    return bytes(s), bytes(c), added
+
+
 def _s8(d, off):
     return struct.unpack_from("<b", d, off)[0]
 
@@ -125,7 +169,7 @@ def folders(launcher):
 def fill_folders(save, launcher, tiles, placed):
     """File the titles in `tiles` ({title id: folder name}) into HOME folders, creating a folder that is not there. `placed`: titles filed before (never touched again,
     so a tile the user dragged out stays out). -> (SaveData.dat, Launcher.dat, placed', report) with report {created, moved, waiting, folder_limit, full}.
-    A title HOME has not listed yet waits; a title already in some folder is left there (and counts as filed). Only folder ids, positions and the folder table change."""
+    A title not in SaveData.dat waits (apply_folders lists it first); a title already in some folder is left there (and counts as filed). Only folder ids, positions and the folder table change."""
     _check_folders(save, launcher)
     s, l = bytearray(save), bytearray(launcher)
     placed = set(placed)
@@ -210,37 +254,82 @@ def _replace(path, data):
     os.chown(path, st.st_uid, st.st_gid)
 
 
-def apply_folders(user, tiles):
-    """Run fill_folders on HOME's files in `user` (the Azahar user dir); the stamp records what was filed. -> placed | nothing | waiting | unknown format.
-    `waiting`: nothing changed and some wanted title is not in HOME's list yet (its first start after the install writes it)."""
+def _plan(user, tiles):
+    """What the folder pass would do under `user` (the Azahar user dir), nothing written. -> (status, writes, stamp, waiting): `writes` the (path, data) in the order to
+    write them (a title never points at what is not there: Cache.dat and the icon cache, then the folder table, then SaveData.dat last), `stamp` the new placed map or None
+    for none, `waiting` the titles that can not be put in HOME's list yet. status: None (a plan) | "waiting" (HOME has not made its files) | "unknown format"."""
     s, l = find(user)
     if not s or not l:
-        return "waiting"
-    stamp_path = os.path.join(user, FOLDER_STAMP)
+        return "waiting", [], None, sorted(tiles)
+    cp, dp = os.path.join(os.path.dirname(s), "Cache.dat"), os.path.join(os.path.dirname(s), "CacheD.dat")
     try:
-        old = json.load(open(stamp_path))["placed"]
+        old = json.load(open(os.path.join(user, FOLDER_STAMP)))["placed"]
         placed = {int(k, 16) for k in old}
     except (OSError, ValueError, KeyError, TypeError):
         old, placed = {}, set()
     sd, ld = open(s, "rb").read(), open(l, "rb").read()
+    writes, ns = [], sd
     try:
-        ns, nl, placed2, rep = fill_folders(sd, ld, tiles, placed)
+        if os.path.isfile(cp):                    # HOME lists a title only when a tile is launched: put the new ones in its list ourselves
+            cd = open(cp, "rb").read()
+            ns, nc, added = list_titles(sd, ld, cd, sorted(tiles))
+            if added:
+                icons = open(dp, "rb").read() if os.path.isfile(dp) else None
+                if icons is not None and len(icons) != CACHEDAT_SIZE:
+                    raise Unknown("CacheD.dat size %d" % len(icons))
+                fresh = set(added) - set(_slots(sd))
+                placed -= fresh                    # a title that left HOME's list and came back is filed again
+                writes.append((cp, nc))
+                if icons is not None:
+                    new = bytearray(icons)
+                    for j, t in enumerate(_cache_ids(nc)):
+                        if t in added and t not in _cache_ids(cd):      # a new entry starts with an empty icon: HOME fills it from the title
+                            new[j * SMDH_SIZE:(j + 1) * SMDH_SIZE] = bytes(SMDH_SIZE)
+                    if bytes(new) != icons:
+                        writes.append((dp, bytes(new)))
+        if FILE_INTO_FOLDERS:
+            ns, nl, placed2, rep = fill_folders(ns, ld, tiles, placed)
+        else:                                  # listed, not filed: no folder is made (an empty one would be on HOME), nothing is stamped
+            nl, placed2, rep = ld, placed, {"waiting": [t for t in sorted(tiles) if t not in _slots(ns)]}
     except Unknown:
-        return "unknown format"
+        return "unknown format", [], None, []
     placed2 = {t for t in placed2 if t in tiles}                   # forget tiles that left: a reinstalled game is filed again
     new = {"%016X" % t: tiles[t] for t in sorted(placed2)}
-    changed = (ns, nl) != (sd, ld)
-    if changed:
-        _replace(l, nl)                                            # the folder table first: a title never points at a folder that is not there
-        _replace(s, ns)
-    if new != old:
+    if nl != ld:
+        writes.append((l, nl))
+    if ns != sd:
+        writes.append((s, ns))
+    return None, writes, (new if new != old else None), rep["waiting"]
+
+
+def apply_folders(user, tiles):
+    """List the tiles' titles in HOME's files (list_titles) and run fill_folders on them, in `user` (the Azahar user dir); the stamp records what was filed. HOME must be stopped.
+    -> placed | nothing | waiting | unknown format.
+    `waiting`: nothing changed and some wanted title can not be in HOME's list yet (HOME has not written its files)."""
+    status, writes, stamp, waiting = _plan(user, tiles)
+    if status:
+        return status
+    for path, data in writes:
+        _replace(path, data)
+    if stamp is not None:
+        stamp_path = os.path.join(user, FOLDER_STAMP)
         tmp = stamp_path + ".new"
-        json.dump({"placed": new}, open(tmp, "w"), indent=1, sort_keys=True)
+        json.dump({"placed": stamp}, open(tmp, "w"), indent=1, sort_keys=True)
         os.replace(tmp, stamp_path)
         _own(stamp_path, user)
-    if changed:
+    if writes:
         return "placed"
-    return "waiting" if rep["waiting"] else "nothing"
+    return "waiting" if waiting else "nothing"
+
+
+def listed(user, tid):
+    """True when HOME's SaveData.dat and Cache.dat both list `tid` (hex string or int)."""
+    s, _ = find(user)
+    cp = os.path.join(os.path.dirname(s), "Cache.dat") if s else None
+    if not cp or not os.path.isfile(cp):
+        return False
+    t = int(tid, 16) if isinstance(tid, str) else tid
+    return t in _slots(open(s, "rb").read()) and t in _cache_ids(open(cp, "rb").read())
 
 
 def apply(user, tid):
@@ -381,25 +470,15 @@ def _systemctl(*args):
 
 
 def pending(user, tiles):
-    """-> (would change HOME's files, [titles HOME has not listed yet]); reads only."""
-    s, l = find(user)
-    if not s or not l:
-        return False, sorted(tiles)
-    try:
-        placed = {int(k, 16) for k in json.load(open(os.path.join(user, FOLDER_STAMP)))["placed"]}
-    except (OSError, ValueError, KeyError, TypeError):
-        placed = set()
-    sd, ld = open(s, "rb").read(), open(l, "rb").read()
-    try:
-        ns, nl, _, rep = fill_folders(sd, ld, tiles, placed)
-    except Unknown:
-        return False, []
-    return (ns, nl) != (sd, ld), rep["waiting"]
+    """-> (would change HOME's files, [titles that can not be put in HOME's list yet]); reads only."""
+    status, writes, _, waiting = _plan(user, tiles)
+    return (False, sorted(tiles)) if status == "waiting" else (False, []) if status else (bool(writes), waiting)
 
 
 def watch_folders(user, tiles, timeout=600, step=3, run=None):
-    """Boot: HOME lists a title it has not seen at its start and writes it to SaveData.dat soon after. Once every wanted title is listed (or at the timeout, for
-    those that are), stop HOME, file them into the folders, start HOME again (one restart, only when something moved). `run` = systemctl, injected by tests."""
+    """Boot: once HOME's files are there and quiet (size and mtime stable), stop HOME, list the new titles in its files and file them into the folders, start HOME
+    again (one restart, only when something changes). HOME never lists a title by itself while it runs (only when a tile is launched), so nothing waits for it; the
+    wait is for HOME's own files (its first start) and, up to the timeout, for what can not be listed yet. `run` = systemctl, injected by tests."""
     run = run or _systemctl
     end, last = time.time() + timeout, None
     while True:
@@ -419,7 +498,7 @@ def watch_folders(user, tiles, timeout=600, step=3, run=None):
         if not change and not waiting:
             return "nothing"
         if time.time() >= end:
-            print("folders: HOME never listed", len(waiting), "titles")
+            print("folders: HOME's files not ready for", len(waiting), "titles")
             return "waiting"
         time.sleep(step)
 
@@ -458,6 +537,8 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if len(a) == 3 and a[0] == "apply":
         print(apply(a[1], a[2]))
+    elif len(a) == 3 and a[0] == "listed":
+        print(listed(a[1], a[2]))
     elif len(a) == 3 and a[0] == "watch":
         sys.exit(watch(a[1], a[2]))
     else:

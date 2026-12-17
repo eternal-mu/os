@@ -3,7 +3,7 @@
 # copy a synthetic homebrew .nds (tests/guest/mkcart.py --nds) through the usbbridge put path, sync, file the folders, restart HOME, and check: the forwarder title is installed,
 # HOME's layout holds a "DS" folder with it, the DS tile is drawn, and starting it (mode.switch with the game id and origin 3ds, what the app sends) puts melonDS up on that file.
 # Screenshots go to $SHOTS, a private dir outside the repo.   ETERNALOS_WORK=<dir> DISK=<disk-qemu-arm64.qcow2> SHOTS=<private dir> tests/forwarders-vm.sh
-# NOT RUN yet (written on a Linux host without the image harness; the unit tests cover the logic, the folder offsets still need a real HOME).
+# The folder check is off until the real folder-membership field is found (docs/forwarders.md); the listing is checked.
 cd "$(dirname "$0")/.." && HERE=$PWD; source host/mac/env.sh
 : "${DISK:?DISK=disk-qemu-arm64.qcow2}" "${SHOTS:?SHOTS=<private dir outside the repo>}"
 export R=$ETERNALOS_WORK/forwarders-vm; mkdir -p "$R" "$SHOTS"; FAILED=0
@@ -26,10 +26,11 @@ TID=$(gx "python3 -c \"import json; print(next(iter(json.load(open('/home/kiosk/
 GID=$(gx "python3 -c \"import json; print(next(iter(json.load(open('/home/kiosk/state/games.json'))['games'])))\"" | tail -1 | tr -d '\r ')
 echo "forwarder $TID for game $GID"
 check "forwarder title installed with a ticket" 'gx "ls $AZ/sdmc/Nintendo*3DS/*/*/title/00040000/$(echo $TID | cut -c9- | tr A-F a-f)/content/00000000.app; ls $AZ/nand/dbs/ticket.db | grep -c $TID" | tail -2 | tr -d "\r" | grep -q "^1$"'
-# HOME starts once so it lists the new title, then the folder pass files it (one more HOME restart)
-gx -t 60 'systemctl restart kiosk && echo restarted' | tail -1; sleep 120
-gx -t 700 "cd /opt/eternalos && python3 -m games --storage /home/kiosk --azahar $AZ folders --timeout 300" | tail -2
-check "HOME's Launcher.dat holds a folder named DS" 'gx "python3 -c \"import sys; sys.path.insert(0,\\\"/opt/eternalos/tools\\\"); import home_layout as h; sv,l=h.find(\\\"$AZ\\\"); print([v[0] for v in h.folders(open(l,\\\"rb\\\").read()).values()])\"" | tail -1 | grep -q "DS"'
+# HOME lists a new title in its files only when a tile is launched (docs/forwarders.md "Folders"), so the folder pass lists it itself (one HOME restart). Filing into the folders is off
+# (home_layout.FILE_INTO_FOLDERS): HOME ignores the folder id we write, so the check is that the forwarder is in SaveData.dat and Cache.dat and HOME comes back up.
+gx -t 60 'systemctl restart kiosk && echo restarted' | tail -1; sleep 60
+gx -t 300 "cd /opt/eternalos && python3 -m games --storage /home/kiosk --azahar $AZ folders --timeout 120" | tail -2
+check "HOME's SaveData.dat and Cache.dat list the forwarder (written by the folder pass, HOME does not)" 'gx "python3 /opt/eternalos/tools/home_layout.py listed $AZ $TID" | tail -1 | grep -q True'
 sleep 75; python3 tools/guestshot.py $R/ser.sock $SHOTS/forwarders-home.png Virtual-2
 echo "screenshot of HOME's bottom panel: $SHOTS/forwarders-home.png (the DS folder tile; the forwarder's icon is the .nds banner's blue)"
 # what the tile does: the same request the app sends
