@@ -427,7 +427,7 @@ def return_plan(origin, mode, modes, applets_dir=None, exists=os.path.exists):
     overlay row's text (None = keep the system's own default); native = the emulator's own shortcut already does it (the DS firmware relaunch,
     the DSi power button), so no switch is needed. An unknown, absent or invalid origin plans today's behaviour: this system's own menu."""
     o = (modes.get("origins") or {}).get(origin) if valid_origin(origin) else None
-    if (modes["modes"].get(mode) or {}).get("game_only") and not isinstance(o, dict):   # a game-only mode has no menu of its own: HOME goes to the default home
+    if ((modes["modes"].get(mode) or {}).get("game_only") or (modes["modes"].get(mode) or {}).get("close_to_default")) and not isinstance(o, dict):   # a game-only mode has no menu of its own, and the PSP's menu has no way out of itself: HOME and Close go to the default home
         return {"origin": None, "mode": modes["default"], "game": None, "label": None, "native": False}
     if not isinstance(o, dict):   # also the "_note" key
         # no origin: this system's own home. DS mode's home is the Games cart when installed (cart_path), else the firmware menu
@@ -538,9 +538,12 @@ def switch(mode, modes, ctl, game=None, missing=None):
         if mode == "dsi": getattr(ctl, "music_sync", lambda: None)()  # melonDS is stopped: the only moment the DSi SD folder may change
         if m.get("twilight") and game is None: game = getattr(ctl, "boot_game", lambda m: None)(mode)   # TWiLight's own BOOT.NDS from its SD folder
         ctl.write_config(mode, game)
+    elif eng == "ppsspp":
+        getattr(ctl, "prepare", lambda m: None)(mode)     # the private NAND, installed from the user's updater when there is none yet (modes/common/psphome.py)
+        ctl.write_config(mode, game)
     elif eng == "retroarch":
         if m["emulator"] == "melonds": getattr(ctl, "prepare", lambda m: None)(mode)   # a DS or DSi game on RetroArch: the core runs on the same firmware and NAND work copies
         ctl.write_config(mode, game)
     ctl.start(mode, game)
     ctl.set_mode(mode)
-    if eng in ("melonds", "retroarch"): ctl.agent(True)
+    if eng in ("melonds", "retroarch", "ppsspp"): ctl.agent(True)

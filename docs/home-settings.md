@@ -65,7 +65,7 @@ The PSP home's network settings call the same entry the DS and DSi use:
 ```
 
 Input is checked before anything is touched (SSID 1-32 bytes, passphrase 8-63 characters or 64 hex for WPA, 5-26 for WEP, none for open). For a home that keeps settings in a file, add
-a branch to `HomeSync._read` that returns `{"fields", "aps", "mtime"}` and put its name in `HOMES`; the baseline, stamps, last-write-wins and join logic are shared.
+a branch to `HomeSync._read` (the PSP home's is `_read_psp`: `ppsspp.ini`, store keys already, no access points) that returns `{"fields", "aps", "mtime"}` and put its name in `HOMES`; the baseline, stamps, last-write-wins and join logic are shared.
 
 ## Still open
 

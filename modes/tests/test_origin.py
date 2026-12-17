@@ -277,7 +277,7 @@ class Script(unittest.TestCase):
 
     def test_a_refused_switch_leaves_the_recorded_origin_alone(self):
         g = self.d + "/g.nds"; open(g, "w").close(); self.run_dm("ds", "--game", g, "--origin", "3ds")
-        self.assertEqual(self.run_dm("psp")[0], 2); self.assertEqual(runtime.read_origin(self.st), "3ds")
+        self.assertEqual(self.run_dm("gba")[0], 2); self.assertEqual(runtime.read_origin(self.st), "3ds")
 
     def test_a_cart_origin_returns_to_the_cart_when_installed(self):
         cart = self.d + "/eternalos-games-ds.nds"; open(cart, "w").close()

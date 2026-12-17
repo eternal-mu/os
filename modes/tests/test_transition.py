@@ -144,7 +144,7 @@ class OwnCart(unittest.TestCase):
 class Validate(unittest.TestCase):
     def test_refusals_come_before_anything_starts(self):
         m = modelib.load_modes()
-        with self.assertRaises(modelib.SwitchError): modelib.validate("psp", m)
+        with self.assertRaises(modelib.SwitchError): modelib.validate("gba", m)
         with self.assertRaises(modelib.SwitchError): modelib.validate("ds", m, missing=lambda mo: ["bios9"])
         with self.assertRaises(modelib.SwitchError): modelib.validate("3ds", m, game="x.nds")
         modelib.validate("ds", m, missing=lambda mo: [])

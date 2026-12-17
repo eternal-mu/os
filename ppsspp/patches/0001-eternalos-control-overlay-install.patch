@@ -1,0 +1,116 @@
+diff --git a/Core/CmdLine.cpp b/Core/CmdLine.cpp
+index 9c2a928..09a486b 100644
+--- a/Core/CmdLine.cpp
++++ b/Core/CmdLine.cpp
+@@ -282,6 +282,7 @@ static const CommandLineParam g_autoParams[] = {
+ 	{POFF(maxScreenshotError), CmdParamType::Double, "max-mse", '\0', "Maximum allowed MSE error for screenshot comparison", CmdLineMode::Headless},
+ 	{POFF(mountIso), CmdParamType::String, "mount", 'm', "Mount ISO/CSO on umd1: when booting an ELF/PBP or --vsh"},
+ 	{POFF(unpackUpdater), CmdParamType::String, "unpack-updater", '\0', "Unpack the firmware in an updater EBOOT.PBP into DIR and exit", CmdLineMode::Headless},
++	{POFF(installFirmware), CmdParamType::String, "install-firmware", '\0', "Install the firmware of an updater EBOOT.PBP into --nand with the Firmware screen's own installer and exit", CmdLineMode::Headless},
+ 	{POFF(unpackUpdaterModel), CmdParamType::String, "unpack-updater-model", '\0', "PSP model to unpack for (01g..12g, default any)", CmdLineMode::Headless},
+ 	{POFF(unpackUpdaterFilter), CmdParamType::String, "unpack-updater-filter", '\0', "Only unpack entries under this path, e.g. flash0:/font/", CmdLineMode::Headless},
+ 	{POFF(firmwareFromDisc), CmdParamType::Bool, "firmware-from-disc", '\0', "Install the firmware bundled on the booted disc and use it for this run", CmdLineMode::Headless},
+diff --git a/Core/CmdLine.h b/Core/CmdLine.h
+index dfcebef..1f77d13 100644
+--- a/Core/CmdLine.h
++++ b/Core/CmdLine.h
+@@ -108,6 +108,7 @@ struct CommandLineOptions {
+ 	// See Core/Util/PSARUnpack.h - the API can also filter to a subfolder, which the command line
+ 	// deliberately doesn't expose since the in-app use is specifically flash0:/font.
+ 	std::optional<std::string> unpackUpdater;
++	std::optional<std::string> installFirmware;
+ 	// Headless: which PSP model the unpacker resolves names against - "01g".."12g", or "any"
+ 	// (the default) to take whatever file list names each file first.
+ 	std::optional<std::string> unpackUpdaterModel;
+diff --git a/Core/FileSystems/BlockDevices.cpp b/Core/FileSystems/BlockDevices.cpp
+index dd3e724..f2881aa 100644
+--- a/Core/FileSystems/BlockDevices.cpp
++++ b/Core/FileSystems/BlockDevices.cpp
+@@ -351,6 +351,7 @@ bool FindMediaVolume(BlockDevice *bd, u32 *startBlock, u32 *numBlocks) {
+ }
+ 
+ void BlockDevice::NotifyReadError(std::string_view reason) {
++	if (getenv("ETERNALOS_RUN")) reportedError_ = true;   // EternalOS PSP home: the XMB with no disc in the drive is not an error to show
+ 	if (!reportedError_) {
+ 		auto err = GetI18NCategory(I18NCat::ERRORS);
+ 		g_OSD.Show(OSDType::MESSAGE_WARNING, err->T("Game disc read error - ISO corrupt"), StringFromFormat("%.*s: %s", STR_VIEW(reason), GetFriendlyPath(fileLoader_->GetPath()).c_str()), 6.0f);
+diff --git a/UI/CMakeLists.txt b/UI/CMakeLists.txt
+index 2d86374..f72632e 100644
+--- a/UI/CMakeLists.txt
++++ b/UI/CMakeLists.txt
+@@ -49,6 +49,9 @@ list(APPEND UISource
+ 	DisplayLayoutScreen.h
+ 	EmuScreen.h
+ 	EmuScreen.cpp
++	eternalos/ctl.h
++	eternalos/eternalos.h
++	eternalos/eternalos.cpp
+ 	ImposeHome.h
+ 	ImposeHome.cpp
+ 	GameInfoCache.h
+diff --git a/UI/NativeApp.cpp b/UI/NativeApp.cpp
+index 5039ad0..db128b5 100644
+--- a/UI/NativeApp.cpp
++++ b/UI/NativeApp.cpp
+@@ -189,6 +189,7 @@
+ #endif
+ 
+ #include <Core/HLE/Plugins.h>
++#include "UI/eternalos/eternalos.h"   // EternalOS control, liveness and overlay (ppsspp/eternalos)
+ 
+ bool HandleGlobalMessage(UIMessage message, const std::string &value);
+ static void ProcessWheelRelease(InputKeyCode keyCode, double now, bool keyPress);
+@@ -988,6 +989,7 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
+ 	ApplyAchievementsHostOverride();
+ 
+ 	g_screenManager = new ScreenManager();
++	EternalOS::Init();   // off unless $ETERNALOS_RUN is set
+ 	if (g_Config.memStickDirectory.empty()) {
+ 		INFO_LOG(Log::System, "No memstick directory! Asking for one to be configured.");
+ 		g_screenManager->switchScreen(new LogoScreen(AfterLogoScreen::MEMSTICK_SCREEN_INITIAL_SETUP));
+@@ -1340,6 +1342,7 @@ static void SendMouseDeltaAxis();
+ 
+ void NativeFrame(GraphicsContext *graphicsContext) {
+ 	PROFILE_END_FRAME();
++	EternalOS::Tick(g_screenManager);
+ 
+ 	if (!(Core_IsActive() || Core_IsStepping()))
+ 		UpdateUIState(UISTATE_MENU);
+@@ -2125,6 +2128,7 @@ void NativeResized() {
+ 
+ void NativeShutdown() {
+ 	INFO_LOG(Log::System, "NativeShutdown begin");
++	EternalOS::Shutdown();
+ 	ClearAchievementsHostOverride();
+ 	g_nativeMainThreadReady = false;
+ 
+diff --git a/headless/Headless.cpp b/headless/Headless.cpp
+index 39c2ad3..cfc6545 100644
+--- a/headless/Headless.cpp
++++ b/headless/Headless.cpp
+@@ -1399,6 +1399,25 @@ int main(int argc, const char* argv[]) {
+ 		g_logManager.EnableOutput(LogOutput::Printf);
+ 	}
+ 
++	// EternalOS: --install-firmware=UPDATER --nand=DIR runs the Firmware screen's own InstallFirmware (staged, strict, replaces rather than merges) and exits.
++	// Prints the firmware version and counts only: nothing of the user's paths.
++	if (cmdLineOptions.installFirmware.has_value()) {
++		if (!cmdLineOptions.nand.has_value()) {
++			fprintf(stderr, "--install-firmware needs --nand\n");
++			return 1;
++		}
++		PSARUnpackOptions installOptions;
++		PSARUnpackStats installStats;
++		std::string installError;
++		const bool ok = InstallFirmware(Path(cmdLineOptions.installFirmware.value()), Path(cmdLineOptions.nand.value()), installOptions, &installStats, &installError);
++		if (!ok) {
++			fprintf(stderr, "Install failed: %s\n", installError.c_str());
++			return 1;
++		}
++		printf("Firmware %s installed: %d files\n", installStats.firmwareVersion.c_str(), installStats.written);
++		return 0;
++	}
++
+ 	// Unpacking an updater is a standalone action - no emulation involved, so do it here and exit
+ 	// before any of the setup below.
+ 	if (cmdLineOptions.unpackUpdater.has_value()) {
