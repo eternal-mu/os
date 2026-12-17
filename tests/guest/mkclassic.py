@@ -11,6 +11,7 @@ def nes(prg=2, chr_=1):
 def gb(color=False, size=32768):
     b = bytearray(size)
     b[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])               # nop; jp 0x150
+    b[0x104:0x108] = bytes([0xCE, 0xED, 0x66, 0x66])                # mGBA's GBIsROM checks these 4 logo bytes (not the whole logo); without them the load fails and RetroArch shows its dummy core
     b[0x150:0x15A] = bytes([0x3E, 0x00, 0xE0, 0x47, 0x3E, 0x91, 0xE0, 0x40, 0x18, 0xFE])   # BGP = 0 (all white), LCDC = 0x91, jr -2: a white picture (the VM check measures its size)
     for i in range(0x134, 0x143): b[i] = 0x41 + (i & 7)          # title bytes
     b[0x143] = 0x80 if color else 0

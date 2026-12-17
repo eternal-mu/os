@@ -62,6 +62,12 @@ class Detect(unittest.TestCase):
         # found in the arm64 VM: mGBA's loader refuses a file whose first word is not the ARM entry branch (the header fields alone are not enough)
         self.assertEqual(M.gba()[:4], bytes([0x2E, 0, 0, 0xEA]))
 
+    def test_the_dummy_gb_is_a_file_mgba_accepts(self):
+        # found in the host RetroArch run (2026-12-16): mGBA's GBIsROM needs the first 4 logo bytes at 0x104; without them the load fails, RetroArch starts its own
+        # dummy core and the top panel stays black while `pgrep retroarch` still passes: not a compositor or video-driver problem. Only those 4 bytes, not the logo.
+        for color in (False, True):
+            self.assertEqual(M.gb(color)[0x104:0x108], bytes([0xCE, 0xED, 0x66, 0x66]))
+
     def test_the_dummy_gb_shows_a_picture(self):
         # the VM check measures the viewport (Fit / Fill / Integer scale) from a screenshot: the dummy must draw something. Program at 0x150:
         # BGP = 0 (every shade white), LCDC = 0x91 (LCD and background on), then jr -2.
