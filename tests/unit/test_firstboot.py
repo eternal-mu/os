@@ -253,10 +253,13 @@ exfatlabel() { :; }
             (card / "licences").mkdir(parents=True)
             (source / "notice.txt").write_text("notice")
             (card / "licences" / "my notes.txt").write_text("keep")
+            (source / "updated.txt").write_text("new text")
+            (card / "licences" / "updated.txt").write_text("old text")
             subprocess.run(["sh", "-eu", "-c", "say() { :; }\nLIC=" + copy],
                            env=dict(os.environ, LICENCES_SRC=str(source), MNT=str(card)), check=True)
             self.assertEqual((card / "licences" / "my notes.txt").read_text(), "keep")
             self.assertEqual((card / "licences" / "notice.txt").read_text(), "notice")
+            self.assertEqual((card / "licences" / "updated.txt").read_text(), "new text")  # an update refreshes a notice
 
 
 class Storage(T):
