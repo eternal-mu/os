@@ -368,10 +368,8 @@ def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3",
     if not os.path.isfile(keys):  # keys came from a root that had no sysdata copy path (cannot happen after scan); fail safe
         return {"state": "failed", "error": "files_missing"}
     os.makedirs(nand, exist_ok=True)
-    tmp = os.path.join(dest, ".firstboot-tmp")
-    os.makedirs(tmp, exist_ok=True)
     cias, done = valid_cias(roots), []
-    try:
+    with tempfile.TemporaryDirectory(prefix=".firstboot-tmp-", dir=dest) as tmp:
         for k, c in enumerate(cias):
             out = os.path.join(tmp, "%03d.cia" % k)
             P(10 + 70 * k // len(cias), "Preparing %d of %d" % (k + 1, len(cias)))
@@ -381,9 +379,6 @@ def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3",
         P(85, "Installing")
         if run([python, os.path.join(tools, "install_cias.py"), nand] + done) != 0:
             return {"state": "failed", "error": "step_failed"}
-    finally:
-        if tmp.startswith(dest.rstrip("/") + "/") and os.path.basename(tmp) == ".firstboot-tmp":
-            shutil.rmtree(tmp, ignore_errors=True)
     _give(dest, owner, chown)
     P(100, "Done")
     return {"state": "done"}

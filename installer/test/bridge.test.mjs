@@ -141,6 +141,11 @@ test('games: an encrypted image is refused with a typed reason, before the rest 
   assert.deepEqual(fs.readdirSync(path.join(dir, 'games')), []);
   await c.put('games', 'ok.3ds', blob(ncsd(4)));
   assert.deepEqual(fs.readdirSync(path.join(dir, 'games')), ['ok.3ds']);
+}));
+
+test('games: a malformed DS file is refused as a mismatch', () => rig(async (c, dir) => {
   const d = await c.put('games', 'x.nds', blob(new Uint8Array(512))).then(() => null, (err) => err);
-  assert.equal(d.reason, 'wrong_system'); assert.equal(d.message, "DS mode isn't available yet.");
+  assert.ok(d instanceof ProtocolError && d.code === ERR.GAME_REFUSED, String(d));
+  assert.equal(d.reason, 'mismatch');
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'games')), []);
 }));

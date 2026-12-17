@@ -535,6 +535,18 @@ class Install(T):
         self.assertEqual(fb._walk_copy(src, dst), 1)
         self.assertEqual((dst / name).read_bytes(), b"replacement")
 
+    def test_install_only_cleans_up_its_own_scratch_files(self):
+        put_3ds(self.root)
+        dest = Path(self.dest)
+        old_scratch = dest / ".firstboot-tmp"
+        old_scratch.mkdir(parents=True)
+        note = old_scratch / "my notes.txt"
+        note.write_text("keep")
+        for _ in range(2):
+            self.assertEqual(fb.install([self.root], self.dest, run=self.run_ok)["state"], "done")
+            self.assertEqual(note.read_text(), "keep")
+            self.assertEqual(list(dest.glob(".firstboot-tmp*")), [old_scratch])
+
     def test_a_failing_step_stops_and_reports(self):
         put_3ds(self.root)
         n = []
