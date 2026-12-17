@@ -18,5 +18,5 @@ fi
 APPLY_PATCHES_BEFORE='mkdir -p UI/eternalos && cp -R '"$HERE"'/eternalos/. UI/eternalos/' "$HERE/../tools/apply-patches.sh" "$W/src" "$HERE/patches" "$commit"
 UNS=(); case "$CT" in */podman) UNS=(--userns=keep-id);; esac   # rootless podman: keep our uid inside, so the bind mounts stay ours
 img=$("$CT" build -q -f "$HERE/Dockerfile" "$HERE")
-"$CT" run --rm "${UNS[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp -e CCACHE_DIR=/ccache -v "$W/src":/src -v "$W/build":/build -v "$W/out":/out -v "$W/ccache":/ccache \
+"$CT" run --rm ${UNS[@]+"${UNS[@]}"} --user "$(id -u):$(id -g)" -e HOME=/tmp -e CCACHE_DIR=/ccache -v "$W/src":/src -v "$W/build":/build -v "$W/out":/out -v "$W/ccache":/ccache \
   -v "$HERE/container-build.sh":/container-build.sh:ro -w /build "$img" /container-build.sh "$JOBS"
