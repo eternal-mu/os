@@ -1,0 +1,332 @@
+"""Every home's own settings reach the host (docs/home-settings.md): sysbridge/homesync.py, the store's per-key timestamps, `wifi.join`.
+All bytes are synthetic. Destructive paths (the NetworkManager slots, the settings store) fail safe on empty or malformed guest data."""
+import json, os, struct, sys, tempfile, unittest
+HERE = os.path.dirname(__file__)
+sys.path.insert(0, os.path.join(HERE, "..", "..", "sysbridge"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "modes", "common"))
+sys.path.insert(0, HERE)
+import guestcfg as g  # noqa: E402
+import firstboot as fb  # noqa: E402
+import homesync as hs  # noqa: E402
+from backends import FakeWifi, WifiError  # noqa: E402
+from store import Store  # noqa: E402
+from test_onboarding import firmware, USER_OFF  # noqa: E402
+
+PSK = "s3cret-psk-9f2"
+
+
+def cfg3ds(nick="Ada", birthday=(3, 14), lang=1):
+    b = g.cfg_put(g.cfg_blank(), g.SETUP_BLOCK, struct.pack("<I", 1), g.ACCESS_SYSTEM)
+    b = g.cfg_put(b, g.USERNAME_BLOCK, nick.encode("utf-16-le").ljust(28, b"\0"), g.ACCESS_GLOBAL)
+    b = g.cfg_put(b, g.BIRTHDAY_BLOCK, bytes(birthday), g.ACCESS_GLOBAL)
+    return g.cfg_put(b, g.LANGUAGE_BLOCK, bytes([lang]), g.ACCESS_GLOBAL)
+
+
+class Stamps(unittest.TestCase):
+    def test_a_set_records_when_and_a_reload_keeps_it(self):
+        p = tempfile.mkdtemp(prefix="hs-") + "/s.json"
+        s = Store(p)
+        self.assertEqual(s.stamp("user.nickname"), 0)
+        s.set_many({"user.nickname": "Ada"}, ts=1000.5)
+        self.assertEqual(s.stamp("user.nickname"), 1000.5)
+        self.assertEqual(Store(p).stamp("user.nickname"), 1000.5)
+        s.set("user.nickname", "Bo")
+        self.assertGreater(s.stamp("user.nickname"), 1000.5)
+
+    def test_an_older_file_without_stamps_loads_with_zero(self):
+        p = tempfile.mkdtemp(prefix="hs-") + "/s.json"
+        with open(p, "w") as f: json.dump({"schema": 2, "values": {"user.nickname": "Old"}}, f)
+        s = Store(p)
+        self.assertEqual((s.get("user.nickname"), s.stamp("user.nickname")), ("Old", 0))
+
+    def test_a_bad_value_changes_neither_value_nor_stamp(self):
+        s = Store(); s.set_many({"user.colour": 3}, ts=7)
+        with self.assertRaises(ValueError): s.set_many({"user.colour": 99}, ts=9)
+        self.assertEqual((s.get("user.colour"), s.stamp("user.colour")), (3, 7))
+
+    def test_colour_is_a_setting(self):
+        s = Store(); s.set("user.colour", 7); self.assertEqual(s.get("user.colour"), 7)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="hs-")
+        self.root = self.tmp + "/storage/system"; os.makedirs(self.root)
+        self.nand = self.tmp + "/azahar/nand"
+        self.store = Store(self.tmp + "/settings.json")
+        self.twl = {}
+        self.joined, self.logs = [], []
+
+    def nand_cli(self, cmd, d):
+        for n in ("TWLCFG0.dat", "TWLCFG1.dat"):
+            if cmd == "twlcfg-get": open(os.path.join(d, n), "wb").write(self.twl[n])
+            else: self.twl[n] = open(os.path.join(d, n), "rb").read()
+        return True
+
+    def make(self):
+        f = fb.FirstBoot(self.tmp + "/fb.json", self.store, roots=[self.root], nand=self.nand, storage=self.tmp + "/storage", need_mount=False)
+        f.nand_cli = self.nand_cli
+        return hs.HomeSync(f, self.store, self.tmp + "/homesync.json", join=lambda *a: self.joined.append(a), log=self.logs.append,
+                           spawn=lambda fn: fn())
+
+    # guest files
+    def cfg_path(self): return os.path.join(self.nand, "data", "0" * 32, "sysdata", "00010017", "00000000", "config")
+    def ds_path(self): return self.tmp + "/storage/state/ds/firmware.bin"
+    def dsi_fw_path(self): return self.tmp + "/storage/state/dsi/firmware.bin"
+
+    def put(self, path, data, mtime):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f: f.write(data)
+        os.utime(path, (mtime, mtime))
+
+    def ds_fw(self, mtime, nick="Console", lang=1, birthday=(1, 1), colour=0, aps=()):
+        self.put(self.ds_path(), firmware(g.fw_user_make(nickname=nick, language=lang, birthday=birthday, colour=colour), aps=aps), mtime)
+
+    def read_state_text(self):
+        try:
+            with open(self.tmp + "/homesync.json") as f: return f.read()
+        except OSError: return ""
+
+
+class Fields(Base):
+    def test_the_first_read_is_only_a_baseline(self):
+        self.put(self.cfg_path(), cfg3ds("Ada"), 100)
+        h = self.make()
+        r = h.sync("3ds")
+        self.assertEqual(self.store.get("user.nickname"), "EternalOS")   # the 3DS name does not take over on a first look
+        self.assertTrue(r["baseline"])
+
+    def test_a_name_changed_in_the_3ds_settings_reaches_the_host(self):
+        self.put(self.cfg_path(), cfg3ds("Ada"), 100); h = self.make(); h.sync("3ds")
+        self.put(self.cfg_path(), cfg3ds("Bea", birthday=(7, 4), lang=3), 200)
+        r = h.sync("3ds")
+        self.assertEqual((self.store.get("user.nickname"), self.store.get("user.birthday"), self.store.get("user.language")), ("Bea", "7-4", "de"))
+        self.assertEqual(sorted(r["changed"]), ["user.birthday", "user.language", "user.nickname"])
+        self.assertEqual(self.store.stamp("user.nickname"), 200)          # stamped with when the home wrote it, not when we noticed
+
+    def test_the_host_wins_when_it_changed_later(self):
+        self.ds_fw(100); h = self.make(); h.sync("ds")
+        self.store.set_many({"user.nickname": "Host"}, ts=500)
+        self.ds_fw(300, nick="Guest")
+        h.sync("ds")
+        self.assertEqual(self.store.get("user.nickname"), "Host")
+
+    def test_the_guest_wins_when_it_changed_later(self):
+        self.ds_fw(100); h = self.make(); h.sync("ds")
+        self.store.set_many({"user.nickname": "Host"}, ts=200)
+        self.ds_fw(300, nick="Guest")
+        h.sync("ds")
+        self.assertEqual(self.store.get("user.nickname"), "Guest")
+
+    def test_a_field_the_home_did_not_touch_is_left_to_the_host(self):
+        self.ds_fw(100, nick="Same", lang=1); h = self.make(); h.sync("ds")
+        self.store.set_many({"user.language": "fr"}, ts=150)
+        self.ds_fw(300, nick="Same", lang=1, colour=4)                   # only the colour changed in the guest
+        r = h.sync("ds")
+        self.assertEqual(self.store.get("user.language"), "fr")
+        self.assertEqual(r["changed"], ["user.colour"]); self.assertEqual(self.store.get("user.colour"), 4)
+
+    def test_a_value_equal_to_the_hosts_leaves_the_stamp_alone(self):
+        self.ds_fw(100, nick="Old"); h = self.make(); h.sync("ds")
+        self.store.set_many({"user.nickname": "New"}, ts=150)
+        self.ds_fw(300, nick="New")                                      # the launch override wrote the host's name into the firmware
+        r = h.sync("ds")
+        self.assertEqual(r["changed"], []); self.assertEqual(self.store.stamp("user.nickname"), 150)
+
+    def test_dsi_reads_twlcfg_when_melonds_is_stopped_and_never_while_it_runs(self):
+        self.twl = {n: g.twl_make(nickname="Dee", language=1, colour=2, counter=1) for n in ("TWLCFG0.dat", "TWLCFG1.dat")}
+        self.put(self.tmp + "/storage/state/dsi/nand.bin", b"x", 100)
+        h = self.make(); h.sync("dsi")
+        self.twl["TWLCFG1.dat"] = g.twl_make(nickname="Eve", language=2, colour=9, counter=5)
+        self.put(self.tmp + "/storage/state/dsi/nand.bin", b"y", 200)
+        h.fb.nand_cli = lambda *a: self.fail("the NAND is in use by melonDS")
+        h.sync("dsi", phase="poll")                                      # no TWLCFG read while running
+        self.assertEqual(self.store.get("user.nickname"), "EternalOS")
+        h.fb.nand_cli = self.nand_cli
+        h.sync("dsi")
+        self.assertEqual((self.store.get("user.nickname"), self.store.get("user.language"), self.store.get("user.colour")), ("Eve", "fr", 9))
+
+    def test_a_home_still_in_its_first_run_is_left_to_onboarding(self):
+        self.ds_fw(100); h = self.make(); h.sync("ds")
+        h.fb._save(dict(h.fb._load(), onboard={"home": "ds", "state": "armed"}))
+        self.ds_fw(300, nick="Mid")
+        h.fb.onboard_status = lambda: {"home": "ds", "state": "armed"}
+        h.sync("ds")
+        self.assertEqual(self.store.get("user.nickname"), "EternalOS")
+
+    def test_empty_missing_and_malformed_guest_data_change_nothing(self):
+        h = self.make()
+        for home in ("3ds", "ds", "dsi"):
+            self.assertEqual(h.sync(home)["changed"], [])                # no file at all
+        self.put(self.cfg_path(), b"", 100); self.put(self.ds_path(), b"\x00" * 10, 100)
+        self.put(self.tmp + "/storage/state/dsi/firmware.bin", b"junk", 100)
+        for home in ("3ds", "ds"):
+            self.assertEqual(h.sync(home)["changed"], [])
+        self.assertEqual(self.store.get("user.nickname"), "EternalOS"); self.assertEqual(self.joined, [])
+        self.assertTrue(any("not read" in m for m in self.logs))
+
+    def test_both_firmware_copies_lost_changes_nothing(self):
+        self.ds_fw(100); h = self.make(); h.sync("ds")
+        with open(self.ds_path(), "rb") as f: raw = f.read()
+        self.put(self.ds_path(), g.fw_mark_unset(raw), 300)
+        self.assertEqual(h.sync("ds")["changed"], []); self.assertEqual(self.store.get("user.nickname"), "EternalOS")
+
+    def test_a_bad_value_is_dropped_the_rest_still_syncs(self):
+        self.ds_fw(100); h = self.make(); h.sync("ds")
+        self.store.values["user.nickname"] = "EternalOS"
+        self.ds_fw(300, nick="x" * 10, lang=3)
+        orig = self.store._ok
+        self.store._ok = staticmethod(lambda k, v: False if k == "user.nickname" else orig(k, v))
+        h.sync("ds")
+        self.assertEqual(self.store.get("user.language"), "de"); self.assertEqual(self.store.get("user.nickname"), "EternalOS")
+
+    def test_a_crash_between_the_store_and_the_baseline_is_replayed_not_lost(self):
+        self.ds_fw(100); h = self.make(); h.sync("ds")
+        self.ds_fw(300, nick="Guest")
+        h._save_state = lambda: (_ for _ in ()).throw(OSError("power cut"))
+        with self.assertRaises(OSError): h.sync("ds")
+        self.assertEqual(self.store.get("user.nickname"), "Guest")      # the setting is in the store already
+        h2 = self.make(); self.assertEqual(h2.sync("ds")["changed"], ["user.nickname"] if self.store.get("user.nickname") != "Guest" else [])
+        self.assertEqual(self.store.get("user.nickname"), "Guest")
+
+    def test_a_crash_before_the_store_write_leaves_the_baseline_so_the_change_is_found_again(self):
+        self.ds_fw(100); h = self.make(); h.sync("ds")
+        self.ds_fw(300, nick="Guest")
+        real = self.store.set_many
+        self.store.set_many = lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+        with self.assertRaises(OSError): h.sync("ds")
+        self.store.set_many = real
+        self.assertEqual(self.make().sync("ds")["changed"], ["user.nickname"]); self.assertEqual(self.store.get("user.nickname"), "Guest")
+
+    def test_a_corrupt_state_file_is_a_new_baseline_not_a_crash(self):
+        self.ds_fw(100); open(self.tmp + "/homesync.json", "w").write("{not json")
+        r = self.make().sync("ds"); self.assertTrue(r["baseline"]); self.assertEqual(r["changed"], [])
+
+    def test_nothing_runs_for_an_unknown_home(self):
+        with self.assertRaises(ValueError): self.make().sync("../x")
+
+
+class WifiFromTheMenus(Base):
+    def setUp(self):
+        super().setUp()
+        self.ds_fw(100); self.h = self.make(); self.h.sync("ds")
+
+    def test_a_saved_wep_connection_is_joined_once(self):
+        self.ds_fw(200, aps=[g.ap_make("Cafe", "wep", "0123456789")])
+        r = self.h.sync("ds")
+        self.assertEqual(self.joined, [("Cafe", "wep", "0123456789")]); self.assertEqual(r["wifi"], "Cafe")
+        self.ds_fw(300, aps=[g.ap_make("Cafe", "wep", "0123456789")])    # the file was rewritten, the slot is the same
+        self.h.sync("ds"); self.assertEqual(len(self.joined), 1)
+
+    def test_an_open_connection_in_the_ds_menu(self):
+        self.ds_fw(200, aps=[g.ap_make("Open", "open", "")]); self.h.sync("ds")
+        self.assertEqual(self.joined, [("Open", "open", "")])
+
+    def test_a_dsi_wpa_slot_is_joined(self):
+        self.put(self.dsi_fw_path(), firmware(None, ext_aps=[g.ap_ext_make("Home", "wpa2", PSK)]), 100)
+        self.put(self.tmp + "/storage/state/dsi/nand.bin", b"x", 100)
+        self.twl = {n: g.twl_make(nickname="Dee") for n in ("TWLCFG0.dat", "TWLCFG1.dat")}
+        h = self.make(); h.sync("dsi")
+        self.put(self.dsi_fw_path(), firmware(None, ext_aps=[g.ap_ext_make("Home", "wpa2", PSK), g.ap_ext_make("Work", "wpa", "another-pw-1")]), 200)
+        h.sync("dsi", phase="poll")
+        self.assertEqual(self.joined, [("Work", "wpa", "another-pw-1")])
+
+    def test_a_changed_password_for_the_same_name_is_joined_again(self):
+        self.ds_fw(200, aps=[g.ap_make("Cafe", "wep", "0123456789")]); self.h.sync("ds")
+        self.ds_fw(300, aps=[g.ap_make("Cafe", "wep", "abcdefabcd")]); self.h.sync("ds")
+        self.assertEqual(self.joined[-1], ("Cafe", "wep", "abcdefabcd")); self.assertEqual(len(self.joined), 2)
+
+    def test_a_deleted_guest_connection_never_deletes_the_host_one(self):
+        self.ds_fw(200, aps=[g.ap_make("Cafe", "wep", "0123456789")]); self.h.sync("ds")
+        self.ds_fw(300, aps=[]); self.h.sync("ds")
+        self.assertEqual(len(self.joined), 1)
+
+    def test_a_slot_with_a_bad_checksum_is_not_a_connection(self):
+        bad = bytearray(g.ap_make("Cafe", "wep", "0123456789")); bad[0x41] ^= 0xFF
+        self.ds_fw(200, aps=[bytes(bad)]); self.h.sync("ds")
+        self.assertEqual(self.joined, [])
+
+    def test_the_password_is_never_written_to_the_state_file_or_the_log(self):
+        self.put(self.dsi_fw_path(), firmware(None, ext_aps=[g.ap_ext_make("Home", "wpa2", PSK)]), 100)
+        self.twl = {n: g.twl_make(nickname="Dee") for n in ("TWLCFG0.dat", "TWLCFG1.dat")}
+        self.put(self.tmp + "/storage/state/dsi/nand.bin", b"x", 100)
+        h = self.make(); h.sync("dsi")
+        self.put(self.dsi_fw_path(), firmware(None, ext_aps=[g.ap_ext_make("Home", "wpa2", "Other-" + PSK)]), 200)
+        h.sync("dsi", phase="poll")
+        self.assertEqual(self.joined, [("Home", "wpa2", "Other-" + PSK)])
+        for text in (self.read_state_text(), "\n".join(self.logs), repr(h.sync("dsi", phase="poll"))):
+            self.assertNotIn(PSK, text)
+        for n in os.listdir(self.tmp):                                    # and no file of ours holds it
+            p = os.path.join(self.tmp, n)
+            if os.path.isfile(p):
+                with open(p, "rb") as f: self.assertNotIn(PSK.encode(), f.read(), n)
+
+    def test_the_state_key_file_is_private(self):
+        self.ds_fw(200, aps=[g.ap_make("Cafe", "wep", "0123456789")]); self.h.sync("ds")
+        k = self.tmp + "/homesync.json.key"
+        self.assertEqual(os.stat(k).st_mode & 0o777, 0o600)
+
+    def test_a_join_that_raises_does_not_break_the_sync(self):
+        h = self.make(); h.join = lambda *a: (_ for _ in ()).throw(WifiError("failed"))
+        self.ds_fw(200, aps=[g.ap_make("Cafe", "wep", "0123456789")])
+        h.sync("ds"); self.assertTrue(any("not joined" in m for m in self.logs))
+
+
+class JoinNetwork(unittest.TestCase):
+    """`wifi.join`: the one entry for "the user saved this connection in a home" (3DS, DS, DSi, and the PSP home later)."""
+    def setUp(self):
+        self.w = FakeWifi({"Home": {"security": "wpa2", "signal": 70, "psk": PSK}, "Open": {"security": "open", "signal": 50}})
+
+    def test_a_new_network_takes_the_first_free_slot_and_connects(self):
+        r = hs.join_network(self.w, "Home", "wpa2", PSK)
+        self.assertEqual((r["slot"], r["linked"]), (1, True)); self.assertEqual(self.w.status()["ssid"], "Home")
+
+    def test_the_same_name_updates_its_own_slot(self):
+        self.w.slot_set(1, "Other", "open", ""); self.w.slot_set(2, "Home", "wpa2", "old")
+        self.assertEqual(hs.join_network(self.w, "Home", "wpa2", PSK)["slot"], 2)
+        self.assertEqual(self.w.profiles[2]["passphrase"], PSK); self.assertEqual(self.w.profiles[1]["ssid"], "Other")
+
+    def test_all_slots_taken_replaces_the_last(self):
+        for i, n in enumerate("ABC", 1): self.w.slot_set(i, n, "open", "")
+        self.assertEqual(hs.join_network(self.w, "Open", "open", "")["slot"], 3)
+        self.assertEqual([self.w.profiles[i]["ssid"] for i in (1, 2, 3)], ["A", "B", "Open"])
+
+    def test_an_identical_slot_is_not_rewritten(self):
+        self.w.slot_set(1, "Home", "wpa2", PSK)
+        self.w.slot_set = lambda *a, **k: self.fail("rewriting a good slot deletes it first")
+        self.assertEqual(hs.join_network(self.w, "Home", "wpa2", PSK)["slot"], 1)
+
+    def test_bad_input_changes_nothing(self):
+        for a in (("", "open", ""), ("x" * 33, "open", ""), ("Home", "wpa9", "pw"), ("Home", "wpa2", ""), ("Home", "wpa2", "x" * 64), (None, "open", "")):
+            with self.assertRaises(ValueError): hs.join_network(self.w, *a)
+        self.assertEqual(self.w.profiles, {})
+
+    def test_a_wrong_password_keeps_the_slot_and_reports_the_error(self):
+        r = hs.join_network(self.w, "Home", "wpa2", "wrongpass1")
+        self.assertEqual((r["linked"], r["error"]), (False, "bad_password")); self.assertIn(1, self.w.profiles)
+
+    def test_connect_false_only_stores(self):
+        r = hs.join_network(self.w, "Home", "wpa2", PSK, connect=False)
+        self.assertEqual(r["slot"], 1); self.assertFalse(r["linked"]); self.assertIsNone(self.w.status()["ssid"])
+
+
+class Commands(unittest.TestCase):
+    def setUp(self):
+        from sysbridge import Bridge
+        self.tmp = tempfile.mkdtemp(prefix="hs-cmd-")
+        self.w = FakeWifi({"Home": {"security": "wpa2", "signal": 70, "psk": PSK}})
+        f = fb.FirstBoot(self.tmp + "/fb.json", Store(self.tmp + "/s.json"), roots=[self.tmp + "/system"], nand=self.tmp + "/nand", storage=self.tmp, need_mount=False)
+        self.b = Bridge(self.w, store=f.store, firstboot=f)
+
+    def test_wifi_join_command(self):
+        r = self.b.handle({"cmd": "wifi.join", "ssid": "Home", "security": "wpa2", "passphrase": PSK})
+        self.assertTrue(r["linked"]); self.assertEqual(r["slot"], 1)
+
+    def test_homes_sync_command_with_nothing_to_read(self):
+        r = self.b.handle({"cmd": "homes.sync", "home": "ds"})
+        self.assertEqual(r["changed"], [])
+        with self.assertRaises(ValueError): self.b.handle({"cmd": "homes.sync", "home": "../x"})
+
+
+if __name__ == "__main__":
+    unittest.main()
