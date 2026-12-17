@@ -107,7 +107,7 @@ class Library:
 
     def _forwarders(self, games):
         """DS, DSi and .3dsx games get a tile on 3DS HOME (games/forwarder.py). A failure here never fails the sync."""
-        roots_ok = all(os.path.isdir(os.path.join(self.games_root, s)) for s in X.CARD_SYSTEMS)
+        roots_ok = all(os.path.isdir(os.path.join(self.games_root, s)) for s in X.SYSTEMS)
         try:
             return self.fw.sync(games, roots_ok)
         except Exception as e:          # noqa: BLE001 - the games sync must finish whatever the forwarders do

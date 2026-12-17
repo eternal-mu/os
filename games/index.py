@@ -22,8 +22,8 @@ import tempfile
 from . import consoles, fmt
 
 SCHEMA = 1
-SYSTEMS = {"3ds": {"3ds", "cci", "cxi", "app", "cia", "3dsx"}, "ds": {"nds", "srl"}, "dsi": {"nds", "dsi", "srl"}, "other": {"rpx"}}
-CARD_SYSTEMS = ("3ds", "ds", "dsi")   # the folders every card has; games/other appears with the first Other game
+SYSTEMS = {"3ds": {"3ds", "cci", "cxi", "app", "cia", "3dsx"}, "ds": {"nds", "srl"}, "dsi": {"nds", "dsi", "srl"}}
+OPTIONAL_SYSTEMS = {"other": {"rpx"}}   # a folder only a Other card has (games/other.py): scanned like the others, never required to exist
 WHOLE, HEAD, SAMPLES, BLOCK = 8 << 20, 1 << 20, 32, 64 << 10
 VOLATILE = {"added", "played", "mtime_ns"}
 
@@ -49,7 +49,7 @@ def list_files(games_root):
     """[(system, rel path, abs path, lstat)] for regular, non-symlink, non-hidden files with a known extension under games/<system>/ (recursive).
     Older-console candidates (system None: their system comes from consoles.detect) are the files with a classic extension anywhere else under games/."""
     out = []
-    for system, exts in SYSTEMS.items():
+    for system, exts in list(SYSTEMS.items()) + list(OPTIONAL_SYSTEMS.items()):
         base = os.path.join(games_root, system)
         for dirpath, dirs, files in os.walk(base, followlinks=False):
             dirs[:] = sorted(d for d in dirs if not d.startswith("."))
@@ -65,7 +65,7 @@ def list_files(games_root):
                     continue
                 out.append((system, os.path.relpath(p, games_root).replace(os.sep, "/"), p, st))
     for dirpath, dirs, files in os.walk(games_root, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (dirpath == games_root and d in SYSTEMS))
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (dirpath == games_root and (d in SYSTEMS or d in OPTIONAL_SYSTEMS)))
         for n in sorted(files):
             p = os.path.join(dirpath, n)
             if n.startswith(".") or "." not in n or n.rsplit(".", 1)[1].lower() not in consoles.ALL_EXTS:
