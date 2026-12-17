@@ -1,8 +1,8 @@
 diff --git a/src/citra_qt/citra_qt.cpp b/src/citra_qt/citra_qt.cpp
-index f60a108..55a4b30 100644
+index 9dfd1c8..8b36d11 100644
 --- a/src/citra_qt/citra_qt.cpp
 +++ b/src/citra_qt/citra_qt.cpp
-@@ -4268,7 +4268,9 @@ void GMainWindow::OnCoreError(Core::System::ResultStatus result, std::string det
+@@ -4341,7 +4341,9 @@ void GMainWindow::OnCoreError(Core::System::ResultStatus result, std::string det
          // This block should run when the error isn't too big of a deal
          // e.g. when a save state can't be saved or loaded
          message_box.addButton(tr("OK"), QMessageBox::RejectRole);
@@ -64,7 +64,7 @@ index d412e8d..824dd8f 100644
  
      void SetStatus(ResultStatus new_status, const char* details = nullptr) {
 diff --git a/src/core/hle/service/ac/ac.cpp b/src/core/hle/service/ac/ac.cpp
-index 591c298..e005286 100644
+index 6663e02..ec6e634 100644
 --- a/src/core/hle/service/ac/ac.cpp
 +++ b/src/core/hle/service/ac/ac.cpp
 @@ -423,6 +423,7 @@ Module::Module(Core::System& system_) : system(system_) {
@@ -76,10 +76,10 @@ index 591c298..e005286 100644
  
  Module::~Module() = default;
 diff --git a/src/core/hle/service/ac/ac_net.cpp b/src/core/hle/service/ac/ac_net.cpp
-index 51c04a8..33f88ce 100644
+index 078b661..3caee0c 100644
 --- a/src/core/hle/service/ac/ac_net.cpp
 +++ b/src/core/hle/service/ac/ac_net.cpp
-@@ -8,12 +8,25 @@
+@@ -8,13 +8,26 @@
  #include <cstdlib>
  #include <cstring>
  #include <string_view>
@@ -98,6 +98,7 @@ index 51c04a8..33f88ce 100644
 +#include "common/file_util.h"
  #include "common/logging/log.h"
 +#include "core/core.h"
+ #include "core/eternalos/net_poll.h"
 +#include "core/loader/loader.h"
 +#include "core/movie.h"
 +#include "core/perf_stats.h"
@@ -105,7 +106,7 @@ index 51c04a8..33f88ce 100644
  #include "core/hle/service/ac/ac_net.h"
  
  namespace Service::AC {
-@@ -583,4 +596,164 @@ bool SysbridgeCommand(const std::string& line) {
+@@ -607,4 +620,164 @@ bool SysbridgeCommand(const std::string& line) {
      return r && r->Flag("ok");
  }
  
@@ -271,7 +272,7 @@ index 51c04a8..33f88ce 100644
 +
  } // namespace Service::AC
 diff --git a/src/core/hle/service/ac/ac_net.h b/src/core/hle/service/ac/ac_net.h
-index 5ffa589..a37ca45 100644
+index 1baa644..9eb5489 100644
 --- a/src/core/hle/service/ac/ac_net.h
 +++ b/src/core/hle/service/ac/ac_net.h
 @@ -13,12 +13,18 @@

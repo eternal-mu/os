@@ -12,7 +12,7 @@ mkdir -p $W/melonds-out; S=$W/melonds-ctx; mkdir -p $S; find "${S:?}" -mindepth 
 mkdir -p $S/eternalos/core; cp "$HERE"/eternalos/* $S/eternalos/; cp -R "$HERE/../azahar/overlay/src/core/eternalos" $S/eternalos/core/eternalos
 cp "$HERE/../azahar/overlay/src/citra_qt/eternalos_overlay_icons.h" $S/eternalos/
 "$HERE/fetch-rcheevos.sh" $S/eternalos/rcheevos # RetroAchievements client library (pinned in PIN, sha256-checked)
-cp "$HERE/container-build.sh" $S/
+cp "$HERE/container-build.sh" "$HERE/../tools/apply-patches.sh" $S/
 colima status >/dev/null 2>&1 || colima start --vm-type vz --arch aarch64 --cpu "${COLIMA_CPU:-8}" --memory "${COLIMA_MEM:-12}" --disk "${COLIMA_DISK:-60}" --mount "$W:w"
 docker context use colima >/dev/null
 docker build -q -t eternalos-melonds-builder -f "$HERE/Dockerfile" "$HERE" >/dev/null
@@ -20,5 +20,5 @@ if [ ! -d $W/melonds-src/.git ]; then git init -q $W/melonds-src; git -C $W/melo
 git -C $W/melonds-src cat-file -e "$commit" 2>/dev/null || git -C $W/melonds-src fetch -q --depth 1 origin "$commit"
 git -C $W/melonds-src checkout -q -f "$commit"
 MDVOL=${ETERNALOS_MELONDS_VOLUME:-eternalos-melonds-build}; docker volume create $MDVOL >/dev/null; docker volume create eternalos-ccache >/dev/null
-docker run --rm -e CCACHE_DIR=/ccache -v $W/melonds-src:/src -v $MDVOL:/build -v eternalos-ccache:/ccache -v $W/melonds-out:/out \
+docker run --rm -e CCACHE_DIR=/ccache -e MELONDS_PIN_COMMIT=$commit -v $W/melonds-src:/src -v $MDVOL:/build -v eternalos-ccache:/ccache -v $W/melonds-out:/out \
   -v $S:/ctx:ro -w /build eternalos-melonds-builder /ctx/container-build.sh $JOBS
