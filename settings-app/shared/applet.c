@@ -22,7 +22,7 @@ static const Item menus[][10] = {
         {"What's New","See what changed in the latest update.",2},
         {"Roll Back","Go back to the version installed before the last update.\nGames and save data are kept.",7},
         {"Homebrew Launcher","The launcher in the 3DS apps home. A newer version shows here once it has been checked to work.",8},
-        {"Update Launcher","Install the newer Homebrew Launcher. The 3DS apps home cannot be open. The old one is kept.",9}},
+        {NULL,"Install the newer Homebrew Launcher. The 3DS apps home cannot be open. The old one is kept.",9}},
     [OVERLAY] = {
         {"Overlay","Allow the overlay to open during games.",0},
         {"Hotkey","Press these buttons together during a game to open the overlay.",1},
@@ -119,7 +119,9 @@ Item app_item(const Applet *a, int i)
     }
     if (a->page == UPDATES && i == 0 && a->install)
         return (Item){"Install Update","An update is available. Install it now?",6};
-    return menus[a->page][i];
+    Item item = menus[a->page][i];
+    if (!item.label) item.label = sb_pages[a->page].rows[item.model_row].label;
+    return item;
 }
 
 int app_disabled(const Applet *a, int i)
@@ -168,14 +170,14 @@ static int hero_page(const Applet *a) { return a->page == UPDATES || a->page == 
 Box app_box(const Applet *a, int i)
 {
     if (a->page == HOME) {
-        if (!i) return (Box){4,0,312,30};
-        return (Box){16+(i-1)%2*148,38+(i-1)/2*58,140,51};
+        if (!i) return (Box){APP_FOCUS_PAD,APP_FOCUS_PAD,320-2*APP_FOCUS_PAD,28};
+        return (Box){16+(i-1)%2*148,40+(i-1)/2*56,140,50};
     }
     if (a->choice) {   /* up to 5 options show; more scroll with the focus */
         int n = app_count(a), vis = n>APP_LIST_ROWS ? APP_LIST_ROWS : n, pos = i-a->scroll;
         if (pos < 0 || pos >= vis) return (Box){0,0,0,0};
         int h = vis>4 ? 27 : vis>2 ? 30 : 31;
-        return (Box){25,(vis>2 ? 40 : 46)+pos*(h+(vis>4 ? 5 : 7)),270,h};
+        return (Box){27,(vis>2 ? 40 : 46)+pos*(h+APP_FOCUS_PAD),264,h};
     }
     int f0 = hero_page(a);
     if (i < f0) return (Box){21,APP_HERO_Y,278,APP_HERO_H};
@@ -385,7 +387,7 @@ static void input(Applet *a, Input key, int x, int y)
     if (key == TOUCH) {
         if (y>=216 && x<120 && (!a->message || a->confirm)) key = CANCEL;
         else if (y>=216 && x>=200 && (a->message || a->choice)) key = ACCEPT;
-        else if (y>=214 && !a->message && a->page==HOME) key = CANCEL;
+        else if (y>=APP_CONTENT_BOTTOM && !a->message && a->page==HOME) key = CANCEL;
         else if (a->message) return;
         else if (a->page != HOME && x >= (a->choice ? 296 : 292) && y < 212 && app_window(a,NULL,&total) < total) key = y < 106 ? UP : DOWN;   /* the scroll gutter */
         else {

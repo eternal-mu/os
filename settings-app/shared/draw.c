@@ -184,18 +184,19 @@ static void list_card(const Applet *a)
     int first, total, vis = app_window(a,&first,&total);
     if (!vis) return;
     Box top = app_box(a,first), bottom = app_box(a,first+vis-1);
-    box(card,(Box){18,top.y-6,284,bottom.y+bottom.h-top.y+(a->choice ? 14 : 12)},0,p.surface);
+    int track = bottom.y+bottom.h-top.y;
+    box(card,(Box){18,top.y-APP_CARD_MARGIN,284,track+2*APP_CARD_MARGIN},0,p.surface);
     if (total <= vis) return;
-    int track = bottom.y+bottom.h-top.y, thumb = track*vis/total;
+    int thumb = track*vis/total;
     if (thumb < 14) thumb = 14;
-    int at = (track-thumb)*a->scroll/(total-vis), x = top.x+top.w+(a->choice ? 4 : 6);
+    int at = (track-thumb)*a->scroll/(total-vis), x = top.x+top.w+APP_FOCUS_PAD+1;
     solid((Box){x,top.y,4,track},(p.ink&0xffffff)|0x26000000);
     solid((Box){x,top.y+at,4,thumb},p.icon);
 }
 
 static void tab(int x, int w, const char *s, int ok)
 {
-    int y = w==320 ? 214 : 216;
+    int y = w==320 ? APP_CONTENT_BOTTOM : 216;
     box(card,(Box){x,y,w,40},0,p.tab);
     if (w<320) solid((Box){ok?306:0,y,14,24},p.tab);
     int start=x+(w-width(UI,s)-22)/2;
@@ -220,7 +221,7 @@ static void button(const Applet *a, int i)
     int chosen=a->choice && focus;
     Sprite mask = b.h>30 ? card : pill;
     if (focus) {
-        for (int k=10; k>4; k-=2) box(mask,b,k,(p.violet&0xffffff)|0x12000000);
+        box(mask,b,APP_FOCUS_PAD,(p.violet&0xffffff)|0x12000000);
         box(mask,b,4,p.violet);
         box(mask,b,2,p.bg);
     }
@@ -234,7 +235,6 @@ static void button(const Applet *a, int i)
     }
     Item it=app_item(a,i);
     if (home && !i) {
-        solid((Box){4,0,312,14},p.surface);
         blit(icons[IC_ROW+page_icon(i)],(Box){117,y-9,18,18},p.icon);
         center(UI,it.label,26,y,294,p.ink);
     } else if (home) {
@@ -253,7 +253,7 @@ static void button(const Applet *a, int i)
         if (a->page==UPDATES && i==3) v="";
         if (big) blit(icons[IC_ROW+page_icon(a->page)],(Box){b.x+12,y-9,18,18},disabled?p.dim:p.icon);
         int left=b.x+(big?39:(b.w-width(UI,it.label))/2);
-        int right=b.x+b.w-12;
+        int right=b.x+b.w-(*v ? 12 : 10);
         int space=right-left-width(UI,it.label)-6;
         if (*v && space<width(VALUE,v) && !big) left=b.x+12;
         line(UI,it.label,left,y,right-left,disabled?p.dim:p.ink,-1,0);

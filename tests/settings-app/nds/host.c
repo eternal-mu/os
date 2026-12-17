@@ -11,10 +11,13 @@
 #include "sbproto.h"
 #include "../sockrt.h"
 #include "ui.h"
+#include "widgets.h"
 
 static int checks, failed;
 static const char *outdir, *modename;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failed++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+#include "focus_check.h"
 
 static sb_transport tr = {rt, NULL};
 
@@ -55,6 +58,21 @@ static void shot(UI *u, const char *name)
     fclose(f);
 }
 
+static void focus_frame(UI *u, int count)
+{
+    for (int i = 0; i < count; i++) {
+        UiFrame *f = &u->st[u->sp];
+        f->sel = f->pending = i;
+        focus_top = f->row >= 0 ? 16 : 0;
+        focus_right = f->page == -1 ? GW : u->dsi ? 247 : 234;
+        check_focus = !u->modal.on;
+        focus_rings = 0;
+        ui_draw_bottom(u, bot);
+        CHECK(focus_rings == !u->modal.on, "page %d choice row %d focus %d: %d rings", f->page, f->row, i, focus_rings);
+        check_focus = 0;
+    }
+}
+
 #define NHOMEPAGES 7   /* the pages with a home tile; Crash reports (page 7) is reached from About */
 static const int page_item[] = {0, 1, 2, 3, 5, 6, 7};
 static const char *const page_name[] = {"display", "audio", "controls", "updates", "report", "developer", "about"};
@@ -87,31 +105,46 @@ static void theme_shots(UI *u)
         snprintf(nm, sizeof nm, "page-%s", page_name[p]);
         shot(u, nm);
     }
-    for (p = 0; p < NHOMEPAGES; p++) {   /* every row focused (a long page scrolls to it), and every setting's choice page */
+    ui_goto(u, 0, -1);
+    focus_frame(u, 8);
+    for (p = 0; p < sb_npages; p++) {
         const sb_page *pg = &sb_pages[p];
-        int r;
-        for (r = 0; r < pg->nrows; r++) {
-            ui_goto(u, page_item[p], r);
-            snprintf(nm, sizeof nm, "%s-row-%d", page_name[p], r);
+        ui_goto(u, p < NHOMEPAGES ? page_item[p] : page_item[6], 0);
+        if (p >= NHOMEPAGES) {
+            u->st[u->sp].page = p;
+            sbm_open_page(&u->model, p);
+            snprintf(nm, sizeof nm, "page-%s", pg->id);
             shot(u, nm);
-            if (pg->rows[r].kind != SB_ROW_SETTING) continue;
+        }
+        focus_frame(u, pg->nrows);
+        for (int r = 0; r < pg->nrows; r++) {
+            u->st[u->sp].sel = r;
+            snprintf(nm, sizeof nm, "%s-row-%d", pg->id, r);
+            shot(u, nm);
+            int count = sbm_choice_count(&u->model, r);
+            if (!count) continue;
             press(u, K_A, 1);
-            if (u->st[u->sp].row == r) { snprintf(nm, sizeof nm, "%s-choice-%d", page_name[p], r); shot(u, nm); }
+            CHECK(u->st[u->sp].row == r, "page %s row %d opens its choices", pg->id, r);
+            if (u->st[u->sp].row != r) continue;
+            snprintf(nm, sizeof nm, "%s-choice-%d", pg->id, r);
+            shot(u, nm);
+            focus_frame(u, count);
             press(u, K_B, 1);
         }
     }
     ui_goto(u, 4, 0); shot(u, "page-switch");
-    ui_goto(u, 4, 0); press(u, K_A, 1); shot(u, "switch-confirm");
-    ui_goto(u, 0, -1); press(u, K_B, 1); shot(u, "close-confirm");
+    focus_frame(u, NHOMES - 1);
+    ui_goto(u, 4, 0); press(u, K_A, 1); shot(u, "switch-confirm"); focus_frame(u, 1);
+    ui_goto(u, 0, -1); press(u, K_B, 1); shot(u, "close-confirm"); focus_frame(u, 1);
     ui_goto(u, 0, 0); press(u, K_DOWN, 1); press(u, K_A, 1); shot(u, "choice-lower-screen");
 }
 
-/* No English label runs into its value, or past the row: the row is 236 px wide; the DS look puts a 15 px icon and 6 px gap before the label, 8 px padding each side
+/* No English label runs into its value or past the narrower DS row. The DS look puts a 15 px icon and 6 px gap before the label, 8 px padding each side
  * (the DSi look has no icon). Choice rows need room for the 'chosen' dot (8 + 4 + 7). Every value a row can show from a fixed list is measured. */
 static void labels_fit(void)
 {
     static const char *const status[] = {"Nothing waiting", "No backups yet.", "Not signed in", "None", "Wi-Fi is off"};
-    int p, r, c, room = 236 - 8 - 8 - 15 - 6;
+    int p, r, c, room = W_LIST_W - 8 - 8 - 15 - 6;
     for (p = 0; p < sb_npages; p++)
         for (r = 0; r < sb_pages[p].nrows; r++) {
             const sb_row *row = &sb_pages[p].rows[r];

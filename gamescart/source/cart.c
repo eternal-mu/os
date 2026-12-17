@@ -8,8 +8,6 @@
 #include "widgets.h"
 
 #define TH(c) ((c)->light ? &theme_light : &theme_dark)
-#define ROW_X 8
-#define ROW_W 224
 
 static void modal(Cart *c, const char *text) { snprintf(c->modal.text, sizeof c->modal.text, "%s", text); c->modal.on = 1; c->dirty = 1; }
 
@@ -48,13 +46,13 @@ void cart_key(Cart *c, CartKey k, int x, int y)
     c->dirty = 1;
     if (c->quit || c->starting) return;
     if (c->modal.on) {
-        if (k == C_A || k == C_B || (k == C_TOUCH && y >= 168)) c->modal.on = 0;
+        if (k == C_A || k == C_B || (k == C_TOUCH && y >= W_CONTENT_H)) c->modal.on = 0;
         return;
     }
     if (k == C_TOUCH) {
-        if (y >= 168) { if (x >= 128 && can_play(c)) launch(c); else if (x < 128 || !can_play(c)) settings(c); return; }
+        if (y >= W_CONTENT_H) { if (x >= 128 && can_play(c)) launch(c); else if (x < 128 || !can_play(c)) settings(c); return; }
         if (!can_play(c)) return;
-        if (x >= 234) {
+        if (x >= W_SCROLL_X) {
             if (y < 22 && gm_can_scroll_up(m)) gm_page(m, -1, CART_LIST_H);
             else if (y >= 146 && gm_can_scroll_down(m, CART_LIST_H)) gm_page(m, 1, CART_LIST_H);
         } else {
@@ -151,7 +149,7 @@ void cart_draw_bottom(const Cart *c, uint16_t *fb)
     int ntab = 0;
     gfx_target(fb);
     gfx_clear(t->bg);
-    gfx_clip(0, 0, GW, 168);
+    gfx_clip(0, 0, GW, W_CONTENT_H);
     if (c->modal.on) {
         char lines[10][96];
         int n = widget_wrap(F11, c->modal.text, 208, lines, 10), i, y0 = 14 + (140 - n * 15) / 2;
@@ -167,24 +165,25 @@ void cart_draw_bottom(const Cart *c, uint16_t *fb)
             y += CART_LIST_Y;
             w = gm_row(m, r);
             if (!w.is_game) {
-                gfx_text(F9, ROW_X + 4, y + (GM_HEADER_H - gfx_font_h(F9)) / 2 + 1, w.section ? "HOMEBREW" : "GAMES", t->soft, 255);
+                gfx_text(F9, W_LIST_X + 4, y + (GM_HEADER_H - gfx_font_h(F9)) / 2 + 1, w.section ? "HOMEBREW" : "GAMES", t->soft, 255);
             } else {
                 const GmGame *g = &m->g[w.game];
                 const GmIcon *ic = gm_icon((GmModel *)m, w.game);
-                int focus = w.game == m->sel, bh = GM_GAME_H - 2;
+                int focus = w.game == m->sel, bh = GM_GAME_H - 2 * W_FOCUS_WIDTH;
+                y += W_FOCUS_WIDTH;
                 char title[GM_TITLE + 4];
                 if (!c->dsi) {
-                    gfx_rrect(ROW_X, y, ROW_W, bh, 7, t->surface2, 255);
-                    gfx_rring(ROW_X, y, ROW_W, bh, 7, focus ? 2 : 1, focus ? t->violet : t->line, 255);
+                    gfx_rrect(W_LIST_X, y, W_LIST_W, bh, 7, t->surface2, 255);
+                    gfx_rring(W_LIST_X, y, W_LIST_W, bh, 7, focus ? W_FOCUS_WIDTH : 1, focus ? t->violet : t->line, 255);
                 } else if (focus) {
-                    gfx_rrect(ROW_X, y, ROW_W, bh, 6, t->surface2, 255);
-                    gfx_rring(ROW_X, y, ROW_W, bh, 6, 2, t->violet, 255);
+                    gfx_rrect(W_LIST_X, y, W_LIST_W, bh, 6, t->surface2, 255);
+                    gfx_rring(W_LIST_X, y, W_LIST_W, bh, 6, W_FOCUS_WIDTH, t->violet, 255);
                 } else
-                    gfx_rect(ROW_X, y + bh, ROW_W, 1, t->line, 255);
-                if (ic) gfx_icon32(ROW_X + 6, y + (bh - 32) / 2, 1, ic->pal, ic->px);
-                else gfx_icon("games", 22, ROW_X + 11, y + (bh - 22) / 2, t->icon, 255);
-                ellipsize(F11, g->title, ROW_W - 52 - 10, title, sizeof title);
-                gfx_text(F11, ROW_X + 46, y + (bh - gfx_font_h(F11)) / 2, title, t->ink, 255);
+                    gfx_rect(W_LIST_X, y + bh, W_LIST_W, 1, t->line, 255);
+                if (ic) gfx_icon32(W_LIST_X + 6, y + (bh - 32) / 2, 1, ic->pal, ic->px);
+                else gfx_icon("games", 22, W_LIST_X + 11, y + (bh - 22) / 2, t->icon, 255);
+                ellipsize(F11, g->title, W_LIST_W - 52 - 10, title, sizeof title);
+                gfx_text(F11, W_LIST_X + 46, y + (bh - gfx_font_h(F11)) / 2, title, t->ink, 255);
             }
         }
         if (!c->dsi) widget_scroll_arrows(t, gm_can_scroll_up(m), gm_can_scroll_down(m, CART_LIST_H));
