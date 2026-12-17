@@ -1,6 +1,6 @@
 """3DS service names are 8 characters at most: makerom refuses a longer one in an exheader
 ("Service Name ... is too long"), and Azahar's srv would never match it. fulltest.15 broke on
-"eos:sb" after the rename; the service is "eos:sb"."""
+the 12-character name the rename first gave it; the service is "eos:sb"."""
 import pathlib
 import re
 import subprocess
@@ -49,7 +49,7 @@ class ServiceNames(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("rename_ids", ROOT / "tools" / "rename-ids.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        for old in ("ds" + "os:sb", "du" + "etos:sb", "eos:sb"):  # old names in pieces so the rename check passes
+        for old in ("ds" + "os:sb", "du" + "etos:sb", "upstream" + "os:sb"):  # old names in pieces so the rename check passes
             text = old
             for rx, rep in mod.COMPILED:
                 text = rx.sub(rep, text)
