@@ -150,7 +150,7 @@ META = {
     "user.nickname": {"label": "Nickname", "page": None, "help": "Up to 10 characters."},
     "user.birthday": {"label": "Birthday", "page": None, "help": "Month-day, e.g. 3-14."},
     "ra.enabled": {"label": "Achievements", "page": None, "help": "Track RetroAchievements in DS, DSi and classic console games. Takes effect when the game starts."},
-    "reports.auto": {"label": "Send crash reports automatically", "page": "crashes", "choices": REPORT_AUTO,
+    "reports.auto": {"label": "Send crash reports", "page": "crashes", "choices": REPORT_AUTO,
                      "help": "When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose."},
     "online.ds": {"label": "Online service", "page": None, "choices": ONLINE_DS,
                   "help": "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk."},

@@ -224,7 +224,7 @@ static void button(const Applet *a, int i)
         box(mask,b,4,p.violet);
         box(mask,b,2,p.bg);
     }
-    box(mask,b,0,primary||chosen?p.violet:a->choice||b.h==APP_ROW_H?p.secondary:p.surface);
+    box(mask,b,0,primary||chosen?p.violet:a->choice||(!home && b.h==APP_ROW_H && !app_disabled(a,i))?p.secondary:p.surface);   /* a disabled row sinks into the card */
     if (a->choice) {
         const char *s=app_option(a,i);
         if (!strcmp(s,"On")) s="ON";

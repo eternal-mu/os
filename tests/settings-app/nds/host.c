@@ -106,6 +106,26 @@ static void theme_shots(UI *u)
     ui_goto(u, 0, 0); press(u, K_DOWN, 1); press(u, K_A, 1); shot(u, "choice-lower-screen");
 }
 
+/* No English label runs into its value, or past the row: the row is 236 px wide; the DS look puts a 15 px icon and 6 px gap before the label, 8 px padding each side
+ * (the DSi look has no icon). Choice rows need room for the 'chosen' dot (8 + 4 + 7). Every value a row can show from a fixed list is measured. */
+static void labels_fit(void)
+{
+    static const char *const status[] = {"Nothing waiting", "No backups yet.", "Not signed in", "None", "Wi-Fi is off"};
+    int p, r, c, room = 236 - 8 - 8 - 15 - 6;
+    for (p = 0; p < sb_npages; p++)
+        for (r = 0; r < sb_pages[p].nrows; r++) {
+            const sb_row *row = &sb_pages[p].rows[r];
+            int lw = gfx_text_w(F11, row->label);
+            CHECK(lw <= room, "page %s row '%s': label is %d px, room %d", sb_pages[p].id, row->label, lw, room);
+            for (c = 0; c < row->nchoices; c++) {
+                CHECK(lw + 10 + gfx_text_w(F10, row->choice_labels[c]) <= room, "page %s row '%s': value '%s' does not fit beside it", sb_pages[p].id, row->label, row->choice_labels[c]);
+                CHECK(gfx_text_w(F11, row->choice_labels[c]) <= room - 12, "page %s: choice '%s' runs under the chosen dot", sb_pages[p].id, row->choice_labels[c]);
+            }
+            if (row->kind == SB_ROW_INFO) for (c = 0; c < (int)(sizeof status / sizeof *status); c++)
+                CHECK(lw + 10 + gfx_text_w(F10, status[c]) <= room, "page %s row '%s': status '%s' does not fit beside it", sb_pages[p].id, row->label, status[c]);
+        }
+}
+
 static void roundtrips(UI *u)
 {
     int p, r;
@@ -151,6 +171,7 @@ int main(int argc, char **argv)
     CHECK(ui_init(&ui, tr, strcmp(modename, "dsi") == 0) == 0, "connects to sysbridge");
     CHECK(strcmp(ui.cur, modename) == 0, "mode.current = %s (got %s)", modename, ui.cur);
     CHECK(strcmp(ui.version, "0.5.0") == 0, "version from about.get (%s)", ui.version);
+    labels_fit();
     roundtrips(&ui);
 
     /* the overlay hotkey and the fast-forward key never match: choosing the other's value is refused with a message */
