@@ -170,7 +170,9 @@ def forbidden_all(path):
 
 
 # Profilers for a dev build of the system image only (image/packages-dev.txt, DEV_TOOLS=1 image/build-system.sh; docs/performance.md D9): a release never carries them.
-DEV_TOOL_FILES = {"usr/bin/perf", "usr/bin/py-spy", "usr/local/bin/perf", "usr/local/bin/py-spy", "bin/perf", "bin/py-spy"}
+DEV_TOOL_FILES = {"usr/bin/perf", "usr/bin/py-spy", "usr/local/bin/perf", "usr/local/bin/py-spy", "bin/perf", "bin/py-spy",
+                  # SR-06: the marker that switches off the on-device confirmation (sysbridge/confirm.py Bypass) is a bench aid: no release carries it
+                  "run/eternalos-confirm-bypass", "etc/eternalos/confirm-bypass"}
 DEV_TOOL_DIRS = ("usr/libexec/perf-core",)
 
 
@@ -183,7 +185,7 @@ def _check_members(m, manifest, probs, label, allow_dev_tools=False):
     ours, dirs = set(), []
     for name, is_dir, is_file in m.entries:
         if not allow_dev_tools and is_dev_tool(name):
-            probs.append(f"{label}: dev tool {name} (profilers are for a DEV_TOOLS build only, never a release)")
+            probs.append(f"{label}: dev tool {name} (profilers and the confirm-bypass marker are for a DEV_TOOLS build only, never a release)")
             continue
         pats = forbidden_all(name)
         hard = [p for p in pats if p not in RELAXABLE]

@@ -38,6 +38,12 @@ class Policy(unittest.TestCase):
                     {"cmd": "ping"}, {"cmd": "saves.list"}, {"cmd": "app.poll"}, {"cmd": "ra.status"}):
             self.assertFalse(guestpolicy.refused(req), req)
 
+    def test_with_the_on_device_confirmation_wired_only_odd_shapes_are_refused(self):
+        # SR-06: the sensitive requests are held for the chord (tests/unit/test_confirm.py), not refused here
+        for req in ({"cmd": "dev.password"}, {"cmd": "settings.set", "key": "dev.ssh.wifi", "value": True}):
+            self.assertFalse(guestpolicy.refused(req, gated=True), req)
+        self.assertTrue(guestpolicy.refused({"cmd": "settings.set", "key": ["dev.ssh.wifi"], "value": True}, gated=True))
+
     def test_odd_shapes_fail_closed(self):
         self.assertTrue(guestpolicy.refused({"cmd": "settings.set", "key": ["dev.ssh.wifi"], "value": True}))
         self.assertTrue(guestpolicy.refused({"cmd": "settings.set"}))
