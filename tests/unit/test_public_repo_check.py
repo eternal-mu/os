@@ -111,7 +111,7 @@ class Scan(unittest.TestCase):
 E = "eter" + "nal"   # the terms are built from pieces so this file does not spell them
 
 
-class upstreamLib(unittest.TestCase):
+class PrivateRefs(unittest.TestCase):
     """The private app, library and service are named nowhere: content, paths, commit messages. EternalOS and eternal.mu pass."""
 
     def hits(self, files=None, msg="c"):
