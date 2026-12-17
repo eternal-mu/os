@@ -4,15 +4,20 @@
   themes.install {path, activate?}   a package in the transfer dir (folder or .zip, put there through the USB bridge): validated, copied to the library
   themes.activate {ids}        1 id = HOME's theme, 2..10 = shuffle; only while Azahar is stopped
   themes.reset                 HOME's default theme
+  themes.apply {ids | reset, confirm?}  show a theme now: 3DS HOME idle -> restart HOME (needs confirm), game open -> refused, DS/DSi -> written now
+  themes.apply_pending         run by eternalos-mode while the system is stopped between the two halves of that restart
   themes.remove {id}           the library copy only; HOME's cache is not touched
   themes.preview {id}          copies preview.png to the transfer dir (theme-preview.png)"""
 import os
 import shutil
+import time
 
 from . import format as F, store as S
+from .apply import decide
 from .errors import ThemesError
 
 MiB = 1 << 20
+PENDING_TTL_S = 120    # a restart takes seconds; an older request is stale (a switch that never got to the stop) and is dropped
 PREVIEW_NAME = "theme-preview.png"
 SINGLE_BYTES = F.BODY_MAX + F.BGM_MAX + F.MANAGE_SIZE + 0x3000
 SHUFFLE_BYTES = F.SHUFFLE_MAX * (F.BODY_MAX + F.BGM_MAX) + F.MANAGE_SIZE + 0x3000
@@ -45,8 +50,10 @@ def _bad(msg):
 
 
 class ThemesApi:
-    def __init__(self, user_dir, library_dir, transfer_dir=None, running_fn=None, free_fn=None, now=None):
+    def __init__(self, user_dir, library_dir, transfer_dir=None, running_fn=None, free_fn=None, now=None, context_fn=None, restart_fn=None):
         self.user_dir, self.library_dir, self.transfer_dir = user_dir, library_dir, transfer_dir
+        # context_fn() -> {"mode": running system, "game_running": bool}; restart_fn() stops and starts 3DS HOME (both set by sysbridge)
+        self.context_fn, self.restart_fn, self.pending = context_fn, restart_fn, None
         self.running_fn, self.free_fn, self.now = running_fn or (lambda: process_running("azahar")), free_fn or _free, now
         self.library = S.Library(library_dir)
 
@@ -54,7 +61,7 @@ class ThemesApi:
         if not isinstance(req, dict) or not isinstance(cmd, str):
             raise _bad("bad request")
         fn = {"themes.list": self.list, "themes.install": self.install, "themes.activate": self.activate, "themes.reset": self.reset,
-              "themes.remove": self.remove, "themes.preview": self.preview}.get(cmd)
+              "themes.remove": self.remove, "themes.preview": self.preview, "themes.apply": self.apply, "themes.apply_pending": self.apply_pending}.get(cmd)
         if fn is None:
             raise _bad("unknown command")
         return fn(req)
@@ -139,6 +146,52 @@ class ThemesApi:
         self._need_space(ext.theme_dir, SHUFFLE_BYTES + 4 * MiB)
         ext.reset()
         return {"mode": "default"}
+
+    def _write(self, ids):
+        """ids -> activate, None -> reset (the system is stopped, checked by _writable)."""
+        return self.activate({"ids": ids}) if ids is not None else self.reset({})
+
+    def apply(self, req):
+        ids, reset, confirm = req.get("ids"), req.get("reset", False), req.get("confirm", False)
+        if not isinstance(reset, bool) or not isinstance(confirm, bool) or (ids is None) == (not reset):
+            raise _bad("need {ids} or {reset: true}, and optionally {confirm: bool}")
+        if ids is not None:
+            if not isinstance(ids, list) or not 1 <= len(ids) <= F.SHUFFLE_MAX or len(set(map(str, ids))) != len(ids):
+                raise _bad("need {ids: 1..%d theme ids}" % F.SHUFFLE_MAX)
+            for i in ids:
+                S.valid_id(i)
+                self.library.get(i)
+        if self.context_fn is None:
+            raise _bad("applying now is not available here")
+        ctx = self.context_fn()
+        what = decide(ctx.get("mode"), bool(ctx.get("game_running")))
+        if what == "game_running":
+            raise ThemesError("game_running", "Close your game or app first, then apply the theme.")
+        if what == "write":
+            r = self._write(ids)
+            return dict(r, applied=True, restarting=False)
+        if not confirm:
+            return {"needs_confirm": True, "action": "restart_home", "message": "Apply now? HOME restarts."}
+        if self.restart_fn is None:
+            raise _bad("applying now is not available here")
+        self.pending = {"ids": ids, "at": time.monotonic()}
+        try:
+            self.restart_fn()
+        except Exception:
+            self.pending = None
+            raise
+        return {"restarting": True, "applied": False}
+
+    def apply_pending(self, req):
+        """The system is stopped and about to start again: write what apply asked for. Never raises (HOME starts either way); the outcome is in the reply."""
+        p, self.pending = self.pending, None
+        if p is None or time.monotonic() - p["at"] > PENDING_TTL_S:
+            return {"applied": False}
+        try:
+            self._write(p["ids"])
+        except ThemesError as e:
+            return {"applied": False, "error": e.code}
+        return {"applied": True}
 
     def remove(self, req):
         tid = req.get("id")

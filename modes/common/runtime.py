@@ -226,6 +226,10 @@ class Real(modelib.Controller):
         home = ((r or {}).get("result") or {}).get("home")
         if home: sbclient.call("firstboot.onboard_sync", home=home, timeout=60)
 
+    def theme_sync(self):
+        """The system just stopped, so HOME's theme files may be written: sysbridge does it when the user asked to apply a theme now. Best effort: HOME starts either way."""
+        sbclient.call("themes.apply_pending", timeout=60)
+
     def onboard_arm(self, mode):
         """Before a melonDS home starts: on the first boot its work copy is marked "setup not done" so its own first-run shows. True while it runs."""
         r = sbclient.call("firstboot.onboard_arm", home=mode, timeout=60)
