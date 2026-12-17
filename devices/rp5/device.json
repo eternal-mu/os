@@ -1,0 +1,54 @@
+{
+  "profile": 1,
+  "name": "rp5",
+  "display_name": "Retroid Pocket 5",
+  "buttons": "rp5",
+  "capabilities": ["psp-home", "3ds-home", "dsi-home", "ds-home"],
+  "_note": "Retroid Pocket 5 (Snapdragon 865 / SM8250). PREPARED BEFORE THE FIRST DEVICE RUN: every value below that is not from the maker's published spec is UNVERIFIED and is filled or corrected from the first boot (docs/rp5.md, section 3). Not yet read from the device: kernel, DT model, DRM connector name, pad and touch node names, battery path, backlight path, audio card, jack switch. tools/home_gate.py reads `capabilities`: `psp-home` turns the PSP home on; 3ds-home, dsi-home and ds-home name the DS family homes this device offers (they are not gated, the list is the record). One 1920x1080 panel, so the DS family homes show ONE screen full size and a button flips top and bottom (modes/common/swapview.py, `swap_one_screen` below); the PSP home uses the panel directly.",
+  "screens": [
+    {
+      "id": "top",
+      "w": 1920,
+      "h": 1080
+    }
+  ],
+  "swap_one_screen": true,
+  "reserved_keys": [],
+  "inputs": {
+    "pad": "UNVERIFIED: read with evtest on the first boot",
+    "system": "UNVERIFIED",
+    "pointer": "UNVERIFIED: the panel's touch controller"
+  },
+  "battery": {
+    "path": "/sys/class/power_supply/battery",
+    "note": "UNVERIFIED: the first boot lists /sys/class/power_supply"
+  },
+  "backlight": {
+    "path": [
+      "/sys/class/backlight/backlight"
+    ],
+    "note": "UNVERIFIED: one panel, one backlight; the first boot lists /sys/class/backlight"
+  },
+  "audio": {
+    "backend": "alsa",
+    "mixer": {
+      "card": null,
+      "control": "Master"
+    },
+    "jack": {
+      "name": null
+    },
+    "mic": {
+      "source": null
+    },
+    "note": "UNVERIFIED: card, control and jack switch come from `aplay -l`, `amixer` and `evtest` on the first boot; null = not known yet."
+  },
+  "wifi": {
+    "interface": "wlan0"
+  },
+  "dev": {
+    "wifi": {
+      "iface": "wlan0"
+    }
+  }
+}

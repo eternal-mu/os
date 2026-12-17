@@ -72,6 +72,25 @@ class Rgds(unittest.TestCase):
         self.assertIn("eternalos-mode", files)
 
 
+class Rp5(unittest.TestCase):
+    """The Retroid Pocket 5 file (prepared before its first device run): same gate as the RG DS, the image builder accepts it as IMAGE_DEVICE."""
+    def test_the_image_for_the_rp5_has_the_psp_home_and_ppsspp_and_no_wii_u_home_or_other(self):
+        doc, _, dirs = stage("rp5")
+        self.assertEqual(doc["modes"]["psp"], FULL["modes"]["psp"])
+        no(doc, "other", "other", "rp5")
+        self.assertEqual(dirs, "DIRS=/x/ppsspp|")
+
+    def test_the_gate_script_takes_the_rp5_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            m = os.path.join(t, "modes.json"); json.dump(FULL, open(m, "w"))
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "home_gate.py"), m, os.path.join(ROOT, "devices", "rp5", "device.json")], capture_output=True, text=True, check=True)
+            self.assertEqual(r.stdout.split(), ["ppsspp"])
+
+    def test_the_settings_pages_generator_takes_the_rp5_file(self):
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen-pages.py"), "--device-json", os.path.join(ROOT, "devices", "rp5", "device.json"), os.path.join(tempfile.gettempdir(), "rp5-pages.c")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
 class PspSwitchedOff(unittest.TestCase):
     """The RG DS file with the switch off (`capabilities` empty), or a device with no profile: no PSP home, no PPSSPP, no Other."""
     def test_off_has_no_home_and_no_binary(self):
@@ -141,7 +160,8 @@ class Profiles(unittest.TestCase):
                 have[d] = sorted(json.load(open(p)).get("capabilities") or [])
         self.assertEqual(have["deck"], ["psp-home", "other-home"])
         self.assertEqual(have["rgds"], ["psp-home"])
-        self.assertEqual(sorted(d for d, c in have.items() if c), ["deck", "rgds"])
+        self.assertEqual(have["rp5"], ["3ds-home", "ds-home", "dsi-home", "psp-home"])   # the Retroid Pocket 5: the PSP home plus the DS family homes, no Other home
+        self.assertEqual(sorted(d for d, c in have.items() if c), ["deck", "rgds", "rp5"])
         self.assertEqual([d for d, c in have.items() if "other-home" in c], ["deck"])
 
     def test_the_modes_requires_agree_with_the_schema(self):

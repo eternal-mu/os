@@ -18,6 +18,14 @@ ignore = ["ts0"]
 '''
 
 
+ONE = '''[top]
+output = "A-1"
+mode = "1920x1080"
+[touch]
+bottom = "ts1"
+'''
+
+
 def write(text):
     f = tempfile.NamedTemporaryFile('w', suffix='.toml', delete=False); f.write(text); f.close(); return f.name
 
@@ -67,6 +75,32 @@ class ScreensConf(unittest.TestCase):
             sc.load(write(OK.replace('"90"', '"45"')))
         with self.assertRaises(ValueError):
             sc.load(write(OK.replace('320x240', 'wide')))
+
+    def test_one_screen_map_loads_and_has_one_panel(self):
+        d = sc.load(write(ONE))
+        self.assertTrue(d['one_screen']); self.assertEqual(sc.panels(d), ('top',))
+        self.assertFalse(sc.load(write(OK))['one_screen']); self.assertEqual(sc.panels(sc.load(write(OK))), ('top', 'bottom'))
+
+    def test_one_screen_sway_conf_has_one_output_and_no_bottom_rules(self):
+        c = sc.sway_conf(sc.load(write(ONE)))
+        self.assertEqual(c.count('\noutput '), 1); self.assertIn('output A-1 mode 1920x1080', c)
+        self.assertNotIn('workspace 2', c); self.assertNotIn('Secondary Window', c); self.assertIn('eternalos-inputs', c)
+
+    def test_one_screen_has_one_touch_controller_and_no_udev_rules(self):
+        self.assertEqual(sc.touch_udev_rules(sc.load(write(ONE))), '')
+        for bad in ('top = "map"', 'bottom_path = "p"', 'top_path = "p"'):
+            with self.assertRaises(SystemExit): sc.load(write(ONE + bad + '\n'))
+
+    def test_the_two_screen_map_is_unchanged_by_the_one_screen_support(self):
+        d = sc.load(write(OK)); self.assertIn('workspace 2 output A-2', sc.sway_conf(d))
+
+    def test_rp5_map_is_one_1920x1080_output(self):
+        d = sc.load(Path(__file__).parent.parent / 'devices/rp5.screens.toml')
+        self.assertTrue(d['one_screen']); self.assertEqual(d['top']['mode'], '1920x1080'); self.assertNotIn('bottom', d)
+
+    def test_rgds_map_stays_two_screen(self):
+        d = sc.load(Path(__file__).parent.parent / 'devices/rgds.screens.toml')
+        self.assertFalse(d['one_screen']); self.assertEqual(sc.panels(d), ('top', 'bottom'))
 
     def test_shipped_device_files_load(self):
         for f in (Path(__file__).parent.parent / 'devices').glob('*.screens.toml'):
