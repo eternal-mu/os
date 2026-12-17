@@ -174,6 +174,7 @@ static void input(Input key, int x, int y, Cue expected)
 static void press(Input key, Cue expected) { input(key,0,0,expected); }
 static void tap(int index, Cue expected)
 {
+    while (!app.choice && !app.message && !app_box(&app,index).h) app_input(&app,app.row<index ? DOWN : UP,0,0);   /* a row outside the list window: scroll to it first */
     Box b = app_box(&app,index);
     input(TOUCH,b.x+b.w/2,b.y+b.h/2,expected);
 }
@@ -250,7 +251,7 @@ static void walk(void)
     tap(6,OPEN); press(ACCEPT,OK); CHECK(!strcmp(ssh_pw,"n3wp4ssw0rd2")); press(ACCEPT,OK);
     tap(7,OK); press(ACCEPT,OK);
     /* Developer > Connect over Wi-Fi: a sub-page (no home tile): both addresses, the password once, a new one asks first; B returns to Developer */
-    CHECK(app_count(&app)==10);   /* the page's row limit (21 px rows above the Back strip): no more rows here */
+    CHECK(app_count(&app)==10);   /* ten rows scroll in the five-row window */
     tap(9,OPEN); CHECK(app.page==CONNECT && app_count(&app)==5);
     tap(1,OK); CHECK(!strcmp(app.message,"http://eternalos.local:8731")); press(ACCEPT,OK);
     tap(2,OK); CHECK(!strcmp(app.message,"http://192.168.1.23:8731")); press(ACCEPT,OK);

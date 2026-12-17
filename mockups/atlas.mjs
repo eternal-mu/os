@@ -69,18 +69,7 @@ const { png, header } = await page.evaluate(async () => {
   grad.addColorStop(0,"rgba(139,92,246,.22)"); grad.addColorStop(1,"transparent");
   c.fillStyle=grad; c.fillRect(0,0,366,490); c.restore();
   header += 'static const Sprite wash = {'+r+'};\n';
-  header += 'static const Palette themes[] = {\n';
-  for (const theme of ["dark","light"]) {
-    document.documentElement.dataset.theme=theme;
-    const css = getComputedStyle(document.documentElement);
-    const colors = ["bg","surface","surface-2","ink","ink-soft","ink-dim","icon","violet","lilac","tab","tab-ink","on-violet"].map(k => {
-      const hex = css.getPropertyValue("--"+k).trim();
-      if (!/^#[0-9a-f]{6}$/i.test(hex)) throw Error(hex);
-      return "0xff"+hex.slice(1).match(/../g).reverse().join("");
-    });
-    header += ' {'+colors+'},\n';
-  }
-  return { png:canvas.toDataURL().split(",")[1], header:header+'};\n' };
+  return { png:canvas.toDataURL().split(",")[1], header };
 });
 await browser.close();
 const dest = new URL("../settings-app/",import.meta.url);

@@ -22,7 +22,7 @@ static const Item menus[][10] = {
         {"What's New","See what changed in the latest update.",2},
         {"Roll Back","Go back to the version installed before the last update.\nGames and save data are kept.",7},
         {"Homebrew Launcher","The launcher in the 3DS apps home. A newer version shows here once it has been checked to work.",8},
-        {"Update Homebrew\nLauncher","Install the newer Homebrew Launcher. The 3DS apps home cannot be open. The old one is kept.",9}},
+        {"Update Launcher","Install the newer Homebrew Launcher. The 3DS apps home cannot be open. The old one is kept.",9}},
     [OVERLAY] = {
         {"Overlay","Allow the overlay to open during games.",0},
         {"Hotkey","Press these buttons together during a game to open the overlay.",1},
@@ -67,7 +67,7 @@ static const Item menus[][10] = {
         {"Crash Reports","Choose whether crashes and install errors are sent to the developers, and look at the ones waiting.",8},
         {"Switch System","Restart as the DS, the DSi or the 3DS apps menu.\nYour games and saves stay where they are.",9}},
     [CRASHES] = {
-        {"Send Crash Reports","Automatically sends them, asks you each time, or never sends. Names, paths and addresses are removed first.",0},
+        {"Crash Reports","Automatically sends them, asks you each time, or never sends. Names, paths and addresses are removed first.",0},
         {"Waiting for You","How many reports are waiting for you to send or delete.",1},
         {"Next Report","What the oldest waiting report is about.",2},
         {"View Details","Read what the next report says before you decide.",3},
@@ -163,6 +163,8 @@ static int selected(const Applet *a)
     return 0;
 }
 
+static int hero_page(const Applet *a) { return a->page == UPDATES || a->page == REPORT; }   /* item 0 is a pinned hero button, the rest scroll under it */
+
 Box app_box(const Applet *a, int i)
 {
     if (a->page == HOME) {
@@ -174,15 +176,32 @@ Box app_box(const Applet *a, int i)
         int h = n>5 ? 158/n-4 : n>4 ? 27 : n>2 ? 30 : 31;
         return (Box){25,(n>2 ? 40 : 46)+i*(h+(n>5 ? 4 : n>4 ? 5 : 7)),270,h};
     }
-    if (a->page == UPDATES || a->page == REPORT) {
-        if (!i) return (Box){21,16,278,58};
-        if (a->page == UPDATES) return (Box){32,80+(i-1)*22,256,20};   /* 6 rows under the version tile, above the Back strip */
-        return (Box){32,86+(i-1)*30,256,25};
-    }
-    if (a->page == ABOUT || a->page == DEVELOPER) return (Box){32,6+i*21,256,19};   /* 10 rows: Saves rows, the Crash Reports and Switch System links; Developer has 9 */
-    if (a->page == OVERLAY) return (Box){32,8+i*25,256,22};   /* 9 rows (two Hardcore rows) still end above the 240 px edge */
-    if (a->page == CRASHES || a->page == CONNECT || a->page == CLASSIC) return (Box){32,10+i*26,256,23};
-    return (Box){30,46+i*40,260,30};
+    int f0 = hero_page(a);
+    if (i < f0) return (Box){21,APP_HERO_Y,278,APP_HERO_H};
+    int vis = f0 ? APP_HERO_LIST_ROWS : APP_LIST_ROWS, n = app_count(a)-f0, pos = i-f0-a->scroll;
+    if (pos < 0 || pos >= vis) return (Box){0,0,0,0};   /* scrolled out: no box, so touch cannot hit it and draw skips it */
+    int top = f0 ? APP_HERO_LIST_TOP : APP_LIST_TOP+(APP_LIST_ROWS-(n<vis ? n : vis))*APP_ROW_PITCH/2;   /* a short list is centred in the window */
+    return (Box){APP_LIST_X,top+pos*APP_ROW_PITCH,APP_LIST_W,APP_ROW_H};
+}
+
+int app_window(const Applet *a, int *first, int *total)
+{
+    if (a->page == HOME || a->choice) return 0;
+    int f0 = hero_page(a), n = app_count(a)-f0, vis = f0 ? APP_HERO_LIST_ROWS : APP_LIST_ROWS;
+    if (first) *first = f0+a->scroll;   /* an item index, the hero row counted */
+    if (total) *total = n;
+    return n < vis ? n : vis;
+}
+
+/* Keeps the focused row inside the window by the least scrolling; a page change starts at the top. */
+static void reveal(Applet *a)
+{
+    if (a->scroll_page != a->page) { a->scroll_page = a->page; a->scroll = 0; }
+    if (a->page == HOME || a->choice) return;
+    int f0 = hero_page(a), vis = f0 ? APP_HERO_LIST_ROWS : APP_LIST_ROWS, n = app_count(a)-f0, j = a->row-f0;
+    if (j >= 0 && j < a->scroll) a->scroll = j;
+    if (j >= a->scroll+vis) a->scroll = j-vis+1;
+    if (a->scroll > n-vis) a->scroll = n > vis ? n-vis : 0;
 }
 
 static void message(Applet *a, const char *text, int confirm, Cue sound)
@@ -353,19 +372,20 @@ void app_slider(sb_model *m, int row, int dir, void (*play)(Cue))
     play(*m->status || !strcmp(before,sbm_row_value(m,row)) ? ERROR_CUE : TICK);
 }
 
-void app_input(Applet *a, Input key, int x, int y)
+static void input(Applet *a, Input key, int x, int y)
 {
     if (a->offline) {
         if (key == CANCEL || key == ACCEPT || (key == TOUCH && y >= 216)) { a->quit = 1; a->play(BACK); }
         return;
     }
     int *cursor = a->page == HOME ? &a->home : a->choice ? &a->pending : &a->row;
-    int n = app_count(a);
+    int n = app_count(a), total = 0;
     if (key == TOUCH) {
         if (y>=216 && x<120 && (!a->message || a->confirm)) key = CANCEL;
         else if (y>=216 && x>=200 && (a->message || a->choice)) key = ACCEPT;
         else if (y>=214 && !a->message && a->page==HOME) key = CANCEL;
         else if (a->message) return;
+        else if (!a->choice && a->page != HOME && x >= 292 && y < 212 && app_window(a,NULL,&total) < total) key = y < 106 ? UP : DOWN;   /* the scroll gutter */
         else {
             for (int i=0; i<n; i++) {
                 Box b = app_box(a,i);
@@ -421,4 +441,10 @@ void app_input(Applet *a, Input key, int x, int y)
     *cursor = i;
     a->moved = 1;
     a->play(MOVE);
+}
+
+void app_input(Applet *a, Input key, int x, int y)
+{
+    input(a,key,x,y);
+    reveal(a);
 }

@@ -9,25 +9,12 @@
 #include <unistd.h>
 
 #include "sbproto.h"
+#include "../sockrt.h"
 #include "ui.h"
 
-static int fd, checks, failed;
+static int checks, failed;
 static const char *outdir, *modename;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failed++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
-
-static int rt(void *ctx, const char *req, size_t n, char *reply, size_t cap)
-{
-    size_t got = 0;
-    (void)ctx;
-    if (write(fd, req, n) != (ssize_t)n || write(fd, "\n", 1) != 1) return 1;
-    while (got + 1 < cap) {
-        char c;
-        if (read(fd, &c, 1) != 1) return 2;
-        if (c == '\n') { reply[got] = 0; return 0; }
-        reply[got++] = c;
-    }
-    return 3;
-}
 
 static sb_transport tr = {rt, NULL};
 

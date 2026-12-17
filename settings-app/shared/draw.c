@@ -1,10 +1,17 @@
 #include <stdio.h>
 #include <string.h>
 #include "applet.h"
+#include "palette.h"
 typedef struct { Sprite rect; float advance; } Glyph;
 #include "atlas_gen.h"
 
 static Palette p;
+static uint32_t abgr(uint32_t rgb) { return 0xff000000 | (rgb&255)<<16 | (rgb>>8&255)<<8 | rgb>>16; }   /* citro2d colours are 0xAABBGGRR */
+static Palette palette(const Theme *t)
+{
+    return (Palette){abgr(t->bg),abgr(t->surface),abgr(t->surface2),abgr(t->ink),abgr(t->soft),abgr(t->dim),abgr(t->icon),
+        abgr(t->violet),abgr(t->lilac),abgr(t->tab),abgr(t->tabink),abgr(t->onviolet)};
+}
 static const Glyph *glyph(int font, unsigned char c)
 {
     return &glyphs[font][(c>=32 && c<=127 ? c : '?')-32];
@@ -171,6 +178,21 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
     }
 }
 
+/* The card behind the visible list rows, with a scroll bar in its right margin when the page has more rows than the window. */
+static void list_card(const Applet *a)
+{
+    int first, total, vis = app_window(a,&first,&total);
+    if (!vis) return;
+    Box top = app_box(a,first), bottom = app_box(a,first+vis-1);
+    box(card,(Box){18,top.y-6,284,bottom.y+bottom.h-top.y+12},0,p.surface);
+    if (total <= vis) return;
+    int track = bottom.y+bottom.h-top.y, thumb = track*vis/total;
+    if (thumb < 14) thumb = 14;
+    int at = (track-thumb)*a->scroll/(total-vis);
+    solid((Box){294,top.y,4,track},(p.ink&0xffffff)|0x26000000);
+    solid((Box){294,top.y+at,4,thumb},p.icon);
+}
+
 static void tab(int x, int w, const char *s, int ok)
 {
     int y = w==320 ? 214 : 216;
@@ -183,9 +205,15 @@ static void tab(int x, int w, const char *s, int ok)
     line(UI,s,start+22,228,w-60,p.tabInk,-1,0);
 }
 
+int app_row_fits(const Applet *a, int i, const char *v)
+{
+    return width(UI,app_item(a,i).label)+6+width(VALUE,v) <= APP_LIST_W-39-12;   /* left edge 39 (icon), right edge 12, label-value gap 6: as button() */
+}
+
 static void button(const Applet *a, int i)
 {
     Box b=app_box(a,i);
+    if (!b.h) return;   /* scrolled out of the list window */
     int y=b.y+b.h/2;
     int home=a->page==HOME, focus=i==(home?a->home:a->choice?a->pending:a->row);
     int primary=!home && !a->choice && b.h==58;
@@ -196,7 +224,7 @@ static void button(const Applet *a, int i)
         box(mask,b,4,p.violet);
         box(mask,b,2,p.bg);
     }
-    box(mask,b,0,primary||chosen?p.violet:a->choice?p.secondary:p.surface);
+    box(mask,b,0,primary||chosen?p.violet:a->choice||b.h==APP_ROW_H?p.secondary:p.surface);
     if (a->choice) {
         const char *s=app_option(a,i);
         if (!strcmp(s,"On")) s="ON";
@@ -236,7 +264,7 @@ static void button(const Applet *a, int i)
 
 void app_draw(const Applet *a, const char *clock, int battery, int signal)
 {
-    p=themes[a->light];
+    p=palette(a->light ? &theme_light : &theme_dark);
     begin_screen(0,p.bg);
     upper(a,clock,battery,signal);
     begin_screen(1,p.bg);
@@ -251,8 +279,7 @@ void app_draw(const Applet *a, const char *clock, int battery, int signal)
             center(LABEL,s,0,n>2?24:30,320,p.ink);
             Box first=app_box(a,0), last=app_box(a,n-1);
             box(card,(Box){18,first.y-6,284,last.y+last.h-first.y+14},0,p.surface);
-        } else if (a->page!=HOME && app_box(a,0).h==30)
-            box(card,(Box){18,38,284,n*40+6},0,p.surface);
+        } else list_card(a);
         for (int i=0; i<n; i++) button(a,i);
     }
     if (a->message || a->choice) {
