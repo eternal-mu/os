@@ -104,8 +104,8 @@ refused. Embedded art (a PSP game's ICON0) would fill the same slot; that needs 
 
 ## Limits and not done
 
-- Nothing here ran on a device or in an arm64 VM (none was available). `tests/classic-vm.sh` is written for the Mac harness.
+- Ran in the arm64 VM on the Mac (2026-12-16, `tests/classic-vm.sh`, HVF, llvmpipe): the six light cores (NES, SNES, GB, GBC, GBA, Mega Drive, PC Engine) start a generated dummy game through their forwarder entry (`mode.switch {mode: retro, game, origin: 3ds}`) and HOME returns to the 3DS home with RetroArch gone; the Classic page rows are accepted, read back and refused when wrong. Found and fixed there: RetroArch's Wayland app_id (`com.libretro.RetroArch`, not `retroarch`: the window was never moved to the upper panel), the aspect indexes (22/24, not 21/23), mGBA refusing a dummy ROM without the entry branch. **Not yet proven:** the Fit / Fill / Integer scale picture size (the top-panel screenshot of the running core is still black in the VM, cause not found; the config values are right), a device run, core speed.
 - `forwarder/source/main.c` (the BIOS message) was edited but the forwarder template was not rebuilt.
 - The sleep-state protocol is not wired for RetroArch; "Save on exit" covers progress.
 - Core speed on the device is unmeasured.
-- The aspect-ratio index numbers and the HOME key name in `tests/classic-vm.sh` need a real run.
+- The aspect-ratio indexes are now checked against the pinned RetroArch enum (host test); what they do to the picture still needs a visible frame (see above).

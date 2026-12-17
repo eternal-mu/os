@@ -58,7 +58,7 @@ PUB=$(python3 -c "import sys; sys.path.insert(0,'.'); from ota.testkey import TE
 vm_up | tail -1; sleep 5
 gx 'for i in /sys/class/net/*; do n=$(basename $i); [ $n = lo ] || { ip link set $n up; ip addr add 10.0.2.15/24 dev $n; ip route add default via 10.0.2.2; }; done; echo "nameserver 10.0.2.3" > /etc/resolv.conf; ip -4 addr | grep -c "10.0.2.15"' | tail -1
 check "guest reaches github.com over HTTPS" "gx 'python3 -c \"import urllib.request as u; print(u.urlopen(\\\"https://github.com\\\").status)\"' | tail -1 | grep -q 200"
-T=$(python3 - <<P
+GT=$(python3 - <<P
 import base64
 t='''
 import hashlib, json, os, sys
@@ -82,16 +82,17 @@ cfg("bad", "%URL2%", real_stable)
 print(base64.b64encode(t.replace("%PUB%","$PUB").replace("%URL1%","$URL1").replace("%URL2%","$URL2").replace("%REPO%","$REPO").encode()).decode())
 P
 )
-gx "echo $T | base64 -d > /tmp/otag.py && python3 /tmp/otag.py && echo setup-ok" | tail -1
+gx "echo $GT | base64 -d > /tmp/otag.py && python3 /tmp/otag.py && echo setup-ok" | tail -1
 OTA() { gx -t "$2" "cd /opt/eternalos && python3 -m ota --config /tmp/otag/ota-$1.json $3" | tr -d '\r'; }
 slotb() { gx "head -c 8388608 /tmp/otag/disk/system_b.img | sha256sum" | tail -1 | cut -c1-64; }
 B0=$(slotb)
+OTA good 60 channel beta >/dev/null; OTA bad 60 channel beta >/dev/null   # a config starts on its default channel (stable)
 O=$(OTA good 120 check); echo "$O" | grep -E '"(available|version|notes)"' | head -3
 check "beta: the device sees the newer test release (0.1.1) with its notes" 'echo "$O" | grep -q "\"available\": true" && echo "$O" | grep -q "0.1.1" && echo "$O" | grep -q "GitHub loop test"'
 O=$(OTA bad 120 apply); echo "$O" | grep -E 'error|detail' | head -2
 check "a blob damaged after signing is refused (hash mismatch)" 'echo "$O" | grep -q "\"ok\": false"'
 check "the refused update left slot b untouched" '[ "$(slotb)" = "$B0" ]'
-O=$(OTA mismatch 120 channel stable); O=$(OTA mismatch 120 check); echo "$O" | grep -E 'error|detail' | head -2
+OTA mismatch 60 channel stable >/dev/null; O=$(OTA mismatch 120 check); echo "$O" | grep -E 'error|detail' | head -2
 check "stable pointed at a beta manifest: refused (channel mismatch), nothing offered" 'echo "$O" | grep -q "\"ok\": false"'
 OTA good 60 channel stable >/dev/null; O=$(OTA good 120 check); echo "$O" | head -8
 check "stable at the real ch-stable URL: no update is offered (there is no stable release, or none newer)" 'echo "$O" | grep -q "\"available\": false" || echo "$O" | grep -q "\"ok\": false"'
