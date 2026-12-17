@@ -73,7 +73,7 @@ def hardcore_running(info, signed_in, classic=False):
     overlay asked), or a DS / DSi game that eternalos-mode started on RetroArch's melonDS DS core as hardcore (launch.json `engine` and `hardcore`;
     modes/common/dshardcore.py). RetroArch enforces the rules; this only keeps our rows and badge honest."""
     if not signed_in: return False
-    return bool(classic) or (info.get("engine") == "retroarch" and info.get("hardcore") is True)
+    return bool(classic) or (info.get("engine") in ("retroarch", "ppsspp") and info.get("hardcore") is True)
 
 
 def _running_mode():

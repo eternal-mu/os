@@ -1,0 +1,112 @@
+diff --git a/Core/RetroAchievements.cpp b/Core/RetroAchievements.cpp
+index eaff164..1dc2a48 100644
+--- a/Core/RetroAchievements.cpp
++++ b/Core/RetroAchievements.cpp
+@@ -55,6 +55,7 @@
+ 
+ #include "Core/MemMap.h"
+ #include "Core/Config.h"
++#include "UI/eternalos/ra_host.h"   // EternalOS: log redaction and the hardcore session
+ #include "Core/Core.h"
+ #include "Core/System.h"
+ #include "Core/FileSystems/BlockDevices.h"
+@@ -440,7 +441,7 @@ static void server_call_callback(const rc_api_request_t *request,
+ }
+ 
+ static void log_message_callback(const char *message, const rc_client_t *client) {
+-	INFO_LOG(Log::Achievements, "RetroAchievements: %s", message);
++	INFO_LOG(Log::Achievements, "RetroAchievements: %s", EternalOS::RaRedact(message).c_str());   // no token, user or password in a log
+ }
+ 
+ // For detailed documentation, see https://github.com/RetroAchievements/rcheevos/wiki/rc_client_set_event_handler.
+@@ -1288,6 +1289,7 @@ void identify_and_load_callback(int result, const char *error_message, rc_client
+ }
+ 
+ void SetGame(const Path &path, IdentifiedFileType fileType, FileLoader *fileLoader) {
++	EternalOS::RaOnBoot();   // a boot or reset puts hardcore back to what the launch asked for (after a sleep-resume dropped it)
+ 	bool homebrew = false;
+ 	switch (fileType) {
+ 	case IdentifiedFileType::PSP_ISO:
+diff --git a/UI/CMakeLists.txt b/UI/CMakeLists.txt
+index 151d194..43294bc 100644
+--- a/UI/CMakeLists.txt
++++ b/UI/CMakeLists.txt
+@@ -52,6 +52,9 @@ list(APPEND UISource
+ 	eternalos/ctl.h
+ 	eternalos/eternalos.h
+ 	eternalos/eternalos.cpp
++	eternalos/ra.h
++	eternalos/ra_host.h
++	eternalos/ra_host.cpp
+ 	eternalos/tile.h
+ 	eternalos/net.h
+ 	ImposeHome.h
+diff --git a/UI/EmuScreen.cpp b/UI/EmuScreen.cpp
+index 4e8a924..1fb7258 100644
+--- a/UI/EmuScreen.cpp
++++ b/UI/EmuScreen.cpp
+@@ -52,6 +52,7 @@ using namespace std::placeholders;
+ #include "Core/AVIDump.h"
+ #endif
+ #include "Core/Config.h"
++#include "UI/eternalos/ra_host.h"   // EternalOS: hardcore blocks frame advance
+ #include "Core/ConfigValues.h"
+ #include "Core/CoreTiming.h"
+ #include "Core/CoreParameter.h"
+@@ -1087,7 +1088,7 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
+ 		if (down) {
+ 			// Can't do this reliably in an async fashion, so we just set a variable.
+ 			// Is this used by anyone? There's no user-friendly way to resume, other than PAUSE_NO_MENU or the debugger.
+-			if (!NetworkWarnUserIfOnlineAndCantSpeed()) {
++			if (!EternalOS::RaBlockFrameAdvance() && !NetworkWarnUserIfOnlineAndCantSpeed()) {   // hardcore: frame advance is off
+ 				if (Core_IsStepping()) {
+ 					Core_Resume();
+ 					frameStep_ = true;
+diff --git a/UI/NativeApp.cpp b/UI/NativeApp.cpp
+index da82ce7..62fa1a0 100644
+--- a/UI/NativeApp.cpp
++++ b/UI/NativeApp.cpp
+@@ -190,6 +190,7 @@
+ 
+ #include <Core/HLE/Plugins.h>
+ #include "UI/eternalos/eternalos.h"   // EternalOS control, liveness and overlay (ppsspp/eternalos)
++#include "UI/eternalos/ra_host.h"   // EternalOS RetroAchievements: the shared sign-in and the hardcore session
+ 
+ bool HandleGlobalMessage(UIMessage message, const std::string &value);
+ static void ProcessWheelRelease(InputKeyCode keyCode, double now, bool keyPress);
+@@ -987,6 +988,7 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
+ #endif
+ 
+ 	ApplyAchievementsHostOverride();
++	EternalOS::RaInit();   // ra.enabled, ra.hardcore and the shared sign-in (ppsspp/eternalos/ra.h)
+ 
+ 	g_screenManager = new ScreenManager();
+ 	EternalOS::Init();   // off unless $ETERNALOS_RUN is set
+@@ -1343,6 +1345,7 @@ static void SendMouseDeltaAxis();
+ void NativeFrame(GraphicsContext *graphicsContext) {
+ 	PROFILE_END_FRAME();
+ 	EternalOS::Tick(g_screenManager);
++	EternalOS::RaTick();
+ 
+ 	if (!(Core_IsActive() || Core_IsStepping()))
+ 		UpdateUIState(UISTATE_MENU);
+@@ -2219,6 +2222,9 @@ static Path GetSecretPath(std::string_view nameOfSecret) {
+ 
+ // name should be simple alphanumerics to avoid problems on Windows.
+ bool NativeSaveSecret(std::string_view nameOfSecret, std::string_view data) {
++	if (bool shared = false; EternalOS::RaSaveSecret(std::string(nameOfSecret), std::string(data), &shared)) {
++		return shared;   // the RA token lives in the shared EternalOS sign-in file
++	}
+ 	Path path = GetSecretPath(nameOfSecret);
+ 	if (data.empty() && File::Exists(path)) {
+ 		return File::Delete(path);
+@@ -2231,6 +2237,9 @@ bool NativeSaveSecret(std::string_view nameOfSecret, std::string_view data) {
+ 
+ // On failure, returns an empty string. Good enough since any real secret is non-empty.
+ std::string NativeLoadSecret(std::string_view nameOfSecret) {
++	if (std::string shared; EternalOS::RaLoadSecret(std::string(nameOfSecret), &shared)) {
++		return shared;
++	}
+ 	Path path = GetSecretPath(nameOfSecret);
+ 	std::string data;
+ 	if (!File::ReadBinaryFileToString(path, &data)) {
