@@ -1,7 +1,7 @@
 """Connect over Wi-Fi, sysbridge side (docs/connect-wifi.md): the `connect.wifi` setting, the per-device password, and the
 state file the Wi-Fi server (usbbridge/wifi.py, unit eternalos-connect.service) reads.
 
-Credential: the password is 8 random characters from an unambiguous alphabet. Only a PBKDF2-HMAC-SHA256 key (salt, iterations, key)
+Credential: the password is 10 random characters from an unambiguous alphabet. Only a PBKDF2-HMAC-SHA256 key (salt, iterations, key)
 is stored, in <state_dir>/connect.json (mode 0600), never the password. The password is kept in memory until it has been shown
 once (`connect.password`) or replaced (`connect.password.new` returns it). Generated on the first enable only.
 
@@ -23,7 +23,7 @@ import threading
 import time
 
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"   # no 0 o 1 l i
-PW_LEN = 8
+PW_LEN = 10
 ITERATIONS = 50000
 TAG = b"eternalos-connect-wifi-v1"
 MAX_FAILS = 5

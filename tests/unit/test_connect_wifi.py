@@ -117,7 +117,7 @@ class Enabling(unittest.TestCase):
         self.assertTrue(os.path.exists(d + "/run/enabled"))
         self.assertIn(["start", "eternalos-connect.service"], s.units())
         pw = cw.password()["password"]
-        self.assertEqual(len(pw), 8)
+        self.assertEqual(len(pw), 10)
         self.assertTrue(set(pw) <= set(C.ALPHABET))
         self.assertNotIn(pw, open(d + "/connect/connect.json").read())
         for f in os.listdir(d + "/connect"):
@@ -190,7 +190,7 @@ class Enabling(unittest.TestCase):
         cw = C.Connect(st, None, state_dir=None, runner=lambda *a, **k: calls.append(a) or (0, ""), addr=lambda i: "10.0.0.2")
         cw.reconcile()
         self.assertEqual(calls, [])
-        self.assertEqual(len(cw.password()["password"]), 8)
+        self.assertEqual(len(cw.password()["password"]), 10)
 
     def test_port_and_name_come_from_the_profile(self):
         cw, _, _, d, _ = make(enabled=False, profile={"connect": {"port": 9000, "hostname": "mydev"}})
