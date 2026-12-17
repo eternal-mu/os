@@ -79,9 +79,13 @@ class TouchPerPanel(unittest.TestCase):
             subprocess.run(["bash", str(ROOT / "stage/overlay/usr/local/bin/eternalos-inputs")], env=env, check=True, timeout=20)
             return (t / "sent").read_text() if (t / "sent").exists() else ""
 
-    def test_eternalos_inputs_leaves_same_named_controllers_to_udev(self):
+    def test_eternalos_inputs_maps_the_shared_identifier_once_with_udev(self):
+        """sway 1.10.1 ignores the udev WL_OUTPUT property (proved on the RG DS 2026-12-17: a virtual Goodix with WL_OUTPUT=DSI-1
+        spanned both panels, an explicit map_to_output worked), so the one touch device sway sees (the other is
+        LIBINPUT_IGNORE_DEVICE) is mapped by identifier, once, and never disabled."""
         scr = json.loads(json.dumps(self.d)); scr["touch"]["udev"] = True
-        self.assertEqual(self.run_inputs(scr), "")
+        sent = self.run_inputs(scr).strip().splitlines()
+        self.assertEqual(sent, ['input "1046:911:Goodix_Capacitive_TouchScreen" map_to_output DSI-1'])
 
     def test_eternalos_inputs_still_maps_by_name_without_udev(self):
         scr = json.loads(json.dumps(self.d)); scr["touch"]["udev"] = False

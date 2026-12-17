@@ -489,12 +489,20 @@ class Real(modelib.Controller):
             os.kill(pid, signal.SIGTERM)
 
 
-def lit_strip(ppm):
-    """The boot splash's first-frame test (overlay.c probe_client) on one 64x1 strip: 'lit' = at least 16 of 64 pixels with a channel >= 64."""
+def lit_strip(ppm, dark_ok=False):
+    """The boot splash's first-frame test (overlay.c probe_client) on one 64x1 strip: 'lit' = at least 16 of 64 pixels with a channel >= 64.
+    dark_ok (our own carts, whose dark theme background is the logo's void colour 0x0C0C12): 'lit' = a channel >= 8, i.e. not black."""
     parts = ppm.split(None, 4)
     if len(parts) < 5 or parts[0] != b"P6": return None
     w = int(parts[1]); px = ppm[len(ppm) - w * 3:]
+    if dark_ok: return sum(1 for i in range(0, len(px) - 2, 3) if max(px[i], px[i + 1], px[i + 2]) >= 8) >= 16
     return sum(1 for i in range(0, len(px) - 2, 3) if (px[i] | px[i + 1] | px[i + 2]) & 0xc0) >= 16
+
+
+def own_cart(game, applets_dir):
+    """Is `game` one of our own carts (the Settings applets, the Games cart: they live in the applets dir)? Their dark theme draws near-black."""
+    if not game or not applets_dir: return False
+    return os.path.dirname(os.path.abspath(str(game))) == os.path.abspath(applets_dir)
 
 
 def window_mapped(tree, app_id):
@@ -568,7 +576,7 @@ class Overlay:
         try: return json.loads(swaymsg("-t", "get_tree", "-r").stdout)
         except ValueError: return None
 
-    def first_frame(self, mode, since):
+    def first_frame(self, mode, since, dark_ok=False):
         """True when every probed output shows a lit strip through the logo. 3DS also waits for Azahar's own HOME-ready log line, as the
         boot does (a fresh Azahar window is lit by its loading text long before HOME), or a 25 s grace when the log has none."""
         if self.windows.get(mode): return window_mapped(self._tree(), self.windows[mode])
@@ -588,7 +596,7 @@ class Overlay:
             if not r: continue
             for x, y, w, h in strips:
                 g = subprocess.run(user_argv(["grim", "-g", f"{r['x'] + x},{r['y'] + y} {w}x{h}", "-t", "ppm", "-"]), capture_output=True).stdout
-                lit = lit_strip(g)
+                lit = lit_strip(g, dark_ok)
                 if lit is None: continue
                 seen += 1
                 if not lit: return False
