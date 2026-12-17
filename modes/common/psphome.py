@@ -296,11 +296,11 @@ def wlan_tick(sock, linked, state, ctl=None):
 
 # ---- shared settings: the store <-> ppsspp.ini's [SystemParam] (docs/home-settings.md; sysbridge/homesync.py reads it back through ini_fields)
 # Seeded before every start (config_fragment) and read back after it stops. Every store key is named here and nowhere else, so a rename of the shared keys
-# is one edit. Keys the store does not have (the date and time format rows, until the shared-settings work adds them) are left out of both directions.
+# is one edit. The names are homesync.SHARED's (tests/unit/test_homes_gate.py checks they agree); a key the store lacks is left out of both directions.
 PSP_LANGUAGE = {0: "ja", 1: "en", 2: "fr", 3: "es", 4: "de", 5: "it"}      # the PSP ids the store's languages map to (the rest have no store value)
 TIME_FORMAT = {0: "24h", 1: "12h"}                                          # ParamTimeFormat
 DATE_FORMAT = {0: "ymd", 1: "mdy", 2: "dmy"}                                # ParamDateFormat: YYYYMMDD, MMDDYYYY, DDMMYYYY
-STORE = {"nickname": "user.nickname", "language": "user.language", "zone": "time.zone", "time": "time.format", "date": "date.format"}
+STORE = {"nickname": "user.nickname", "language": "user.language", "zone": "time.zone", "time": "time.format", "date": "time.dateformat"}
 _NICK = re.compile(r"^[A-Za-z0-9_-]{3,16}$")                              # PPSSPP's own rule for a nickname it keeps
 
 
@@ -353,7 +353,7 @@ def ini_read(path):
 
 
 def ini_fields(path, current=None):
-    """What the user set in the PSP home as store keys: {"user.nickname", "user.language", "time.zone", "time.format", "date.format"} (only those found). `current` is the store's
+    """What the user set in the PSP home as store keys: {"user.nickname", "user.language", "time.zone", "time.format", "time.dateformat"} (only those found). `current` is the store's
     own values; the time zone is only reported when the XMB's offset differs from the standard offset of the store's zone (what we wrote), as a fixed whole-hour
     zone: the PSP keeps an offset, not a place, so it never replaces a zone with the same offset. The area name and daylight saving are not read back."""
     sec = _ini_section(path, "SystemParam")

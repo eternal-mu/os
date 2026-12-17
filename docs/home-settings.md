@@ -1,68 +1,74 @@
-# Home settings: what the user changes inside a home reaches the handheld
+# Home settings: one set for the handheld and every home, both ways
 
-Kyle 2026-12-17: the 3DS HOME Menu can connect to real networks and change the system settings; that works across all the homes.
-Code: `sysbridge/homesync.py` (read-back, `wifi.join`), the per-key stamps in `sysbridge/store.py`, the switch hooks in `modes/common/modelib.py` and
-`runtime.py`. Tests: `tests/unit/test_homesync.py`, `modes/tests/test_modes.py` (class `Onboarding`). Formats: `modes/common/guestcfg.py`.
+**The rule (Kyle 2026-12-17, binding).** A value comes only from the user: a home's own first-run or settings screen, or EternalOS Settings when the user changed it there. The store is a relay, nothing more.
+- Nothing the user never set is ever written into a home. A home with no shared value yet runs its own native onboarding, as before. An EternalOS default (the nickname `EternalOS`, birthday `1-1`, language `en`, no colour) never reaches a home and never replaces a value that came from one.
+- Writing into a home before it starts is only how a home that did not see a change learns it: the DS and DSi firmware user settings and the 3DS config are read when the home boots.
+- Once one home's onboarding has set name, birthday or language, the other homes are given those values at their next start, so the user is asked once (`docs/native-onboarding.md`).
 
-## Audit (read from the code and the patches on 2026-12-17, nothing run on a device)
+Code: `sysbridge/homesync.py` (read-back, push, clock, `wifi.join`, `apply`), per-key stamps and `user_set()` in `sysbridge/store.py`, writers in `modes/common/guestcfg.py`, the switch hooks in `modes/common/modelib.py` and `runtime.py`.
+Tests: `tests/unit/test_homesync.py`, `tests/unit/test_homeshare.py`, `modes/tests/test_modes.py` (class `Onboarding`).
 
-"Real" = the change reaches the handheld. "Guest only" = it stays in the home's own file and nothing else sees it. "Overwritten" = the next start of that home puts the
-host value back (melonDS `Firmware.OverrideSettings`, `modelib._user_overrides`).
+## Every setting, before and now
 
-| Setting | 3DS HOME Menu: before | DSi Menu: before | DS menu: before | Now |
-|---|---|---|---|---|
-| Wi-Fi connection | **Real**: the AC service joins a real network through sysbridge `wifi.connect` and reports the real link (`azahar/patches/0001`) | Guest only: the NAT (libslirp) carries traffic, slots 4-6 are cosmetic; only read back during the first run | Guest only, same (slots 1-3; only the DNS is rewritten for an online service, `wfc.py`) | DS menu and DSi Menu: **real** (a saved slot is joined, below). 3DS: unchanged |
-| Language | Guest only (the host language reaches it once, at the first start) | Overwritten at every start | Overwritten at every start | **Real** in the DS menu and DSi Menu (read back); 3DS read back too |
-| Name | Guest only | Overwritten | Overwritten | **Real**, all three |
-| Birthday | Guest only | Overwritten | Overwritten | **Real**, all three |
-| Favorite color | n/a (no color) | Overwritten (no stored value, so melonDS' default; read from code, not run) | same | **Real** (new `user.colour`, -1 = never set) |
-| Country | Guest only (region is pinned to the installed HOME) | Guest only | n/a (no country in the DS firmware) | Unchanged: read, no settings key |
-| Time zone, date and time | Guest only: the 3DS clock follows the Linux zone and clock | Overwritten (RTC follows the host: `RTC.SyncToHost`, `TZ`) | Overwritten, same | Unchanged **by decision**: only EternalOS Settings moves the handheld's clock and zone; a guest-written time is never trusted (3DS units are unverified) |
-| Brightness | **Real** (the GSP patch writes `display.brightness`) | Guest only (no backlight emulation) | Guest only | Unchanged |
-| Volume | Guest only: the host mixer value overwrites the slider | Guest only (melonDS runs at full scale, the host mixer is the volume) | n/a | Unchanged |
+"Real" = reaches the handheld. "Guest only" = stays in the home's own file. "Overwritten" = the next start put the host value back. Lines marked **device check** are written from the documented formats (GBATEK, 3dbrew) and the code, and were not run on a device or in the VM.
 
-## What runs now
-
-`HomeSync.sync(home, phase)`, reached as sysbridge `homes.sync {home?, phase?}` (`home` defaults to the running mode in `/run/eternalos/mode`):
-
-| Where | When | Why |
+| Setting | Before (3DS / DSi / DS) | Now |
 |---|---|---|
-| `modelib.switch` -> `Controller.settings_sync("stop")` | right after the running home stopped | the home that just ran is read before anything else writes its files |
-| `modelib.switch` -> `settings_sync("start", mode)` | after `prepare`, before `write_config` | a crash mid-switch (the stop read never happened) is caught before melonDS' launch override can put the host value back |
-| `eternalos-azahar` heredoc | before every Azahar start | the 3DS config is read before Azahar opens it |
-| poll thread (`homesync.run_poll`, every 5 s, a `stat` of the running home's file) | while the home runs | a Wi-Fi connection saved in a menu is joined at once, not at the next switch |
+| Name | Guest only / overwritten / overwritten (the 3DS kept its own, round 1 read it back) | **Shared both ways, all three.** Home -> store when the home's file changed later than the key. Store -> home at every start, only if the user set it: DS and DSi through the melonDS launch override (`_user_overrides`), 3DS by writing the config's name block (device check) |
+| Birthday | same | same as name |
+| Language | same | same as name (ja, en, fr, de, it, es; the 3DS id numbering is the same) |
+| Favorite color | n/a / overwritten / overwritten | Both ways in the DS and DSi (read back, then the launch override). The 3DS has none |
+| Country | guest only (region is the installed HOME's) | **Not shared, on purpose:** the country belongs to the HOME's region and has no EternalOS setting; writing one could contradict the region. Read, not applied |
+| Date and time | guest only / overwritten / overwritten (the clock followed the host) | **Shared both ways.** A time set in the 3DS System Settings, the DSi or the DS menu moves the handheld's clock when the home stops (or at the next start if the stop was missed); every home then shows it. If automatic network time was on it is turned off, exactly as EternalOS Settings does, and the sync answer says `ntp_off` and the log says "automatic time turned off" (no values). Device check: the 3DS user time offset block (milliseconds, 3dbrew) and melonDS' saved `[Instance0.RTC] Offset` (seconds) |
+| Time zone | none in any of these homes / same | **No home has a zone screen** (3DS, DSi and DS set date and time only), so there is nothing to read; the zone is EternalOS Settings' and every home follows it (`TZ`, the Linux zone). `HomeSync.apply` takes a zone for the PSP home |
+| 12 / 24 hour, date order | none in any of the three | **Not in these homes.** The store keys `time.format` (12h, 24h) and `time.dateformat` (mdy, dmy, ymd) exist for the PSP home (`apply`) |
+| Wi-Fi networks | 3DS: real (the Wi-Fi service joins through sysbridge) / DSi and DS: guest only | **Shared both ways in all three.** The handheld's saved networks go into each home's slots: 3DS slots 1-3 (slot N is the handheld's slot N), DS menu slots 1-3 (open and WEP with a 5 or 13 character, or 10 or 26 digit, key), DSi Menu WPA slots 4-6 (and open/WEP in 1-3). A network saved in any home is stored in the handheld's slots at that look and joined, then written into the other homes at their next start. Connections a home already had before round 1 are offered at the first look too |
+| Brightness | 3DS: real / DSi: guest only (stale) / DS: guest only | 3DS: real both ways (the GSP patch). **DSi: real both ways** (the melonDS hook follows the store and sets it, `eternalos_hooks.cpp`). DS: the DS menu has no brightness control |
+| Volume | guest only / guest only / n/a | **Cannot be shared yet.** The 3DS volume slider already follows the handheld (the Azahar HLE reads `audio.volume`) but the home has no control that writes back (the slider is hardware on a 3DS; Azahar has none the guest can move). The DSi volume lives in the power chip; following it needs a melonDS patch and build. The DS menu has no volume control |
 
-Rules:
-- **First look = baseline.** A home seen for the first time (or one whose first run onboarding is still reading back) changes nothing. Afterwards only fields that **changed in the
-  home since the last look** count, so a home that was never touched cannot overwrite the host.
-- **Last write wins by timestamp.** The store keeps an epoch stamp per key (`stamps` in `settings.json`, additive: an older file loads with 0). A home's change is applied when its file
-  was written later than the key's last set, and carries that file time as its stamp. A value equal to the host's is skipped (no stamp bump). A change older than the host's is dropped:
-  the next launch override pushes the host value into the home.
-- **Never lose a setting on a crash.** The store is written first (temp file, fsync, replace), then the baseline. A crash in between replays the change at the next look; applying it again is a no-op.
-- **Fail safe.** A missing, empty or malformed guest file, an invalid CRC/hash, or both firmware copies erased: no change, one log line with no value in it. A value the store refuses is dropped alone.
-  A deleted guest connection never deletes the host's slot. No Nintendo bytes are written anywhere; the guest files are read, never changed.
-- **DSi** TWLCFG (inside the NAND melonDS holds open) is read only at `stop`/`start`, never in a poll. Its Wi-Fi slots (the DSi firmware copy) are readable while it runs.
+## How sharing works
 
-### Wi-Fi from the DS menu and DSi Menu
+EternalOS keeps one copy of each shared setting. Think of it as a noticeboard: whoever changed something last pins the newest note, and everyone reads from it.
 
-Hook chosen: **the guest's own save**. melonDS writes the guest's firmware changes (connection slots) into the firmware work copy (`state/ds|dsi/firmware.bin`, `workcopy.prepare_firmware`).
-sysbridge reads that file; no emulator patch and no change to the guest's flash, the narrowest hook available without a melonDS build. A slot is **new** when its keyed hash (HMAC-SHA256, 0600 key file
-`homesync.json.key` next to the state file) is not in the baseline; the baseline stores only those hashes, never a password. A new open/WEP slot (DS menu) or WPA/WPA2 slot (DSi Menu) goes to
-`join_network`: the slot already holding that name, else the first free, else slot 3, unchanged slots are not rewritten (`slot_set` deletes the profile first), then `wifi.connect`. A failure (wrong password, no signal,
-radio off) is logged without the password and the slot is kept. 16-byte WEP has no NetworkManager equivalent and is skipped.
+1. **A home stops.** sysbridge reads that home's own settings files (the 3DS config, the DS and DSi firmware, the DSi system file, melonDS' saved clock). Anything that changed since the last look is compared with the noticeboard: the newer change wins, by the time each was written.
+2. **A home is about to start.** sysbridge reads it again (it catches a crash), then gives it what the user set elsewhere: name, birthday, language, colour, and the handheld's saved networks. A file that would not change is left alone, a file that cannot be read is left alone, and nothing is written while that home runs.
+3. **A time change** a home made is added to the handheld's clock once. Before the next start the home's own clock offset is set back to zero, so the same change never counts twice.
+4. **A network saved in a home** is stored in one of the handheld's three slots as soon as it is seen, so it shows up in every other home at its next start, and the handheld joins it.
 
-**Connection test.** The guest's test goes through melonDS' NAT (libslirp), which uses the host's sockets, so with the host link down the test fails and with it up it passes: the Internet stage already
-reflects the real link. The association and DHCP stages still always succeed (melonDS' built-in access point), so the guest cannot show "not connected" before that. Gating `Net::SendPacket` and `RecvPacket` on
-`wifi.status.linked` (`docs/ds-dsi-integration.md` row 1) needs a melonDS patch and a build; **not done in this round** (needs the Mac or Linux melonDS build and a device check).
+Safety rules (every write): tests first; a missing, empty or malformed file changes nothing and logs one line with no value; files are written to a temp file in the same folder, synced and renamed over the old one (owner and mode kept); a symlink or the user's own original is never written; nothing is written to a running home's files; passwords go only into the home's own slot and NetworkManager (the saved state holds only keyed hashes, never a password); no Nintendo code or assets are written, only the documented user fields.
+
+**3DS: file rewrite or live answer?** Chosen: rewrite the config file before Azahar starts (tested here). A live answer through the Azahar sysbridge patch (CFG reading the shared value) would be better, but it needs a patch against the pinned Azahar source and a build to check it; neither exists on this host, so it is not written. It remains the better follow-up.
+
+## What runs when
+
+`HomeSync.sync(home, phase)`, reached as sysbridge `homes.sync {home?, phase?}`:
+
+| Where | When | What |
+|---|---|---|
+| `modelib.switch` -> `settings_sync("stop")` | right after the home stopped | read back (fields, networks, clock) |
+| `modelib.switch` -> `settings_sync("start", mode)` | after `prepare`, before `write_config` | read back, then push into the home |
+| `eternalos-azahar` heredoc | before every Azahar start | same as "start" for the 3DS |
+| poll thread (every 5 s, a `stat`) | while the home runs | fields and networks only (a connection saved in a menu is joined at once); never the clock, never a write |
+
+Rules: the first look at a home is a baseline for fields (nothing applied), but its existing connections are offered; the store keeps an epoch stamp per key (`stamps`), the newest write wins; a value equal to the store's is skipped; the store is written first, then the baseline; a clock change older than the last EternalOS `time.set` is dropped (`note_clock`); a clock change under 10 seconds, over 10 years, or landing outside 2000-2100 is dropped. Known edge: if a home moves the clock back by months, later stamps compare against the new clock.
+
+### Wi-Fi from the homes
+
+Hook: the guest's own save (melonDS writes slots into `state/ds|dsi/firmware.bin`, Azahar into the config). A slot is new when its keyed hash (HMAC-SHA256, 0600 key file `homesync.json.key`) is not in the baseline. A new network goes to `join_network`: the slot already holding that name, else the first free, else slot 3, unchanged slots are not rewritten, then `wifi.connect`. A failure (wrong password, no signal, radio off) is logged without the password and the slot kept. 16-byte WEP has no NetworkManager equivalent and is skipped. A DS or DSi slot already holding a different connection is never overwritten (no room: one log line); a 3DS slot is replaced only when the connection in it is one the handheld also holds.
+
+**Connection test.** The guest's test goes through melonDS' NAT, which uses the host's sockets, so the Internet stage reflects the real link. Association and DHCP always succeed (melonDS' built-in access point). Gating them on the real link needs a melonDS patch and build; not done.
 
 ### Interface for the PSP home
-
-The PSP home's network settings call the same entry the DS and DSi use:
 
 ```
 {"cmd":"wifi.join","ssid":"...","security":"open|wep|wpa|wpa2","passphrase":"...","hidden":false,"connect":true}
  -> {"slot":1,"linked":true}            (or "error":"bad_password|not_found|rfkill|...", slot kept, linked false)
+
+{"cmd":"homes.apply","home":"psp","mtime":1800000000,"values":{"nickname":"Pia","language":"fr","birthday":"7-4","zone":"Europe/Paris",
+  "time_format":"24h","date_format":"dmy","epoch":1800000000}}
+ -> {"changed":["user.nickname",...],"clock":true,"ntp_off":true}
 ```
+`homes.apply` is refused from a guest (`guestpolicy`). Last write wins by `mtime` (default now); a refused value is dropped alone; `epoch` sets the clock like `time.set`.
 
 Input is checked before anything is touched (SSID 1-32 bytes, passphrase 8-63 characters or 64 hex for WPA, 5-26 for WEP, none for open). For a home that keeps settings in a file, add
 a branch to `HomeSync._read` (the PSP home's is `_read_psp`: `ppsspp.ini`, store keys already, no access points) that returns `{"fields", "aps", "mtime"}` and put its name in `HOMES`; the baseline, stamps, last-write-wins and join logic are shared.
@@ -80,10 +86,7 @@ The Other home runs the user's own Other Menu under Other (`docs/spikes/other-ot
 
 Rule that holds for all of them: first look is the baseline, files are read and never written, a missing or malformed file changes nothing. The read-back is not implemented here because each row needs a real console copy to confirm the layout, and that stays in the user's private files.
 
-## Still open
+## Still open (device or VM)
 
-- **3DS host->guest**: a name or birthday set in EternalOS Settings is not written into the 3DS config (only the DS and DSi launch override carries it). The 3DS home keeps its own until the user changes it there.
-- **3DS Wi-Fi slots** in the 3DS config are separate from sysbridge's slots 1-3; the AC patch connects by sysbridge slot, so nothing is read from them.
-- **Existing guest connections** (saved before this change) are the baseline, not joined: re-saving one in the menu joins it.
-- **Guest "not connected"** gating (above), country, and a guest-set clock.
-- Needs a device or the VM: a real save in the DS menu and DSi Menu producing a slot the reader sees (the DS and DSi proofs are synthetic bytes only), the DSi `twlcfg-get` verb on a real NAND, the 3DS config block layout (`docs/native-onboarding.md`, Open).
+- Everything marked **device check** above: a real 3DS config written by this code opening in HOME, a real time set in each home reaching the clock, a real DS and DSi save producing slots the reader sees, the DSi `twlcfg-get` verb on a real NAND.
+- 3DS live answer through the Azahar patch (above), DSi volume and the guest "not connected" gating (melonDS patches).

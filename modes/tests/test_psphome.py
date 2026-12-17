@@ -333,12 +333,12 @@ class UserSettings(unittest.TestCase):
 
     def test_time_zone_and_formats_seed_the_ini(self):
         import datetime
-        f = psphome.system_param({"user.nickname": "Kyle_D", "time.zone": "Asia/Tokyo", "time.format": "12h", "date.format": "dmy"})
+        f = psphome.system_param({"user.nickname": "Kyle_D", "time.zone": "Asia/Tokyo", "time.format": "12h", "time.dateformat": "dmy"})
         self.assertEqual(f, {"NickName": "Kyle_D", "TimeZone": "540", "DayLightSavings": "False", "ParamTimeFormat": "1", "ParamDateFormat": "2"})
         self.assertEqual(psphome.zone_params("America/Chicago", datetime.datetime(2026, 7, 1, tzinfo=datetime.timezone.utc)), (-360, True))
         self.assertEqual(psphome.zone_params("America/Chicago", datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)), (-360, False))
         for bad in ("Mars/Base", "", None, 5): self.assertNotIn("TimeZone", psphome.system_param({"time.zone": bad}))
-        self.assertEqual(psphome.system_param({"time.format": "weird", "date.format": 1}), {})
+        self.assertEqual(psphome.system_param({"time.format": "weird", "time.dateformat": 1}), {})
 
     def test_the_zone_is_read_back_only_when_the_xmb_offset_changed(self):
         cur = {"time.zone": "America/Chicago"}
@@ -353,12 +353,12 @@ class UserSettings(unittest.TestCase):
 
     def test_formats_are_read_back_as_store_values(self):
         f = psphome.ini_fields(self.ini("[SystemParam]\nParamTimeFormat = 1\nParamDateFormat = 1\nNickName = Kyle_D\nGameLanguage = 0\n"), {})
-        self.assertEqual(f, {"time.format": "12h", "date.format": "mdy", "user.nickname": "Kyle_D", "user.language": "ja"})
+        self.assertEqual(f, {"time.format": "12h", "time.dateformat": "mdy", "user.nickname": "Kyle_D", "user.language": "ja"})
         self.assertEqual(psphome.ini_fields(self.ini("[SystemParam]\nParamTimeFormat = 7\nParamDateFormat = -1\n"), {}), {})
         self.assertIsNone(psphome.ini_fields("/nonexistent/ppsspp.ini", {}))
 
     def test_a_seed_followed_by_a_read_reports_nothing(self):
-        cur = {"user.nickname": "Kyle_D", "user.language": "de", "time.zone": "Europe/Berlin", "time.format": "24h", "date.format": "dmy"}
+        cur = {"user.nickname": "Kyle_D", "user.language": "de", "time.zone": "Europe/Berlin", "time.format": "24h", "time.dateformat": "dmy"}
         sp = psphome.system_param(cur)
         p = self.ini("[SystemParam]\n" + "".join(f"{k} = {v}\n" for k, v in sp.items()))
         self.assertEqual(psphome.ini_fields(p, cur), {k: v for k, v in cur.items() if k != "time.zone"})   # equal to the store's: homesync drops them as unchanged
@@ -379,11 +379,11 @@ class ModeEntry(unittest.TestCase):
 
     def test_it_is_off_until_the_updater_is_there(self):
         with tempfile.TemporaryDirectory() as t:
-            h = {x["id"]: x for x in homes.status(MODES, [t])}["psp"]
+            h = {x["id"]: x for x in homes.status(MODES, [t], caps={"psp-home"})}["psp"]
             self.assertFalse(h["enabled"]); self.assertEqual(h["missing"], ["updater"])
             p = os.path.join(t, MODES["modes"]["psp"]["files"]["updater"]); os.makedirs(os.path.dirname(p))
             with open(p, "wb") as f: f.write(b"\0PBP"); f.truncate(2 * MIB)
-            self.assertTrue({x["id"]: x for x in homes.status(MODES, [t])}["psp"]["enabled"])
+            self.assertTrue({x["id"]: x for x in homes.status(MODES, [t], caps={"psp-home"})}["psp"]["enabled"])
 
     def test_it_never_makes_setup_ready_alone(self):
         hs = [{"id": "psp", "enabled": True}]
@@ -600,7 +600,7 @@ class Switching(unittest.TestCase):
         def agent(self, on): self.log.append(("agent", on))
 
     def test_from_3ds_to_psp_stops_azahar_prepares_configs_starts_and_keeps_a_keeper(self):
-        c = self.Ctl("azahar"); ml.switch("psp", MODES, c)
+        c = self.Ctl("azahar"); ml.switch("psp", MODES, c, caps={"psp-home"})
         self.assertEqual(c.log, [("stop", "azahar"), ("prepare", "psp"), ("config", "psp", None), ("start", "psp", None), ("mode", "psp"), ("agent", True)])
 
     def test_from_psp_back_to_3ds(self):
@@ -608,18 +608,18 @@ class Switching(unittest.TestCase):
         self.assertEqual(c.log, [("agent", False), ("stop", "ppsspp"), ("start", "3ds", None), ("mode", "3ds")])
 
     def test_psp_takes_no_game_yet(self):
-        with self.assertRaises(ml.SwitchError): ml.switch("psp", MODES, self.Ctl(), game="/g/a.iso")
+        with self.assertRaises(ml.SwitchError): ml.switch("psp", MODES, self.Ctl(), game="/g/a.iso", caps={"psp-home"})
 
     def test_missing_updater_refuses_before_stopping_anything(self):
         c = self.Ctl("azahar")
-        with self.assertRaises(ml.SwitchError): ml.switch("psp", MODES, c, missing=lambda m: ["updater"])
+        with self.assertRaises(ml.SwitchError): ml.switch("psp", MODES, c, missing=lambda m: ["updater"], caps={"psp-home"})
         self.assertEqual(c.log, [])
 
     def test_a_prepare_that_refuses_stops_the_start(self):
         c = self.Ctl("azahar")
         def refuse(mode): raise ml.SwitchError("no good")
         c.prepare = refuse
-        with self.assertRaises(ml.SwitchError): ml.switch("psp", MODES, c)
+        with self.assertRaises(ml.SwitchError): ml.switch("psp", MODES, c, caps={"psp-home"})
         self.assertNotIn("start", [x[0] for x in c.log])
 
 

@@ -59,6 +59,16 @@ class Rgds(unittest.TestCase):
         self.assertIn("eternalos-mode", files)
 
 
+class NotOffered(unittest.TestCase):
+    def test_a_device_without_the_capability_cannot_list_or_start_the_home(self):
+        import modelib
+        modes = FULL
+        for h, cap in (("psp", "psp-home"), ("other", "other-home")):
+            self.assertNotIn(h, [x["id"] for x in homes.status(modes, [], caps=set())])
+            with self.assertRaises(modelib.SwitchError): modelib.validate(h, modes, caps=set())
+            self.assertIn(h, [x["id"] for x in homes.status(modes, [], caps={cap})])
+
+
 class CapableDevice(unittest.TestCase):
     def test_a_device_that_lists_them_gets_both_homes_and_both_binaries(self):
         doc, _, dirs = stage("deck")
@@ -144,3 +154,21 @@ class Copy(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneAdapter(unittest.TestCase):
+    """The PSP home reads and writes the shared fields under the store keys homesync's `apply` and the schema use: no second copy of the names."""
+    def test_the_psp_store_keys_are_the_shared_ones(self):
+        import homesync, psphome
+        self.assertEqual(sorted(psphome.STORE.values()), sorted(["user.nickname", "user.language", "time.zone", "time.format", "time.dateformat"]))
+        for k in psphome.STORE.values():
+            self.assertIn(k, schema.KEYS)
+            self.assertIn(k, homesync.SHARED.values())
+
+    def test_a_psp_date_order_goes_through_homesync_and_comes_back(self):
+        import psphome
+        self.assertEqual(psphome.system_param({"time.dateformat": "dmy"}).get("ParamDateFormat"), "2")
+        with tempfile.TemporaryDirectory() as t:
+            p = os.path.join(t, "ppsspp.ini")
+            open(p, "w").write("[SystemParam]\nParamDateFormat = 2\nParamTimeFormat = 0\n")
+            self.assertEqual(psphome.ini_fields(p), {"time.dateformat": "dmy", "time.format": "24h"})
