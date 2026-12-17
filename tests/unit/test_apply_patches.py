@@ -84,6 +84,20 @@ class ApplyPatches(Scratch):
         r = run(["bash", TOOL, os.path.join(self.td.name, "nope"), self.pd, self.pin]); self.assertNotEqual(r.returncode, 0)
         r = run(["bash", TOOL, self.src, os.path.join(self.td.name, "nope"), self.pin]); self.assertNotEqual(r.returncode, 0)
 
+    def test_keep_mode_leaves_a_dev_tree_alone_but_is_still_strict(self):
+        """azahar/build.sh builds a private tree a patch is being developed in: no reset there, patches already in count as applied."""
+        self.patch("0001-x.patch", lambda s: write(s + "/a.txt", "ONE\ntwo\nthree\n"))
+        self.assertEqual(self.apply(self.pin).returncode, 0)
+        write(self.src + "/dev.txt", "my work\n")
+        r = self.apply(self.pin, env={"APPLY_PATCHES_RESET": "0"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(open(self.src + "/dev.txt").read(), "my work\n")
+        self.assertIn("already applied", r.stdout)
+        write(self.pd + "/0002-y.patch", "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n")
+        r = self.apply(self.pin, env={"APPLY_PATCHES_RESET": "0"})
+        self.assertNotEqual(r.returncode, 0); self.assertIn("0002-y.patch", r.stderr)
+        self.assertEqual(open(self.src + "/dev.txt").read(), "my work\n")
+
     def test_before_hook_runs_after_the_clean(self):
         write(self.src + "/keep.txt", "x")   # untracked: the clean removes it, the hook puts its own file back
         r = self.apply(self.pin, env={"APPLY_PATCHES_BEFORE": "echo hooked > hook.txt"})
@@ -119,10 +133,10 @@ class CheckedInSeries(unittest.TestCase):
     def test_melonds_patches_apply_in_order(self): self.replay("melonds")
 
     def test_builds_use_the_strict_helper(self):
-        for f in ("host/mac/azahar-build.sh", "melonds/container-build.sh"):
+        for f in ("host/mac/azahar-build.sh", "melonds/container-build.sh", "azahar/build.sh"):
             s = open(os.path.join(REPO, f)).read()
             self.assertIn("apply-patches.sh", s, f)
-            self.assertNotRegex(s, r"git -C /src apply\b(?! --reverse)", f)   # no hand-rolled, error-swallowing apply loop
+            self.assertNotRegex(s, r"git -C \S+ apply\b(?! --reverse)", f)   # no hand-rolled, error-swallowing apply loop
 
 
 if __name__ == "__main__":
