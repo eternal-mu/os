@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Scan every commit of a git repo (all refs) before it goes public. Exit 1 on any hit, 2 on a bad path.
+
+Kinds: secret, nintendo-file, large-blob, personal, game-name. Usage:
+  public-repo-check.py REPO [--json] [--max-blob-mb 5] [--terms terms.json] [--bench-serials]
+terms.json: {"personal": [...], "game-name": [...]} extra literal strings (case-insensitive) to refuse in content.
+--bench-serials adds the device serials from ~/.config//devices.json as personal terms."""
+import argparse, collections, dataclasses, json, os, re, subprocess, sys
+
+SECRETS = [
+    ("private-key", r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----"),
+    ("github-token", r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
+    ("stripe-key", r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}\b"),
+    ("aws-key", r"\bAKIA[0-9A-Z]{16}\b"),
+    ("google-key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
+    ("slack-token", r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b"),
+    ("jwt", r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
+    ("password", r"(?i)\b(?:password|passwd|secret|api[_-]?key)\b[\"']?\s*[=:]\s*[\"'][^\"'\s]{8,}[\"']"),
+]
+PERSONAL = [
+    ("lan-ip", r"\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b"),
+    ("tailnet-ip", r"\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b"),
+    ("tailnet-host", r"\b[\w.-]+\.ts\.net\b"),
+    ("home-path", r"/(?:home|Users)/(?!kyle\b)[A-Za-z][\w.-]*"),
+    ("name", r"Kyle Eichlin|eichlinkyle"),
+    ("email", r"\b[\w.+-]+@(?!users\.noreply\.github\.com)(?!example\.)[\w-]+\.[a-z]{2,}\b"),
+]
+NINTENDO_EXT = {".cia", ".3ds", ".nds", ".dsi", ".cxi", ".cci", ".3dsx.enc", ".nsp", ".xci", ".nsz", ".gba", ".gb", ".gbc",
+                ".sfc", ".smc", ".nes", ".z64", ".n64", ".v64", ".wbfs", ".rvz", ".gcm", ".wad", ".nca", ".firm", ".sav"}
+NINTENDO_NAMES = re.compile(r"(?i)(^|/)(boot9|boot11|sector0x96|movable|otp|nand|aes_keys|keys|prod|title)\.(bin|sed|txt|keys)$|"
+                            r"(^|/)(bios\d*|firmware|dsi_?nand)\.(bin|rom)$|(^|/)(nand|ctrnand|twln|twlp)\b.*\.(bin|img)$")
+ZERO = "0" * 40
+NOREPLY = re.compile(r"noreply", re.I)
+
+
+@dataclasses.dataclass
+class Hit:
+    kind: str
+    rule: str
+    path: str
+    commit: str
+    in_tree: bool
+    detail: str = ""
+
+
+def git(repo, *args, inp=None):
+    return subprocess.run(["git", "-C", repo, *args], input=inp, capture_output=True, check=True).stdout
+
+
+def first_blob_commits(repo):
+    """blob sha -> (oldest commit, path), over every ref."""
+    seen = {}
+    out = git(repo, "log", "--all", "--reverse", "--root", "-m", "--no-renames", "--raw", "--no-abbrev", "--format=C%H").decode("utf-8", "replace")
+    cur = None
+    for line in out.splitlines():
+        if line.startswith("C"):
+            cur = line[1:]
+        elif line.startswith(":"):
+            meta, _, path = line.partition("\t")
+            f = meta.split()
+            if f[4][0] != "D" and f[3] != ZERO and not f[1].startswith("160000"):
+                seen.setdefault(f[3], (cur, path))
+    return seen
+
+
+def head_blobs(repo):
+    try:
+        out = git(repo, "ls-tree", "-r", "HEAD").decode("utf-8", "replace")
+    except subprocess.CalledProcessError:
+        return set()
+    return {l.split()[2] for l in out.splitlines() if l.split()[1] == "blob"}
+
+
+def read_blobs(repo, shas):
+    """sha -> (size, bytes or None when over max handled by caller)."""
+    inp = ("\n".join(shas) + "\n").encode()
+    p = subprocess.run(["git", "-C", repo, "cat-file", "--batch-check"], input=inp, capture_output=True, check=True)
+    return {s: int(l.split()[2]) for s, l in zip(shas, p.stdout.decode().splitlines())}
+
+
+def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None):
+    terms = terms or {}
+    blobs = first_blob_commits(repo)
+    intree = head_blobs(repo)
+    sizes = read_blobs(repo, list(blobs)) if blobs else {}
+    found = collections.OrderedDict()
+
+    def add(kind, rule, path, commit, tree, detail=""):
+        k = (kind, rule, path, detail)
+        if k in found:
+            found[k].in_tree = found[k].in_tree or tree
+        else:
+            found[k] = Hit(kind, rule, path, commit, tree, detail)
+
+    regs = [("secret", n, re.compile(p)) for n, p in SECRETS] + [("personal", n, re.compile(p)) for n, p in PERSONAL]
+    for kind, lits in terms.items():
+        for t in lits:
+            regs.append((kind, "term", re.compile(re.escape(t), re.I)))
+    # every (path, blob) pair, not just first, so a path re-added later still reports the right tree state
+    listing = git(repo, "log", "--all", "-m", "--no-renames", "--raw", "--no-abbrev", "--format=C%H").decode("utf-8", "replace")
+    paths = collections.defaultdict(set)
+    for line in listing.splitlines():
+        if line.startswith(":"):
+            meta, _, path = line.partition("\t")
+            f = meta.split()
+            if f[4][0] != "D" and f[3] != ZERO:
+                paths[f[3]].add(path)
+    proc = subprocess.Popen(["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    for sha, (commit, path0) in blobs.items():
+        tree = sha in intree
+        for path in sorted(paths.get(sha, {path0})):
+            ext = os.path.splitext(path.lower())[1]
+            if ext in NINTENDO_EXT or NINTENDO_NAMES.search(path):
+                add("nintendo-file", "name", path, commit, tree)
+        if sizes[sha] > max_blob:
+            add("large-blob", "size", path0, commit, tree, f"{sizes[sha]} bytes")
+            continue
+        proc.stdin.write((sha + "\n").encode()); proc.stdin.flush()
+        hdr = proc.stdout.readline().split()
+        data = proc.stdout.read(int(hdr[2])); proc.stdout.read(1)
+        if b"\0" in data[:8000]:
+            continue
+        text = data.decode("utf-8", "replace")
+        for kind, rule, rx in regs:
+            if rx.search(text):
+                add(kind, rule, path0, commit, tree)
+    proc.stdin.close(); proc.stdout.close(); proc.wait()
+    # commit metadata: messages and author/committer emails
+    meta = git(repo, "log", "--all", "--format=%x00%H%x01%ae%x01%ce%x01%B").decode("utf-8", "replace")
+    for rec in meta.split("\0")[1:]:
+        h, ae, ce, body = rec.split("\x01", 3)
+        for e in (ae, ce):
+            if e and not NOREPLY.search(e):
+                add("personal", "commit-email", "(commit metadata)", h, False, e)
+        for kind, rule, rx in regs:
+            if kind in ("secret", "game-name") or rule in ("term", "lan-ip", "tailnet-ip", "tailnet-host", "name"):
+                if rx.search(body):
+                    add(kind, rule, "(commit message)", h, False)
+    return list(found.values())
+
+
+def bench_serials():
+    p = os.path.expanduser("~/.config//devices.json")
+    try:
+        devs = json.load(open(p)).get("devices", {})
+    except (OSError, ValueError):
+        return []
+    return [str(v[k]) for v in devs.values() for k in ("serial", "wifi_serial") if isinstance(v, dict) and v.get(k)]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("repo"); ap.add_argument("--json", action="store_true")
+    ap.add_argument("--max-blob-mb", type=float, default=5); ap.add_argument("--terms")
+    ap.add_argument("--bench-serials", action="store_true")
+    a = ap.parse_args(argv)
+    if not os.path.isdir(a.repo) or subprocess.run(["git", "-C", a.repo, "rev-parse", "--git-dir"], capture_output=True).returncode:
+        print(f"not a git repo: {a.repo}", file=sys.stderr); return 2
+    terms = json.load(open(a.terms)) if a.terms else {}
+    if a.bench_serials:
+        terms.setdefault("personal", []).extend(bench_serials())
+    hits = scan_repo(a.repo, int(a.max_blob_mb * 1024 * 1024), terms)
+    if a.json:
+        print(json.dumps([dataclasses.asdict(h) for h in hits], indent=1))
+    else:
+        for h in hits:
+            print(f"{h.kind}\t{h.rule}\t{h.commit[:10]}\t{'tree' if h.in_tree else 'history'}\t{h.path}\t{h.detail}")
+        print(f"{len(hits)} hit(s)", file=sys.stderr)
+    return 1 if hits else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
