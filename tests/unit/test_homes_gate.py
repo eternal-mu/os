@@ -16,13 +16,19 @@ WORDS = re.compile(r"wii ?u|other|(?<!system/)ppsspp(?!_libretro)|\bxmb\b|psp (h
 FULL = json.load(open(os.path.join(ROOT, "modes", "modes.json")))
 
 
-def stage(device, **env_extra):
+def stage(device, caps=None, **env_extra):
     """Run the image build's own staging lines (MS=, IMAGE_DEVICE=, GATED=, the case line) against a temp tree: (staged modes.json, files, env after)."""
     lines = open(BUILD).read().splitlines()
     pick = [l for l in lines if l.startswith(("MS=", "IMAGE_DEVICE=", "GATED=", "case \" $GATED"))]
     assert len(pick) == 4, pick
     with tempfile.TemporaryDirectory() as t:
-        env = dict(os.environ, HERE=ROOT, T=t, ARCH="amd64", PPSSPP_DIR="/x/ppsspp", OTHER_DIR="/x/other", **env_extra)
+        here = ROOT
+        if caps is not None:       # a copy of the tree's modes/ and tools/ with this device file: a device the repo does not have
+            here = os.path.join(t, "repo"); os.makedirs(os.path.join(here, "devices", "x"))
+            for d in ("modes", "tools"): os.symlink(os.path.join(ROOT, d), os.path.join(here, d))
+            json.dump({"capabilities": caps}, open(os.path.join(here, "devices", "x", "device.json"), "w"))
+            device = "x"
+        env = dict(os.environ, HERE=here, T=t, ARCH="amd64", PPSSPP_DIR="/x/ppsspp", OTHER_DIR="/x/other", **env_extra)
         env.pop("IMAGE_DEVICE", None)
         if device is not None:
             env["IMAGE_DEVICE"] = device
@@ -32,31 +38,58 @@ def stage(device, **env_extra):
     return doc, files, r.stdout.strip().splitlines()[-1]
 
 
-class Rgds(unittest.TestCase):
-    def test_the_rgds_image_has_no_psp_or_other_home_and_no_binary(self):
-        for dev in ("rgds", None, "nope"):    # the default device is the RG DS; a device with no profile offers nothing
-            doc, files, dirs = stage(dev)
-            for h, e in (("psp", "ppsspp"), ("other", "other")):
-                self.assertNotIn(h, doc["modes"], dev)
-                self.assertNotIn(h, doc["origins"], dev)
-                self.assertNotIn(e, doc, dev)
-                self.assertFalse([m for m in doc["modes"].values() if m.get("emulator") == e], dev)
-            self.assertNotRegex(json.dumps(doc), WORDS, dev)
-            self.assertEqual(dirs, "DIRS=|", dev)       # neither PPSSPP nor Other is staged into the image
+def no(doc, h, e, msg=""):
+    """The home h (on emulator section e) is nowhere in the staged modes.json."""
+    assert h not in doc["modes"] and h not in doc["origins"] and e not in doc and not [m for m in doc["modes"].values() if m.get("emulator") == e], msg
 
-    def test_the_rgds_lists_no_home_even_with_the_capabilities_in_hand(self):
+
+class Rgds(unittest.TestCase):
+    """The RG DS file as committed: the PSP home is switched on (`capabilities`), the Other home is not offered."""
+    def test_the_rgds_switch_is_psp_on_other_off(self):
+        self.assertEqual(home_gate.capabilities(os.path.join(ROOT, "devices", "rgds", "device.json")), {"psp-home"})
+
+    def test_the_rgds_image_has_the_psp_home_and_ppsspp_and_no_other_home_or_other(self):
+        for dev in ("rgds", None):    # the default image device is the RG DS
+            doc, _, dirs = stage(dev)
+            for k in ("psp",): self.assertEqual(doc["modes"][k], FULL["modes"][k]); self.assertEqual(doc["origins"][k], FULL["origins"][k])
+            self.assertEqual(doc["ppsspp"], FULL["ppsspp"])
+            no(doc, "other", "other", dev)
+            self.assertNotRegex(json.dumps(doc), re.compile(r"wii ?u|other", re.I), dev)
+            self.assertEqual(dirs, "DIRS=/x/ppsspp|", dev)       # PPSSPP is staged into the image, Other is not
+
+    def test_the_rgds_lists_the_psp_home_and_never_the_other_home(self):
         doc, _, _ = stage("rgds")
-        listed = [h["id"] for h in homes.status(doc, [], caps={"psp-home", "other-home"})]
-        self.assertNotIn("psp", listed); self.assertNotIn("other", listed)
-        self.assertIn("ds", listed)
+        listed = [h["id"] for h in homes.status(doc, [], caps=home_gate.capabilities(os.path.join(ROOT, "devices", "rgds", "device.json")))]
+        self.assertIn("psp", listed); self.assertNotIn("other", listed)
+        self.assertNotIn("other", [h["id"] for h in homes.status(doc, [], caps={"psp-home", "other-home"})])    # not even with the capability in hand: the staged file has no such home
 
     def test_everything_else_in_modes_is_untouched(self):
         doc, files, _ = stage("rgds")
+        for k in ("3ds", "ds", "dsi", "hb", "twilight", "retro", "psp"):
+            self.assertEqual(doc["modes"][k], FULL["modes"][k])
+        self.assertEqual({k: v for k, v in FULL["origins"].items() if k != "other"}, doc["origins"])
+        self.assertEqual({k: v for k, v in FULL.items() if k not in ("modes", "origins", "other")}, {k: v for k, v in doc.items() if k not in ("modes", "origins")})
+        self.assertIn("eternalos-mode", files)
+
+
+class PspSwitchedOff(unittest.TestCase):
+    """The RG DS file with the switch off (`capabilities` empty), or a device with no profile: no PSP home, no PPSSPP, no Other."""
+    def test_off_has_no_home_and_no_binary(self):
+        for doc, dirs, msg in (*[(lambda r: (r[0], r[2], str(c)))(stage(None, caps=c)) for c in ([], ["x86_64"])], (lambda r: (r[0], r[2], "nope"))(stage("nope"))):
+            for h, e in (("psp", "ppsspp"), ("other", "other")): no(doc, h, e, msg)
+            self.assertNotRegex(json.dumps(doc), WORDS, msg)
+            self.assertEqual(dirs, "DIRS=|", msg)
+
+    def test_off_lists_no_home_even_with_the_capabilities_in_hand(self):
+        doc, _, _ = stage(None, caps=[])
+        listed = [h["id"] for h in homes.status(doc, [], caps={"psp-home", "other-home"})]
+        self.assertEqual(sorted({"psp", "other"} & set(listed)), [])
+        self.assertIn("ds", listed)
+
+    def test_off_leaves_the_other_homes_alone(self):
+        doc, _, _ = stage(None, caps=[])
         for k in ("3ds", "ds", "dsi", "hb", "twilight", "retro"):
             self.assertEqual(doc["modes"][k], FULL["modes"][k])
-        self.assertEqual({k: v for k, v in FULL["origins"].items() if k not in ("psp", "other")}, doc["origins"])
-        self.assertEqual({k: v for k, v in FULL.items() if k not in ("modes", "origins", "ppsspp", "other")}, {k: v for k, v in doc.items() if k not in ("modes", "origins")})
-        self.assertIn("eternalos-mode", files)
 
 
 class NotOffered(unittest.TestCase):
@@ -100,15 +133,16 @@ class CapableDevice(unittest.TestCase):
 
 
 class Profiles(unittest.TestCase):
-    def test_only_the_deck_lists_the_capabilities_and_the_rgds_lists_none(self):
+    def test_only_the_deck_lists_other_and_the_rgds_lists_only_psp(self):
         have = {}
         for d in os.listdir(os.path.join(ROOT, "devices")):
             p = os.path.join(ROOT, "devices", d, "device.json")
             if os.path.isfile(p):
                 have[d] = sorted(json.load(open(p)).get("capabilities") or [])
         self.assertEqual(have["deck"], ["psp-home", "other-home"])
-        self.assertEqual(have["rgds"], [])
-        self.assertEqual([d for d, c in have.items() if c], ["deck"])
+        self.assertEqual(have["rgds"], ["psp-home"])
+        self.assertEqual(sorted(d for d, c in have.items() if c), ["deck", "rgds"])
+        self.assertEqual([d for d, c in have.items() if "other-home" in c], ["deck"])
 
     def test_the_modes_requires_agree_with_the_schema(self):
         self.assertEqual(schema.MODE_REQUIRES, {k: v["requires"] for k, v in FULL["modes"].items() if v.get("requires")})
@@ -125,22 +159,47 @@ class Profiles(unittest.TestCase):
                 self.fail(l[:120])
 
 
+def psp_block(text):
+    m = re.search(r"<!-- home:psp -->\n(.*?)<!-- /home:psp -->\n", text, re.S)
+    return m.group(1) if m else None
+
+
 class Copy(unittest.TestCase):
-    def test_the_committed_pages_have_no_psp_or_other_row(self):
+    RGDS = os.path.join(ROOT, "devices", "rgds", "device.json")
+
+    def test_the_committed_pages_follow_the_rgds_switch(self):
         src = open(os.path.join(ROOT, "settings-app", "shared", "pages_gen.c")).read()
-        self.assertNotRegex(src, re.compile(r"wii ?u|\"psp\"|\"PSP\"", re.I))
-        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen-pages.py"), "--check"], check=True)
+        self.assertNotRegex(src, re.compile(r"wii ?u", re.I))
+        want = '"PSP"' in src
+        self.assertEqual(want, "psp-home" in home_gate.capabilities(self.RGDS))
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen-pages.py"), "--check"], check=True)     # a flipped switch: run tools/gen-pages.py
+
+    def test_pages_per_device_file_and_for_all_homes(self):
+        def gen(*args):
+            with tempfile.TemporaryDirectory() as t:
+                subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen-pages.py"), *args, os.path.join(t, "p.c")], check=True)
+                return open(os.path.join(t, "p.c")).read()
+            
         with tempfile.TemporaryDirectory() as t:
-            subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen-pages.py"), "--with-gated", os.path.join(t, "p.c")], check=True)
-            out = open(os.path.join(t, "p.c")).read()
-        for h, label in (("psp", "PSP"), ("other", "Other")):
-            self.assertIn('"%s"' % h, out); self.assertEqual(out.count('"%s"' % label), 1)
+            def dev(caps):
+                p = os.path.join(t, "d%d.json" % len(caps)); json.dump({"capabilities": caps}, open(p, "w")); return p
+            on, off, both = gen("--device-json", dev(["psp-home"])), gen("--device-json", dev([])), gen("--with-gated")
+        self.assertEqual((on.count('"PSP"'), on.count('"Other"')), (1, 0))                  # on: the Settings row is there
+        self.assertEqual((off.count('"PSP"'), off.count('"Other"')), (0, 0))                # off: no row
+        self.assertEqual((both.count('"PSP"'), both.count('"Other"')), (1, 1))
 
     def test_the_settings_schema_has_one_gated_row_per_gated_home(self):
         vals = [r.get("val") for p in schema.PAGES if p["id"] == "switch" for r in p["rows"]]
         self.assertEqual([v for v in vals if v in schema.MODE_REQUIRES], ["psp", "other"])
 
-    def test_no_user_docs_or_site_name_either_home(self):
+    def test_the_faq_psp_line_is_there_exactly_when_the_switch_is_on(self):
+        faq = open(os.path.join(ROOT, "docs", "user", "faq.md"), encoding="utf-8").read()
+        block, on = psp_block(faq), "psp-home" in home_gate.capabilities(self.RGDS)
+        self.assertEqual(block is not None, on, "devices/rgds/device.json and the <!-- home:psp --> block in docs/user/faq.md disagree: add or delete the block with the switch")
+        if on: self.assertIn("system/psp/EBOOT.PBP", block); self.assertIn("own PSP system update", block)
+
+    def test_no_user_docs_or_site_name_the_other_home_and_the_psp_home_only_in_its_faq_block(self):
+        other = re.compile(r"wii ?u|other", re.I)
         for d in ("docs/user", "site", "README.md"):
             p = os.path.join(ROOT, d)
             paths = [p] if os.path.isfile(p) else [os.path.join(r, f) for r, _, fs in os.walk(p) for f in fs] if os.path.isdir(p) else []
@@ -149,11 +208,9 @@ class Copy(unittest.TestCase):
                     text = open(q, encoding="utf-8").read()
                 except (UnicodeDecodeError, OSError):
                     continue
+                self.assertNotRegex(text, other, q)
+                if q.endswith(os.path.join("docs", "user", "faq.md")): text = text.replace(psp_block(text) or "\0", "")
                 self.assertNotRegex(text, WORDS, q)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class OneAdapter(unittest.TestCase):

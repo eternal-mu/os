@@ -104,7 +104,8 @@ static const sb_row rows_8[] = {
     {SB_ROW_ACTION, "DS", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "ds", NULL, NULL, NULL, NULL},
     {SB_ROW_ACTION, "DSi", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "dsi", NULL, NULL, NULL, NULL},
     {SB_ROW_ACTION, "3DS apps", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "hb", NULL, NULL, NULL, NULL},
-    {SB_ROW_ACTION, "TWiLight Menu++", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "twilight", NULL, NULL, NULL, NULL}
+    {SB_ROW_ACTION, "TWiLight Menu++", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "twilight", NULL, NULL, NULL, NULL},
+    {SB_ROW_ACTION, "PSP", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "mode.switch", "mode", NULL, NULL, NULL, 0, 1, {NULL}, 0, "psp", NULL, NULL, NULL, NULL}
 };
 
 static const sb_row rows_9[] = {
@@ -136,7 +137,7 @@ const sb_page sb_pages[] = {
     {"developer", "Developer", rows_5, 10, NULL},
     {"about", "About", rows_6, 10, NULL},
     {"crashes", "Crash reports", rows_7, 8, NULL},
-    {"switch", "Switch System", rows_8, 5, NULL},
+    {"switch", "Switch System", rows_8, 6, NULL},
     {"connect", "Connect over Wi-Fi", rows_9, 5, NULL},
     {"classic", "Classic consoles", rows_10, 7, NULL},
 };

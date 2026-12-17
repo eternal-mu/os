@@ -11,6 +11,9 @@ Use your own system files and games. Choose a starting system in EternalOS Conne
 - **DS:** Put `system/ds/bios7.bin`, `system/ds/bios9.bin` and `system/ds/firmware.bin` on the card.
 - **DSi:** Use the two DS BIOS files above, plus `system/dsi/bios7i.bin`, `system/dsi/bios9i.bin`, `system/dsi/firmware.bin` and `system/dsi/nand.bin`.
 - **3DS:** Put your keys and system software under `system/3ds/`. Connect checks the folder before copying.
+<!-- home:psp -->
+- **PSP menu (optional):** Put your own PSP system update file at `system/psp/EBOOT.PBP`. Connect's Firmware step takes it like the others.
+<!-- /home:psp -->
 
 EternalOS comes with its own software and open-source parts. You provide the console files from your own hardware.
 

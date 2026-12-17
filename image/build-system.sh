@@ -35,7 +35,7 @@ X=$T/extra; [ -d "$X" ] && sudo find "${X:?}" -mindepth 1 -delete; mkdir -p "$X/
 cp_tree() { mkdir -p "$2"; tar -C "$1" --exclude __pycache__ --exclude tests --exclude '._*' --exclude .DS_Store -cf - . | tar -C "$2" -xf -; }
 for d in sysbridge ota usbbridge games saves themes music; do cp_tree "$HERE/$d" "$X/opt/eternalos/$d"; done
 # modes/ as installed under /opt/eternalos/modes (the hook below copies $MS). The device decides which homes the image offers: devices/$IMAGE_DEVICE/device.json
-# `capabilities` lists them (`psp-home`, `other-home`; the RG DS lists none, both are too slow there, and a device file that is missing offers none). tools/home_gate.py
+# `capabilities` lists them (`psp-home`, `other-home`; the RG DS lists `psp-home` only, the Other home is too slow there, and a device file that is missing offers none). tools/home_gate.py
 # takes every home the device does not offer, its origin and its emulator section out of the staged modes.json, and prints on one line the emulator sections that stay; PPSSPP and
 # Other are installed only for those (tests/unit/test_homes_gate.py).
 MS=$T/modes-stage; [ -d "$MS" ] && find "${MS:?}" -mindepth 1 -delete; mkdir -p "$MS"; cp -R "$HERE/modes/." "$MS/"

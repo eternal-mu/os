@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The device gate for the PSP and Other homes. Which homes an image offers is decided by the device: devices/<dev>/device.json `capabilities` lists `psp-home`
-and `other-home` for a device that has the speed for them. The RG DS lists neither (too slow), so its image has no home, no origin, no emulator section and no binary.
+and `other-home` for a device that has the speed for them. The RG DS lists `psp-home` (one line in its file, the switch) and not `other-home` (too slow): its image has the PSP home and PPSSPP and no Other home, origin, section or Other.
 
     tools/home_gate.py MODES_JSON DEVICE_JSON   rewrite a staged modes.json without every home whose `requires` the device does not list, its origins and its
                                                 emulator section (the one no other home uses), then print the sections of gated homes that stay on one line
