@@ -8,6 +8,8 @@
 static int checks, failed;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failed++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+#include "../settings-app/nds/focus_check.h"
+
 /* deliberately not in sorted order; dsi = only listed when the system also runs DSi games */
 static const FGame set[] = {
     {"0000000000000001", "zeta game", 0, 0, 1, 0},
@@ -212,6 +214,31 @@ static void test_empty_and_unreachable_screens_and_tabs(void)
     cart_draw_top(&c, fb); cart_draw_bottom(&c, fb);
 }
 
+static void test_focus_clearance(void)
+{
+    static Cart c;
+    static uint16_t fb[GW * GH];
+    FakeSb s = {set, NSET, 99, 0, 0, 0, "", 0, 0, 0, 0, ""};
+    focus_top = CART_LIST_Y;
+    focus_bottom = CART_LIST_Y + CART_LIST_H;
+    focus_right = 234;
+    for (int dsi = 0; dsi < 2; dsi++) {
+        cart_init(&c, fsb_transport(&s), dsi);
+        for (int light = 0; light < 2; light++) {
+            c.light = light;
+            for (int dir = 0; dir < 2; dir++)
+                for (int i = 0; i < c.gm.n; i++) {
+                    check_focus = 1;
+                    focus_rings = 0;
+                    cart_draw_bottom(&c, fb);
+                    check_focus = 0;
+                    CHECK(focus_rings == 1, "game %d has %d focus rings", c.gm.sel, focus_rings);
+                    cart_key(&c, dir ? C_UP : C_DOWN, 0, 0);
+                }
+        }
+    }
+}
+
 static void test_more_than_the_cap_is_counted_not_crashed(void)
 {
     static GmModel m;
@@ -241,6 +268,7 @@ int main(void)
     test_launch_and_settings_requests();
     test_cart_ui_keys_touch_modal_and_empty_state();
     test_empty_and_unreachable_screens_and_tabs();
+    test_focus_clearance();
     test_more_than_the_cap_is_counted_not_crashed();
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;

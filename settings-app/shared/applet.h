@@ -6,10 +6,11 @@
 typedef enum { MOVE, OK, BACK, ON, OFF, OPEN, ERROR_CUE, TICK } Cue;
 typedef enum { UP, DOWN, LEFT, RIGHT, ACCEPT, CANCEL, TOUCH } Input;
 enum { HOME = -1, UPDATES, OVERLAY, SCREEN, RESOLUTION, REPORT, DEVELOPER, ABOUT, CRASHES, SWITCH, CONNECT, CLASSIC };
+enum { APP_FOCUS_PAD = 6, APP_CONTENT_BOTTOM = 214, APP_CARD_MARGIN = APP_FOCUS_PAD + 2 };
 /* The list layout, set once for every page: rows are APP_ROW_H tall on an APP_ROW_PITCH grid, APP_LIST_ROWS visible between the top margin and
- * the tab strip (which starts at y=214); a page with more rows scrolls (never squeezes), a page with a hero button first (Updates, Report) shows
+ * the tab strip; a page with more rows scrolls (never squeezes), a page with a hero button first (Updates, Report) shows
  * APP_HERO_LIST_ROWS rows under it. A row outside the window has an empty box. */
-enum { APP_LIST_X = 32, APP_LIST_W = 256, APP_ROW_H = 30, APP_ROW_PITCH = 36, APP_LIST_TOP = 14, APP_LIST_ROWS = 5, APP_LIST_BOTTOM = 208,
+enum { APP_LIST_X = 32, APP_LIST_W = 256, APP_ROW_H = 30, APP_ROW_PITCH = 36, APP_LIST_TOP = 14, APP_LIST_ROWS = 5, APP_LIST_BOTTOM = APP_CONTENT_BOTTOM - APP_FOCUS_PAD,
        APP_HERO_Y = 14, APP_HERO_H = 58, APP_HERO_LIST_TOP = 82, APP_HERO_LIST_ROWS = 3 };
 typedef struct { int x,y,w,h; } Box;
 typedef struct { int x,y,w,h; } Sprite;
@@ -27,7 +28,7 @@ typedef struct {
     int confirm, install;
 } Applet;
 typedef struct {
-    const char *label, *description;
+    const char *label, *description;  /* a menu entry can inherit its label from the page model */
     int model_row;
 } Item;
 

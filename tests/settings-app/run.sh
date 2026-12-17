@@ -1,5 +1,5 @@
 #!/bin/bash
-# Host-built tests for the settings app's portable code: codec, page model (against a fake sysbridge), generated pages up to date, palette contrast, list layout, and a render of every page of the 3DS applet.   tests/settings-app/run.sh [shots dir]
+# Host-built tests for the settings app's portable code: codec, page model (against a fake sysbridge), generated pages up to date, palette contrast, list layout and focus clearance, launcher-label rendering, and a render of every page of the 3DS applet.   tests/settings-app/run.sh [shots dir]
 set -euo pipefail
 H=$(cd "$(dirname "$0")/../.." && pwd); T=$(mktemp -d); S=$H/settings-app/shared; BR=
 trap '[ -z "$BR" ] || kill "$BR" 2>/dev/null || true; find "${T:?}" -mindepth 1 -delete; rmdir "${T:?}"' EXIT

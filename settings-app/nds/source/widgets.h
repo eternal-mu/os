@@ -5,6 +5,9 @@
 #include "gfx.h"
 #include "theme.h"
 
+enum { W_CONTENT_H = 168, W_SCROLL_X = 234, W_FOCUS_WIDTH = 2,
+       W_LIST_X = 8, W_LIST_W = W_SCROLL_X - W_FOCUS_WIDTH - W_LIST_X };
+
 typedef struct { char letter; const char *text; int x0, x1; } WTab;
 
 /* The top screen's status line: signal icon + system name left, clock right, a rule under it (14 px tall). */

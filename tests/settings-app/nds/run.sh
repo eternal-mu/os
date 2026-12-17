@@ -9,7 +9,7 @@ cleanup() { [ -z "$BR" ] || kill "$BR" 2>/dev/null || true; find "${T:?}" -minde
 trap cleanup EXIT
 python3 "$H/tools/gen-pages.py" --check || { echo "FAIL generated pages are stale: run tools/gen-pages.py"; exit 1; }
 ${CC:-cc} -std=c99 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L -I"$S/shared" -I"$N" "$H/tests/settings-app/nds/host.c" "$N/ui.c" "$N/gfx.c" "$N/pages_ds_gen.c" "$N/widgets.c" \
-    "$S/shared/model.c" "$S/shared/sbproto.c" -o "$T/host"
+    "$S/shared/model.c" "$S/shared/sbproto.c" -Wl,--wrap=gfx_rring,--wrap=gfx_clip -o "$T/host"
 mkdir -p "$SHOTS"
 for mode in ds dsi; do
     mkdir -p "$T/$mode"

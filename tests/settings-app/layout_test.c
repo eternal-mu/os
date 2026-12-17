@@ -4,11 +4,47 @@
 #include <string.h>
 #include "applet.h"
 
+typedef struct { Sprite rect; float advance; } Glyph;
+#include "atlas_gen.h"
+
 static int fails, runs;
 #define CHECK(c, ...) do { runs++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 void overflow(const char *label) { printf("FAIL overflow: %s\n", label); fails++; }
-void begin_screen(int bottom, uint32_t bg) { (void)bottom; (void)bg; }
-void blit(Sprite s, Box d, uint32_t t) { (void)s; (void)d; (void)t; }
+static int lower, glyph_y = -1, glyph_count, card_slices;
+static Box card_bounds, glow_bounds;
+static char rendered_label[64];
+
+static void include_box(Box *bounds, Box b)
+{
+    if (!bounds->w) { *bounds = b; return; }
+    int right = bounds->x + bounds->w, bottom = bounds->y + bounds->h;
+    if (b.x + b.w > right) right = b.x + b.w;
+    if (b.y + b.h > bottom) bottom = b.y + b.h;
+    if (b.x < bounds->x) bounds->x = b.x;
+    if (b.y < bounds->y) bounds->y = b.y;
+    bounds->w = right - bounds->x;
+    bounds->h = bottom - bounds->y;
+}
+
+void begin_screen(int bottom, uint32_t bg) { (void)bg; lower = bottom; }
+void blit(Sprite s, Box d, uint32_t t)
+{
+    if (!lower) return;
+    if (t >> 24 == 0x12) include_box(&glow_bounds, d);
+    if (card_slices < 9 && s.x >= card.x && s.y >= card.y &&
+        s.x + s.w <= card.x + card.w && s.y + s.h <= card.y + card.h) {
+        card_slices++;
+        include_box(&card_bounds, d);
+    }
+    if (d.y + s.h / 2 != glyph_y) return;
+    for (int i = 0; i < 96 && glyph_count < (int)sizeof rendered_label - 1; i++) {
+        Sprite g = glyphs[UI][i].rect;
+        if (g.x == s.x && g.y == s.y && g.w == s.w && g.h == s.h) {
+            rendered_label[glyph_count++] = i + 32;
+            rendered_label[glyph_count] = 0;
+        }
+    }
+}
 static void play(Cue c) { (void)c; }
 
 static Applet a;
@@ -16,6 +52,75 @@ static void open_page(int page) { memset(&a, 0, sizeof a); a.page = page; a.play
 
 /* The page's list pages, with the kind of hero each has. */
 static const int LISTS[] = {UPDATES, OVERLAY, SCREEN, REPORT, DEVELOPER, ABOUT, CRASHES, CONNECT, CLASSIC};
+static int inside(Box b, Box c)
+{
+    return b.w > 0 && b.x >= c.x && b.y >= c.y &&
+           b.x + b.w <= c.x + c.w && b.y + b.h <= c.y + c.h;
+}
+
+static void draw_focus(void)
+{
+    card_bounds = glow_bounds = (Box){0};
+    card_slices = 0;
+    app_draw(&a, "10:42", 3, 4);
+    if (a.message) {
+        CHECK(!glow_bounds.w, "page %d: a message leaves a row focus ring visible", a.page);
+        return;
+    }
+    int i = a.page == HOME ? a.home : a.choice ? a.pending : a.row;
+    CHECK(inside(glow_bounds, (Box){0, 0, 320, 214}),
+          "page %d choice %d focus %d: ring (%d,%d %dx%d) crosses the screen or Back strip",
+          a.page, a.choice, i, glow_bounds.x, glow_bounds.y, glow_bounds.w, glow_bounds.h);
+    if (a.page != HOME && (a.choice || !((a.page == UPDATES || a.page == REPORT) && i == 0)))
+        CHECK(inside(glow_bounds, card_bounds), "page %d choice %d focus %d (scroll %d): ring crosses the list card",
+              a.page, a.choice, i, a.scroll);
+}
+
+static void focus_states(void)
+{
+    for (int page = HOME; page <= CLASSIC; page++) {
+        open_page(page);
+        for (int i = 0; i < 7 && page == HOME; i++) { a.home = i; draw_focus(); }
+        if (page == HOME) {
+            app_input(&a, CANCEL, 0, 0);
+            draw_focus();
+            continue;
+        }
+        if (page == OVERLAY) strcpy(a.model.values[0], "On");
+        for (int i = 0, n = app_count(&a); i < n; i++) {
+            if (i) app_input(&a, DOWN, 0, 0);
+            int row = app_item(&a, i).model_row;
+            const sb_row *r = &sb_pages[page].rows[row];
+            draw_focus();
+            if (page == SWITCH || !(r->nchoices || r->dyn_choices || r->kind == SB_ROW_TOGGLE ||
+                  (r->kind == SB_ROW_SETTING && r->vtype == SB_V_BOOL))) continue;
+            Applet list = a;
+            if (r->dyn_choices) {
+                a.model.ndyn = 8;
+                for (int j = 0; j < a.model.ndyn; j++) a.model.dyn_choices[j] = "L + R";
+            }
+            a.choice = 1;
+            a.scroll = a.pending = 0;
+            draw_focus();
+            for (int option = 1; option < app_count(&a); option++) {
+                app_input(&a, DOWN, 0, 0);
+                draw_focus();
+            }
+            a = list;
+        }
+    }
+    app_connecting(&a, play);
+    draw_focus();
+    app_poll_service(&a, 2, APP_SERVICE_WAIT_MS, (sb_transport){0}, (sb_ui){0});
+    draw_focus();
+    open_page(UPDATES);
+    for (int i = 1; i < app_count(&a); i++) app_input(&a, DOWN, 0, 0);
+    Box row = app_box(&a, a.row);
+    glyph_y = row.y + row.h / 2;
+    draw_focus();
+    CHECK(!strcmp(rendered_label, "Update Homebrew Launcher"), "rendered launcher label '%s'", rendered_label);
+}
+
 static int hero(int page) { return page == UPDATES || page == REPORT; }
 
 static void page_layout(int page)
@@ -121,6 +226,7 @@ int main(void)
     CHECK(app_window(&a, &w_first, &w_total) == APP_LIST_ROWS && w_first == 0 && w_total == n, "app_window on About: first %d total %d", w_first, w_total);
     open_page(SCREEN);
     CHECK(app_window(&a, &w_first, &w_total) == 4, "app_window on the 4-row Screen page");
+    focus_states();
     printf("layout: %d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

@@ -10,7 +10,7 @@ cleanup() { [ -z "$BR" ] || kill "$BR" 2>/dev/null || true; find "${T:?}" -minde
 trap cleanup EXIT
 CF="-std=c99 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L -I$S/shared -I$N -I$G -I$H/tests/gamescart"
 SRC="$G/gmodel.c $G/cart.c $N/gfx.c $N/widgets.c $S/shared/sbproto.c"
-${CC:-cc} $CF "$H/tests/gamescart/gmodel_test.c" $SRC -o "$T/model"
+${CC:-cc} $CF "$H/tests/gamescart/gmodel_test.c" $SRC -Wl,--wrap=gfx_rring,--wrap=gfx_clip -o "$T/model"
 "$T/model"
 ${CC:-cc} $CF "$H/tests/gamescart/host.c" $SRC -o "$T/host"
 mkdir -p "$SHOTS"

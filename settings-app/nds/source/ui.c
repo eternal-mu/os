@@ -25,7 +25,7 @@ static const Home home_items[NHOME] = {
     {"Developer", "developer", "SSH and adb over USB or Wi-Fi.", 5},
     {"About", "about", "Version, system files, licences and your save backups.", 6},
 };
-static const char *const page_icon[] = {"screen", "volume", "games", "updates", "report", "developer", "about", "report", "developer"};   /* the last two are sub-pages: Crash reports (About) and Connect over Wi-Fi (Developer) */
+static const char *const page_icon[] = {"screen", "volume", "games", "updates", "report", "developer", "about", "report", "developer", "games"};
 
 #define TH(u) ((u)->light ? &theme_light : &theme_dark)
 
@@ -317,15 +317,24 @@ static int layout(const UI *u, Cell *out)
         for (k = 0; k < n; k++) { Cell e = {k, 6 + (k % 2) * 124, 5 + (k / 2) * 40, 120, 36}; out[c++] = e; }
     } else if (kind == FR_HOME) {
         for (k = 0; k < n; k++) {
-            int d = k - f->sel, ctr = d == 0, w = ctr ? 64 : 48;
+            int d = k - f->sel;
+            int distance = abs(d);
+            static const int offsets[] = {0, 60, 106};
+            static const int widths[] = {64, 48, 36};
             Cell e;
-            if (d < -2 || d > 2) continue;
-            e.i = k, e.x = 128 + d * 60 - w / 2 + (d ? (d > 0 ? 8 : -8) : 0), e.y = ctr ? 34 : 42, e.w = e.h = w;
+            if (distance > 2) continue;
+            int w = widths[distance], offset = offsets[distance];
+            e.i = k, e.x = GW / 2 + (d < 0 ? -offset : offset) - w / 2;
+            e.y = 66 - w / 2, e.w = e.h = w;
             out[c++] = e;
         }
     } else {
         int w0 = win(n, f->sel), top0 = kind == FR_CHOICE ? 18 : 6;
-        for (k = w0; k < n && k < w0 + VIS; k++) { Cell e = {k, u->dsi ? 4 : 10, top0 + (k - w0) * 30, 236, 26}; out[c++] = e; }
+        int x = u->dsi ? 4 : W_LIST_X, w = u->dsi ? 236 : W_LIST_W;
+        for (k = w0; k < n && k < w0 + VIS; k++) {
+            Cell e = {k, x, top0 + (k - w0) * 30, w, 26};
+            out[c++] = e;
+        }
     }
     return c;
 }
@@ -359,7 +368,7 @@ void ui_key(UI *u, UiKey k, int x, int y)
     if (k == K_TOUCH) {
         Tab t[2];
         int n = tabs(u, t), i;
-        if (y >= 168) {
+        if (y >= W_CONTENT_H) {
             for (i = 0; i < n; i++) if (x >= t[i].x0 && x < t[i].x1) { ui_key(u, t[i].key, 0, 0); return; }
             return;
         }
@@ -367,7 +376,7 @@ void ui_key(UI *u, UiKey k, int x, int y)
         {
             const UiFrame *f = curc(u);
             int kind = frame_kind(f), nn = nrows(u, f);
-            if (kind != FR_HOME && !u->dsi && nn > VIS && x >= 234) { /* the scroll arrows */
+            if (kind != FR_HOME && !u->dsi && nn > VIS && x >= W_SCROLL_X) { /* the scroll arrows */
                 int w0 = win(nn, f->sel);
                 if (y < 22 && w0 > 0) { move(u, 0, -VIS); return; }
                 if (y >= 146 && y < 164 && w0 + VIS < nn) { move(u, 0, VIS); return; }
@@ -497,13 +506,13 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
         label = h->label, icon = h->icon;
         if (!dsi) {
             gfx_rrect(c->x, c->y, c->w, c->h, 7, t->surface2, 255);
-            gfx_rring(c->x, c->y, c->w, c->h, 7, focus ? 2 : 1, focus ? t->violet : t->line, 255);
+            gfx_rring(c->x, c->y, c->w, c->h, 7, focus ? W_FOCUS_WIDTH : 1, focus ? t->violet : t->line, 255);
             gfx_icon(icon, 16, c->x + (c->w - 16) / 2, c->y + 4, t->icon, 255);
             gfx_text(F10, c->x + (c->w - gfx_text_w(F10, label)) / 2, c->y + 4 + 16 + 2, label, t->ink, 255);
         } else {
             int px = focus ? 30 : 22;
             gfx_rrect(c->x, c->y, c->w, c->h, 12, t->surface2, 255);
-            gfx_rring(c->x, c->y, c->w, c->h, 12, focus ? 2 : 1, focus ? t->violet : t->line, 255);
+            gfx_rring(c->x, c->y, c->w, c->h, 12, focus ? W_FOCUS_WIDTH : 1, focus ? t->violet : t->line, 255);
             gfx_icon(icon, px, c->x + (c->w - px) / 2, c->y + (c->h - px) / 2, t->icon, 255);
         }
         return;
@@ -530,17 +539,17 @@ static void draw_item(const UI *u, const Cell *c, int kind, int focus)
 row:
     if (primary) {
         gfx_rrect(c->x, c->y, c->w, c->h, 7, t->violet, 255);
-        if (focus) gfx_rring(c->x, c->y, c->w, c->h, 7, 2, t->tabink, 255);
+        if (focus) gfx_rring(c->x, c->y, c->w, c->h, 7, W_FOCUS_WIDTH, t->tabink, 255);
         gfx_text(F12B, c->x + (c->w - gfx_text_w(F12B, label)) / 2, c->y + (c->h - gfx_font_h(F12B)) / 2, label, t->onviolet, 255);
         return;
     }
     ty = c->y + (c->h - gfx_font_h(F11)) / 2;
     if (!dsi) {
         gfx_rrect(c->x, c->y, c->w, c->h, 7, t->surface2, dim ? 115 : 255);
-        gfx_rring(c->x, c->y, c->w, c->h, 7, focus ? 2 : 1, focus ? t->violet : t->line, 255);
+        gfx_rring(c->x, c->y, c->w, c->h, 7, focus ? W_FOCUS_WIDTH : 1, focus ? t->violet : t->line, 255);
     } else if (focus) {
         gfx_rrect(c->x, c->y, c->w, c->h, 6, t->surface2, 255);
-        gfx_rring(c->x, c->y, c->w, c->h, 6, 2, t->violet, 255);
+        gfx_rring(c->x, c->y, c->w, c->h, 6, W_FOCUS_WIDTH, t->violet, 255);
     } else
         gfx_rect(c->x, c->y + c->h - 1, c->w, 1, t->line, 255);
     {
@@ -564,7 +573,7 @@ void ui_draw_bottom(const UI *u, uint16_t *fb)
     int kind = frame_kind(f);
     gfx_target(fb);
     gfx_clear(t->bg);
-    gfx_clip(0, 0, GW, 168);
+    gfx_clip(0, 0, GW, W_CONTENT_H);
     if (u->modal.on && !u->modal.top) {
         gfx_rrect(14, 14, 228, 140, 8, t->surface, 255);
         gfx_rring(14, 14, 228, 140, 8, 1, t->line, 255);

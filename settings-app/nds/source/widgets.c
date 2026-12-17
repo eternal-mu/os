@@ -13,8 +13,8 @@ void widget_status(const Theme *t, const char *sys, const char *clock)
 void widget_tabs(const Theme *t, const WTab *tb, int n)
 {
     int i;
-    gfx_rect(0, 168, GW, 24, t->tab, 255);
-    if (n == 2) gfx_rect(128, 168, 1, 24, 0xFFFFFF, 31);
+    gfx_rect(0, W_CONTENT_H, GW, GH - W_CONTENT_H, t->tab, 255);
+    if (n == 2) gfx_rect(128, W_CONTENT_H, 1, GH - W_CONTENT_H, 0xFFFFFF, 31);
     for (i = 0; i < n; i++) {
         int w = 13 + 4 + gfx_text_w(F11, tb[i].text), x = tb[i].x0 + (tb[i].x1 - tb[i].x0 - w) / 2;
         char ch[2] = {tb[i].letter, 0};
