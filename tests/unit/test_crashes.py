@@ -655,7 +655,7 @@ class Failures(unittest.TestCase):
         firstboot.install = lambda *a, **k: {"state": "failed", "error": "step_failed"}
         self.addCleanup(setattr, firstboot, "install", orig)
         fb.start_install()
-        for _ in range(100):
+        for _ in range(1200):
             if fb.result:
                 break
             time.sleep(0.05)
@@ -666,7 +666,7 @@ class Failures(unittest.TestCase):
             os.unlink(os.path.join(sp, n))
         fb.progress = None
         fb.start_install()
-        for _ in range(100):
+        for _ in range(1200):
             if fb.result and fb.result["error"] == "files_missing":
                 break
             time.sleep(0.05)

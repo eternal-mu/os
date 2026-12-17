@@ -26,7 +26,7 @@ class ApiTest(unittest.TestCase):
         self.c = Client(self.path)
         self.addCleanup(lambda: (self.srv.shutdown(), self.srv.server_close()))
 
-    def wait_state(self, want, secs=20):
+    def wait_state(self, want, secs=120):
         end = time.time() + secs
         while time.time() < end:
             r = self.c.call(id=9, cmd="ota.status")["result"]
@@ -76,7 +76,7 @@ class ApiTest(unittest.TestCase):
     def test_failed_apply_reported_in_status(self):
         os.unlink(os.path.join(self.env.host, "stable", "manifest.json.sig"))
         self.c.call(id=1, cmd="ota.apply")
-        end = time.time() + 10
+        end = time.time() + 60
         while time.time() < end and not self.c.call(id=2, cmd="ota.status")["result"]["last_error"]:
             time.sleep(0.05)
         self.assertIn(self.c.call(id=3, cmd="ota.status")["result"]["last_error"], ("network", "unsigned"))

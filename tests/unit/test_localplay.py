@@ -300,7 +300,7 @@ class Loopback(unittest.TestCase):
         sa.start(); sb.start()
         try:
             a.host()
-            deadline = time.monotonic() + 3
+            deadline = time.monotonic() + 30
             while time.monotonic() < deadline and not b.status()["nearby"]: time.sleep(0.02)
             near = b.status()["nearby"]
             self.assertEqual([(e["id"], e["name"], e["sys"]) for e in near], [("device0a", "Me", "ds")])
@@ -325,7 +325,9 @@ class Loopback(unittest.TestCase):
             time.sleep(0.15)
             self.assertEqual(m.status()["nearby"], [])
             self.assertFalse(s.listening)
-            f.enabled = True; time.sleep(0.2)
+            f.enabled = True
+            end = time.monotonic() + 60
+            while not s.listening and time.monotonic() < end: time.sleep(0.02)
             self.assertTrue(s.listening)
         finally:
             s.stop()

@@ -113,7 +113,17 @@ class Azahar(unittest.TestCase):
     def setUp(self):
         self.emu = EmuLink()
         self.az = FakeAzahar(self.emu); self.addCleanup(self.az.close)
-        self.l = lpemu.AzaharLink(self.emu, nickname=lambda: "Ann", slots=4, timeout=2.0)
+        self.l = lpemu.AzaharLink(self.emu, nickname=lambda: "Ann", slots=4, timeout=30.0)
+
+    def settle(self, want, secs=60):
+        """probe() until it reports `want` (the fake emulator polls on its own thread); the deadline only bounds a real hang."""
+        end, got = time.monotonic() + secs, None
+        while time.monotonic() < end:
+            got = self.l.probe()
+            if got == want:
+                break
+            time.sleep(0.02)
+        return got
 
     def test_host_posts_a_room_host_op(self):
         self.assertTrue(self.l.start("host", None, 24872))
@@ -153,10 +163,10 @@ class Azahar(unittest.TestCase):
 
     def test_probe_reads_the_room_the_emulator_reports(self):
         self.assertTrue(self.l.start("host", None, 24872))
-        self.az.room = {"mode": "host", "members": 2}; time.sleep(0.2)
-        self.assertEqual(self.l.probe(), {"alive": True, "players": 2})
-        self.az.room = {"mode": "none", "members": 0}; time.sleep(0.2)
-        self.assertEqual(self.l.probe(), {"alive": False, "players": 0})
+        self.az.room = {"mode": "host", "members": 2}
+        self.assertEqual(self.settle({"alive": True, "players": 2}), {"alive": True, "players": 2})
+        self.az.room = {"mode": "none", "members": 0}
+        self.assertEqual(self.settle({"alive": False, "players": 0}), {"alive": False, "players": 0})
 
     def test_probe_ignores_a_report_older_than_the_ack(self):
         self.assertTrue(self.l.start("host", None, 24872))

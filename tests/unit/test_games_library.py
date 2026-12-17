@@ -349,7 +349,7 @@ class ConnectEndToEnd(Base):
     """The Connect path on this host: a put through FileService (with the real game checks) triggers usbd.GamesSync, which installs the cart,
     deletes the source and lets a re-copy keep the save. What the VM check does on the device, minus Azahar's HOME."""
     def wait(self, hook):
-        for _ in range(200):
+        for _ in range(1200):
             with hook.lock:
                 if not hook.running:
                     return

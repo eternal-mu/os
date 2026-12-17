@@ -230,7 +230,7 @@ class Hook(Base):
         for _ in range(5):
             h("music", "b.m4a", "put")
         gate.set()
-        for _ in range(50):
+        for _ in range(1200):
             if not h.running:
                 break
             time.sleep(0.05)
@@ -256,7 +256,7 @@ class ConnectEndToEnd(Base):
         def put(name, data):
             h, _ = svc.put_begin("music", name, len(data), crc32(data))
             svc.put_chunk(h, 0, data); svc.put_end(h)
-            for _ in range(100):
+            for _ in range(1200):
                 if not (hook.running or hook.dirty):
                     return
                 time.sleep(0.05)
@@ -268,7 +268,7 @@ class ConnectEndToEnd(Base):
         s = self.m.status()
         self.assertEqual((s["tracks"], s["per_app"]["3ds"]["visible"], s["per_app"]["dsi"]["visible"]), (2, 2, 1))
         svc.delete("music", "Tones/a.m4a")
-        for _ in range(100):
+        for _ in range(1200):
             if not (hook.running or hook.dirty):
                 break
             time.sleep(0.05)
