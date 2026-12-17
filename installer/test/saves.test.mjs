@@ -18,7 +18,7 @@ async function rig(fn) {
   fs.writeFileSync(path.join(d('azahar'), SAVE), 'progress A');
   const profile = d('device.json');
   fs.writeFileSync(profile, JSON.stringify({ saves: { backups_dir: d('backups'), transfer_dir: d('transfer'), roots: {
-    azahar: { path: d('azahar'), include: ['sdmc/Nintendo 3DS/*/*/title/00040000/*/data/**'] }, 'eternalos-saves': { path: d('saves'), include: ['**'] } } } }));
+    azahar: { path: d('azahar'), include: ['sdmc/Nintendo 3DS/*/*/title/00040000/*/data/**'] }, saves: { path: d('saves'), include: ['**'] } } } }));
   const t = new PipeTransport([`games=${d('games')}`, `transfer=${d('transfer')}`], { maxChunk: 1000, profile });
   const c = new BridgeClient(t);
   try { await c.hello(); await fn(c, dir); } finally { t.close(); fs.rmSync(dir, { recursive: true, force: true }); }

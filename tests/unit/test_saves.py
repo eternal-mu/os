@@ -30,7 +30,7 @@ class Scan(DeviceCase):
         self.populate()
         found = {(r, rel) for r, rel, _, _ in store.scan(self.roots)}
         self.assertEqual(found, {("azahar", SAVE), ("azahar", SAVE2), ("azahar", EXTDATA), ("azahar", NANDSAVE),
-                                 ("eternalos-saves", DS_SAV), ("eternalos-saves", DSI_SAV)})
+                                 ("saves", DS_SAV), ("saves", DSI_SAV)})
 
     def test_missing_roots_and_empty_dirs_are_zero_files(self):
         self.assertEqual(store.scan(self.roots), [])
@@ -45,7 +45,7 @@ class Scan(DeviceCase):
         open(outside, "w").write("secret")
         os.symlink(outside, os.path.join(self.ms, "ds", "link.sav"))
         os.symlink(self.tmp.name, os.path.join(self.ms, "dirlink"))
-        found = {rel for r, rel, _, _ in store.scan(self.roots) if r == "eternalos-saves"}
+        found = {rel for r, rel, _, _ in store.scan(self.roots) if r == "saves"}
         self.assertEqual(found, {DS_SAV, DSI_SAV})
 
 
@@ -61,7 +61,7 @@ class Snapshot(DeviceCase):
         self.assertEqual((m["format"], m["from_version"], m["kind"]), (1, "0.3.1", "update"))
         by = {f["file"]: f for f in m["files"]}
         self.assertEqual(set(by), {"azahar/" + SAVE, "azahar/" + SAVE2, "azahar/" + EXTDATA, "azahar/" + NANDSAVE,
-                                   "eternalos-saves/" + DS_SAV, "eternalos-saves/" + DSI_SAV})
+                                   "saves/" + DS_SAV, "saves/" + DSI_SAV})
         self.assertEqual(by["azahar/" + SAVE]["size"], 800)
         self.assertEqual(by["azahar/" + SAVE]["sha256"], sha(b"save-one" * 100))
         self.assertEqual(rd(os.path.join(d, "data", "azahar", SAVE)), b"save-one" * 100)
@@ -297,25 +297,36 @@ class Restore(DeviceCase):
         self.bid = self.snap("0.3.1")["id"]
         self.clock[0] += 120
         self.put("azahar", SAVE, b"NEWER progress")                  # played on after the backup
-        self.put("eternalos-saves", DS_SAV, b"newer ds")
-        self.put("eternalos-saves", "ds/new-game.sav", b"only in the newer state")
+        self.put("saves", DS_SAV, b"newer ds")
+        self.put("saves", "ds/new-game.sav", b"only in the newer state")
 
     def rest(self, *bid, **kw):
         kw.setdefault("now", self.now)
         kw.setdefault("free_fn", self.free_fn)
         return store.restore(self.roots, self.backups, bid[0] if bid else self.bid, "0.4.0", **kw)
 
+    def test_restores_a_pre_release_backup_that_names_the_root_eternalos_saves(self):
+        d = os.path.join(self.backups, self.bid)
+        os.rename(os.path.join(d, "data", "saves"), os.path.join(d, "data", "eternalos-saves"))
+        mp = os.path.join(d, "manifest.json")
+        m = json.load(open(mp))
+        for e in m["files"]:
+            e["file"] = e["file"].replace("saves/", "eternalos-saves/", 1) if e["file"].startswith("saves/") else e["file"]
+        json.dump(m, open(mp, "w"))
+        self.rest()
+        self.assertEqual(self.get("saves", DS_SAV), b"ds-save")
+
     def test_restores_files_and_keeps_the_newer_ones_in_before_restore(self):
         newer = self.saves_state()
         r = self.rest()
         self.assertEqual(self.get("azahar", SAVE), b"save-one" * 100)
-        self.assertEqual(self.get("eternalos-saves", DS_SAV), b"ds-save")
+        self.assertEqual(self.get("saves", DS_SAV), b"ds-save")
         self.assertEqual(r["restored"], 6)
         self.assertRegex(r["safety"], r"^20270115T080200Z-before-restore$")
         # the newer data survives in the safety backup, byte for byte
         d = os.path.join(self.backups, r["safety"], "data")
         self.assertEqual(rd(os.path.join(d, "azahar", SAVE)), b"NEWER progress")
-        self.assertEqual(rd(os.path.join(d, "eternalos-saves", "ds/new-game.sav")), b"only in the newer state")
+        self.assertEqual(rd(os.path.join(d, "saves", "ds/new-game.sav")), b"only in the newer state")
         store.verify_backup(self.backups, r["safety"])
         self.assertEqual(newer["azahar"][GAME], b"G" * 5000)
 
@@ -328,7 +339,7 @@ class Restore(DeviceCase):
 
     def test_files_not_in_the_backup_are_left_alone(self):
         self.rest()
-        self.assertEqual(self.get("eternalos-saves", "ds/new-game.sav"), b"only in the newer state")
+        self.assertEqual(self.get("saves", "ds/new-game.sav"), b"only in the newer state")
         self.assertEqual(self.get("azahar", GAME), b"G" * 5000)        # games are never touched
 
     def test_no_temp_files_left_in_the_saves(self):

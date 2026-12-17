@@ -24,12 +24,12 @@
     "process": "azahar"
   },
   "saves": {
-    "note": "Save backup/restore/export/import (saves/, docs/saves.md). azahar = ROCKNIX's Azahar user dir (the same tree as the games/saves roots above); eternalos-saves = melonDS DS/DSi saves (modes/common/modelib.py). nand/extdata patterns are assumptions to confirm on the device.",
+    "note": "Save backup/restore/export/import (saves/, docs/saves.md). azahar = ROCKNIX's Azahar user dir (the same tree as the games/saves roots above); saves = melonDS DS/DSi saves (modes/common/modelib.py). nand/extdata patterns are assumptions to confirm on the device.",
     "backups_dir": "/storage/eternalos/backups",
     "transfer_dir": "/storage/eternalos/transfer",
     "roots": {
       "azahar": {"path": "/storage/roms/3ds/azahar", "include": ["sdmc/Nintendo 3DS/*/*/title/00040000/*/data/**", "sdmc/Nintendo 3DS/*/*/extdata/**", "nand/data/*/sysdata/**", "nand/data/*/extdata/**", "nand/*/title/*/*/data/**"]},
-      "eternalos-saves": {"path": "/storage/eternalos/saves", "include": ["**"]}
+      "saves": {"path": "/storage/eternalos/saves", "include": ["**"]}
     }
   }
 }
