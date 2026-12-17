@@ -222,6 +222,15 @@ Readings:
 - **Azahar crashed once after HOME** (a `unique_ptr` assertion, coredump kept by `corehook.sh`), and came back by itself; not from our code, not reproduced, still open.
 - Speed beyond "the picture moves" is unmeasured (no frame counter); PSP and Flycast are the ones to watch.
 
+## Unhide pass, 2026-12-17 (nothing unhidden)
+
+The RG DS was unreachable all day (off the USB bus, no EternalOS image staged: the fulltest.12 release did not build), so no hidden system was
+checked on the device and all stay hidden. Ready for the next device run, all project-owned or homebrew test files from the test-data lock:
+Lynx `treejumper.lnx` and ColecoVision `ce-cv-test.col` (check: `bios_missing`, nothing starts), Intellivision `ce-intv-test.int` with the lock's
+stand-in `ce-intv-exec.bin` / `ce-intv-grom.bin` (size-checked, so they pass `consoles.BIOS`; the only hidden system that can play without a user BIOS), PSP `.pbp`
+homebrew from the cache. MSX needs blueMSX's `Machines/` and `Databases/` (C-BIOS) shipped in the image first; Sega CD and N64 crash in the core;
+monochrome NGP has no verified test file.
+
 ## Limits and not done
 
 - `tests/classic-vm.sh` (arm64 VM, HVF, llvmpipe) starts a generated dummy game per light core through its forwarder entry and checks HOME returns; with the fixture fix above it also measures the Fit / Fill / Integer picture. It was last run before the core swap; re-run it on the new cores when the Mac has the room (a 50 GB VM disk).
