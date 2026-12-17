@@ -52,6 +52,18 @@ class Rows(unittest.TestCase):
         self.assertEqual(ids[-1], "home.return")
         self.assertLess(ids.index("audio.treble"), ids.index("wifi.enable"))
 
+    def test_restart_flag_reaches_the_row(self):
+        s = schema(extra_keys=[{"key": "online.ds", "type": "str", "label": "Online", "choices": ["off", "x"], "quick": True, "restart": True}])
+        r = {x["id"]: x for x in overlay.rows(s)}
+        self.assertTrue(r["online.ds"]["restart"])
+        self.assertNotIn("restart", r["audio.volume"])
+
+    def test_only_launch_time_settings_are_flagged(self):
+        import schema as sch
+        self.assertEqual(sorted(k for k, m in sch.META.items() if m.get("restart")), ["online.ds", "ra.enabled"])
+        for k in ("online.ds", "ra.enabled"):
+            self.assertIn("when the game starts", sch.META[k]["help"])
+
     def test_per_screen_brightness_replaces_single(self):
         s = schema(extra_keys=[{"key": "display.brightness.top", "type": "int", "min": 1, "max": 100, "label": "x", "quick": True},
                                {"key": "display.brightness.bottom", "type": "int", "min": 1, "max": 100, "label": "y", "quick": True}])

@@ -281,17 +281,17 @@ static void walk(void)
     tap(0,OPEN); press(UP,MOVE); press(ACCEPT,ON);
     choices(1);
     /* RetroAchievements rows end the Overlay page (the 3DS counterpart of the DS applets' Controls page): reachable by d-pad and by touch */
-    CHECK(app.page==OVERLAY && app_count(&app)==9);
-    app.row=0; for (int k=0;k<8;k++) press(DOWN,MOVE);
-    CHECK(app.row==8);
+    CHECK(app.page==OVERLAY && app_count(&app)==10);
+    app.row=0; for (int k=0;k<9;k++) press(DOWN,MOVE);
+    CHECK(app.row==9);
     press(DOWN,ERROR_CUE);
-    tap(2,OK); press(ACCEPT,OK);                          /* Account: the status line */
-    tap(5,OPEN); CHECK(app.choice); press(CANCEL,BACK);   /* Achievements on/off: a choice list */
+    tap(3,OK); press(ACCEPT,OK);                          /* Account: the status line */
+    tap(6,OPEN); CHECK(app.choice); press(CANCEL,BACK);   /* Achievements on/off: a choice list */
     CHECK(!ra_logins && !ra_logouts);                     /* no keyboard in the walk: Sign in cancels */
-    tap(3,BACK); CHECK(!ra_logins);
-    tap(4,OPEN); press(ACCEPT,OK); CHECK(ra_logouts==1);  /* Sign out asks first */
+    tap(4,BACK); CHECK(!ra_logins);
+    tap(5,OPEN); press(ACCEPT,OK); CHECK(ra_logouts==1);  /* Sign out asks first */
     press(ACCEPT,OK);
-    tap(8,OPEN); CHECK(app.page==CLASSIC && app_count(&app)==7);   /* Overlay > Classic Consoles: a sub-page, no home tile */
+    tap(9,OPEN); CHECK(app.page==CLASSIC && app_count(&app)==7);   /* Overlay > Classic Consoles: a sub-page, no home tile */
     CHECK(!app_disabled(&app,1));                                    /* Integer Scale is open with Fit (or nothing read yet) */
     { char keep[sizeof app.model.values[0]]; strcpy(keep,app.model.values[0]); strcpy(app.model.values[0],"Fill"); CHECK(app_disabled(&app,1) && !app_disabled(&app,0) && !app_disabled(&app,2)); strcpy(app.model.values[0],keep); }   /* ... and unavailable with Fill */
     press(CANCEL,BACK); CHECK(app.page==OVERLAY);                    /* B returns to Overlay, not Home */
@@ -463,7 +463,7 @@ int main(void)
     CHECK(!strcmp(sbm_row_value(&m, 3), "No backups yet."));
     sbm_activate(&m, 4); CHECK(saves_backups == 1 && !strncmp(sbm_detail(&m), "Backed up 6 files", 17));
     sbm_open_page(&m, p); CHECK(!strncmp(sbm_row_value(&m, 3), "1  2027-01-15 08:00", 19));
-    answer_confirm = 0; saves_cmds = 0; sbm_activate(&m, 5); CHECK(saves_cmds == 0 && !strcmp(sbm_status(&m), "Cancelled"));   /* declined: nothing sent */
+    answer_confirm = 0; saves_cmds = 0; sbm_activate(&m, 5); CHECK(saves_cmds == 0 && !strcmp(sbm_status(&m), "Canceled"));   /* declined: nothing sent */
     answer_confirm = 1; sbm_activate(&m, 5); CHECK(saves_cmds == 1 && !strncmp(saves_number, "it broke (number)", 17) && !strncmp(sbm_detail(&m), "Restored 6 files", 16));
     sbm_activate(&m, 6); CHECK(!strncmp(sbm_detail(&m), "Saved 6 files to transfer/", 26));
     sbm_activate(&m, 7); CHECK(m.failed);
@@ -475,7 +475,7 @@ int main(void)
     sbm_activate(&m, 2); CHECK(adb_usb == 1 && !strcmp(sbm_row_value(&m, 2), "On")); sbm_activate(&m, 2); CHECK(adb_usb == 0);
     CHECK(!strncmp(sbm_row_value(&m, 4), "169.254.170.2, ", 15) && !strncmp(sbm_row_value(&m, 7), "SHA256:", 7));
     sbm_activate(&m, 5); CHECK(!strcmp(sbm_detail(&m), "k7m3q9xt4pwd"));
-    answer_confirm = 0; sbm_activate(&m, 6); CHECK(!strcmp(sbm_status(&m), "Cancelled") && !strcmp(ssh_pw, "k7m3q9xt4pwd"));
+    answer_confirm = 0; sbm_activate(&m, 6); CHECK(!strcmp(sbm_status(&m), "Canceled") && !strcmp(ssh_pw, "k7m3q9xt4pwd"));
     answer_confirm = 1; sbm_activate(&m, 6); CHECK(!strcmp(sbm_detail(&m), "n3wp4ssw0rd2")); strcpy(ssh_pw, "k7m3q9xt4pwd");
     p = page_index("screen"); CHECK(p >= 0);
     sbm_open_page(&m, p);
@@ -541,7 +541,7 @@ int main(void)
     r = row_index(p, "Update Homebrew Launcher"); sbm_activate(&m, r);
     CHECK(hb_updates == 1 && !strncmp(sbm_detail(&m), "Homebrew Launcher is now v2.4.5.", 32));
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Homebrew Launcher")), "v2.4.5"));
-    r = row_index(p, "Roll back"); answer_confirm = 0; calls = 0; sbm_activate(&m, r); CHECK(calls == 0 && !strcmp(sbm_status(&m), "Cancelled"));
+    r = row_index(p, "Roll back"); answer_confirm = 0; calls = 0; sbm_activate(&m, r); CHECK(calls == 0 && !strcmp(sbm_status(&m), "Canceled"));
     answer_confirm = 1; sbm_activate(&m, r); CHECK(!strcmp(sbm_status(&m), "No earlier version is saved. Keep using this version."));
 
     p = page_index("report"); rep_begins = 0; sbm_open_page(&m, p);
@@ -556,14 +556,14 @@ int main(void)
     rep_offline = 1; sbm_activate(&m, row_index(p, "Send report"));
     CHECK(strstr(sbm_detail(&m), "Wi-Fi") && !strcmp(sbm_row_value(&m, row_index(p, "Waiting to send")), "1"));
     { sb_ui none = { NULL, confirm, NULL }; sbm_init(&m, tr, none); sbm_connect(&m); sbm_open_page(&m, p);
-      sbm_activate(&m, row_index(p, "Send report")); CHECK(!strcmp(sbm_status(&m), "Cancelled")); } /* cancelling the keyboard sends nothing */
+      sbm_activate(&m, row_index(p, "Send report")); CHECK(!strcmp(sbm_status(&m), "Canceled")); } /* cancelling the keyboard sends nothing */
 
     /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, after the overlay rows on the Overlay page (then Microphone and Motion controls); the Hardcore row (ra.hardcore, DS/DSi) and the classic one (ra.classic.hardcore) follow Achievements */
     sbm_init(&m, tr, ui); sbm_connect(&m);
     p = page_index("overlay"); sbm_open_page(&m, p);
-    CHECK(sb_pages[p].nrows == 11);
-    { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements", "Hardcore (DS, DSi)", "Hardcore (classic)" }; int k;
-      for (k = 0; k < 6; k++) CHECK(row_index(p, want[k]) == 2 + k); }
+    CHECK(sb_pages[p].nrows == 12);                                            /* Overlay, Hotkey, Lid closes the game's lid, then the rest */
+    { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements", "Hardcore", "Hardcore (classic)" }; int k;
+      for (k = 0; k < 6; k++) CHECK(row_index(p, want[k]) == 3 + k); }
     { int q, n = 0; for (q = 0; q < sb_pages[p].nrows; q++) if (sb_pages[p].rows[q].key && !strcmp(sb_pages[p].rows[q].key, "ra.hardcore")) n++; CHECK(n == 1); }
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Account")), "Not signed in"));
     ra_logins = 0; sbm_activate(&m, row_index(p, "Sign in"));

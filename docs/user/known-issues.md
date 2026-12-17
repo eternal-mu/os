@@ -6,6 +6,12 @@
 - **Changing theme restarts the menu.** The screen shows the logo for a moment.
 - **Settings service not available.** Press B or HOME to close Settings and try again after a restart. If it keeps happening, collect a report.
 
+<!-- home:psp -->
+- **The PSP menu has not been tried on a real RG DS yet.** The lower-screen touch zones and the switch back to the other menus are the parts to watch. If a tap lands in the wrong zone, collect a report.
+- **A game added while the PSP menu runs shows up after a few seconds,** and the menu blinks once when it does.
+- **The PSP menu does not save your place when the device sleeps**.
+<!-- /home:psp -->
+
 ## Screen and picture
 
 - **A brief black screen or fade when a game starts.** Give it time to load. If it stays black, see [Recovery](recovery.md).

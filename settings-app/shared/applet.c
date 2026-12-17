@@ -10,7 +10,7 @@ static const Item home[] = {
     {"Internal\nResolution","Render 3D games at a higher resolution than the original hardware.",-1},
     {"Report a\nProblem","Send a report to the developers. You can leave out screenshots.",-1},
     {"Developer","Advanced tools for connecting a computer to this device.",-1},
-    {"About","Version, device, software licences, and your save backups.",-1}
+    {"About","Version, device, software licenses, and your save backups.",-1}
 };
 
 /* Display order differs from schema order. Keep info rows in the model for descriptions. */
@@ -26,18 +26,19 @@ static const Item menus[][10] = {
     [OVERLAY] = {
         {"Overlay","Allow the overlay to open during games.",0},
         {"Hotkey","Press these buttons together during a game to open the overlay.",1},
-        {"Account","Your RetroAchievements account and progress in the running game.",2},
-        {"Sign In","Sign in once with your RetroAchievements username and password.\nOnly a login token is kept, never the password.",3},
-        {"Sign Out","Forget this account on this card.",4},
-        {"Achievements","Track RetroAchievements in DS, DSi and classic console games.\nTakes effect when the game starts.",5},
-        {"Hardcore (DS, DSi)","DS and DSi games started from the Games list play in the RetroArch core.\nNo loading states, cheats, rewind or slow motion.",6},
-        {"Hardcore (classic)","For classic console games: no loading saved states, cheats, rewind or slow motion.\nTurning it on restarts the game.",7},
-        {"Classic Consoles","Settings for older console games: screen, smoothing and saving.",10}},
+        {"Lid Closes Game","Closing the handheld puts the game in sleep mode, as on a real DS, DSi or 3DS.",2},
+        {"Account","Your RetroAchievements account and progress in the running game.",3},
+        {"Sign In","Sign in once with your RetroAchievements username and password.\nOnly a login token is kept, never the password.",4},
+        {"Sign Out","Forget this account on this card.",5},
+        {"Achievements","Track RetroAchievements in DS, DSi, PSP and classic console games.\nTakes effect when the game starts.",6},
+        {"Hardcore","For DS and DSi games started from the Games list, and for PSP games.\nNo loading states, cheats, rewind or slow motion.",7},
+        {"Hardcore (classic)","For classic console games: no loading saved states, cheats, rewind or slow motion.\nTurning it on restarts the game.",8},
+        {"Classic Consoles","Settings for older console games: screen, smoothing and saving.",11}},
     [SCREEN] = {
         {"Upper Screen","How the upper screen's picture fits the panel. Matched sets both screens.",0},
         {"Lower Screen","How the lower screen's picture fits the panel.",1},
         {"Integer scale","Round the size down to a whole number of pixels per game pixel, for sharp edges.\nWith Fill on one screen it applies to the other screen only.",2},
-        {"Appearance","Choose a colour theme for Settings and the overlay.",3}},
+        {"Appearance","Choose a color theme for Settings and the overlay.",3}},
     [RESOLUTION] = {{"Internal Resolution","Render resolution.",0}},
     [REPORT] = {
         {"Send Report","Describe the problem and send the report.\nGame names, Wi-Fi names and addresses are removed first.",0},
@@ -58,7 +59,7 @@ static const Item menus[][10] = {
     [ABOUT] = {
         {"System Version","Installed system version.",0},
         {"Device","Device running EternalOS.",1},
-        {"Software Licences","Open-source software in this system and its licences.",2},
+        {"Software Licenses","Open-source software in this system and its licenses.",2},
         {"Backups","The last 5 backups, newest first: number, date, version, size.",3},
         {"Back Up Now","Copy all your saves into a new backup.",4},
         {"Restore Backup","Put a backup's saves back. Type its number from the list.\nYour current saves are kept in a backup first.",5},
@@ -146,7 +147,7 @@ int app_count(const Applet *a)
             if (!a->model.home_hide[r] && (!a->model.home_cur[0] || !sb_pages[SWITCH].rows[r].val || strcmp(sb_pages[SWITCH].rows[r].val,a->model.home_cur))) n++;
         return n;
     }
-    if (!a->choice) return (int[]){7,9,4,1,4,10,10,8,0,5,7}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
+    if (!a->choice) return (int[]){7,10,4,1,4,10,10,8,0,5,7}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */
     const sb_row *r = current(a);
     return r->dyn_choices ? a->model.ndyn : r->nchoices ? r->nchoices : 2;
 }
@@ -365,7 +366,7 @@ static void activate(Applet *a, int confirmed)
     }
     m->detail[0] = 0;
     sbm_activate(m,row);
-    if (!strcmp(m->status,"Cancelled")) { a->play(BACK); return; }
+    if (!strcmp(m->status,"Canceled")) { a->play(BACK); return; }
     if (a->page == SWITCH) {   /* mode.switch: the session stops this app along with the system */
         static char going[64];
         if (m->failed) { message(a,"Could not switch.\nAdd its files in Connect,\nor try again in a moment.",0,ERROR_CUE); return; }

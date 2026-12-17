@@ -309,11 +309,11 @@ static void run_action(sb_model *m, const sb_row *r)
     char buf[512], reply[SBM_REPLY], answers[SB_MAX_PROMPTS][128];
     sb_req rq;
     int i, ok;
-    if (r->confirm && m->ui.confirm && !m->ui.confirm(m->ui.ui, "Are you sure?")) { setstatus(m, "Cancelled", NULL); return; }
+    if (r->confirm && m->ui.confirm && !m->ui.confirm(m->ui.ui, "Are you sure?")) { setstatus(m, "Canceled", NULL); return; }
     for (i = 0; i < r->nprompts; i++) {
         answers[i][0] = 0;
         if (!m->ui.prompt || !m->ui.prompt(m->ui.ui, r->prompts[i], strcmp(r->prompts[i], "password") == 0, answers[i], sizeof answers[i])) {
-            setstatus(m, "Cancelled", NULL);
+            setstatus(m, "Canceled", NULL);
             memset(answers, 0, sizeof answers);
             return;
         }

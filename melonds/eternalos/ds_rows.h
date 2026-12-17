@@ -6,6 +6,7 @@
 #include <set>
 #include <string>
 #include "core/eternalos/overlay_model.h"
+#include "core/eternalos/row_extras.h"
 
 namespace EternalOS {
 
@@ -23,6 +24,7 @@ inline void AdaptRowsForDs(RowSet& rs, bool dsi) {
     r.insert(std::find_if(r.begin(), r.end(), [](const Row& x) { return x.id == "home.return"; }), settings);
     for (auto& x : r)
         if (x.id == "home.return") {
+            x.help = dsi ? "Close the game and return to the DSi Menu." : "Close the game and return to the DS menu.";
             x.label = dsi ? "Return to DSi Menu" : "Return to menu";
             x.confirm = std::string(dsi ? "Return to the DSi Menu?" : "Return to the DS menu?") + "\nUnsaved progress will be lost.";
         }
