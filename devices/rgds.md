@@ -1,6 +1,6 @@
 # RG DS (Anbernic, RK3568) probe notes, 2026-12-15
 
-Serial `DEVICE-SERIAL`, lock `/tmp/device.lock`. Android 14, kernel 6.1.141 (Rockchip BSP), U-Boot 2017.09 (Rockchip, fw 12/08/2025), 2956 MB RAM, eMMC `mmcblk2` 31.27 GB (RX1BMB), no SD inserted.
+Serial `<serial: see ~/.config//devices.json>`, lock `/tmp/device.lock`. Android 14, kernel 6.1.141 (Rockchip BSP), U-Boot 2017.09 (Rockchip, fw 12/08/2025), 2956 MB RAM, eMMC `mmcblk2` 31.27 GB (RX1BMB), no SD inserted.
 Nothing was ever written to storage. Partition images read with `adb exec-out dd` into `/tmp/eternalos-probe/rgds/parts/` (not committed).
 
 ## STATUS (2026-12-16, `eternalos-rgds-input-ota-fixes`): the device check 2 blockers fixed in the repo, host tests only (device was off); card rebuild + one real press needed

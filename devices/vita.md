@@ -1,6 +1,6 @@
 # RG Vita Pro (Anbernic, RK3576) probe notes, 2026-12-15
 
-Serial `DEVICE-SERIAL`, lock `/tmp/device.lock`. **Not probed on the device in this run**: after the RG DS wedged in fastboot the maintainer said to keep fastboot off both devices and not touch either. Purpose per Kyle 12-15: boot-path and performance tests only; the product targets dual-screen devices (RG DS first).
+Serial `<serial: see ~/.config//devices.json>`, lock `/tmp/device.lock`. **Not probed on the device in this run**: after the RG DS wedged in fastboot the maintainer said to keep fastboot off both devices and not touch either. Purpose per Kyle 12-15: boot-path and performance tests only; the product targets dual-screen devices (RG DS first).
 
 ## From the spec and public sources
 - Android 14, Rockchip kernel 6.1.141, bootloader unlocked, `adb shell` root, same partition set (uboot trust misc dtbo vbmeta boot recovery backup security baseparameter cache metadata frp super userdata), eMMC `mmcblk2`, no microSD in it.
