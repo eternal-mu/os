@@ -84,7 +84,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq squashfs-tools dosfstools xz-utils e2fsprogs mtools python3 >/dev/null
-          [ "$MODE" = fixture ] || sudo apt-get install -y -qq mmdebstrap rsync fdisk gdisk u-boot-tools grub-efi-arm64-bin grub-common cpio zstd busybox-static kmod qemu-utils python3-cryptography python3-pil gcc libc6-dev pkg-config libdrm-dev libwlroots-0.18-dev libwayland-dev libwayland-bin wayland-protocols exfatprogs jq >/dev/null
+          [ "$MODE" = fixture ] || sudo apt-get install -y -qq mmdebstrap rsync fdisk gdisk u-boot-tools grub-efi-arm64-bin grub-common cpio zstd busybox-static kmod qemu-utils python3-cryptography python3-pil gcc libc6-dev pkg-config exfatprogs jq >/dev/null
       - name: Free runner disk
         if: needs.plan.outputs.mode == 'full'
         run: |
