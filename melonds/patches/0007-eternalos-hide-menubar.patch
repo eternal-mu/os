@@ -1,0 +1,34 @@
+diff --git a/src/frontend/qt_sdl/Config.cpp b/src/frontend/qt_sdl/Config.cpp
+index c946773..b1562ce 100644
+--- a/src/frontend/qt_sdl/Config.cpp
++++ b/src/frontend/qt_sdl/Config.cpp
+@@ -95,6 +95,7 @@ RangeList IntRanges =
+ 
+ DefaultList<bool> DefaultBools =
+ {
++    {"EternalOS.HideMenuBar", true},   // ds-os kiosk: the Qt menu bar is never shown (no pointer or keyboard to use it; it sat on both panels in DS/DSi mode)
+     {"EternalOS.DsiLaunchHook", true}, // ds-os: DSi Menu tiles of EternalOS titles launch (melonds/eternalos/dsi_launch.h)
+     {"Screen.Filter", true},
+     {"3D.Soft.Threaded", true},
+diff --git a/src/frontend/qt_sdl/Window.cpp b/src/frontend/qt_sdl/Window.cpp
+index 92189a5..d1483d5 100755
+--- a/src/frontend/qt_sdl/Window.cpp
++++ b/src/frontend/qt_sdl/Window.cpp
+@@ -635,6 +635,8 @@ MainWindow::MainWindow(int id, EmuInstance* inst, QWidget* parent) :
+         }
+ 
+         setMenuBar(menubar);
++        if (globalCfg.GetBool("EternalOS.HideMenuBar"))
++            menubar->setFixedHeight(0); // ds-os kiosk: fullscreen or not, the bar takes no room (not hide(): its actions keep working)
+ 
+         if (localCfg.GetString("Firmware.Username") == "Arisotura")
+             actMPNewInstance->setText("Fart");
+@@ -2164,7 +2166,7 @@ void MainWindow::toggleFullscreen()
+     else
+     {
+         showNormal();
+-        if (hasMenu)
++        if (hasMenu && !globalCfg.GetBool("EternalOS.HideMenuBar"))
+         {
+             int menuBarHeight = menuBar()->sizeHint().height();
+             menuBar()->setFixedHeight(menuBarHeight);
