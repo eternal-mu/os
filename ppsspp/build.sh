@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the pinned PPSSPP (ppsspp/PIN) + our hooks for the host's own arch (arm64 on the arm64 builder, amd64 on x86).
 #   ppsspp/build.sh [--jobs N]     output: $PSP_WORK/out/{PPSSPPSDL,PPSSPPHeadless,assets/,runtime-packages.txt}   (PSP_WORK default: <repo>/build/ppsspp)
-# Opt-in: a default image has no PSP home (docs/spikes/psp-home.md, tools/psp_gate.py); only ETERNALOS_PSP=1 image builds install this output.
+# Device-gated: only an image for a device that lists `psp-home` installs this output (docs/spikes/psp-home.md, tools/home_gate.py); the RG DS image does not.
 # Our own files (ppsspp/eternalos/) are copied into UI/eternalos/ and ppsspp/patches/*.patch hook them in, strict and in order (tools/apply-patches.sh, from the clean pinned tree).
 # No Sony file is fetched or shipped: the firmware is the user's own updater (modes/common/psphome.py).
 set -euo pipefail

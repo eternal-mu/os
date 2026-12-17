@@ -91,11 +91,12 @@ static const Item menus[][10] = {
         {"New Password","Make a new random password. The old one stops working and open sessions end.",4}}
 };
 
-/* The Switch System page lists every home but the running one, in schema order: position i is schema row switch_row(a, i). */
+/* The Switch System page lists every home but the running one, in schema order, and leaves out a home homes.status does not list (the device lacks it): position i is schema row switch_row(a, i). */
 static int switch_row(const Applet *a, int i)
 {
     const sb_page *p = &sb_pages[SWITCH];
     for (int r=0; r<p->nrows; r++) {
+        if (a->model.home_hide[r]) continue;
         if (a->model.home_cur[0] && p->rows[r].val && !strcmp(p->rows[r].val,a->model.home_cur)) continue;
         if (!i--) return r;
     }
@@ -142,7 +143,7 @@ int app_count(const Applet *a)
     if (a->page == SWITCH) {
         int n = 0;
         for (int r=0; r<sb_pages[SWITCH].nrows; r++)
-            if (!a->model.home_cur[0] || !sb_pages[SWITCH].rows[r].val || strcmp(sb_pages[SWITCH].rows[r].val,a->model.home_cur)) n++;
+            if (!a->model.home_hide[r] && (!a->model.home_cur[0] || !sb_pages[SWITCH].rows[r].val || strcmp(sb_pages[SWITCH].rows[r].val,a->model.home_cur))) n++;
         return n;
     }
     if (!a->choice) return (int[]){7,9,4,1,4,10,10,8,0,5,7}[a->page];   /* Developer 10 rows (the last is the Connect link), Connect 5 */

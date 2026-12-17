@@ -1,5 +1,5 @@
 """The PSP home on PPSSPP (ppsspp/, docs/spikes/psp-home.md): the private NAND, what PPSSPP is started with, the config that keeps it offline,
-and the readers of the patched PPSSPP's control socket. Off by default: a default image has no `psp` home (tools/psp_gate.py).
+and the readers of the patched PPSSPP's control socket. Gated by device: only a device that lists `psp-home` has the `psp` home (tools/home_gate.py).
 
 No Sony file is in the repo or the image. The firmware is the user's own updater EBOOT.PBP (<storage>/eternalos/system/psp/EBOOT.PBP); PPSSPP's own
 firmware installer (the Firmware screen's code, run headless through ppsspp/patches) unpacks it into a private flash0/flash1 on the data partition. No key tooling.

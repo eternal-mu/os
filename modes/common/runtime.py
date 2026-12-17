@@ -2,7 +2,7 @@
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
 import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import dshardcore, modelib, psphome, psptiles, retro, sbclient, twilight, wfc, workcopy
+import otherhome, dshardcore, homes, modelib, psphome, psptiles, retro, sbclient, twilight, wfc, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -132,12 +132,14 @@ class Real(modelib.Controller):
     def __init__(self, modes, storage=None, log=print):
         self.modes, self.storage, self.log = modes, storage or modes.get("storage", "/storage"), log
         self.mel = modes["melonds"]
+        self.other = modes.get("other")
 
     # --- what runs now
     def current_running(self):
         if any(pids(n) for n in self._retro_procs()): return "retroarch"
         if pids(self.mel["process"]): return "melonds"
-        if "ppsspp" in self.modes and pids(self.modes["ppsspp"]["process"]): return "ppsspp"   # the PSP home exists only in a flagged build (tools/psp_gate.py)
+        if "ppsspp" in self.modes and pids(self.modes["ppsspp"]["process"]): return "ppsspp"   # only a device that offers the PSP home has the section (modes/common/homegate.py)
+        if self.other and pids(self.other["process"]): return "other"
         if pids(self.modes["modes"]["3ds"]["process"]): return "azahar"
         return None
 
@@ -149,11 +151,12 @@ class Real(modelib.Controller):
     def stop(self, kind):
         procs, app = (([self.mel["process"]], self.mel["app_id"]) if kind == "melonds"
                       else ([self.modes["ppsspp"]["process"]], self.modes["ppsspp"]["app_id"]) if kind == "ppsspp"
+                      else ([self.other["process"]], self.other["app_id"]) if kind == "other"
                       else (self._retro_procs(), self.modes["retroarch"]["app_id"]) if kind == "retroarch"
                       else ([self.modes["modes"]["3ds"]["process"]], self.modes["modes"]["3ds"]["app_id"]))
         pids_of = lambda: [p for n in procs for p in pids(n)]
         if kind == "ppsspp": psphome.ctl(f"{RUN}/ppsspp.sock", "quit")     # PPSSPP closes its own window (config and saves written), the compositor's kill is the fallback
-        if not (kind == "ppsspp" and not any(alive(p) for p in pids_of())): swaymsg(f'[app_id="{app}"] kill')           # the compositor's own close request: Qt runs its normal shutdown (config, saves)
+        if not (kind == "ppsspp" and not any(alive(p) for p in pids_of())): self._close_app(app)           # the compositor's own close request: Qt runs its normal shutdown (config, saves)
         gone = False
         for sig, wait in ((None, 10), (signal.SIGTERM, 5), (signal.SIGKILL, 3)):
             t = time.time() + wait
@@ -170,6 +173,10 @@ class Real(modelib.Controller):
         if gone and kind == "melonds" and "twilight" in self.modes["modes"] and os.path.isdir(twilight.work_dir(self.modes)):
             twilight.finish(self.storage, self.modes, log=self.log)     # melonDS wrote its SD back into the folder: the saves go home
         return gone
+
+    def _close_app(self, app): swaymsg(f'[app_id="{app}"] kill')
+
+    def _exec(self, cmd): return swaymsg("exec", cmd)      # start `cmd` in the session (a test host without sway overrides these two)
 
     # --- config
     def _own(self, path):
@@ -441,8 +448,23 @@ class Real(modelib.Controller):
             if time.time() > t: return 0
             time.sleep(0.5)
 
+    def _write_other(self, mode):
+        """The Other home: its settings.xml (offline, the user's mlc) and the command line for the menu the user's own firmware has. Raises
+        SwitchError with the actionable message when the firmware is absent, before anything starts."""
+        m = self.modes["modes"][mode]
+        mlc = otherhome.mlc_path(self.storage, m)
+        found, miss = homes.other_menu(mlc, os.environ.get("ETERNALOS_OTHER_REGION"))
+        if not found: raise modelib.SwitchError(modelib.refusal(mode, self.modes, miss))
+        env = otherhome.env(self.storage, RUN)
+        for d in (env["XDG_CONFIG_HOME"], env["XDG_DATA_HOME"], env["XDG_CACHE_HOME"], f"{self.storage}/eternalos/log"): self._mkdir(d)
+        self._mkdir(mlc)
+        otherhome.write_settings(env["XDG_CONFIG_HOME"], mlc)
+        self._own_tree(otherhome.state_root(self.storage))
+        self.other_env, self.other_argv, self.other_found = env, otherhome.argv(self.modes, mlc, found), found
+
     def write_config(self, mode, game):
         if self.modes["modes"][mode]["emulator"] == "ppsspp": return self._write_psp(mode)
+        if self.modes["modes"][mode]["emulator"] == "other": return self._write_other(mode)
         if self.modes["modes"][mode]["emulator"] == "retroarch": return self._write_retro(mode, game)
         if self._ds_hardcore(mode): return self._write_ds_hardcore(mode, game)
         self._finish_ds_hardcore()      # a crashed hardcore run left RetroArch's save behind: home before melonDS opens the game
@@ -485,6 +507,14 @@ class Real(modelib.Controller):
             log = shlex.quote(f"{self.storage}/eternalos/log/ppsspp.log")
             cmd = f"env {e} {' '.join(shlex.quote(x) for x in watched('PPSSPPSDL', self.psp['argv']))} >> {log} 2>&1"
             with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": None, "title_id": "psp", "game_id": ""}, f)
+        elif m["emulator"] == "other":
+            dshardcore.end_session(RUN)
+            os.makedirs(RUN, exist_ok=True)
+            run = " ".join(shlex.quote(x) for x in watched("other", list(self.other_argv)))
+            e = " ".join(f"{k}={shlex.quote(v)}" for k, v in self.other_env.items())
+            log = f"{self.storage}/eternalos/log/other.log"
+            cmd = f"env {e} {run} >> {shlex.quote(log)} 2>&1"
+            with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": None, "title_id": self.other_found["title_id"], "game_id": mode}, f)
         elif m["emulator"] == "azahar":
             dshardcore.end_session(RUN)
             cmd = " ".join(shlex.quote(x) for x in m["launch"] + ([game] if game else []))   # a .3dsx homebrew file: eternalos-azahar boots it instead of HOME
@@ -498,7 +528,7 @@ class Real(modelib.Controller):
             run = " ".join(shlex.quote(x) for x in watched("melonDS", ["env"] + [f"{k}={v}" for k, v in self.env.items()] + ([f"LD_LIBRARY_PATH={lib}"] if lib else []) + [self.mel["binary"]]))
             cmd = f"{run} {args} >> {shlex.quote(log)} 2>&1" if run.startswith("python3") else f"env {e} {shlex.quote(self.mel['binary'])} {args} >> {shlex.quote(log)} 2>&1"
             with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": game, "title_id": os.path.basename(game or mode), "game_id": modelib.game_id_of(f"{self.storage}/eternalos", game)}, f)
-        r = swaymsg("exec", cmd)
+        r = self._exec(cmd)
         if r.returncode: raise modelib.SwitchError(f"could not start {mode}: {r.stderr.strip() or r.stdout.strip()}")
 
     def _tap(self, *keys):

@@ -24,18 +24,8 @@ def screen_coupling(values, key, v):
     return {}
 
 
-MODES = ["3ds", "ds", "dsi", "hb", "twilight"]
-
-
-def extend_homes(doc):
-    """The opt-in PSP home (tools/psp_gate.py): when the installed modes.json lists a home on PPSSPP, `mode.switch` and the stored last system accept it. MODES is
-    extended in place (the settings keys share the list), by the daemon at start; the generated settings pages and every default image never see it."""
-    for hid, m in ((doc or {}).get("modes") or {}).items():
-        if isinstance(m, dict) and m.get("emulator") == "ppsspp" and isinstance(hid, str) and hid.isalnum() and hid not in MODES:
-            MODES.append(hid)
-    return MODES
-
-
+MODES = ["3ds", "ds", "dsi", "hb", "twilight", "psp", "other"]
+MODE_REQUIRES = {"psp": ["psp-home"], "other": ["other-home"]}   # the device capabilities a home needs (modes/modes.json `requires`; tests/unit/test_homes_gate.py checks they agree): without them it is not listed, stored or started, and its row is left out of the committed pages
 GAME_MODES = ["retro"]   # modes that only run one game and are no home (older consoles, docs/classic-consoles.md): `mode.switch {mode, game}` takes them, MODES (the homes) does not
 CLASSIC_SCREENS = ["fit", "fill"]
 USER_LANGUAGES = ["ja", "en", "fr", "de", "it", "es"]
@@ -283,7 +273,7 @@ PAGES = [
     # `homes.status` says is off (settings-app/shared/applet.c); the DS and DSi applets build the same list natively (DS_PAGES note below).
     {"id": "switch", "title": "Switch System", "rows": [
         {"kind": "action", "cmd": "mode.switch", "arg": "mode", "val": m, "label": label, "confirm": True}
-        for m, label in (("3ds", "3DS"), ("ds", "DS"), ("dsi", "DSi"), ("hb", "3DS apps"), ("twilight", "TWiLight Menu++"))
+        for m, label in (("3ds", "3DS"), ("ds", "DS"), ("dsi", "DSi"), ("hb", "3DS apps"), ("twilight", "TWiLight Menu++"), ("psp", "PSP"), ("other", "Other"))
     ]},
     # Connect over Wi-Fi (docs/connect-wifi.md): reached from Developer; the address rows show the .local name and the IP, the password is shown once.
     {"id": "connect", "title": "Connect over Wi-Fi", "rows": [

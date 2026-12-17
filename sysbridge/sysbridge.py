@@ -39,7 +39,7 @@ import homesync as homesync_mod  # noqa: E402
 import overlay  # noqa: E402
 import motion as motion_mod  # noqa: E402
 import firstboot as firstboot_mod  # noqa: E402
-from schema import MODES, GAME_MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
+from schema import MODES, MODE_REQUIRES, GAME_MODES, ACTIONS, CHOICE_LABELS, KEYS as _K, META, PAGES  # noqa: E402
 import hbmenu as hbmenu_mod  # noqa: E402
 import update_bridge  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -291,6 +291,12 @@ class Bridge:
                 return not (emu and emu.alive() and title.startswith(("00040010", "00040030")))
             return False
 
+    def _modes(self):
+        """The homes this device can have: MODES without those whose capability (schema.MODE_REQUIRES) the device profile does not list (Other: other-home)."""
+        caps = self.profile.get("capabilities")
+        caps = {c for c in caps if isinstance(c, str)} if isinstance(caps, list) else set()
+        return [m for m in MODES if all(c in caps for c in MODE_REQUIRES.get(m, []))]
+
     def _running_mode(self):
         try:
             cur = open(self.mode_file).read().strip()
@@ -353,7 +359,7 @@ class Bridge:
                  "page": m.get("page"), "quick": bool(m.get("quick"))}
             if t is int:
                 e["min"], e["max"] = lo, hi
-            ch = m.get("choices") or (["default"] + self.reserved_keys() if m.get("choices_from") else None)
+            ch = (self._modes() if k == "session.mode" else None) or m.get("choices") or (["default"] + self.reserved_keys() if m.get("choices_from") else None)
             if ch:
                 e["choices"] = ch
             if m.get("help"):
@@ -588,11 +594,11 @@ class Bridge:
             if cmd == "about.get":
                 return {"version": self.release.get("version", "dev"), "build": self.release.get("build", 0),
                         "device": self.profile.get("display_name") or self.profile.get("name"), "api": API, "files": self.files_probe(),
-                        "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi", "hb": "3DS apps", "twilight": "TWiLight Menu++"}[self._running_mode()]}
+                        "system": {"3ds": "3DS", "ds": "DS", "dsi": "DSi", "hb": "3DS apps", "twilight": "TWiLight Menu++", "other": "Other"}[self._running_mode()]}
             if cmd == "about.licences":  # the generated folder (tools/gen-licences): index.json for the list, index.txt as the text page
                 return self.licences()
             if cmd == "mode.current":  # the running system (what eternalos-mode wrote to /run/eternalos/mode), else the stored last-used one
-                return {"mode": self._running_mode(), "modes": list(MODES)}
+                return {"mode": self._running_mode(), "modes": self._modes()}
             if cmd == "applet.open":  # the running DS/DSi mode's settings applet, direct-booted as the cart (docs/ds-dsi-applets.md 1)
                 mode = self._running_mode()
                 game = os.path.join(self.applet_dir, "eternalos-settings-%s.nds" % ("dsi" if mode == "twilight" else mode))   # TWiLight Menu++ is DSi mode: the DSi applet
@@ -613,7 +619,7 @@ class Bridge:
             if cmd == "classic.bios":  # {consoles: [{system, games, files, present, ...}], missing[]}: which consoles with games on the card still need their BIOS file (Connect asks for them)
                 return self._games().classic_bios()
             if cmd == "mode.switch":  # {mode, origin?, game?}: the session stops the running emulator, writes the next config and starts the new one
-                if req.get("mode") not in MODES and req.get("mode") not in GAME_MODES:
+                if req.get("mode") not in self._modes() and req.get("mode") not in GAME_MODES:
                     raise ValueError("bad_value")
                 if req.get("mode") in GAME_MODES and req.get("game") in (None, ""):
                     raise ValueError("bad_value")        # older consoles only run a game: there is no retro home
@@ -644,6 +650,7 @@ class Bridge:
                 return {}
             if cmd == "settings.set":
                 self._check_user(req["key"], req["value"])
+                if req["key"] == "session.mode" and req["value"] not in self._modes(): raise ValueError("bad_value")
                 self._check_hotkeys(req["key"], req["value"])
                 key, value = req["key"], req["value"]
                 if key in AUDIO_SETTINGS:
@@ -812,10 +819,6 @@ def main():
     ap.add_argument("--health-timeout", type=int, default=240, help="seconds after start in which HOME's first frame must appear for the slot to be marked good")
     ap.add_argument("--fake", help="JSON file of fake networks {ssid:{security,signal,psk}} (no NetworkManager)")
     a = ap.parse_args()
-    try:
-        from schema import extend_homes
-        with open("/opt/eternalos/modes/modes.json") as f: extend_homes(json.load(f))    # the PSP home, only in a flagged image
-    except (OSError, ValueError): pass
     wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi(rfkill_dir=RFKILL_SYS)
     prof = load_profile(a.profile)
     try:

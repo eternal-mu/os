@@ -14,6 +14,7 @@ import time
 from . import art as A
 from . import index as X
 from . import install as I
+from . import other as W
 from . import forwarder as F
 
 PERMANENT = {"encrypted", "bad_file", "unsupported_title", "conflict"}   # retried only when the file changes
@@ -27,11 +28,19 @@ class Library:
         self.state = os.path.join(storage, "state")
         self.path = os.path.join(self.state, "games.json")
         self.az = I.Azahar(azahar_user)
+        self.mlc = os.path.join(storage, "system", "other", "mlc01")     # the user's own Other firmware tree (Connect writes it); Other homebrew installs into it
         self.art_dir = art_dir or os.path.join(storage, "art")       # games/art.py: Connect's art for games that lack their own
         self.fw = F.Forwarders(storage, self.az, forwarder_template, log=self.log, art_dir=self.art_dir)
 
     def games(self):
         return X.load(self.path)
+
+    def other_changed(self):
+        """A Other title was installed or removed: a running patched Other rescans (best effort, never fails the sync)."""
+        try:
+            W.refresh_running()
+        except Exception as e:          # noqa: BLE001
+            self.log("other refresh: %s" % e)
 
     def art_status(self, offset=0, limit=200, include_all=False):
         """-> {games: [{id, system, title, missing: [slot...]}], total, slots}: the ART verb. A DS or 3DS game with an icon of its own misses nothing (its own art
@@ -79,6 +88,10 @@ class Library:
                     new[gid] = e
                 else:
                     self.log("installed game %s no longer on disk: dropped from the index" % gid)
+        for gid, e in old.items():                      # a Other game whose file left games/other: its title goes, its saves stay
+            if gid not in new and e.get("system") == "other" and (e.get("install") or {}).get("state") == "installed":
+                if not W.uninstall(self.mlc, gid, e["install"]):
+                    self.log("other title of %s not removed: not ours or not readable" % gid)
         for e in new.values():
             if e["system"] == "3ds" and "install" not in e and I.ext_of(e["path"]) not in I.INSTALLABLE_EXT:
                 e["install"] = {"state": "unsupported", "reason": "not_installable"}
@@ -96,6 +109,8 @@ class Library:
         d = X.diff(old, new)
         d.update(report)
         X.save(self.path, new)
+        if any((new.get(g) or old.get(g) or {}).get("system") == "other" for g in d["added"] + d["removed"] + d["installed"]):
+            self.other_changed()                                 # after the index is saved: a running Other rescans its titles
         d["forwarders"] = self._forwarders(new)
         return d
 
@@ -111,6 +126,8 @@ class Library:
     def _install_one(self, games, gid, report):
         e = games[gid]
         inst = e.get("install") or {}
+        if e["system"] == "other":
+            return self._install_other(e, gid, report)
         if e["system"] != "3ds" or not e.get("path") or inst.get("state") == "unsupported":
             return
         src = os.path.join(self.games_root, e["path"])
@@ -139,6 +156,28 @@ class Library:
         else:
             self.log("kept %s: not deleted (changed or not verified)" % e["path"])
 
+    def _install_other(self, e, gid, report):
+        """An .rpx under games/other becomes a title in the user's mlc01 (games/other.py). Nothing happens, and nothing is recorded, until the firmware is
+        there: the next sync installs it. The source file stays. A refusal is remembered for this file (size, mtime) so it is not retried every sync."""
+        inst = e.get("install") or {}
+        if not e.get("path") or not W.has_store(self.mlc):
+            return
+        src = os.path.join(self.games_root, e["path"])
+        if inst.get("state") == "installed" and W.verify(self.mlc, gid, inst):
+            return
+        if inst.get("state") == "error" and inst.get("reason") in PERMANENT and inst.get("size") == e["size"] and inst.get("mtime_ns") == e["mtime_ns"]:
+            report["errors"][gid] = inst["reason"]
+            return
+        try:
+            rec = W.install(self.mlc, src, gid, e.get("title") or gid)
+        except W.OtherError as ex:
+            e["install"] = {"state": "error", "reason": ex.reason, "size": e["size"], "mtime_ns": e["mtime_ns"]}
+            report["errors"][gid] = ex.reason
+            self.log("other install of %s refused: %s" % (e["path"], ex.reason))
+            return
+        e["install"] = dict(rec, state="installed")
+        report["installed"].append(gid)
+
     def remove(self, gid):
         """Uninstall an installed 3DS game and drop it from the index (saves stay). False when the index didn't install it or the title changed."""
         lock = self._lock()
@@ -148,6 +187,16 @@ class Library:
             rec = (e or {}).get("install") or {}
             if not e or rec.get("state") != "installed":
                 return False
+            if e.get("system") == "other":                       # uninstall the title (saves stay) and delete the file: the game is gone, not reinstalled next sync
+                if not W.uninstall(self.mlc, gid, rec):
+                    return False
+                if e.get("path"):
+                    p = os.path.join(self.games_root, e["path"])
+                    if os.path.isfile(p) and not os.path.islink(p):
+                        os.unlink(p)
+                del games[gid]
+                X.save(self.path, games)
+                return True
             owned = {g["install"]["title_id"]: g["install"] for g in games.values() if (g.get("install") or {}).get("state") == "installed"}
             if not I.uninstall(self.az, rec, owned):
                 return False

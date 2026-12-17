@@ -64,7 +64,7 @@ Estimate: **3 work step** (provision+mode, tiles+index, control/overlay/touch), 
 
 ## Run 1 results (provision, mode, control, Close, overlay)
 
-Built behind `ETERNALOS_PSP=1` only. A default image has no PSP home, no PPSSPP and no mention in user docs (`tests/unit/test_psp_gate.py`).
+Behind the device gate: a device whose `devices/<dev>/device.json` `capabilities` lists `psp-home` (the Deck) gets the home and PPSSPP in its image; the RG DS lists none (too slow), so its image has neither and the user docs never mention it (`tools/home_gate.py`, `tests/unit/test_homes_gate.py`).
 
 - Build: `ppsspp/build.sh` pins v2.0.1 (`ppsspp/PIN`), applies `ppsspp/patches/` strictly, copies `ppsspp/eternalos/` into `UI/eternalos`, builds in a Debian trixie container (podman on the Deck). Outputs `PPSSPPSDL`, `PPSSPPHeadless` and `assets`.
 - Firmware: `modes/common/psphome.py` stages the user's own updater with PPSSPP's own installer (`PPSSPPHeadless --install-firmware`), requires a complete tree, then swaps it in with rollback. It only deletes a directory that carries its marker or is empty.

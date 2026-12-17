@@ -27,7 +27,7 @@ class Base(unittest.TestCase):
 
 class Entry(unittest.TestCase):
     def test_modes_json_has_the_hb_home_last_and_standalone(self):
-        self.assertEqual([m for m in MODES["modes"] if not MODES["modes"][m].get("game_only")], ["3ds", "ds", "dsi", "hb", "twilight", "psp"])   # retro is a game-only mode, not a home
+        self.assertEqual([m for m in MODES["modes"] if not MODES["modes"][m].get("game_only")], ["3ds", "ds", "dsi", "hb", "twilight", "psp", "other"])   # retro is a game-only mode, not a home; psp and other are capability-gated (homes.status)
         m = MODES["modes"]["hb"]
         self.assertEqual((m["label"], m["emulator"], m["process"]), ("3DS apps", "azahar", "azahar"))
         self.assertEqual(m["launch"][-1], "hb"); self.assertTrue(m["standalone"]); self.assertEqual(m["files"], {"launcher": "hbmenu/boot.3dsx"})
@@ -109,7 +109,7 @@ class Cli(Base):
 class Bridge(unittest.TestCase):
     def test_schema_and_report_know_the_mode(self):
         import schema, report
-        self.assertEqual(schema.MODES, ["3ds", "ds", "dsi", "hb", "twilight"]); self.assertIn("hb", report.MODES)
+        self.assertEqual(schema.MODES, ["3ds", "ds", "dsi", "hb", "twilight", "other"]); self.assertIn("hb", report.MODES)
 
     def test_azahar_launcher_script_picks_the_launcher_for_hb(self):
         s = open(os.path.join(ROOT, "stage/overlay/usr/local/bin/eternalos-azahar")).read()

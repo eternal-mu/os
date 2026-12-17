@@ -12,7 +12,7 @@ Exits when melonDS is gone for 10 s (the session supervisor takes over)."""
 import json, os, select, struct, subprocess, sys, time, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import dshardcore, modelib, psphome, runtime, sbclient
+import otherhome, dshardcore, modelib, psphome, runtime, sbclient
 
 MODES = modelib.load_modes()
 MEL = MODES["melonds"]
@@ -52,9 +52,16 @@ def focus_window():
     runtime.swaymsg(f'[app_id="{MEL["app_id"]}" title="^melonDS"] focus')
 
 
+def other_patched():
+    """The status file of the patched Other (other/patches/0006), when it is fresh and belongs to a running Other."""
+    c = MODES.get("other") or {}
+    return otherhome.read_status(f"{runtime.RUN}/other-status.json", pids=lambda: runtime.pids(c.get("process", "other")))
+
+
 def emulator_process(info):
-    """The process this session's keeper watches: RetroArch while an older-console game or a hardcore DS or DSi game runs, else melonDS."""
+    """The process this session's keeper watches: PPSSPP in the PSP home, Other in the Other home, RetroArch while an older-console game or a hardcore DS or DSi game runs, else melonDS."""
     if (MODES["modes"].get(info.get("mode")) or {}).get("emulator") == "ppsspp": return MODES["ppsspp"]["process"]
+    if (MODES["modes"].get(info.get("mode")) or {}).get("emulator") == "other": return MODES["other"]["process"]
     return MODES["retroarch"]["process"] if (MODES["modes"].get(info.get("mode")) or {}).get("game_only") or info.get("engine") == "retroarch" else MEL["process"]
 
 
@@ -104,15 +111,32 @@ class Agent:
         return None
 
     # ---- jobs
+    def self_beating(self, info):
+        """The patched emulator beats from its own loop (a hung one must stop the beats): melonDS, PPSSPP in the PSP home and Other in the Other home. Else this process stands in for it."""
+        ep = emulator_process(info)
+        if ep == MODES.get("ppsspp", {}).get("process"): return bool(psp_patched())
+        if ep == MODES.get("other", {}).get("process"): return bool(other_patched())
+        return ep == MEL["process"] and bool(patched())
+
+    def sync_origin(self, info):
+        """Other's session only: while a title runs inside the Other Menu the origin on record is `other`, so HOME / Return (eternalos-mode return) and a crash
+        restart land in a fresh menu; back at the menu it is spent. A stock, stale or absent status changes nothing; no other origin is touched."""
+        if emulator_process(info) != MODES["other"]["process"]: return
+        st = other_patched()
+        if not st or "in_menu" not in st: return
+        cur = runtime.read_origin(self.storage)
+        if st.get("title_running") and not st["in_menu"]:
+            if cur != "other": runtime.write_origin(self.storage, "other", modelib.return_plan("other", "other", MODES))
+        elif cur == "other": runtime.clear_origin(self.storage)
+
     def beat(self):
         info = launch_info()
+        self.sync_origin(info)
         ps = runtime.pids(emulator_process(info))
         if any(runtime.alive(p) for p in ps):
             self.gone_since = None
-            ep = emulator_process(info)
-            own = psp_patched() if ep == MODES.get("ppsspp", {}).get("process") else patched() if ep == MEL["process"] else None   # the patched emulator beats from its own loop
-            if own and ep == MODES.get("ppsspp", {}).get("process"): self.psp_tick()
-            if time.time() - self.last_beat >= 3 and not own: self.last_beat = time.time(); sbclient.call("app.beat")
+            if emulator_process(info) == MODES.get("ppsspp", {}).get("process") and psp_patched(): self.psp_tick()
+            if time.time() - self.last_beat >= 3 and not self.self_beating(info): self.last_beat = time.time(); sbclient.call("app.beat")
             return True
         self.gone_since = self.gone_since or time.time()
         return time.time() - self.gone_since < 10

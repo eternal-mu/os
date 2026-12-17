@@ -67,6 +67,19 @@ The PSP home's network settings call the same entry the DS and DSi use:
 Input is checked before anything is touched (SSID 1-32 bytes, passphrase 8-63 characters or 64 hex for WPA, 5-26 for WEP, none for open). For a home that keeps settings in a file, add
 a branch to `HomeSync._read` (the PSP home's is `_read_psp`: `ppsspp.ini`, store keys already, no access points) that returns `{"fields", "aps", "mtime"}` and put its name in `HOMES`; the baseline, stamps, last-write-wins and join logic are shared.
 
+### Other Menu (branch `eternalos-other-home-rebase`, not shipped in beta.1; nothing read from a device)
+
+The Other home runs the user's own Other Menu under Other (`docs/spikes/other-other-menu.md`). Its settings live in the user's own `mlc01` tree (system config and account/Mii data) and in Other's own `settings.xml`; no file of it is read or changed by `homesync` yet, and `HOMES` has no `other` entry. What each setting could share:
+
+| Setting | Where the Other Menu keeps it | Can it reach the handheld | Now |
+|---|---|---|---|
+| Name / Mii | the account and Mii databases in `mlc01` (Other's ACT account) | Name: yes, once the account file layout is verified against a real copy; a Mii is art and stays guest only | **Documented only**: the format is unread and no user file was opened |
+| Language | the system config in `mlc01`, and Other's console language | Yes, as a `_read` branch returning `fields`; host -> guest needs a Other launch argument or setting | **Documented only** |
+| Time zone, date and time | the system config offset | Guest only: Other's clock follows the host, so the Linux zone already wins | Unchanged |
+| Networks | none: Other uses the host's connection and the menu's network list is not real | No: the Internet stage follows the real link, like the DSi's NAT. Joining a real network from the menu would need a Other patch calling `wifi.join` (above) | **Documented only**, needs a Other build and a device check |
+
+Rule that holds for all of them: first look is the baseline, files are read and never written, a missing or malformed file changes nothing. The read-back is not implemented here because each row needs a real console copy to confirm the layout, and that stays in the user's private files.
+
 ## Still open
 
 - **3DS host->guest**: a name or birthday set in EternalOS Settings is not written into the 3DS config (only the DS and DSi launch override carries it). The 3DS home keeps its own until the user changes it there.
