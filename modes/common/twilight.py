@@ -52,9 +52,14 @@ def _plain(path):
 def _atomic_copy(src, dst):
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     tmp = dst + ".tmp"
-    shutil.copyfile(src, tmp)
-    with open(tmp, "rb") as f: os.fsync(f.fileno())
-    os.replace(tmp, dst)
+    try:
+        shutil.copyfile(src, tmp)
+        with open(tmp, "rb") as f: os.fsync(f.fileno())
+        os.replace(tmp, dst)
+    except BaseException:       # a full card: do not leave the half copy eating what space is left
+        try: os.unlink(tmp)
+        except OSError: pass
+        raise
 
 
 def load_mark(work):

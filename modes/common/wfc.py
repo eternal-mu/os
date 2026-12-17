@@ -96,8 +96,13 @@ def _read_stamp(path):
 
 def _write(path, data):
     tmp = path + ".tmp"
-    with open(tmp, "wb") as f: f.write(data)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "wb") as f: f.write(data)
+        os.replace(tmp, path)
+    except BaseException:       # a full card: do not leave the half file eating what space is left
+        try: os.unlink(tmp)
+        except OSError: pass
+        raise
 
 
 def prepare(service, orig, work, log=lambda *a: None):
