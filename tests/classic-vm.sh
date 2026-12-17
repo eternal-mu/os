@@ -80,7 +80,9 @@ screen_case() {   # name fit|fill integer(True|False) expected-WxH (w/h toleranc
   sb "{'id': 1, 'cmd': 'settings.set', 'key': 'classic.screen.mode', 'value': '$2'}" >/dev/null; sb "{'id': 1, 'cmd': 'settings.set', 'key': 'classic.screen.integer', 'value': $3}" >/dev/null
   sb "{'id': 1, 'cmd': 'mode.switch', 'mode': 'retro', 'game': '$GB', 'origin': '3ds'}" >/dev/null; sleep 25
   python3 tools/guestshot.py $R/ser.sock $SHOTS/classic-screen-$1.png Virtual-1
-  GOT=$(magick "$SHOTS/classic-screen-$1.png" -fuzz 12% -trim -format '%wx%h' info: 2>/dev/null); echo "screen $1: picture $GOT (want about $4)"
+  GOT=$(magick "$SHOTS/classic-screen-$1.png" -fuzz 12% -trim -format '%wx%h' info: 2>/dev/null)
+  case "$GOT" in ''|1x1) [ "$(magick "$SHOTS/classic-screen-$1.png" -format '%[fx:mean>0.9?1:0]' info: 2>/dev/null)" = 1 ] && GOT=$(magick identify -format '%wx%h' "$SHOTS/classic-screen-$1.png" 2>/dev/null);; esac   # all-white (the dummy's picture fills the panel, nothing to trim; host run: Fill); an all-black shot stays a failure
+  echo "screen $1: picture $GOT (want about $4)"
   CFG=$(gx "grep -E '^(aspect_ratio_index|video_scale_integer) ' /run/eternalos/retro/retroarch.cfg | tr -d '\"' | tr '\n' ' '" | tail -1)
   python3 tools/qmp.py $R/qmp.sock key b 250 >/dev/null; sleep 20
 }

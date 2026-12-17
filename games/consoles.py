@@ -39,6 +39,10 @@ SYSTEMS = {
     "saturn": {"name": "Saturn", "folder": "Saturn", "short": "SAT", "exts": set(), "disc": True, "color": (0x4F, 0x7F, 0xB0)},
     "dc":     {"name": "Dreamcast", "folder": "Dreamcast", "short": "DC", "exts": {"gdi", "cdi"}, "disc": True, "color": (0xE0, 0x7F, 0x5F)},
 }
+# Hidden in the beta: a system the RG DS cannot run acceptably yet stays in the table (modes.json, the pins and the build keep it) but nothing finds its files,
+# so no index entry, tile or classic.status row appears. n64: mupen64plus' Rice video plugin is desktop GL and segfaults on the Mali GLES-only stack (docs/classic-consoles.md, "Beta status").
+HIDDEN = frozenset({"n64"})
+SHOWN = tuple(s for s in SYSTEMS if s not in HIDDEN)
 CART_EXTS = {"nes", "sfc", "smc", "gb", "gbc", "gba", "md", "gen", "pce", "z64", "v64", "n64"}
 DISC_EXTS = {"cue", "iso", "bin", "img", "cso", "gdi", "cdi"}
 ALL_EXTS = CART_EXTS | DISC_EXTS | {"zip"}
@@ -166,7 +170,12 @@ def _cue_image(path):
 
 
 def detect(path):
-    """The system key of the game file at `path`, or None. Never raises. Only regular, non-symlink files count."""
+    """The system key of the game file at `path`, or None (also for a HIDDEN system). Never raises. Only regular, non-symlink files count."""
+    system = _detect(path)
+    return None if system in HIDDEN else system
+
+
+def _detect(path):
     try:
         st = os.lstat(path)
         if not os.path.isfile(path) or os.path.islink(path):

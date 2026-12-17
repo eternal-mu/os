@@ -94,7 +94,7 @@ def scan(games_root, old, now, settle=0.0, icon_sink=None):
         if system is None:
             if p in parts:
                 continue
-            if c and c.get("size") == st.st_size and c.get("mtime_ns") == st.st_mtime_ns and c.get("system") in consoles.SYSTEMS:
+            if c and c.get("size") == st.st_size and c.get("mtime_ns") == st.st_mtime_ns and c.get("system") in consoles.SHOWN:
                 system = c["system"]
             else:
                 if settle and now - st.st_mtime < settle:

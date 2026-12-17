@@ -132,11 +132,49 @@ allowed. RetroArch enforces hardcore itself; there is no RetroArch overlay front
 The art root is `<storage>/art/<game id>/icon.png` and `banner.png` (`/storage/eternalos/art`, a bridge root; rules in `games/art.py`, the `ART` verb and the write checks in `docs/usb-bridge.md`). Older-console tiles prefer it over our per-console art; any other game (DS, 3DS homebrew) uses it only when it has no icon of its own, so a game's own art always wins. Icon: a PNG up to 48x48 (the 24x24 small icon is made from it by box filtering); banner: a 256x128 PNG (accepted and validated,
 **not yet written into the forwarder's banner**; the 3DS banner format needs its own encoder). PNGs may use any row filter (a browser's export decodes). Only regular files up to 1 MiB are read, and symlinks are refused. The index entry lists the filled slots (`art`), so an arrival is a change and the tile rebuilds. Embedded art (a PSP game's ICON0) would fill the same slot; that needs gamemeta.
 
+## Beta status (RG DS, 2026-12-16)
+
+One run per system on the RG DS (kernel 7.3.5, EternalOS image of 12-16, with this branch's `modes/` laid over it), launched through the sysbridge `mode.switch {mode: retro, game, origin: 3ds}` the forwarder sends, one free test game each (homebrew or public test ROMs from our test-data lock), about 30 s per title. Picture = a screenshot of the top screen (DSI-2). Pad = a press injected into the pad node RetroArch reads (SDL index 2), not a physical button.
+
+| System | Core | Test game | Picture (top screen) | Pad | HOME back | Result |
+|---|---|---|---|---|---|---|
+| NES | arqNES | homebrew game | ok, 640x480 core-provided 4:3 | screen changes on Start/A | ok | **pass** |
+| SNES | snes9x/bsnes | homebrew test | ok ("press start") | not confirmed (the screen did not change; may have resumed a saved state) | ok | **pass** (input to re-check) |
+| Game Boy | mGBA | homebrew game | ok, 160x144 at 3x (480x432) | progressed past the title | ok | **pass** |
+| Game Boy Color | mGBA | homebrew test | ok | screen changes | ok | **pass** |
+| GBA | mGBA | audio test ROM | ok (text) | not exercised | ok | **pass** |
+| Genesis | Genesis Plus GX | homebrew game | ok (menu) | not exercised | ok | **pass** |
+| PC Engine | Beetle PCE | test ROM | ok (test pattern) | not exercised | ok | **pass** |
+| PSP | PPSSPP | homebrew (as a `PSP GAME` ISO) | ok (animated) | not exercised | ok | **pass**; the bottom-screen text is clipped to "OME: BAC" (cosmetic, 3-letter console names) |
+| N64 | mupen64plus (standalone) | public test ROM | **crash**: segfault right after the video plugin and the R4300 start (dynarec and cached interpreter) | none (no pad config for our pads either) | n/a | **fail, hidden in the beta** (below) |
+| PlayStation | PCSX ReARMed | none | not run | | | **not run**: needs the user's BIOS; no free disc, the BIOS stays off the device |
+| Saturn | Yabasanshiro | none | not run | | | **not run**: needs the user's BIOS; no free disc |
+| Dreamcast | Flycast | none | not run | | | **not run**: no free disc found |
+
+Readings:
+
+- **N64 is hidden in the beta** (`consoles.HIDDEN`, `consoles.SHOWN`): the system stays in the table, `modes.json`, the pins and the build, but `consoles.detect` never returns it, so a `.z64/.v64/.n64` file makes no index entry, no tile and no `classic.status` / `classic.bios` row. Why: mupen64plus' Rice video plugin is desktop OpenGL; the device's Mali stack is GLES only, the plugin picks llvmpipe and the process segfaults at the first frame. Back in when a GLES video plugin (or a libretro N64 core) runs. The retro app path was only ever checked up to the launch.
+- **Why the top screenshot was black in the VM** (this was the open item below): not the compositor or the video driver. The VM's dummy Game Boy lacked the four logo bytes at 0x104 that mGBA's `GBIsROM` needs, so RetroArch said "Failed to load content", stayed up with its own dummy core, and `pgrep` still passed. `tests/guest/mkclassic.py` now writes them (a test pins it). Seen on the host (pinned RetroArch + mGBA under headless sway), and on the device, with the picture lit:
+
+| Scale | Picture of the 160x144 game |
+|---|---|
+| Fit + Integer | 480x432 (3x), centred; black bars |
+| Fit, Integer off | 533x480 (4:3-corrected height fit) |
+| Fill (Integer off, what a Fill launch writes) | the whole 640x480 panel is covered |
+
+  The config written for each was read back (`aspect_ratio_index` 22 for Fit, 24 for Fill; `video_scale_integer` true only for Fit + Integer).
+- **The launch used to hold the Fold logo 21-37 s, and a game with a dark opening 60 s and then fell back to the 3DS.** The overlay waited for a lit strip on the top screen. RetroArch's window is mapped about 1 s after start, so a retro launch is now ready when sway has a window with RetroArch's app_id (`runtime.window_mapped`, `Overlay(windows=...)`); the first picture arrives about 6 s after the tap (logo 3.8-5.6 s). Tests: `modes/tests/test_transition.py` `WindowReady`.
+- The device image was older than this branch (aspect 21/23, app_id `retroarch`, no N64 `standalone`): the run laid this branch's `modes/` and `modes.json` over `/opt` (volatile). A fresh image from this branch does not need it.
+- **PSP**: a `.pbp` is not detected (only an `.iso` with the `PSP GAME` system id, or a `.cso`); this is the documented scope, a homebrew EBOOT.PBP has to be put in an ISO first.
+- **Saves**: auto save-state files were written on exit (`/storage/eternalos/states/retro/<game>`); an explicit in-game save and reload round trip was not run. Not tested with Hardcore or RetroAchievements.
+- **Physical buttons** (A/B positions, shoulder buttons) were not pressed by hand; the mapping was driven through the pad node and the padmap.
+- **Azahar crashed once after HOME** (a `unique_ptr` assertion, coredump kept by `corehook.sh`), and came back by itself; not from our code, not reproduced, still open.
+- Speed beyond "the picture moves" is unmeasured (no frame counter); PSP and Flycast are the ones to watch.
+
 ## Limits and not done
 
-- Ran in the arm64 VM (with the cores as they were before the core swap: re-run `tests/classic-vm.sh` on the new cores) on the Mac (2026-12-16, `tests/classic-vm.sh`, HVF, llvmpipe): the six light cores (NES, SNES, GB, GBC, GBA, Mega Drive, PC Engine) start a generated dummy game through their forwarder entry (`mode.switch {mode: retro, game, origin: 3ds}`) and HOME returns to the 3DS home with RetroArch gone; the Classic page rows are accepted, read back and refused when wrong. Found and fixed there: RetroArch's Wayland app_id (`com.libretro.RetroArch`, not `retroarch`: the window was never moved to the upper panel), the aspect indexes (22/24, not 21/23), mGBA refusing a dummy ROM without the entry branch. **Not yet proven:** the Fit / Fill / Integer scale picture size (the top-panel screenshot of the running core is still black in the VM, cause not found; the config values are right), a device run, core speed.
-- The N64 app part of `tests/classic-vm.sh` has not run in a VM. The cores are built for aarch64 and checked for the libretro entry points, nothing more.
+- `tests/classic-vm.sh` (arm64 VM, HVF, llvmpipe) starts a generated dummy game per light core through its forwarder entry and checks HOME returns; with the fixture fix above it also measures the Fit / Fill / Integer picture. It was last run before the core swap; re-run it on the new cores when the Mac has the room (a 50 GB VM disk).
+- The N64 app part of `tests/classic-vm.sh` is not run: N64 is hidden in the beta.
 - `forwarder/source/main.c` (the BIOS message) was edited but the forwarder template was not rebuilt.
 - The sleep-state protocol is not wired for RetroArch; "Save on exit" covers progress.
-- Core speed on the device is unmeasured.
-- The aspect-ratio indexes are now checked against the pinned RetroArch enum (host test); what they do to the picture still needs a visible frame (see above).
+- PlayStation, Saturn and Dreamcast have not run a game on the device (no free disc, BIOS stays off the device).

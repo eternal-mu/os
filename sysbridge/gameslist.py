@@ -175,7 +175,7 @@ class GamesView:
 
     def classic_summary(self):
         """classic.status: {found, bios, consoles: [{system, name, games, needs_bios, bios_present}]} (docs/classic-consoles.md). No digest, name or path leaves here."""
-        counts = {s: 0 for s in C.SYSTEMS}
+        counts = {s: 0 for s in C.SHOWN}
         for e in self.lib.games().values():
             if e.get("system") in counts and e.get("path"):
                 counts[e["system"]] += 1
@@ -188,12 +188,12 @@ class GamesView:
     def classic_bios(self):
         """classic.bios: for each console that takes a BIOS file (`optional` when its core runs without: only the required ones can be `missing`): its game count, the file names it takes, which are present (size + hash checked on the
         card, never reported), `dir` (under the card's eternalos folder) and `present`; `missing` = consoles with games waiting and no BIOS."""
-        counts = {s: 0 for s in C.SYSTEMS}
+        counts = {s: 0 for s in C.SHOWN}
         for e in self.lib.games().values():
             if e.get("system") in counts and e.get("path"):
                 counts[e["system"]] += 1
         out = []
-        for s in C.SYSTEMS:
+        for s in C.SHOWN:
             if s not in C.BIOS:
                 continue
             out.append({"system": s, "optional": bool(C.BIOS[s].get("optional")), "name": C.SYSTEMS[s]["name"], "games": counts[s], "dir": "system/bios/" + C.BIOS[s]["dir"],
