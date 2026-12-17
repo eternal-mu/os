@@ -140,7 +140,7 @@
     "model": "Anbernic RG DS",
     "roots": {
       "games": {
-        "path": "/home/kiosk/games"
+        "path": "/storage/eternalos/games"
       },
       "music": {
         "path": "/storage/eternalos/music"
@@ -152,7 +152,7 @@
         "path": "/home/kiosk/.local/share/azahar-emu/states"
       },
       "screenshots": {
-        "path": "/home/kiosk/screenshots"
+        "path": "/storage/eternalos/screenshots"
       },
       "reports": {
         "path": "/var/lib/eternalos/reports"
@@ -171,6 +171,13 @@
       "ncm": true,
       "max_speed": "high-speed"
     }
+  },
+  "themes": {
+    "note": "Custom 3DS HOME themes (themes/, docs/themes.md): without this block the bridge answers themes with UNSUPPORTED. azahar = the kiosk user's Azahar dir (the saves block's); library_dir = our copy of the installed themes.",
+    "azahar": "/home/kiosk/.local/share/azahar-emu",
+    "library_dir": "/storage/eternalos/themes",
+    "transfer_dir": "/storage/eternalos/transfer",
+    "process": "azahar"
   },
   "saves": {
     "backups_dir": "/storage/eternalos/backups",

@@ -6,7 +6,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/.." && pwd); OUT=${1:-$HERE/out}
 docker image inspect eternalos-3ds-sdk >/dev/null 2>&1 || docker build -q -t eternalos-3ds-sdk -f "$REPO/settings-app/3ds/Dockerfile" "$REPO/settings-app/3ds" >/dev/null
 mkdir -p "$HERE/out" "$OUT"
-install -Dm644 "$REPO/assets/banner/fold.bnr" "$HERE/out/banner.bnr"
+mkdir -p "$HERE/out" && cp "$REPO/assets/banner/fold.bnr" "$HERE/out/banner.bnr"   # not `install -D`: BSD install on the Mac has no -D
 # the container sees the whole repo (the app shares sbproto.c and the eos:sb transport with the settings app)
 docker run --rm -v "$REPO:/work" -w /work/forwarder eternalos-3ds-sdk make -j4 OUT=/work/forwarder/out
 cp "$HERE/out/forwarder.cxi" "$OUT/forwarder.tpl"
