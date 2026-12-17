@@ -119,7 +119,8 @@ def switch_with_transition(mode, game, modes, real, storage, missing, origin=Non
             since = time.time()
             modelib.switch(m, modes, real, game=g, missing=missing)
             _arrange(modes, m, real)
-            return lambda: overlay.first_frame(m, since)
+            dark = runtime.own_cart(g, modes.get("applets"))   # our dark-theme carts draw the logo's void colour: "lit" is "not black" for them
+            return lambda: overlay.first_frame(m, since, dark_ok=dark)
         return attempt
     default = modes["default"] if not missing(modes["default"]) else (modelib.first_enabled(modes, storage) or modes["default"])
     t = transition.Transition(overlay, cfg=cfg)

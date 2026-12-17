@@ -122,6 +122,23 @@ class Probe(unittest.TestCase):
     def test_a_third_of_the_strip_lit_is_enough(self): self.assertTrue(runtime.lit_strip(self.ppm([(200, 10, 10)] * 16 + [(0, 0, 0)] * 48)))
     def test_fifteen_lit_pixels_are_not(self): self.assertFalse(runtime.lit_strip(self.ppm([(200, 10, 10)] * 15 + [(0, 0, 0)] * 49)))
     def test_garbage_is_unknown(self): self.assertIsNone(runtime.lit_strip(b"nope"))
+    # our own dark-theme carts (RG DS night sweep 2026-12-17): the dark applet background IS the logo's void colour (0x0C0C12), so the usual test never saw
+    # a frame: 60 s of logo, then the fall back to 3DS killed the applet. For them "lit" is "not black".
+    def test_dark_ok_accepts_the_dark_theme_background(self): self.assertTrue(runtime.lit_strip(self.ppm([(12, 12, 18)] * 64), dark_ok=True))
+    def test_dark_ok_still_rejects_black(self): self.assertFalse(runtime.lit_strip(self.ppm([(0, 0, 0)] * 64), dark_ok=True))
+    def test_dark_ok_rejects_near_black_noise(self): self.assertFalse(runtime.lit_strip(self.ppm([(3, 2, 4)] * 64), dark_ok=True))
+    def test_dark_ok_still_needs_a_third_of_the_strip(self): self.assertFalse(runtime.lit_strip(self.ppm([(12, 12, 18)] * 15 + [(0, 0, 0)] * 49), dark_ok=True))
+
+
+class OwnCart(unittest.TestCase):
+    def test_the_applets_and_games_carts_are_ours(self):
+        self.assertTrue(runtime.own_cart("/usr/share/eternalos/applets/eternalos-settings-dsi.nds", "/usr/share/eternalos/applets"))
+        self.assertTrue(runtime.own_cart("/usr/share/eternalos/applets/../applets/x.nds", "/usr/share/eternalos/applets/"))
+    def test_a_users_game_is_not(self):
+        self.assertFalse(runtime.own_cart("/storage/eternalos/games/ds/pictochat.nds", "/usr/share/eternalos/applets"))
+        self.assertFalse(runtime.own_cart("/storage/eternalos/games/ds/applets/x.nds", "/usr/share/eternalos/applets"))
+    def test_nothing_is_not(self):
+        self.assertFalse(runtime.own_cart(None, "/usr/share/eternalos/applets")); self.assertFalse(runtime.own_cart("", "/a")); self.assertFalse(runtime.own_cart("/a/b.nds", None))
 
 
 class Validate(unittest.TestCase):
@@ -162,5 +179,12 @@ class WindowReady(unittest.TestCase):
         self.assertTrue(self.overlay(self.tree(self.APP), {"retro": self.APP}).first_frame("retro", 0))
     def test_a_retro_game_is_not_ready_before_its_window(self):
         self.assertFalse(self.overlay(self.tree("azahar"), {"retro": self.APP}).first_frame("retro", 0))
+    def test_dark_ok_reaches_the_pixel_probe(self):
+        o = self.overlay(self.tree(), {}); o.probes = [("DSI-2", 0, 0, 64, 1)]; o._rects = lambda: {"DSI-2": {"x": 0, "y": 0}}
+        ppm = b"P6\n64 1\n255\n" + bytes((12, 12, 18)) * 64
+        import unittest.mock as m
+        with m.patch.object(runtime.subprocess, "run", return_value=m.Mock(stdout=ppm)), m.patch.object(runtime, "user_argv", lambda a: a):
+            self.assertFalse(o.first_frame("dsi", 0))
+            self.assertTrue(o.first_frame("dsi", 0, dark_ok=True))
     def test_other_modes_keep_the_pixel_probe(self):
         self.assertFalse(self.overlay(self.tree(self.APP), {"retro": self.APP}).first_frame("ds", 0))     # no probes: not ready
