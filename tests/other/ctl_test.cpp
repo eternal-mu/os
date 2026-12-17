@@ -27,6 +27,13 @@ int main(int argc, char** argv)
 	CHECK(ParseCtl("refresh\r").t == CtlCmd::T::Refresh);
 	CHECK(ParseCtl("refresh now").t == CtlCmd::T::Bad);
 	CHECK(ParseCtl("Refresh").t == CtlCmd::T::Bad);
+	// the HOME overlay (patch 0008): open/close/toggle and a key for the open overlay; anything else is still refused
+	CHECK(ParseCtl("overlay toggle").t == CtlCmd::T::Overlay && ParseCtl("overlay toggle").overlay == 0);
+	CHECK(ParseCtl("overlay open").overlay == 1 && ParseCtl("overlay close").overlay == -1 && ParseCtl("overlay close\r").t == CtlCmd::T::Overlay);
+	CHECK(ParseCtl("overlay").t == CtlCmd::T::Bad && ParseCtl("overlay now").t == CtlCmd::T::Bad && ParseCtl("overlay open now").t == CtlCmd::T::Bad);
+	CHECK(ParseCtl("key cross").t == CtlCmd::T::Key && ParseCtl("key cross").key == "cross" && ParseCtl("key up").key == "up" && ParseCtl("key escape").key == "escape");
+	CHECK(ParseCtl("key").t == CtlCmd::T::Bad && ParseCtl("key l").t == CtlCmd::T::Bad && ParseCtl("key up up").t == CtlCmd::T::Bad && ParseCtl("key CROSS").t == CtlCmd::T::Bad);
+	CHECK(ParseCtl("status overlay").t == CtlCmd::T::Bad && ParseCtl("quit now").t == CtlCmd::T::Bad && ParseCtl("ping 1").t == CtlCmd::T::Bad);
 	CHECK(ParseCtl("menu").t == CtlCmd::T::Bad);         // melonDS-style verbs this build does not have are still refused
 	CHECK(ParseCtl(std::string(300, 'a')).t == CtlCmd::T::Bad);
 	CHECK(ParseCtl("status;reboot").t == CtlCmd::T::Bad);
@@ -58,7 +65,7 @@ int main(int argc, char** argv)
 	s.pid = 42, s.ts_ms = 1700000000123, s.ticks = 7, s.beats = 2, s.beats_queued = 3, s.last_beat_ms = 1700000000000, s.title_id = 0x0005001010040100ull;
 	s.title_running = true, s.flips = 1234;
 	const std::string j = StatusJson(s);
-	CHECK(j.find(R"("caps":["status","ping","quit","refresh"])") != std::string::npos);
+	CHECK(j.find(R"("caps":["status","ping","quit","refresh","overlay","key"])") != std::string::npos);
 	CHECK(j.find(R"("in_menu":false)") != std::string::npos && j.find(R"("refreshes":0)") != std::string::npos && j.find(R"("last_error":"")") != std::string::npos);
 	s.in_menu = true, s.refreshes = 3, s.last_error = LaunchError(0x00050000dc0dc8a0ull);
 	const std::string j2 = StatusJson(s);
@@ -68,6 +75,11 @@ int main(int argc, char** argv)
 	const std::string j3 = StatusJson(s);
 	CHECK(j3.find(R"("last_error":"a\"b\\cd")") != std::string::npos && j3.find('\n') == std::string::npos);
 	s.in_menu = false, s.refreshes = 0, s.last_error.clear();
+	CHECK(j.find(R"("overlay_open":false,"suspended":false,"overlay_focus":-1,"overlay_confirm":"","overlay_rows":[])") != std::string::npos);
+	s.overlay_open = true, s.suspended = true, s.overlay_focus = 1, s.overlay_rows = {"Resume", "Close game", "Switch to 3DS"};
+	const std::string j4 = StatusJson(s);
+	CHECK(j4.find(R"("overlay_open":true,"suspended":true,"overlay_focus":1,"overlay_confirm":"","overlay_rows":["Resume","Close game","Switch to 3DS"]})") != std::string::npos);
+	s.overlay_open = false, s.suspended = false, s.overlay_focus = -1, s.overlay_rows.clear();
 	CHECK(j.find(R"("title_id":"0005001010040100")") != std::string::npos);
 	CHECK(j.front() == '{' && j.back() == '}' && j.find('\n') == std::string::npos);
 	if (argc > 1 && std::string(argv[1]) == "print") std::printf("%s\n", j.c_str());
