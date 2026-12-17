@@ -3,7 +3,8 @@
 
   ota-make-release build --out DIR --channel stable --version 0.3.0 --build 30 [--min-build N] [--notes TEXT]
         --system system.img --boot rgds=boot-rgds.img[:raw|tar[:REV]] [--boot rpduo=...]   (--test-key | --key SEEDFILE)
-  ota-make-release github --dir DIR --channel stable|beta --repo OWNER/NAME (--test-key | --key SEEDFILE) [--dry-run] [--tag eternalos-ota-test-N] [--prerelease]
+  ota-make-release github --dir DIR --channel stable|beta --repo OWNER/NAME (--test-key | --key SEEDFILE) [--dry-run]
+        [--tag TAG [--prerelease] [--title T] [--notes N] [--extra FILE]...]    one-release mode (an rc): blobs, extra files and the manifest all in release TAG
         publish a built DIR to GitHub releases with gh: blobs to release v0.0.<build>-test, the re-signed manifest (absolute asset
         urls) to the channel release ch-<channel> (created if missing, assets replaced). --dry-run prints the gh commands.
   ota-make-release serve DIR [--port 8080]
@@ -45,8 +46,9 @@ def main():
     h = sub.add_parser("github")
     h.add_argument("--dir", required=True); h.add_argument("--channel", required=True, choices=["stable", "beta"])
     h.add_argument("--repo", required=True); h.add_argument("--dry-run", action="store_true")
-    h.add_argument("--tag", help="publish blobs and manifest into one release of this name (eternalos-ota-test-<n>) instead of v0.0.<build>-test + ch-<channel>")
-    h.add_argument("--prerelease", action="store_true", help="mark the created release(s) as a pre-release")
+    h.add_argument("--tag"); h.add_argument("--prerelease", action="store_true"); h.add_argument("--title"); h.add_argument("--notes")
+    h.add_argument("--extra", action="append", default=[], metavar="FILE")
+    h.add_argument("--manifest", help="applet build manifest (settings-app/3ds/build.sh): our own CIAs of this build pass the content check")
     hk = h.add_mutually_exclusive_group(required=True)
     hk.add_argument("--test-key", action="store_true"); hk.add_argument("--key", help="file holding the 32-byte seed as 64 hex digits")
     s = sub.add_parser("serve"); s.add_argument("root"); s.add_argument("--port", type=int, default=8080)
@@ -63,7 +65,8 @@ def main():
     if a.c == "github":
         seed = TEST_SEED if a.test_key else bytes.fromhex(open(outside_repo(a.key)).read().strip())
         try:
-            r = github.publish(a.dir, a.channel, a.repo, seed=seed, dry_run=a.dry_run, tag=a.tag, prerelease=a.prerelease)
+            r = github.publish(a.dir, a.channel, a.repo, seed=seed, dry_run=a.dry_run, tag=a.tag, channel_tag=a.tag, prerelease=a.prerelease,
+                               title=a.title, notes=a.notes, extra_assets=a.extra, applet_manifest=a.manifest)
         except OtaError as e:
             sys.exit(f"error: {e.code}: {e.detail}" if e.detail else f"error: {e.code}")
         print(("dry run: nothing uploaded; " if a.dry_run else "") + f"manifest {r['url']}  blobs in release {r['tag']}")

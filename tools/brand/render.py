@@ -77,6 +77,8 @@ def main():
             im.save(ICON / f'icon-{size}.png')
             path = APP / f'icon{size}.png'
             im.save(path)
+            if size == 48:
+                im.save(ROOT / 'forwarder/assets/icon48.png')    # the forwarders' default tile (a game's own art replaces it)
             if size == 24:
                 small_smdh(im)
             key = 'ICON24' if size == 24 else 'ICON'

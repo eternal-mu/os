@@ -18,6 +18,7 @@ import shutil
 import struct
 import zlib
 
+from . import art as A
 from . import index as X
 from . import consoles, install as I
 
@@ -64,7 +65,7 @@ def title_id(gid, taken=()):
 # ---- icons ----
 
 def png_rgba(data):
-    """-> (w, h, RGBA bytes) for the 8-bit RGBA, unfiltered, non-interlaced PNGs games/fmt.py writes; None for anything else."""
+    """-> (w, h, RGBA bytes) for non-interlaced 8-bit RGB or RGBA PNGs (any row filter, so a browser's export decodes); None for anything else."""
     try:
         if data[:8] != b"\x89PNG\r\n\x1a\n":
             return None
@@ -77,18 +78,37 @@ def png_rgba(data):
             elif t == b"IDAT":
                 idat += body
             off += 12 + n
-        if not hdr or hdr[2:] != (8, 6, 0, 0, 0) or not 0 < hdr[0] <= 4096 or not 0 < hdr[1] <= 4096:
+        if not hdr or hdr[2] != 8 or hdr[3] not in (2, 6) or hdr[4:] != (0, 0, 0) or not 0 < hdr[0] <= 4096 or not 0 < hdr[1] <= 4096:
             return None
-        w, h = hdr[0], hdr[1]
+        w, h, bpp = hdr[0], hdr[1], 4 if hdr[3] == 6 else 3
+        stride = w * bpp
         raw = zlib.decompress(idat)
-        if len(raw) != h * (w * 4 + 1):
+        if len(raw) != h * (stride + 1):
             return None
-        out = bytearray()
+        out, prev = bytearray(), bytearray(stride)
         for y in range(h):
-            row = raw[y * (w * 4 + 1):(y + 1) * (w * 4 + 1)]
-            if row[0] != 0:
+            f, row = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+            if f > 4:
                 return None
-            out += row[1:]
+            for i in range(stride):                     # PNG filters: 1 Sub, 2 Up, 3 Average, 4 Paeth (a = left, b = up, c = up-left)
+                a = row[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                if f == 1:
+                    row[i] = (row[i] + a) & 255
+                elif f == 2:
+                    row[i] = (row[i] + b) & 255
+                elif f == 3:
+                    row[i] = (row[i] + (a + b) // 2) & 255
+                elif f == 4:
+                    c = prev[i - bpp] if i >= bpp else 0
+                    pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                    row[i] = (row[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+            prev = row
+            if bpp == 3:
+                for x in range(w):
+                    out += row[x * 3:x * 3 + 3] + b"\xff"
+            else:
+                out += row
         return w, h, bytes(out)
     except (struct.error, zlib.error, IndexError):
         return None
@@ -249,8 +269,9 @@ def _record_ok(rec):
 
 
 class Forwarders:
-    def __init__(self, storage, az, template=DEFAULT_TEMPLATE, log=print, capacity=None):
+    def __init__(self, storage, az, template=DEFAULT_TEMPLATE, log=print, capacity=None, art_dir=None):
         self.storage, self.az, self.template, self.log = storage, az, template, log
+        self.art_dir = art_dir or os.path.join(storage, "art")
         self.path = os.path.join(storage, "state", "forwarders.json")
         self.capacity = capacity or self._capacity
 
@@ -296,29 +317,22 @@ class Forwarders:
             h.update(hashlib.sha256(part if isinstance(part, bytes) else part.encode()).digest())
         return h.hexdigest()
 
-    def _art(self, spec, gid, name):
-        """Bytes of <storage>/art/<game id>/<name> (the scraping agent's slot, docs/classic-consoles.md) for an older-console tile; None for DS and 3DS tiles
-        (they keep their own embedded art) and for anything that is not a plain file under that folder."""
-        if spec.get("mode") != "retro" or not isinstance(gid, str) or not GID_RE.match(gid):
+    def _art(self, spec, gid, slot):
+        """Bytes of the art root's file for `slot` ("icon" or "banner", games/art.py) when this tile may use it: an older-console tile (no art of its own, ours is
+        drawn) or any tile whose game has no icon of its own. A DS or 3DS game that carries its own art keeps it. None otherwise."""
+        if spec.get("mode") != "retro" and spec.get("icon"):
             return None
-        p = os.path.join(self.storage, "art", gid, name)
-        try:
-            if os.path.islink(p) or not os.path.isfile(p) or os.path.getsize(p) > 1 << 20:
-                return None
-            with open(p, "rb") as f:
-                return f.read()
-        except OSError:
-            return None
+        return A.read(self.art_dir, gid, slot)
 
     def _banner(self, spec, gid):
-        """(w, h, rgba) of the art slot's banner.png when it is a usable 256x128 PNG, else None. Read and checked now; the 3DS banner itself (a CGFX
+        """(w, h, rgba) of the art banner when it is a usable 256x128 PNG, else None. Read and checked now; the 3DS banner itself (a CGFX
         texture in the ExeFS `banner`) is not patched yet, so the template's banner shows (docs/classic-consoles.md, Art slot)."""
-        data = self._art(spec, gid, "banner.png")
+        data = self._art(spec, gid, "banner")
         p = png_rgba(data) if data else None
         return p if p and p[0] == BANNER_W and p[1] == BANNER_H else None
 
     def _icon(self, spec, gid=None):
-        art = self._art(spec, gid, "icon.png")
+        art = self._art(spec, gid, "icon")
         if art:
             p = png_rgba(art)
             if p and p[0] <= 48 and p[1] <= 48:

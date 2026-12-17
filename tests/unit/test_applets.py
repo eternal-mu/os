@@ -1,6 +1,6 @@
 """Our own CIAs on the card: tools/release check (ota/publish.check_artifact) accepts a .cia or an installed-title path only by provenance
 (a build manifest written by settings-app/3ds/build.sh: title id, sha256, source commit; title id inside our unique-id range), never by name."""
-import contextlib, importlib.machinery, importlib.util, io, json, os, shutil, sys, tempfile, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, os, shutil, struct, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))  # install_cias
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -150,6 +150,37 @@ class InstallTest(Base):
         open(self.cia_path, "wb").write(new); applets.write_manifest(applets.build_manifest(self.cia_path, "def5678"), os.path.join(self.src, "manifest.json"))
         self.assertEqual(self.run_it(), {OURS: "installed"})
         self.assertEqual(self.run_it(), {OURS: "current"})
+
+    def home_cache(self):
+        """HOME's SD extdata after it ran with the old build: Cache.dat lists a game and ours, CacheD.dat holds their SMDHs."""
+        import home_layout as hl
+        z = "0" * 32
+        d = os.path.join(self.user, "sdmc", "Nintendo 3DS", z, z, "extdata", "00000000", "0000008F", "user"); os.makedirs(d)
+        c = bytearray(hl.CACHE_SIZE)
+        for i in range(hl.SLOTS):
+            struct.pack_into("<QQ", c, 8 + 16 * i, 2 ** 64 - 1, 0)
+        struct.pack_into("<QQ", c, 8, 0x0004000000012300, 0x100000000); struct.pack_into("<QQ", c, 24, int(OURS, 16), 0x100000000)
+        data = bytearray(hl.CACHEDAT_SIZE); data[:4] = b"SMDH"; data[hl.SMDH_SIZE:hl.SMDH_SIZE + 4] = b"SMDH"
+        open(os.path.join(d, "SaveData.dat"), "wb").write(bytes(hl.SAVE_SIZE))   # HOME's layout file marks the extdata
+        open(os.path.join(d, "Cache.dat"), "wb").write(bytes(c)); open(os.path.join(d, "CacheD.dat"), "wb").write(bytes(data))
+        return os.path.join(d, "CacheD.dat"), hl.SMDH_SIZE
+
+    def test_a_new_build_empties_only_our_cached_icon_so_home_shows_the_new_tile(self):
+        self.run_it()                                   # the first install: HOME has not run, nothing cached
+        path, sm = self.home_cache()
+        self.assertEqual(self.run_it(), {OURS: "current"})
+        self.assertEqual(open(path, "rb").read()[sm:sm + 4], b"SMDH", "an unchanged build leaves the cache alone")
+        new = make_cia(OURS, payload=b"v2"); open(os.path.join(self.src, "eternalos-settings.cia"), "wb").write(new)
+        open(self.cia_path, "wb").write(new); applets.write_manifest(applets.build_manifest(self.cia_path, "def5678"), os.path.join(self.src, "manifest.json"))
+        self.assertEqual(self.run_it(), {OURS: "installed"})
+        d = open(path, "rb").read()
+        self.assertEqual(d[:4], b"SMDH", "the user's other title keeps its icon")
+        self.assertEqual(d[sm:2 * sm], bytes(sm))
+
+    def test_a_refused_title_leaves_the_icon_cache_alone(self):
+        self.run_it(); path, sm = self.home_cache(); before = open(path, "rb").read()
+        open(os.path.join(self.src, "eternalos-settings.cia"), "wb").write(make_cia(OURS, payload=b"swapped"))
+        self.run_it(); self.assertEqual(open(path, "rb").read(), before)
 
     def test_installed_files_are_what_the_manifest_lists(self):
         self.run_it()

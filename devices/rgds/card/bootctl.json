@@ -1,0 +1,12 @@
+{
+  "type": "uboot",
+  "targets": {
+    "system_a": "/dev/disk/by-partlabel/system_a",
+    "system_b": "/dev/disk/by-partlabel/system_b",
+    "boot_a": "/dev/disk/by-partlabel/boot_a",
+    "boot_b": "/dev/disk/by-partlabel/boot_b"
+  },
+  "esp": "/dev/disk/by-partlabel/esp",
+  "mountpoint": "/run/eternalos/esp",
+  "lock_path": "/run/eternalos/env.lock"
+}

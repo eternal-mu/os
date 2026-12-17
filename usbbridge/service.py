@@ -48,10 +48,11 @@ def _int(o, k, default=None, lo=0):
 
 
 class Bridge:
-    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None, transport="usb", manage_fn=None, themes=None, storage=None, classic_fn=None):
+    def __init__(self, files: FileService, info_fn, max_chunk=MAX_CHUNK, saves=None, homes_fn=None, crash_fn=None, music=None, transport="usb", manage_fn=None, themes=None, storage=None, classic_fn=None, art_fn=None):
         self.files, self.info_fn, self.max_chunk, self.saves, self.homes_fn, self.music = files, info_fn, max_chunk, saves, homes_fn, music
         self.manage_fn = manage_fn
         self.transport = transport  # "usb" (the FunctionFS daemon) or "wifi" (usbbridge/wifi.py): HELLO caps and INFO say which; install verbs are refused on Wi-Fi
+        self.art_fn = art_fn  # callable(offset, limit, include_all) -> dict: games with the art slots they lack (games/library.py art_status), None = not offered
         self.classic_fn = classic_fn  # callable() -> dict: sysbridge's classic.bios (usbd.py), None = not offered
         self.storage = storage  # storage.StorageReport or None (STORAGE, read-only sizes)
         self.themes = themes  # themes.api.ThemesApi or None (docs/themes.md)
@@ -77,7 +78,7 @@ class Bridge:
             return self.hello()
         if cmd == CMD["INFO"]:
             info = dict(self.info_fn())
-            info.update(proto=VERSION, transport=self.transport, manage_urls=self.manage_urls(), max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None, storage=self.storage is not None, classic=self.classic_fn is not None, themes=self.themes is not None,
+            info.update(proto=VERSION, transport=self.transport, manage_urls=self.manage_urls(), max_chunk=self.max_chunk, saves=self.saves is not None, music=self.music is not None, storage=self.storage is not None, classic=self.classic_fn is not None, art=self.art_fn is not None, themes=self.themes is not None,
                         roots=[{"name": n, "readonly": r["readonly"]} for n, r in f.roots.items()])
             return _jr(info)
         if cmd == CMD["LIST"]:
@@ -130,6 +131,17 @@ class Bridge:
                 return _jr(self.classic_fn())
             except (OSError, ValueError):
                 raise ProtocolError(ERR["IO"], "classic status unavailable")
+        if cmd == CMD["ART"]:  # read-only: which games lack which art slot (ids, system, title); the art itself goes in with PUT into the `art` root
+            if self.art_fn is None:
+                raise ProtocolError(ERR["UNSUPPORTED"], "no art root on this device")
+            o = _json(p) if p else {}
+            limit, every = _int(o, "limit", 200, 1), o.get("all", False)
+            if limit > 500 or not isinstance(every, bool):
+                raise ProtocolError(ERR["BAD_REQUEST"], "bad field limit or all")
+            try:
+                return _jr(self.art_fn(offset=_int(o, "offset", 0), limit=limit, include_all=every))
+            except (OSError, ValueError):
+                raise ProtocolError(ERR["IO"], "games index unavailable")
         if cmd == CMD["STORAGE"]:  # read-only: sizes by category, never file contents (usbbridge/storage.py)
             if self.storage is None:
                 raise ProtocolError(ERR["UNSUPPORTED"], "no storage report on this device")

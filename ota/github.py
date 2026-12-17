@@ -19,7 +19,6 @@ from .errors import OtaError
 
 NOTES = "Test build."
 MAX_ASSET = 2 * 1024 ** 3 - 1  # GitHub's per-asset limit is 2 GiB
-_TAG = re.compile(r"^eternalos-ota-test-[0-9A-Za-z._-]{1,40}$")   # --tag: a test release of its own; never ch-* (shared channel releases) or a build/rc release
 _REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
@@ -34,25 +33,27 @@ def asset_url(repo, tag, name):
     return f"https://github.com/{repo}/releases/download/{tag}/{name}"
 
 
-def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=print, max_asset=MAX_ASSET, n=None, tag=None, prerelease=False):
-    """runner(argv) -> exit code. Returns {"tag", "channel_tag", "manifest", "assets"}. Raises OtaError before any gh call when the
-    release dir is unsound (blob missing or not matching the manifest, forbidden content, asset over the size limit)."""
+def prepare(root, channel, repo, seed=None, tag=None, channel_tag=None, n=None, extra_assets=(), max_asset=MAX_ASSET, applet_manifest=None):
+    """Everything publish does before a signature is needed: validate <root>/<channel>, rewrite the blob urls to absolute asset urls and write the
+    UNSIGNED manifest to <root>/<channel>/github/manifest.json (CI signs it in a separate, approval-gated job). seed (optional) only feeds the
+    private-key scan of the blobs. Returns {"tag", "channel_tag", "manifest", "files": {name: path}, "extras": {name: path}}.
+    Raises OtaError before any gh call when the release dir is unsound (blob missing or not matching the manifest, forbidden content, asset too big)."""
     if not _REPO.match(repo or ""):
         raise OtaError("bad_repo", "expected owner/name")
     if channel not in mf.CHANNELS:
         raise OtaError("bad_channel", channel)
-    if tag is not None and not _TAG.match(tag):
-        raise OtaError("bad_tag", "an own tag looks like eternalos-ota-test-<n>")
-    if seed is None:
-        raise OtaError("no_key", "a seed is needed to sign the rewritten manifest")
     d = os.path.join(root, channel)
     try:
         with open(os.path.join(d, "manifest.json")) as f:
             m = json.load(f)
     except (OSError, ValueError) as e:
         raise OtaError("bad_release_dir", str(e))
-    own = tag
-    tag = own or f"v0.0.{n if n is not None else m['build']}-test"
+    tag = tag or f"v0.0.{n if n is not None else m['build']}-test"
+    extras = {}
+    for x in extra_assets:
+        if not os.path.isfile(x) or os.path.getsize(x) > max_asset:
+            raise OtaError("bad_extra_asset", os.path.basename(x))
+        extras[os.path.basename(x)] = x
     pieces = [m["system"], *m["boot"].values()]
     files = {}
     for p in pieces:
@@ -66,37 +67,63 @@ def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=prin
             raise OtaError("asset_too_big", f"{name} is {p['size']} bytes, limit {max_asset}")
         files[name] = path
         p["url"] = asset_url(repo, tag, name)
-    secrets = [seed, seed.hex().encode()]
-    probs = [x for path in files.values() for x in pub.check_artifact(path, secrets, require_listing=False)]
+    secrets = [seed, seed.hex().encode()] if seed else []
+    probs = [x for path in files.values() for x in pub.check_artifact(path, secrets, require_listing=False, manifest=applet_manifest)]
     if probs:
         raise OtaError("forbidden_content", "; ".join(probs[:8]))
     gd = os.path.join(d, "github")
     os.makedirs(gd, exist_ok=True)
-    raw = json.dumps(m, indent=1, sort_keys=True).encode()
     mpath = os.path.join(gd, "manifest.json")
+    for old in (mpath, mpath + ".sig"):
+        if os.path.exists(old):
+            os.unlink(old)
     with open(mpath, "wb") as f:
-        f.write(raw)
+        f.write(json.dumps(m, indent=1, sort_keys=True).encode())
+    return {"tag": tag, "channel_tag": channel_tag or f"ch-{channel}", "manifest": mpath, "files": files, "extras": extras}
+
+
+def sign_manifest(mpath, seed):
+    """Write <mpath>.sig: base64 ed25519 over the exact manifest bytes."""
+    with open(mpath, "rb") as f:
+        raw = f.read()
     with open(mpath + ".sig", "w") as f:
         f.write(base64.b64encode(ed25519.sign(seed, raw)).decode() + "\n")
-    ctag = own or f"ch-{channel}"   # an own tag holds blobs and manifest together (like an rc release); the manifest_url of a test device points at it
+
+
+def upload(plan, repo, runner=None, dry_run=False, out=print, prerelease=False, title=None, notes=None):
+    """Create release plan['tag'] with the blobs and extra files, then (view/create) the channel release and upload the signed manifest last."""
+    tag, ctag, mpath = plan["tag"], plan["channel_tag"], plan["manifest"]
+    files, extras = plan["files"], plan["extras"]
     base = ["--repo", repo]
-    create = lambda t, *f: ["gh", "release", "create", t, *base, "--title", t, "--notes", NOTES, *(["--prerelease"] if prerelease else []), *f]  # noqa: E731
+    create = lambda t, *f: ["gh", "release", "create", t, *base, "--title", title or t, "--notes", notes or NOTES,  # noqa: E731
+                            *(["--prerelease"] if prerelease else []), *f]
     view = ["gh", "release", "view", ctag, *base]
     upload = ["gh", "release", "upload", ctag, mpath, mpath + ".sig", "--clobber", *base]
     if dry_run:
-        lines = [shlex.join(create(tag, *files.values()))]
-        if not own:
-            lines.append(f"{shlex.join(view)} >/dev/null 2>&1 || {shlex.join(create(ctag))}")
-        for line in (*lines, shlex.join(upload)):
+        for line in (shlex.join(create(tag, *files.values(), *extras.values())),
+                     f"{shlex.join(view)} >/dev/null 2>&1 || {shlex.join(create(ctag))}", shlex.join(upload)):
             out(line)
     else:
         run = runner or _run
-        for argv in (create(tag, *files.values()),):
-            if run(argv):
-                raise OtaError("gh_failed", f"release create {tag}")
-        if not own and run(view) and run(create(ctag)):
+        if run(create(tag, *files.values(), *extras.values())):
+            raise OtaError("gh_failed", f"release create {tag}")
+        if run(view) and run(create(ctag)):
             raise OtaError("gh_failed", f"release create {ctag}")
         if run(upload):
             raise OtaError("gh_failed", f"release upload {ctag}")
-    return {"tag": tag, "channel_tag": ctag, "manifest": mpath, "assets": sorted(files),
+    return {"tag": tag, "channel_tag": ctag, "manifest": mpath, "assets": sorted([*files, *extras]),
             "url": asset_url(repo, ctag, "manifest.json")}
+
+
+def publish(root, channel, repo, runner=None, seed=None, dry_run=False, out=print, max_asset=MAX_ASSET, n=None,
+            tag=None, channel_tag=None, prerelease=False, title=None, notes=None, extra_assets=(), applet_manifest=None):
+    """tag/channel_tag/prerelease/title/notes/extra_assets: the one-release mode (an rc): everything goes to ONE release `tag`, blobs, the
+    extra files (the card image and its checksum, not scanned here: the card build's preflight owns them) and last the manifest.
+    runner(argv) -> exit code. Returns {"tag", "channel_tag", "manifest", "assets", "url"}. prepare + sign + upload in one go (tests, rcs);
+    CI runs the three apart so the signing key lives only in the approval-gated job."""
+    if seed is None:
+        raise OtaError("no_key", "a seed is needed to sign the rewritten manifest")
+    plan = prepare(root, channel, repo, seed=seed, tag=tag, channel_tag=channel_tag, n=n, extra_assets=extra_assets, max_asset=max_asset,
+                   applet_manifest=applet_manifest)
+    sign_manifest(plan["manifest"], seed)
+    return upload(plan, repo, runner=runner, dry_run=dry_run, out=out, prerelease=prerelease, title=title, notes=notes)

@@ -15,7 +15,7 @@ class PackagedArt(unittest.TestCase):
         cia = (out / 'eternalos-settings.cia').read_bytes()
         icon = (out / 'icon.icn').read_bytes()
         self.assertGreaterEqual(cia.find(icon), 0)
-        self.assertGreaterEqual(cia.find((ROOT / 'assets/banner/fold.bnr').read_bytes()), 0)
+        self.assertGreaterEqual(cia.find((ROOT / 'assets/banner/settings.bnr').read_bytes()), 0)
         self.assertEqual(icon[:4], b'SMDH')
         for size, start in [(24, 0x2040), (48, 0x24c0)]:
             with Image.open(APP / f'3ds/assets/icon{size}.png') as image:

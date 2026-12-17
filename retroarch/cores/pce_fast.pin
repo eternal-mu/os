@@ -1,7 +1,8 @@
-# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). Bump: change repo/commit only, rebuild, rerun tests/classic-vm.sh.
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
+upstream=pce
 repo=https://github.com/libretro/beetle-pce-fast-libretro
-commit=2e08e70fdb558ad865b738d48ffab5b03c4716e7
-licence=GPL-2.0-only
+commit=4eee99c451f85ebe66d1591de88b892015b23059
+licence=GPL-2.0-or-later
 submodules=0
 build=make
 dir=.

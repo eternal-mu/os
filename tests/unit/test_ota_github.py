@@ -190,20 +190,39 @@ class GithubPublishTest(unittest.TestCase):
             if c[2] == "create":
                 self.assertEqual(c[c.index("--notes") + 1], "Test build.")
 
-    def test_own_tag_puts_blobs_and_manifest_in_one_prerelease_and_never_touches_ch(self):
-        gh = FakeGh(); r = self.run_pub(gh, tag="eternalos-ota-test-7", prerelease=True)
-        self.assertEqual([(c[2], c[3]) for c in gh.calls], [("create", "eternalos-ota-test-7"), ("upload", "eternalos-ota-test-7")])
-        self.assertIn("--prerelease", gh.calls[0])
-        self.assertTrue(all("ch-beta" not in c and "ch-stable" not in c for c in gh.calls))
+    def test_one_release_mode_puts_blobs_extras_and_manifest_under_one_prerelease_tag(self):
+        extra = os.path.join(self.out, "card.img.xz"); open(extra, "wb").write(b"x" * 10)
+        gh = FakeGh(); tag = "eternalos-rgds-0.1.0-rc0"
+        r = self.run_pub(gh, tag=tag, channel_tag=tag, prerelease=True, title="EternalOS RG DS 0.1.0 rc0", notes="rc0.", extra_assets=[extra])
+        self.assertEqual([(c[2], c[3]) for c in gh.calls], [("create", tag), ("view", tag), ("upload", tag)])
+        create = gh.calls[0]
+        self.assertIn("--prerelease", create)
+        self.assertEqual(create[create.index("--title") + 1], "EternalOS RG DS 0.1.0 rc0")
+        self.assertEqual(create[create.index("--notes") + 1], "rc0.")
+        self.assertIn(extra, create)
         raw, sig = open(r["manifest"], "rb").read(), open(r["manifest"] + ".sig").read()
         m = mf.parse(raw, sig, [TEST_PUBLIC], "beta", DEV)
-        self.assertTrue(m["system"]["url"].startswith("https://github.com/eternal-mu/docs/releases/download/eternalos-ota-test-7/"))
-        self.assertEqual(r["url"], "https://github.com/eternal-mu/docs/releases/download/eternalos-ota-test-7/manifest.json")
+        self.assertTrue(m["system"]["url"].startswith(f"https://github.com/eternal-mu/docs/releases/download/{tag}/"))
+        self.assertEqual(r["url"], f"https://github.com/eternal-mu/docs/releases/download/{tag}/manifest.json")
 
-    def test_own_tag_must_look_like_a_test_tag(self):
-        for bad in ("ch-beta", "ch-stable", "v0.0.20-test", "eternalos-rgds-0.1.0-rc0", "eternalos-ota-test-", "x"):
-            with self.assertRaises(OtaError, msg=bad):
-                self.run_pub(FakeGh(), tag=bad)
+    def test_applet_manifest_reaches_the_content_check(self):
+        from unittest import mock
+        seen = []
+        with mock.patch.object(github.pub, "check_artifact", side_effect=lambda *a, **k: seen.append(k.get("manifest")) or []):
+            self.run_pub(FakeGh(), applet_manifest="/x/eternalos-settings.manifest.json")
+        self.assertEqual(set(seen), {"/x/eternalos-settings.manifest.json"}); self.assertEqual(len(seen), 2)  # system + boot piece
+
+    def test_default_mode_is_not_a_prerelease(self):
+        gh = FakeGh(); self.run_pub(gh)
+        self.assertTrue(all("--prerelease" not in c for c in gh.calls))
+
+    def test_an_extra_asset_over_the_size_limit_or_missing_is_refused_before_any_gh_call(self):
+        gh = FakeGh(); big = os.path.join(self.out, "big.xz"); open(big, "wb").write(b"x" * 20)
+        with self.assertRaises(OtaError):
+            self.run_pub(gh, tag="t", channel_tag="t", extra_assets=[big], max_asset=10)
+        with self.assertRaises(OtaError):
+            self.run_pub(gh, tag="t", channel_tag="t", extra_assets=[os.path.join(self.out, "nope")])
+        self.assertEqual(gh.calls, [])
 
     def test_dry_run_runs_nothing_and_prints_the_commands(self):
         gh = FakeGh(); lines = []

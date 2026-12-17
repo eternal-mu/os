@@ -2,7 +2,8 @@
 Description=Azahar HOME Menu kiosk (sway on two panels, cage on one)
 After=systemd-user-sessions.service systemd-logind.service dbus.service
 Conflicts=getty@tty1.service
-StartLimitIntervalSec=0   # a crash loop keeps retrying; never give up and leave a black screen
+# A crash loop keeps retrying; never give up and leave a black screen (no inline comments: systemd keeps them in the value).
+StartLimitIntervalSec=0
 After=getty@tty1.service
 
 [Service]

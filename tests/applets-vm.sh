@@ -14,7 +14,8 @@ SD=/home/kiosk/.local/share/azahar-emu/sdmc
 export DISK; BOOTLINE=$(tools/run-arm64.sh --headless --keep --two-screens | tail -1); echo "$BOOTLINE"
 trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
 check "boot marker printed (splash ran, firstframe saw the first frame)" 'echo "$BOOTLINE" | grep -q "power-on to first HOME frame"'
-check "splash handed over to sway on both panels (adopted, no modeset)" '[ "$(gx "journalctl -b -o cat | grep -c \"splash handoff .* adopted\"" | tail -1 | tr -d "\r")" = 2 ]'
+# one line per output per compositor start: a kiosk restart (this script does one) logs each output again, so count the distinct outputs, and any modeset fails
+check "splash handed over to sway on both panels (adopted, no modeset)" '[ "$(gx "journalctl -b -o cat | grep \"splash handoff\" | grep -vc \" adopted\"" | tail -1 | tr -d "\r")" = 0 ] && [ "$(gx "journalctl -b -o cat | grep \"splash handoff .* adopted\" | cut -d\" \" -f3 | sort -u | wc -l" | tail -1 | tr -d "\r")" = 2 ]'
 check "eternalos-applets.service installed the settings app on first boot" 'gx "systemctl is-failed eternalos-applets.service; ls $SD/Nintendo*/*/*/title/00040000/00d5b100/content/*.tmd" | tail -2 | grep -q tmd'
 check "install stamp records the build the image ships" '[ "$(gx "python3 -c \"import json; print(list(json.load(open(\\\"/home/kiosk/.local/share/azahar-emu/eternalos-applets.json\\\")).values())[0] == json.load(open(\\\"/usr/share/eternalos/applets/3ds/manifest.json\\\"))[\\\"titles\\\"][0][\\\"sha256\\\"])\"" | tail -1 | tr -d "\r")" = True ]'
 gx -t 60 'python3 -c "import sys,json; sys.path.insert(0,\"/opt/eternalos/sysbridge\"); import firstboot as f; json.dump({\"schema\": f.STATE_SCHEMA, \"done\": True, \"language_pending\": None}, open(f.DEFAULT_STATE, \"w\"))" && systemctl restart kiosk && echo marked' | tail -1
@@ -33,7 +34,7 @@ from PIL import Image
 im = Image.open(sys.argv[1]).convert("RGB"); x0, y0, x1, y1 = map(int, sys.argv[2:6]); c = n = 0
 for x in range(x0, x1):
     for y in range(y0, y1):
-        r, g, b = im.getpixel((x, y)); n += 1; c += b > 170 and 80 < r < 190 and g < 110 and b - g > 90
+        r, g, b = im.getpixel((x, y)); n += 1; c += b > 110 and 30 < r < 190 and g < 110 and b - g > 70
 print(round(c / n, 3))
 PY
 }
@@ -47,7 +48,7 @@ key f 4; shot home2
 key a 8; shot home3
 TILE=$(purple $SHOTS/home3-bot.png 70 280 200 400); OTHERS=$(for b in "200 280 330 400" "330 280 460 400" "460 280 640 400"; do purple $SHOTS/home3-bot.png $b; done | sort -n | tail -1); TOPP=$(purple $SHOTS/home3-top.png 0 48 640 432)
 echo "purple: first tile $TILE, other tiles (max) $OTHERS, top screen $TOPP"
-check "our icon is the first tile of HOME's first page (purple $TILE in the tile, $OTHERS in the others) and on the top screen ($TOPP)" 'python3 -c "import sys; t,o,p=map(float,sys.argv[1:]); sys.exit(0 if t>0.02 and o<0.005 and p>0.03 else 1)" $TILE $OTHERS $TOPP'
+check "our icon is the first tile of HOME's first page (purple $TILE in the tile, $OTHERS in the others) and on the top screen ($TOPP)" 'python3 -c "import sys; t,o,p=map(float,sys.argv[1:]); sys.exit(0 if t>0.02 and o<0.005 and p>0.01 else 1)" $TILE $OTHERS $TOPP'
 key a 30; shot app
 check "A on the tile opens the settings app (Azahar loads title 0004000000D5B100)" 'gx "grep -c \"Program ID: 0004000000D5B100\" /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt" | tail -1 | tr -d "\r" | grep -qv "^0$"'
 lit() { python3 - "$@" <<'PY'

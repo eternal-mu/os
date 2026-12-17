@@ -1,5 +1,6 @@
 """Hardware backends driven by the device profile (profiles/*.json). Real* touch the system, Fake* are for tests/host."""
 import os
+import re
 import struct
 import subprocess
 import time
@@ -76,10 +77,12 @@ class FakeBattery:
 
 
 class SysfsBacklight:
-    """percent <-> raw brightness of /sys/class/backlight/<x>. path None: remember only."""
+    """percent <-> raw brightness of /sys/class/backlight/<x>. path None (or an empty list): remember only. A list of paths drives several panels
+    (the RG DS has one backlight per screen): set and panel power go to every one, get reads the first."""
 
     def __init__(self, path):
-        self.path, self.mem = path, 100
+        self.paths = [p for p in ([path] if isinstance(path, str) else (path or [])) if p]
+        self.path, self.mem = (self.paths[0] if self.paths else None), 100
 
     def get(self):
         if not self.path:
@@ -89,20 +92,22 @@ class SysfsBacklight:
 
     def set(self, percent):
         percent = max(1, min(100, int(percent)))  # never fully dark: the screen would look dead
-        if not self.path:
+        if not self.paths:
             self.mem = percent
             return
-        mx = int(open(os.path.join(self.path, "max_brightness")).read())
-        open(os.path.join(self.path, "brightness"), "w").write(str(max(1, round(mx * percent / 100))))
+        for p in self.paths:
+            mx = int(open(os.path.join(p, "max_brightness")).read())
+            open(os.path.join(p, "brightness"), "w").write(str(max(1, round(mx * percent / 100))))
 
     def panel(self, on):
         """Panel power through bl_power (FB_BLANK: 0 on, 4 off) so a quiet wake keeps the screen dark. No-op without the file."""
         self.panel_on = bool(on)
-        if self.path and os.path.exists(os.path.join(self.path, "bl_power")):
-            try:
-                open(os.path.join(self.path, "bl_power"), "w").write("0" if on else "4")
-            except OSError:
-                pass
+        for p in self.paths:
+            if os.path.exists(os.path.join(p, "bl_power")):
+                try:
+                    open(os.path.join(p, "bl_power"), "w").write("0" if on else "4")
+                except OSError:
+                    pass
 
 
 class Mixer:
@@ -205,12 +210,27 @@ def shutter_wav(rate=22050):
 SCREENSHOT_DIR = "/storage/eternalos/screenshots"  # the user-visible exFAT games volume, so a PC reader can copy them off
 
 
+def wayland_display(uid, runtime_base="/run/user/"):
+    """The user's compositor socket: the first wayland-N under its runtime dir (the RG DS kiosk's sway is wayland-1, the VM's wayland-0)."""
+    try:
+        names = sorted(n for n in os.listdir(os.path.join(runtime_base, uid)) if re.fullmatch(r"wayland-\d+", n))
+    except OSError:
+        names = []
+    return names[0] if names else "wayland-0"
+
+
+def as_kiosk(argv, run=subprocess.run, user="kiosk", runtime_base="/run/user/"):
+    """`argv` run as the kiosk user inside its Wayland session (grim talks to sway's socket, which root has no environment for)."""
+    uid = run(["id", "-u", user], capture_output=True, text=True).stdout.strip() or "1000"
+    return ["runuser", "-u", user, "--", "env", "XDG_RUNTIME_DIR=/run/user/" + uid, "WAYLAND_DISPLAY=" + wayland_display(uid, runtime_base)] + list(argv)
+
+
 class Screenshot:
     """Both 3DS screens (the whole compositor layout: one window in the VM, two outputs on a dual-screen device) as a PNG in
     `dir` through grim, run as the kiosk user against its Wayland session, plus a shutter cue through the first player found."""
 
-    def __init__(self, dir=SCREENSHOT_DIR, runner=None, user="kiosk", player=None, now=None, cue_path="/run/eternalos/shutter.wav"):
-        self.dir, self.run, self.user = dir, runner or subprocess.run, user
+    def __init__(self, dir=SCREENSHOT_DIR, runner=None, user="kiosk", player=None, now=None, cue_path="/run/eternalos/shutter.wav", runtime_base="/run/user/"):
+        self.dir, self.run, self.user, self.runtime_base = dir, runner or subprocess.run, user, runtime_base
         self.now, self.cue_path, self.player = now or time.time, cue_path, player
 
     def _png_size(self, path):
@@ -233,6 +253,8 @@ class Screenshot:
             pass
         return False
 
+    def wayland_display(self, uid): return wayland_display(uid, self.runtime_base)
+
     def take(self):
         os.makedirs(self.dir, exist_ok=True)
         self.run(["chown", self.user, self.dir], capture_output=True, text=True)  # grim runs as `user`, the dir was made by root
@@ -242,9 +264,7 @@ class Screenshot:
         while os.path.exists(path):  # two shots in one second
             path = os.path.join(self.dir, time.strftime("HNI_%Y%m%d_%H%M%S", t) + "_%d.png" % n)
             n += 1
-        uid = self.run(["id", "-u", self.user], capture_output=True, text=True).stdout.strip() or "1000"
-        r = self.run(["runuser", "-u", self.user, "--", "env", "XDG_RUNTIME_DIR=/run/user/" + uid, "WAYLAND_DISPLAY=wayland-0",
-                      "grim", "-t", "png", path], capture_output=True, text=True, timeout=30)
+        r = self.run(as_kiosk(["grim", "-t", "png", path], self.run, self.user, self.runtime_base), capture_output=True, text=True, timeout=30)
         if r.returncode != 0 or not os.path.exists(path):
             raise RuntimeError("screenshot_failed")
         w, h = self._png_size(path)

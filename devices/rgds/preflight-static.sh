@@ -143,5 +143,10 @@ if grep -qx '/etc/eternalos/bench-failsafe.sh' "$W/devfiles" && [ -L "$W/devx/et
 if grep -qx '/etc/eternalos/bench-hostkey.sh' "$W/devfiles" && [ -L "$W/devx/etc/systemd/system/multi-user.target.wants/eternalos-bench-hostkey.service" ] && grep -q '^Before=eternalos-usbnet.service sysbridge.service' "$W/devx/etc/systemd/system/eternalos-bench-hostkey.service"; then ok "bench hostkey unit enabled before usbnet/sysbridge (our dropbear shows ROCKNIX's host key)"; else bad "bench hostkey unit missing"; fi
 [ ! -e "$F/bench-failsafe" ] && ok "the card itself carries no bench-failsafe flag" || bad "card ships a bench-failsafe flag"
 [ ! -e "$F/bench-mute" ] && ok "the card itself carries no bench-mute flag (never a public default)" || bad "card ships a bench-mute flag"
+# --- device check 2 findings (2026-12-16): a stale devpack answered display.panels {} (screens.json had no size_mm), ota_unavailable (no ota.json), mapped both touch controllers to the bottom panel
+chk "devpack screens.json has size_mm for both panels (display.panels is {} without it)" bash -c "unsquashfs -cat '$F/devpack.sqfs' etc/eternalos/screens.json 2>/dev/null | jq -e '.top.size_mm and .bottom.size_mm' >/dev/null"
+chk "devpack ships ota.json (beta) and its release file (Updates page: no ota_unavailable)" bash -c "unsquashfs -cat '$F/devpack.sqfs' etc/eternalos/ota.json 2>/dev/null | jq -e '.channel_default==\"beta\"' >/dev/null && unsquashfs -cat '$F/devpack.sqfs' etc/eternalos/ota-release.json 2>/dev/null | jq -e .build >/dev/null"
+chk "devpack maps the two Goodix controllers by I2C path (udev WL_OUTPUT rules), not by name" bash -c "unsquashfs -cat '$F/devpack.sqfs' etc/udev/rules.d/71-eternalos-touch.rules 2>/dev/null | grep -q WL_OUTPUT"
+chk "devpack device.json declares the pad (Azahar/melonDS/RetroArch controller mapping)" bash -c "unsquashfs -cat '$F/devpack.sqfs' etc/eternalos/device.json 2>/dev/null | jq -e '.pad.clone' >/dev/null"
 find "${W:?}" -mindepth 1 -delete; rmdir "$W"
 [ $fail = 0 ] && echo "STATIC: PASS" || echo "STATIC: FAIL"; exit $fail

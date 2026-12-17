@@ -1,22 +1,23 @@
 # GPL source release tooling
 
-Checklist row 8 of `docs/release-rgds.md`; the plan and the legal reasoning are `docs/rgds-card-boot.md` section 3. Status: **tooling done,
-publish pending.** Nothing is uploaded and no repo or release is created by this tool.
+Checklist row 8 of `docs/release-rgds.md`; the plan and the legal reasoning are `docs/rgds-card-boot.md` section 3. Status: **tooling done (`--strict` passes), publish pending.** Nothing is uploaded and no repo or release is created by this tool.
 
 ## Run
 
 ```
-tools/source-release.py build --version 0.1.0-beta1 --out DIR [--cache DIR] [--offline] [--dry-run] [--strict]
+tools/source-release.py build --version 0.1.0-beta1 --out DIR --image-packages out/system-arm64.img.dpkg-status --kernel-config out/rgds-card/kernel.config.card [--cache DIR] [--offline] [--dry-run] [--strict]
 ```
 
 - `--dry-run` lists every source with its pin and fetches or writes nothing (`--out` not needed).
 - `--cache DIR` keeps downloads between runs (keep it outside the repo); with `--offline` the build runs from the cache only and fails on a
   missing file or a sha256 mismatch. Without `--cache` a temp dir is used and deleted.
-- `--strict` also fails on sources with no sha256 (today the Debian packages, see below).
+- `--image-packages` is the dpkg status of the system image (`image/build-system.sh` writes it beside the image as `system-ARCH.img.dpkg-status`); it pins the Debian sources (below).
+- `--kernel-config` is the card build's final `.config` (`devices/rgds/card/sources.sh` copies it to `out/rgds-card/kernel.config.card`).
+- `--strict` also fails on sources with no sha256 (the Debian packages when `--image-packages` is missing) and on a missing `--kernel-config`. The release pipeline runs with `--strict`.
 - Refuses an existing `DIR/eternalos-source-<version>/` (never overwrites).
 
 Output `DIR/eternalos-source-<version>/`: `upstream/` (pinned tarballs, sha256 verified; Azahar, melonDS and ewdb as `tar.gz` of the git commit),
-`ours/` (our patches, configs and build scripts at their repo paths), `debian/` (package lists + `fetch.sh`), `SOURCES.md` (what, where, how
+`ours/` (our patches, configs and build scripts at their repo paths), `debian/` (package lists per component, `sources/` with every source package, `sources.txt`), `SOURCES.md` (what, where, how
 to rebuild), `sha256sums` (`sha256sum -c`), `manifest.json`.
 
 ## Where the pins come from (one fact, one place)
@@ -26,7 +27,10 @@ to rebuild), `sha256sums` (`sha256sum -c`), `manifest.json`.
 | kernel, mali_kbase, U-Boot tarballs; ROCKNIX text files | `devices/rgds/card/pins.txt`, `rocknix-files.txt` (the `pins` of the component in `licences/components.toml`) |
 | Azahar, melonDS, ewdb | `azahar/PIN`, `melonds/PIN`, `third_party/ewdb/PIN` (git commit) |
 | Our patches, configs, scripts | repo paths listed in `licences/source-pins.toml` |
-| Debian GPL/LGPL packages | the packages `image/packages.txt` and `licences/runtime-packages.txt` that a `debian = true` GPL component claims |
+| Debian sources (all of them, GPL or not) | the image's own dpkg status (`--image-packages`), resolved at the snapshot in `image/debian-snapshot` |
+| Debian snapshot timestamp | `image/debian-snapshot` (`image/build-system.sh` installs from `snapshot.debian.org/archive/debian/<it>/`; the tool fetches sources there) |
+| Azahar tag and commit | `azahar/PIN` only (`host/mac/build.sh` sources it) |
+| `kernel.config.card` | the card build's output (`out/rgds-card/`), passed with `--kernel-config`; lands at `ours/devices/rgds/card/kernel.config.card` |
 
 `licences/source-pins.toml` only adds what the tables above lack. **Adding a GPL/LGPL component to `components.toml` without a source fails
 `tests/unit/test_source_release.py`** and the tool. Non-GPL components are not required; proprietary pins (libmali, the Rockchip blob, Realtek
@@ -37,12 +41,21 @@ firmware) are never bundled.
 Every file under `ours/` goes through the release guards of `ota/publish.py` (forbidden Nintendo/key file names, private key material); a hit
 fails the build and no bundle is written. Upstream trees are as published and not scanned by name (the kernel has a `nand` directory).
 
+## Debian sources
+
+The image installs from one snapshot (`image/debian-snapshot`), so each binary has exactly one source package version. The tool reads the image's
+dpkg status, maps every installed binary to its source package and version (the `Source:` field), looks that up in the snapshot's `Sources.xz`
+(whose sha256 is checked against the snapshot's `Release`), downloads each file of it into `debian/sources/` (sha256 from the index) and records the
+`.dsc` sha256 in `manifest.json` (`debian.sources[]`) and `debian/sources.txt`. The bundle holds exactly the source packages of the binaries in the
+image, not a hand list; a binary whose source is missing from the snapshot, or a package a component claims that the image does not install, fails
+the build. To take newer Debian packages: change `image/debian-snapshot`, rebuild the image, rebuild the bundle.
+
+Without `--image-packages` (a dry look at the lists) the bundle falls back to `debian/fetch.sh` (unpinned) and `--strict` refuses it.
+
 ## Known gaps
 
-- **Debian sources have no sha256**: the bundle lists the packages and `debian/fetch.sh` runs `apt-get source` for the release's suite.
-  Pinning needs a snapshot.debian.org date recorded at image build time (`image/build-system.sh`); not done.
-- `kernel.config.card` (the final `.config`) is produced by the card build, not in the repo; its recipe is `kernel.sh` plus the pinned files.
-- Azahar's tag is pinned in `azahar/PIN` and again in `host/mac/build.sh` (`--branch 2127.1.1`); change both.
+- The bundle holds the sources of every Debian binary in the image, including non-GPL ones (it is simpler to be exact than to filter); about the size of the card's Debian userland sources.
+- The snapshot index is checked against the snapshot's `Release` over HTTPS or HTTP from snapshot.debian.org; the `Release` signature is not verified by the tool (apt verifies it at image build).
 
 ## On release (not decided)
 

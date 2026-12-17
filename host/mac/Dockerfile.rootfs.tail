@@ -18,6 +18,7 @@ COPY ota/ /opt/eternalos/ota/
 COPY usbbridge/ /opt/eternalos/usbbridge/
 COPY games/ /opt/eternalos/games/
 COPY saves/ /opt/eternalos/saves/
+COPY music/ /opt/eternalos/music/
 COPY themes/ /opt/eternalos/themes/
 COPY ewdb/ewdbd-arm64 /usr/local/bin/ewdbd
 COPY tests-guest/ /opt/eternalos/tests/

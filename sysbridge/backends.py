@@ -1,4 +1,5 @@
 """sysbridge backends. Fake* run anywhere (tests, host dev); Real* drive the Linux guest."""
+import os
 import re
 import subprocess
 import threading
@@ -12,6 +13,9 @@ def link_level(enabled, linked, signal):
     if not enabled or not linked:
         return 0
     return 3 if signal >= 67 else 2 if signal >= 34 else 1
+
+
+RFKILL_SYS = "/sys/class/rfkill"
 
 
 class WifiError(Exception):
@@ -120,8 +124,16 @@ def parse_security(flags):
 class NMWifi:
     """NetworkManager via nmcli (a D-Bus client). `runner` is injectable for tests."""
 
-    def __init__(self, runner=run, ifname=None):
-        self.run, self.ifname, self.last_slot, self.sleep = runner, ifname, 0, time.sleep
+    STATUS_TTL = 3.0   # wifi.status is asked every second by the emulator; each uncached answer costs 2-4 forks (nmcli ~78 ms CPU each on the RG DS)
+
+    def __init__(self, runner=run, ifname=None, clock=time.monotonic, rfkill_dir=None, net_dir="/sys/class/net"):
+        self.run, self.ifname, self.last_slot, self.sleep, self.clock = runner, ifname, 0, time.sleep, clock
+        self.rfkill_dir, self.net_dir = rfkill_dir, net_dir   # rfkill_dir=RFKILL_SYS: read the block state from sysfs instead of forking `rfkill` (None: the command, tests)
+        self._st, self._st_at = None, None   # the last status() answer and when it was taken
+
+    def _changed(self):
+        """Anything that changes the radio or the link drops the cached status."""
+        self._st = None
 
     def _nm(self, *args, timeout=60):
         return self.run(["nmcli", *args], timeout)
@@ -133,20 +145,50 @@ class NMWifi:
         for line in out.splitlines():
             d = _split_t(line)
             if len(d) == 2 and d[1] == "wifi":
+                self.ifname = d[0]   # found once: the interface does not move, and every scan/status used to fork nmcli for it again
                 return d[0]
         raise WifiError("failed")
+
+    def link_up(self):
+        """Associated: the interface's operstate is `up` (a sysfs read, no fork). False until the interface has been looked up, and when it cannot be read."""
+        if not self.ifname:
+            return False
+        try:
+            with open("%s/%s/operstate" % (self.net_dir, self.ifname)) as f:
+                return f.read().strip() == "up"
+        except OSError:
+            return False
 
     def _rfkill_target(self):
         """rfkill id of this interface's own radio (so a multi-radio box only blocks ours), else the whole 'wifi' class."""
         import glob
         try:
-            hits = glob.glob("/sys/class/net/%s/phy80211/rfkill*" % self._if())
+            hits = glob.glob("%s/%s/phy80211/rfkill*" % (self.net_dir, self._if()))
             return hits[0].rsplit("rfkill", 1)[1] if hits else "wifi"
         except WifiError:
             return "wifi"
 
+    def _rfkill_sysfs(self, t):
+        """[(soft, hard)] of the wlan radios (`t`: one rfkill id, or "wifi" for all) from /sys/class/rfkill/rfkillN/{type,soft,hard}; None when sysfs is not in use or absent."""
+        d = self.rfkill_dir
+        if not d or not os.path.isdir(d):
+            return None
+        names = ["rfkill" + t] if t != "wifi" else sorted(n for n in os.listdir(d) if n.startswith("rfkill"))
+        rows = []
+        for n in names:
+            try:
+                vals = [open(os.path.join(d, n, k)).read().strip() for k in ("type", "soft", "hard")]
+            except OSError:
+                continue
+            if vals[0] == "wlan":
+                rows.append((vals[1] == "1", vals[2] == "1"))
+        return rows
+
     def _blocked(self):
         t = self._rfkill_target()
+        rows = self._rfkill_sysfs(t)
+        if rows is not None:
+            return bool(rows) and all(soft or hard for soft, hard in rows)
         _, out, _ = self.run(["rfkill", "-n", "-o", "ID,TYPE,SOFT,HARD"] if t != "wifi" else ["rfkill", "-n", "-o", "TYPE,SOFT,HARD"], 10)
         rows = [l.split() for l in out.splitlines() if l.strip()]
         if t != "wifi":
@@ -170,6 +212,13 @@ class NMWifi:
         return sorted(best.values(), key=lambda n: -n["signal"])
 
     def status(self):
+        if self._st is not None and self.clock() - self._st_at < self.STATUS_TTL:
+            return dict(self._st)
+        st = self._status()
+        self._st, self._st_at = st, self.clock()
+        return dict(st)
+
+    def _status(self):
         enabled = not self._blocked()
         if not enabled:
             return {"enabled": False, "linked": False, "ssid": None, "signal": 0, "slot": 0, "level": 0, "ip": None}
@@ -191,6 +240,7 @@ class NMWifi:
     def slot_set(self, slot, ssid, security, passphrase):
         if security == "wpa3":
             raise WifiError("unsupported")  # 3DS settings only knows open/WEP/WPA/WPA2
+        self._changed()
         con = "eternalos-slot%d" % slot
         self._nm("connection", "delete", con)
         add = ["connection", "add", "type", "wifi", "ifname", self._if(), "con-name", con, "ssid", ssid,
@@ -214,6 +264,7 @@ class NMWifi:
                 "passphrase": "" if pw == "--" else pw}
 
     def connect(self, slot):
+        self._changed()
         if self._blocked():
             raise WifiError("rfkill")
         con = "eternalos-slot%d" % slot
@@ -222,7 +273,9 @@ class NMWifi:
         rc, out, err = self._nm("-w", "25", "connection", "up", con, timeout=40)
         if rc == 0:
             self.last_slot = slot
+            self._changed()
             return
+        self._changed()
         txt = (out + err).lower()
         code = ("bad_password" if "secrets were required" in txt or "supplicant" in txt
                 else "not_found" if "no network with ssid" in txt or "not available" in txt
@@ -232,12 +285,15 @@ class NMWifi:
         raise WifiError(code)
 
     def disconnect(self):
+        self._changed()
         self._nm("device", "disconnect", self._if())
 
     def slot_delete(self, slot):
+        self._changed()
         self._nm("connection", "delete", "eternalos-slot%d" % slot)
 
     def set_enabled(self, on):
+        self._changed()
         self.run(["rfkill", "unblock" if on else "block", self._rfkill_target()], 10)
         if on:
             self._nm("radio", "wifi", "on")

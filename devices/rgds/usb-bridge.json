@@ -11,7 +11,8 @@
       "screenshots": {"path": "/storage/eternalos/screenshots"},
       "reports": {"path": "/storage/eternalos/reports"},
       "transfer": {"path": "/storage/eternalos/transfer"},
-      "system": {"path": "/storage/eternalos/system"}
+      "system": {"path": "/storage/eternalos/system"},
+      "art": {"path": "/storage/eternalos/art"}
     },
     "gadget": {"adopt": "REPLACE-WITH-ROCKNIX-GADGET-NAME", "max_speed": "high-speed"}
   },

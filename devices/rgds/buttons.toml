@@ -1,21 +1,25 @@
-# Anbernic RG DS. Names read from the device (`cat /proc/bus/input/devices`, ROCKNIX, 2026-12); keys not physically pressed
-# (verified = "names"). InputPlumber (01-rg-ds.yaml) owns gpio-keys-control (face/shoulder/dpad), adc-joystick and adc-keys-home
-# (HOME, KEY 278) and republishes them as one DualSense pad (BTN_MODE = HOME via capability map anbernic_rgds, BTN_TR = R).
-# Power and volume are not InputPlumber sources, so they are read directly: rk805 pwrkey (KEY_POWER), gpio-keys-volume (114/115).
+# Anbernic RG DS, as EternalOS sees it (our own image: no InputPlumber, so no republished DualSense). Names, codes and ident read on the device
+# 2026-12-16 from /proc/bus/input/devices (`B: KEY=` words decoded) and /sys/class/input/*/device/id:
+#   gpio-keys-control  face buttons, shoulders, SELECT/START, d-pad as BTN_DPAD_* keys (BTN_SOUTH..BTN_THUMBR, 0x220-0x223); grabbed and cloned (grab = true)
+#   adc-joystick       the stick axes (a separate device: not grabbed)
+#   adc-keys-home      HOME = key code 278 (0x116)
+#   gpio-keys-volume   KEY_VOLUMEDOWN 114 / KEY_VOLUMEUP 115
+#   rk805 pwrkey       KEY_POWER 116 (a short press sleeps, held 1 s = HOME power menu)
+#   gpio-keys-hall     the lid switch (SW_LID): logind and sysbridge/sleep.py own it, not this daemon
+# Physical presses were NOT checked (no hand on the device): the profile was proven with a uinput device of the same name.
 name = "Anbernic RG DS"
 verified = "names"
 
-[[input]]                       # the pad. grab: HOME's BTN_MODE and the R that goes with it must not reach the game.
-names = ["DualSense Wireless Controller"]
-exclude = ["motion", "touchpad", "headset"]
+[[input]]                       # the pad. grab: R (HOME + R = screenshot) must not reach the game while HOME is down.
+names = ["gpio-keys-control"]
 grab = true
 
-[[input]]                       # power (PMIC pwrkey), volume (gpio-keys-volume)
-names = ["rk805 pwrkey", "gpio-keys-volume"]
+[[input]]                       # HOME, volume, power: none of them is a game key
+names = ["adc-keys-home", "gpio-keys-volume", "rk805 pwrkey"]
 grab = false
 
 [keys]
-home = "BTN_MODE"
+home = 278
 power = "KEY_POWER"
 volume_up = "KEY_VOLUMEUP"
 volume_down = "KEY_VOLUMEDOWN"

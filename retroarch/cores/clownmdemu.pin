@@ -1,7 +1,8 @@
-# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). Bump: change repo/commit only, rebuild, rerun tests/classic-vm.sh.
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
+upstream=clownmdemu
 repo=https://github.com/Clownacy/clownmdemu-libretro
-commit=a4e557c73258e890fd94542d88c6249d8d98ed75
-licence=AGPL-3.0-only
+commit=f8395036544d806ebc68fd110a5621c49991a91d
+licence=AGPL-3.0-or-later
 submodules=1
 build=make
 dir=.

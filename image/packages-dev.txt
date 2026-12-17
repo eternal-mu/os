@@ -1,0 +1,5 @@
+# Dev-only additions to the system image (DEV_TOOLS=1 image/build-system.sh; docs/performance.md D9). Never in packages.txt, never in a release:
+# the build writes system-<arch>-dev.img, and `tools/release check` (ota/publish.py check_artifact) refuses an image holding perf or py-spy.
+# linux-perf: 11 MB installed (3.5 MB download) plus its libraries, from the same Debian snapshot as everything else. py-spy is not in Debian 13,
+# and a pip wheel would be an unpinned download. Python frames: run the process with PYTHONPERFSUPPORT=1 (python 3.12+ perf trampoline) so perf shows function names.
+linux-perf

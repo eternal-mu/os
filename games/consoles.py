@@ -24,7 +24,7 @@ import zipfile
 from . import fmt as fmt_png, pixfont
 
 # system -> table row. exts: file extensions; folder: the HOME folder; short: icon text; lcd: Game Boy / GBA "handheld LCD look" applies;
-# disc: image kinds that need the content probe; bios: files this system needs on the card (system/bios/<system>/), any one of `any` suffices
+# disc: image kinds that need the content probe (BIOS files: see BIOS below)
 SYSTEMS = {
     "nes":    {"name": "NES", "folder": "NES", "short": "NES", "exts": {"nes"}, "color": (0x90, 0x51, 0xFB)},
     "snes":   {"name": "SNES", "folder": "SNES", "short": "SNES", "exts": {"sfc", "smc"}, "color": (0xBB, 0x92, 0xFF)},
@@ -34,26 +34,31 @@ SYSTEMS = {
     "md":     {"name": "Genesis", "folder": "Genesis", "short": "MD", "exts": {"md", "gen"}, "color": (0x5B, 0x6B, 0xC8)},
     "pce":    {"name": "PC Engine", "folder": "PC Engine", "short": "PCE", "exts": {"pce"}, "color": (0xD0, 0x7A, 0x3F)},
     "n64":    {"name": "N64", "folder": "N64", "short": "N64", "exts": {"z64", "v64", "n64"}, "color": (0x3F, 0xA0, 0x6F)},
-    "ps1":    {"name": "PlayStation", "folder": "PlayStation", "short": "PS", "exts": set(), "disc": True, "color": (0x8A, 0x8F, 0xA8), "bios": "ps1"},
+    "ps1":    {"name": "PlayStation", "folder": "PlayStation", "short": "PS", "exts": set(), "disc": True, "color": (0x8A, 0x8F, 0xA8)},
     "psp":    {"name": "PSP", "folder": "PSP", "short": "PSP", "exts": {"cso"}, "disc": True, "color": (0x3F, 0x3F, 0x5F)},
-    "saturn": {"name": "Saturn", "folder": "Saturn", "short": "SAT", "exts": set(), "disc": True, "color": (0x4F, 0x7F, 0xB0), "bios": "saturn"},
-    "dc":     {"name": "Dreamcast", "folder": "Dreamcast", "short": "DC", "exts": {"gdi", "cdi"}, "disc": True, "color": (0xE0, 0x7F, 0x5F), "bios": "dc"},
+    "saturn": {"name": "Saturn", "folder": "Saturn", "short": "SAT", "exts": set(), "disc": True, "color": (0x4F, 0x7F, 0xB0)},
+    "dc":     {"name": "Dreamcast", "folder": "Dreamcast", "short": "DC", "exts": {"gdi", "cdi"}, "disc": True, "color": (0xE0, 0x7F, 0x5F)},
 }
 CART_EXTS = {"nes", "sfc", "smc", "gb", "gbc", "gba", "md", "gen", "pce", "z64", "v64", "n64"}
 DISC_EXTS = {"cue", "iso", "bin", "img", "cso", "gdi", "cdi"}
 ALL_EXTS = CART_EXTS | DISC_EXTS | {"zip"}
 TITLE_MAX = 60
 
-# The BIOS files a system needs, by what its core documents (libretro docs: PCSX ReARMed / Beetle PSX, Beetle Saturn, Flycast). Checked by size and
-# MD5 of the user's own file; the digest is never logged or shown. `any`: one of these is enough. name = the file name the core looks for.
+# The BIOS files of a system, as our catalog lists them (rust/upstream-bios/src/catalog.rs in the pin-source repo: file names, sizes and the MD5 of
+# the commonly dumped images where it knows one). Checked by size and, when an MD5 is given, by MD5 of the user's own file; the digest is never logged or shown.
+# `any`: one of these is enough; `all`: every one. `optional`: the core runs without (mGBA and Flycast have a built-in BIOS), a real dump is only used when present.
+# A row with md5 None is checked by size alone (lists no known dump for it). name = the file name the core looks for.
+KIB = 1024
 BIOS = {
-    "ps1": {"dir": "ps1", "any": [("scph5500.bin", 524288, "8dd7d5296a650fac7319bce665a6a53c"),
-                                  ("scph5501.bin", 524288, "490f666e1afb15b7362b406ed1cea246"),
-                                  ("scph5502.bin", 524288, "32736f17079d0b2b7024407c39bd3050")]},
-    "saturn": {"dir": "saturn", "any": [("sega_101.bin", 524288, "85ec9ca47d8f6807718151cbcca8b964"),
-                                        ("mpr-17933.bin", 524288, "3240872c70984b6cbfda1586cab68dbe")]},
-    "dc": {"dir": "dc", "all": [("dc_boot.bin", 2097152, "e10c53c2f8b90bab96ead2d368858623"),
-                                ("dc_flash.bin", 131072, "0a93f7940c455905bea6e392dfde92a4")]},
+    "ps1": {"dir": "ps1", "any": [("scph5500.bin", 512 * KIB, "8dd7d5296a650fac7319bce665a6a53c"),
+                                  ("scph5501.bin", 512 * KIB, "490f666e1afb15b7362b406ed1cea246"),
+                                  ("scph5502.bin", 512 * KIB, "32736f17079d0b2b7024407c39bd3050"),
+                                  ("scph1001.bin", 512 * KIB, "924e392ed05558ffdb115408c263dccf"),
+                                  ("scph7001.bin", 512 * KIB, "1e68c231d0896b7eadcad1d7d8e76129"),
+                                  ("scph101.bin", 512 * KIB, "6e3735ff4c7dc899ee98981385f6f3d0")]},
+    "saturn": {"dir": "saturn", "any": [("saturn_bios.bin", 512 * KIB, None), ("sega_101.bin", 512 * KIB, None), ("mpr-17933.bin", 512 * KIB, None)]},
+    "dc": {"dir": "dc", "optional": True, "all": [("dc_boot.bin", 2048 * KIB, None), ("dc_flash.bin", 128 * KIB, None)]},
+    "gba": {"dir": "gba", "optional": True, "any": [("gba_bios.bin", 16 * KIB, "a860e8c0b6d573d191e4ec7db1b1e4f6")]},
 }
 
 
@@ -66,7 +71,8 @@ def has_lcd(system):
 
 
 def needs_bios(system):
-    return bool(SYSTEMS.get(system, {}).get("bios"))
+    """True when games of this system do not start without a BIOS file (a system with only optional files returns False)."""
+    return system in BIOS and not BIOS[system].get("optional")
 
 
 def title_of(filename):
@@ -264,11 +270,13 @@ def _file_ok(path, size, md5):
     try:
         if os.path.islink(path) or not os.path.isfile(path) or os.path.getsize(path) != size:
             return False
+        if md5 is None:
+            return True
         h = hashlib.md5()
         with open(path, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
                 h.update(chunk)
-        return h.hexdigest() == md5
+        return md5 is None or h.hexdigest() == md5
     except OSError:
         return False
 
@@ -286,7 +294,7 @@ def bios_found(storage, system):
 def bios_present(storage, system):
     """True when the system needs no BIOS, or its BIOS is on the card (any one of `any`, every one of `all`)."""
     spec = BIOS.get(system)
-    if not spec:
+    if not spec or spec.get("optional"):
         return True
     found = bios_found(storage, system)
     return bool(found) if "any" in spec else len(found) == len(spec["all"])

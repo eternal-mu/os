@@ -33,7 +33,7 @@ for p in "$HERE"/cores/*.pin; do
   [ -z "$CORES" ] || case ",$CORES," in *",$n,"*) ;; *) continue;; esac
   ( . "$p"; fetch "$n" "$repo" "$commit" "${submodules:-0}" ); NAMES+=("$n")
 done
-cp "$HERE/container-build.sh" "$W/ctx/"; mkdir -p "$W/ctx/pins"; cp "$HERE"/cores/*.pin "$W/ctx/pins/"
+cp "$HERE/container-build.sh" "$HERE/ppsspp-assets.txt" "$W/ctx/"; mkdir -p "$W/ctx/pins"; cp "$HERE"/cores/*.pin "$W/ctx/pins/"
 docker build -q -t $IMG -f "$HERE/Dockerfile" "$HERE" >/dev/null
 docker volume create eternalos-retroarch-ccache >/dev/null
 docker run --rm -e CCACHE_DIR=/ccache -e FRONTEND=$FRONTEND -e CORES="$(IFS=,; echo "${NAMES[*]}")" -v "$W/src:/src" -v "$W/out:/out" -v eternalos-retroarch-ccache:/ccache \

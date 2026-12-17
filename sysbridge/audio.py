@@ -11,6 +11,8 @@ Profile (profiles/*.json), all optional:
 import fcntl
 import glob
 import os
+import select
+import struct
 import subprocess
 import threading
 import time
@@ -18,6 +20,8 @@ from hw import host_run  # noqa: E402  (refuses host-changing commands off a Ete
 
 OUTPUTS = ("speaker", "headphones")
 SW_HEADPHONE_INSERT = 2
+EV_SW = 5
+_EV = struct.Struct("llHHi")   # struct input_event on 64-bit Linux: timeval, type, code, value
 
 
 def _eviocgsw(n):  # _IOR('E', 0x1b, n bytes)
@@ -35,38 +39,84 @@ class FakeJack:
 class EvdevJack:
     """Reads SW_HEADPHONE_INSERT of an input device (EVIOCGSW). Finds the device by name each poll until it exists."""
 
-    def __init__(self, name=None, path=None, sysfs="/sys/class/input", dev="/dev/input"):
-        self.name, self.path, self.sysfs, self.dev = name, path, sysfs, dev
+    RESCAN_S = 5.0   # a node that is not there yet is looked for this often, not at every poll
+
+    def __init__(self, name=None, path=None, sysfs="/sys/class/input", dev="/dev/input", now=time.monotonic, sleep=time.sleep):
+        self.name, self.path, self.sysfs, self.dev, self.now, self.sleep = name, path, sysfs, dev, now, sleep
+        self._fd = None   # kept open between polls: opening an evdev node cost ~6 ms of CPU a poll on the RG DS
+        self._path, self._miss_at = None, None   # the node found by name (kept: a scan reads every input node's name file), and when a scan last found nothing
 
     def _find(self):
         if self.path:
             return self.path
+        if self._path:
+            return self._path
+        if self._miss_at is not None and self.now() - self._miss_at < self.RESCAN_S:
+            return None
         for n in sorted(glob.glob(os.path.join(self.sysfs, "input*", "name"))):
             try:
                 if self.name and self.name in open(n).read():
                     ev = glob.glob(os.path.join(os.path.dirname(n), "event*"))
                     if ev:
-                        return os.path.join(self.dev, os.path.basename(ev[0]))
+                        self._path, self._miss_at = os.path.join(self.dev, os.path.basename(ev[0])), None
+                        return self._path
             except OSError:
                 pass
+        self._miss_at = self.now()
         return None
 
+    def _close(self):
+        if self._fd is not None:
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
+            self._fd = None
+
     def read(self):
-        p = self._find()
-        if not p:
-            return None
-        try:
-            fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK)
-        except OSError:
-            return None
+        if self._fd is None:
+            p = self._find()
+            if not p:
+                return None
+            try:
+                self._fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError:
+                self._path = None   # the node went away (or the number changed): look it up again
+                return None
         try:
             buf = bytearray(8)
-            fcntl.ioctl(fd, _eviocgsw(len(buf)), buf)
+            fcntl.ioctl(self._fd, _eviocgsw(len(buf)), buf)
             return bool(buf[SW_HEADPHONE_INSERT // 8] >> (SW_HEADPHONE_INSERT % 8) & 1)
         except OSError:
+            self._close()   # a dead descriptor (the node was unplugged) is reopened by the next poll
             return None
-        finally:
-            os.close(fd)
+
+
+    def wait(self, poll_s, event_s):
+        """Block until the switch reports a change (an EV_SW event on the open node) or `event_s` passes; True on a switch event. With no node open
+        (missing, or just died) it sleeps `poll_s` instead, so the caller keeps polling until the node is there (docs/performance.md 5.5)."""
+        if self._fd is None:
+            self.sleep(poll_s)
+            return False
+        end = self.now() + event_s
+        while True:
+            left = end - self.now()
+            if left <= 0:
+                return False
+            try:
+                if not select.select([self._fd], [], [], left)[0]:
+                    return False
+                data = os.read(self._fd, _EV.size * 32)
+            except BlockingIOError:
+                continue
+            except (OSError, ValueError):
+                self._close()
+                return False
+            if not data:                      # EOF: the node went away
+                self._close()
+                return False
+            if any(_EV.unpack_from(data, o)[2] == EV_SW for o in range(0, len(data) - _EV.size + 1, _EV.size)):
+                return True
 
 
 class Audio:
@@ -158,10 +208,18 @@ class Audio:
             return "blow"
         return "device" if inp != "off" and self.mic_present else "off"
 
-    def loop(self, every=0.3):
+    def wait_change(self, every, safety):
+        """Between polls: block on the jack's own switch events when it has any (re-read at least every `safety` s), else sleep `every`."""
+        w = getattr(self.jack, "wait", None)
+        if w:
+            w(every, safety)
+        else:
+            time.sleep(every)
+
+    def loop(self, every=0.3, safety=30.0):
         while True:
             try:
                 self.poll()
             except Exception:
                 pass
-            time.sleep(every)
+            self.wait_change(every, safety)

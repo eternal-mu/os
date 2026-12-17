@@ -1,0 +1,14 @@
+{
+  "manifest_url": {
+    "stable": "https://github.com/eternal-mu/docs/releases/download/ch-stable/manifest.json",
+    "beta": "https://github.com/eternal-mu/docs/releases/download/ch-beta/manifest.json"
+  },
+  "pubkeys": "/etc/eternalos/ota-pubkeys",
+  "release": "/etc/eternalos/ota-release.json",
+  "state_dir": "/var/lib/eternalos/ota",
+  "channel_default": "beta",
+  "hosts": [],
+  "allow_http": false,
+  "bootctl": {"type": "none"},
+  "_note": "Shared by both RG DS builds. This file as shipped (the one-shot try next to ROCKNIX, devices/rgds/boot/build.sh) has no A/B slots: bootctl none, the Updates page can check but nothing is ever written. The standalone card (devices/rgds/card/assemble.sh) replaces bootctl with card/bootctl.json (uboot: system_a/b, boot_a/b, eternalos/env.txt on the esp) through card/ota-config.py."
+}

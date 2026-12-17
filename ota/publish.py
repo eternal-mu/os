@@ -169,9 +169,22 @@ def forbidden_all(path):
     return [pat for part in path.lower().strip("/").split("/") for pat in FORBIDDEN_NAMES if fnmatch.fnmatchcase(part, pat)]
 
 
-def _check_members(m, manifest, probs, label):
+# Profilers for a dev build of the system image only (image/packages-dev.txt, DEV_TOOLS=1 image/build-system.sh; docs/performance.md D9): a release never carries them.
+DEV_TOOL_FILES = {"usr/bin/perf", "usr/bin/py-spy", "usr/local/bin/perf", "usr/local/bin/py-spy", "bin/perf", "bin/py-spy"}
+DEV_TOOL_DIRS = ("usr/libexec/perf-core",)
+
+
+def is_dev_tool(name):
+    n = os.path.normpath(name.strip("/"))
+    return n in DEV_TOOL_FILES or any(n == d or n.startswith(d + "/") for d in DEV_TOOL_DIRS)
+
+
+def _check_members(m, manifest, probs, label, allow_dev_tools=False):
     ours, dirs = set(), []
     for name, is_dir, is_file in m.entries:
+        if not allow_dev_tools and is_dev_tool(name):
+            probs.append(f"{label}: dev tool {name} (profilers are for a DEV_TOOLS build only, never a release)")
+            continue
         pats = forbidden_all(name)
         hard = [p for p in pats if p not in RELAXABLE]
         if hard:
@@ -198,7 +211,7 @@ def _check_members(m, manifest, probs, label):
             probs.append(f"{label}: forbidden file {d} (matches {forbidden_all(d)[0]})")
 
 
-def check_artifact(path, secrets=(), require_listing=True, manifest=None):
+def check_artifact(path, secrets=(), require_listing=True, manifest=None, allow_dev_tools=False):
     """Problems (list of strings) that must fail a release build: forbidden file names, key material, unlistable format.
     manifest (dict or path, ota/applets.py): our own CIAs of this build; a .cia, a CIA by content or an installed-title path is accepted
     only when its sha256 is in it and its title id is in our range."""
@@ -210,7 +223,7 @@ def check_artifact(path, secrets=(), require_listing=True, manifest=None):
         probs.append(f"{label}: cannot list contents (not squashfs/tar/FAT, or unsquashfs missing)")
     if m is not None:
         try:
-            _check_members(m, manifest, probs, label)
+            _check_members(m, manifest, probs, label, allow_dev_tools)
         finally:
             m.close()
     hit = scan_bytes(path, secrets, _LITERAL if fat else ())

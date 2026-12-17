@@ -1,6 +1,6 @@
 #!/bin/bash
 # Host-built unit tests for the pure ds-os Azahar headers (no Azahar needed): states_cheats_test (state slot paths, safe delete, cheat files, RA gate), hbldr_test (hb:ldr paths and chain state), eternalos_test (autores, layout_fit, mini_json) and
-# localplay_room_test (local play: room nicknames, addresses, the checked room commands), overlay_test (quick overlay: JSON reader, chord matcher, row model, style; reads overlay_rows.json = sysbridge's `overlay.rows`).
+# localplay_room_test (local play: room nicknames, addresses, the checked room commands), net_poll_test (NetBridge's polling schedule), overlay_test (quick overlay: JSON reader, chord matcher, row model, style; reads overlay_rows.json = sysbridge's `overlay.rows`).
 set -euo pipefail
 H=$(cd "$(dirname "$0")/../.." && pwd); T=$(mktemp -d); D=$H/azahar/overlay/src
 trap 'find "${T:?}" -mindepth 1 -delete; rmdir "${T:?}"' EXIT
@@ -14,6 +14,8 @@ ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$D/core/hle/service/hbldr" "$H/tests/aza
 ${CXX:-c++} -std=c++20 -Wall -Wextra -I"$D/core/eternalos" "$H/tests/azahar/localplay_room_test.cpp" -o "$T/l"
 "$T/l"
 "$T/h"
+${CXX:-c++} -std=c++20 -Wall -Wextra -I"$D/core/eternalos" "$H/tests/azahar/net_poll_test.cpp" -o "$T/n"
+"$T/n"
 
 # Mali image-size-query patch (azahar/patches/0009): Azahar's own fragment shader generators, built on the host against an Azahar tree that carries the patch
 # (AZAHAR_SRC, default $ETERNALOS_WORK/azahar-src, with its externals checked out): Mali mode has no image size query (GLSL and SPIR-V), normal mode is

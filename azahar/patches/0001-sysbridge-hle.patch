@@ -620,7 +620,7 @@ new file mode 100644
 index 0000000..1eb0e43
 --- /dev/null
 +++ b/src/core/hle/service/ac/ac_net.cpp
-@@ -0,0 +1,578 @@
+@@ -0,0 +1,600 @@
 +// eternalos: bridge between the 3DS AC (Internet) HLE services and the Linux system (sysbridge daemon).
 +// Licensed under GPLv2 or any later version
 +
@@ -636,6 +636,7 @@ index 0000000..1eb0e43
 +#include <sys/un.h>
 +#include <unistd.h>
 +#endif
++#include "core/eternalos/net_poll.h"
 +#include "core/hle/service/ac/ac_net.h"
 +
 +namespace Service::AC {
@@ -917,40 +918,61 @@ index 0000000..1eb0e43
 +}
 +
 +void NetBridge::Run() {
++    // wifi.status every 3 s, the settings revision every 1 s and settings.all only when it moved (core/eternalos/net_poll.h, host-tested)
++    EternalOS::NetPoll poll;
++    const auto t0 = std::chrono::steady_clock::now();
 +    std::unique_lock lock(mutex);
 +    while (!stop) {
 +        int job = pending_slot;
 +        pending_slot = -1;
++        WifiSnapshot s = snap; // the fields not asked this pass keep their last value
 +        lock.unlock();
 +        if (job >= 0) {
 +            std::string err = ConnectBlocking(job);
 +            lock.lock();
 +            running = false;
 +            finished = err;
++            poll = EternalOS::NetPoll{}; // the link changed: ask everything again at once
 +            continue;
 +        }
-+        auto r = Request("{\"cmd\":\"wifi.status\"}", 1500);
-+        WifiSnapshot s;
-+        if (auto res = Ok(r)) {
-+            s.available = true;
-+            s.enabled = res->Flag("enabled", true);
-+            s.linked = res->Flag("linked");
-+            s.level = static_cast<int>(res->Number("level"));
-+            s.slot = static_cast<int>(res->Number("slot"));
++        const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
++        const bool status_pass = poll.StatusDue(now);
++        if (status_pass) {
++            poll.StatusDone(now);
++            auto r = Request("{\"cmd\":\"wifi.status\"}", 1500);
++            WifiSnapshot w;
++            if (auto res = Ok(r)) {
++                w.available = true;
++                w.enabled = res->Flag("enabled", true);
++                w.linked = res->Flag("linked");
++                w.level = static_cast<int>(res->Number("level"));
++                w.slot = static_cast<int>(res->Number("slot"));
++            }
++            s.available = w.available;
++            s.enabled = w.enabled;
++            s.linked = w.linked;
++            s.level = w.level;
++            s.slot = w.slot;
 +        }
 +        // volume / brightness do not depend on a Wi-Fi device existing (the radio can be absent or rfkilled)
-+        if (auto all = Ok(Request("{\"cmd\":\"settings.all\"}", 1500))) {
-+            if (const J* v = all->Get("values")) {
-+                s.volume = static_cast<int>(v->Number("audio.volume", 50));
-+                s.mute = v->Flag("audio.mute");
-+                const int b = static_cast<int>(v->Number("display.brightness", 100));
-+                if (b != g_brightness.exchange(b))
-+                    LOG_INFO(Service_AC, "3DS brightness follows Linux: {}%", b);
++        int64_t rev = EternalOS::kNoRev;
++        if (auto r = Ok(Request("{\"cmd\":\"settings.rev\"}", 1500)))
++            rev = static_cast<int64_t>(r->Number("rev", static_cast<double>(EternalOS::kNoRev)));
++        if (poll.SettingsStale(rev, status_pass)) {
++            if (auto all = Ok(Request("{\"cmd\":\"settings.all\"}", 1500))) {
++                poll.SettingsFetched(rev);
++                if (const J* v = all->Get("values")) {
++                    s.volume = static_cast<int>(v->Number("audio.volume", 50));
++                    s.mute = v->Flag("audio.mute");
++                    const int b = static_cast<int>(v->Number("display.brightness", 100));
++                    if (b != g_brightness.exchange(b))
++                        LOG_INFO(Service_AC, "3DS brightness follows Linux: {}%", b);
++                }
 +            }
 +        }
 +        lock.lock();
 +        snap = s;
-+        cv.wait_for(lock, std::chrono::milliseconds(1000), [this] { return stop || pending_slot >= 0; });
++        cv.wait_for(lock, std::chrono::milliseconds(EternalOS::kRevEveryMs), [this] { return stop || pending_slot >= 0; });
 +    }
 +}
 +

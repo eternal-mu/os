@@ -1,7 +1,10 @@
 #!/bin/bash
 # Run by sway at start: map the bottom panel's touch controller to the bottom output (= the 3DS touch screen), disable
 # every other touch/pointer device named in /etc/eternalos/screens.json (the top panel's controller). Matched by name.
-S=/etc/eternalos/screens.json
+# screens.json "touch.udev": the controllers share one name and sway identifier (RG DS), so a udev rule per I2C path (WL_OUTPUT / LIBINPUT_IGNORE_DEVICE,
+# tools/screens_conf.py) does the mapping and nothing here may touch them by name.
+S=${ETERNALOS_SCREENS:-/etc/eternalos/screens.json}
+[ "$(jq -r '.touch.udev // false' $S)" = true ] && [ "$1" != --check ] && exit 0
 bottom_out=$(jq -r .bottom.output $S); bottom_touch=$(jq -r .touch.bottom $S)
 if [ "$1" = --check ]; then   # prints "INPUTS ignored=<n disabled>/<n listed>" (the mapping itself is proven by tapping; sway does not report it)
   swaymsg -t get_inputs -r | jq -r --arg b "$bottom_touch" --argjson ign "$(jq -c .touch.ignore $S)" '

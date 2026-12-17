@@ -95,6 +95,64 @@ class Spool(unittest.TestCase):
             W.record_error("sysbridge", "step", "io", spool=self.sp)
         self.assertEqual(len(os.listdir(self.sp)), W.SPOOL_MAX)
 
+    def test_unreadable_spool_still_takes_events(self):
+        """The spool is write-only for the kiosk user (drwx-wx-wt): listing it fails, the event must still land."""
+        real = os.listdir
+        def deny(path="."):
+            if os.fspath(path) == self.sp:
+                raise PermissionError(13, "denied")
+            return real(path)
+        os.listdir = deny
+        try:
+            p = W.write_event({"process": "azahar", "signal": "SIGABRT"}, spool=self.sp)
+        finally:
+            os.listdir = real
+        self.assertIsNotNone(p)
+        self.assertEqual(len(self.events()), 1)
+
+    def test_recent_event_works_when_the_spool_can_not_be_listed(self):
+        """kiosk.service's ExecStopPost runs as the kiosk user: the emulator's crash event must still suppress the session-end one without a listing."""
+        real = os.listdir
+        def deny(path="."):
+            if os.fspath(path) == self.sp:
+                raise PermissionError(13, "denied")
+            return real(path)
+        W.write_event({"process": "azahar", "signal": "SIGABRT"}, spool=self.sp)
+        os.listdir = deny
+        try:
+            self.assertTrue(W.recent_event(spool=self.sp))
+            self.assertFalse(W.recent_event(spool=self.sp, now=time.time() + 60))
+        finally:
+            os.listdir = real
+
+    def test_a_stop_signal_that_arrives_just_after_the_child_died_is_still_a_stop(self):
+        """systemctl stop kiosk signals the whole cgroup at once: the emulator can exit 255 (its display went) a moment before our own SIGTERM is handled."""
+        import signal, threading
+        old = signal.getsignal(signal.SIGTERM)
+        t = threading.Timer(0.25, lambda: os.kill(os.getpid(), signal.SIGTERM))
+        t.start()
+        try:
+            rc = W.run("azahar", [sys.executable, "-c", "import time; time.sleep(0.1); raise SystemExit(255)"], spool=self.sp)
+        finally:
+            t.cancel()
+            signal.signal(signal.SIGTERM, old)
+        self.assertEqual(rc, 255)
+        self.assertEqual(os.listdir(self.sp) if os.path.isdir(self.sp) else [], [])
+
+    def test_the_emulator_ending_while_the_kiosk_unit_stops_is_not_a_crash(self):
+        """Azahar runs in the login session scope, so systemctl stop kiosk never signals crashwatch: the unit's own state says it is a stop."""
+        old = W._unit_state
+        try:
+            W._unit_state = lambda unit: "deactivating"
+            rc = W.run("azahar", [sys.executable, "-c", "raise SystemExit(255)"], spool=self.sp)
+            self.assertEqual(rc, 255)
+            self.assertEqual(os.listdir(self.sp) if os.path.isdir(self.sp) else [], [])
+            W._unit_state = lambda unit: "active"
+            W.run("azahar", [sys.executable, "-c", "raise SystemExit(255)"], spool=self.sp)
+            self.assertEqual(len(self.events()), 1)
+        finally:
+            W._unit_state = old
+
     def test_error_fields_are_trimmed(self):
         W.record_error("x" * 100, "s" * 100, "c" * 100, "d" * 500, spool=self.sp)
         ev, = self.events()

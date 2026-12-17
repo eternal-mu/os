@@ -15,7 +15,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from backends import FakeWifi, NMWifi, WifiError  # noqa: E402
+from backends import FakeWifi, NMWifi, RFKILL_SYS, WifiError  # noqa: E402
 from supervisor import Supervisor  # noqa: E402
 import screenfit  # noqa: E402
 from audio import Audio  # noqa: E402
@@ -69,6 +69,9 @@ class Bridge:
     """Dispatches commands. wifi.scan answers from a cache refreshed in the background (a live nmcli rescan takes seconds
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
 
+    SCAN_IDLE_S = 120.0     # the background rescan while nobody reads wifi.scan: each one keeps the SDIO radio busy for seconds (docs/performance.md)
+    SCAN_ACTIVE_FOR = 60.0  # after a wifi.scan read the cache is refreshed every `scan_every` seconds for this long
+
     def __init__(self, wifi, scan_every=None, battery=None, backlight=None, mixer=None, clock=None, store=None, profile=None, ota=None, power=None,
                  report=None, release=None, supervisor=None, audio=None, dev=None, adb=None, connect=None, reports=None, crash=None, screenshot=None, firstboot=None, sleeper=None,
                  mode_runner=None, mode_file="/run/eternalos/mode", applet_dir="/usr/share/eternalos/applets", files_probe=None, saves=None, themes=None, games=None,
@@ -81,6 +84,8 @@ class Bridge:
         self.localplay = localplay  # localplay.LocalPlay (built from the store and Wi-Fi below when not given; docs/local-play.md)
         self.ra = ra or RaAccount()  # ra.py: the 3DS applet's RetroAchievements rows (the DS applets' go to melonDS)
         self.wifi, self.cache, self.lock = wifi, None, threading.Lock()
+        self.now, self._scan_read_at, self._scan_wake = time.monotonic, None, threading.Event()
+        self._sleep = time.sleep
         self.battery, self.backlight, self.mixer = battery or FakeBattery(), backlight or SysfsBacklight(None), mixer or Mixer()
         self.power = power or PowerCtl()
         self.release = release or {}
@@ -114,12 +119,32 @@ class Bridge:
         if scan_every:
             threading.Thread(target=self._scan_loop, args=(scan_every,), daemon=True).start()
 
+    ONBOARD_WIFI_WAIT_S, ONBOARD_WIFI_STEP_S = 60, 2
+
     def _onboard_wifi(self, ssid, security, passphrase):
         """The access point the home's own Internet settings saved -> Wi-Fi slot 1, then connect in the background (never blocks the sync)."""
+        if security in ("open", "wep", "wpa", "wpa2"):
+            threading.Thread(target=self._onboard_wifi_now, args=(ssid, security, passphrase), daemon=True).start()
+
+    def _onboard_wifi_now(self, ssid, security, passphrase):
+        """sysbridge no longer starts after NetworkManager (HOME does not wait for the network, docs/performance.md 5.6), so a slot_set that fails
+        ("failed": no Wi-Fi device answered yet) is retried for up to ONBOARD_WIFI_WAIT_S seconds; any other error is final."""
         if security not in ("open", "wep", "wpa", "wpa2"):
             return
-        self.wifi.slot_set(1, ssid, security, passphrase)
-        threading.Thread(target=lambda: self.wifi.connect(1), daemon=True).start()
+        waited = 0
+        while True:
+            try:
+                self.wifi.slot_set(1, ssid, security, passphrase)
+                break
+            except WifiError as e:
+                if e.code != "failed" or waited >= self.ONBOARD_WIFI_WAIT_S:
+                    return
+            self._sleep(self.ONBOARD_WIFI_STEP_S)
+            waited += self.ONBOARD_WIFI_STEP_S
+        try:
+            self.wifi.connect(1)
+        except WifiError:
+            pass
 
     def _apply_all(self):
         """Push stored settings to the hardware at start-up (the store is the source of truth)."""
@@ -320,13 +345,27 @@ class Bridge:
             return {"sent": rp.flush()}
         raise ValueError("unknown_cmd")
 
+    def scan_delay(self, every):
+        """Seconds to the next background rescan: `every` while a reader asked lately, else the long idle period."""
+        at = self._scan_read_at
+        return every if at is not None and self.now() - at < self.SCAN_ACTIVE_FOR else self.SCAN_IDLE_S
+
+    def scan_once(self, every):
+        """One pass of the background scan: skipped while nobody reads wifi.scan AND the link is up and associated (an off-channel scan costs online-play
+        latency and keeps the radio busy; docs/performance.md 5.7). A wifi.scan read makes the loop active, so it scans again at once. True when it scanned."""
+        if self.scan_delay(every) >= self.SCAN_IDLE_S and getattr(self.wifi, "link_up", lambda: False)():
+            return False
+        try:
+            self.rescan()
+        except Exception:
+            pass
+        return True
+
     def _scan_loop(self, every):
         while True:
-            try:
-                self.rescan()
-            except Exception:
-                pass
-            time.sleep(every)
+            self.scan_once(every)
+            self._scan_wake.wait(self.scan_delay(every))
+            self._scan_wake.clear()
 
     def rescan(self):
         nets = self.wifi.scan(rescan=True)
@@ -421,7 +460,10 @@ class Bridge:
             if cmd.startswith("themes."):
                 return self._themes(cmd, req)
             if cmd == "settings.all":
-                return {"values": dict(self.store.values)}
+                with self.store.lock:
+                    return {"values": dict(self.store.values), "rev": self.store.rev}
+            if cmd == "settings.rev":  # an in-memory counter, bumped by every accepted settings.set: Azahar fetches settings.all only when it moved
+                return {"rev": self.store.rev}
             if cmd == "settings.get":
                 return {"value": self.store.get(req["key"])}
             if cmd == "display.panels":  # for Matched: {top: {w_px, h_px, w_mm, h_mm}, bottom: {...}}; empty when the device's sizes are unknown
@@ -561,6 +603,10 @@ class Bridge:
                 self.clock.set(int(req["epoch"]))
                 return {}
             if cmd == "wifi.scan":
+                idle = self.scan_delay(1.0) >= self.SCAN_IDLE_S
+                self._scan_read_at = self.now()
+                if idle:
+                    self._scan_wake.set()   # an idle loop rescans now (the answer below is the cache as it is); a busy one is not hurried
                 if req.get("fresh"):
                     return {"networks": self.rescan()}
                 with self.lock:
@@ -636,7 +682,7 @@ def main():
     ap.add_argument("--health-timeout", type=int, default=240, help="seconds after start in which HOME's first frame must appear for the slot to be marked good")
     ap.add_argument("--fake", help="JSON file of fake networks {ssid:{security,signal,psk}} (no NetworkManager)")
     a = ap.parse_args()
-    wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi()
+    wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi(rfkill_dir=RFKILL_SYS)
     prof = load_profile(a.profile)
     try:
         screens = json.load(open("/etc/eternalos/screens.json"))

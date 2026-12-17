@@ -46,7 +46,7 @@ else
   host/mac/run.sh --headless --keep --two-screens | tail -1
   trap 'p=$(cat $R/qemu.pid 2>/dev/null); [ -n "$p" ] && kill $p 2>/dev/null' EXIT
   gx 'mkdir -p /mnt/dsdata && mount -o ro /dev/disk/by-label/dsdata /mnt/dsdata && /mnt/dsdata/modes-files.sh && mkdir -p /opt/eternalos/tests && cp /mnt/dsdata/tests-guest/* /opt/eternalos/tests/' | tail -1
-  DM='runuser -u kiosk -- eternalos-mode'   # as the session user, like the session start and sysbridge's mode.switch; GAME=/storage/games/loop.nds
+  DM='runuser -u kiosk -- eternalos-mode'; GAME=/storage/games/loop.nds   # as the session user, like the session start and sysbridge's mode.switch; GAME=/storage/games/loop.nds
 fi
 KS0=$(gx "journalctl -u kiosk --no-pager | grep -c Started" | tail -1 | tr -d "\r"); echo "kiosk starts before the switches: $KS0"; echo "status: $(gx "eternalos-mode status" | tail -1)"; gx "ls -l /storage/eternalos/system/*/ | head -20"
 # sysbridge settings the generator reads
@@ -56,7 +56,7 @@ echo "== 3DS baseline"; A=$(panel Virtual-1); check "3DS HOME on the top panel b
 check "status lists the three modes and no missing files" 'gx "eternalos-mode status" | grep -q "\"running\": \"azahar\"" && ! gx "eternalos-mode status" | grep -q "\"missing\": {\"3ds\": \[\], \"ds\": \[\"" '
 echo "== generated config"
 gx "$DM config ds --storage /storage" > $S/cfg-ds.txt; gx "$DM config dsi --storage /storage" > $S/cfg-dsi.txt
-check "DS config: console type 0, DS BIOS/firmware paths under /storage/eternalos/system/ds" 'grep -q "ConsoleType = 0" $S/cfg-ds.txt && grep -q "FirmwarePath = \"/storage/eternalos/system/ds/firmware.bin\"" $S/cfg-ds.txt && grep -q "BIOS9Path = \"/storage/eternalos/system/ds/bios9.bin\"" $S/cfg-ds.txt'
+check "DS config: console type 0, DS BIOS/firmware paths under /storage/eternalos/system/ds" 'grep -q "ConsoleType = 0" $S/cfg-ds.txt && grep -q "FirmwarePath = \"/storage/eternalos/state/ds/firmware.bin\"" $S/cfg-ds.txt && grep -q "BIOS9Path = \"/storage/eternalos/system/ds/bios9.bin\"" $S/cfg-ds.txt'
 check "DSi config: console type 1, NAND + DSi BIOS/firmware paths" 'grep -q "ConsoleType = 1" $S/cfg-dsi.txt && grep -q "NANDPath = \"/storage/eternalos/state/dsi/nand.bin\"" $S/cfg-dsi.txt && grep -q "BIOS7Path = \"/storage/eternalos/system/dsi/bios7i.bin\"" $S/cfg-dsi.txt'
 check "config env carries the sysbridge zone (TZ Asia/Tokyo)" 'grep -q "\"TZ\": \"Asia/Tokyo\"" $S/cfg-ds.txt'
 check "render size follows gfx.resolution only on the OpenGL renderer (software stays 1x)" 'grep -q "ScaleFactor = 1" $S/cfg-ds.txt'
@@ -66,7 +66,7 @@ echo "DS firmware menu on both panels: ${D}s"; check "DS mode reaches the firmwa
 check "both melonDS windows are fullscreen (menu bars hidden by melonDS's own toggle)" '[ "$(gx /opt/eternalos/tests/swayfs.py | tail -1 | tr -d "\r")" = 2 ]'
 BOOT_DS=$D; shotpair ds
 check "melonDS runs as the session user with the process TZ from sysbridge" '[ "$(mel_env TZ)" = "TZ=Asia/Tokyo" ]'
-check "the generated config sits in the mode dir and names the DS files" 'gx "grep -c eternalos/system/ds /storage/eternalos/run/ds/xdg/melonDS/melonDS.toml" | tail -1 | grep -q "^3$"'
+check "the generated config sits in the mode dir and names the DS files" 'gx "grep -c eternalos/system/ds /storage/eternalos/run/ds/xdg/melonDS/melonDS.toml" | tail -1 | grep -q "^2$"'
 PID_DS=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r')
 echo "== HOME in DS mode (key B, what the system-key daemon taps)"; python3 tools/qmp.py $R/qmp.sock key b 150; sleep 12
 PID_DS2=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r'); P=$(panel Virtual-1)
