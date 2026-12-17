@@ -1,0 +1,27 @@
+# Vita3K patch set for the LiveArea shim spike
+
+Our own patches on top of Vita3K (GPLv3) master, pinned in `PIN`. They contain only our code and
+NIDs; no firmware, Sony code or assets. The user's firmware and every screenshot stay under
+`~/private/` and never enter the repo. See `docs/spikes/vita-home.md` for results.
+
+| Patch | What |
+| --- | --- |
+| 0001 | Debug env vars: `V3K_TRACE_IMPORTS` (log every import call), `V3K_DUMP_ELFS` (dump relocated modules) |
+| 0002 | `ksceKernelMemcpyKernelToUser`: the real `sysmodule.skprx` returns the libpaf load result through it. This one export is what cleared the "PAF PRX Loader failed" wall |
+| 0003 | Server side of the IPMI stub (create/estimate plus a vtable whose run slot sleeps), shared framebuffer allocated as a CDRAM memblock so `sceGxmMapMemory` accepts it, `V3K_TRACE_ARGS` |
+| 0004 | Host-crash fixes: null-safe `sceClibStrncpy`, bounded `sceClibStrnlen` |
+| 0005 | `sceAppMgrGetAppMgrState` zero-fills, `V3K_AUTOSHOT=<secs>` periodic screenshots in the SDL frontend |
+
+IPMI export names in 0003 are inferred from call patterns, not from published symbols.
+
+## Reproduce (Linux with podman; the build runs in an Arch container)
+
+1. `podman build -t localhost/v3k-build -f vita3k/container/Containerfile vita3k/container`
+2. `vita3k/scripts/fetch-and-patch.sh` (clone at `PIN`, apply patches to `~/private/vita-spike/src/v3k-src`)
+3. `vita3k/scripts/build.sh` (`bld.log` last line `done=0`)
+4. Install the user's firmware with the container's `Vita3K --firmware <PSVUPDAT.PUP>` then `<PSP2UPDAT.PUP>` (same data dirs as `run-shell.sh`).
+5. Make the shell bootable: create `ux0/app/SHELL0001/` in the data dir, copy `vs0/app/NPXS10015/sce_sys` into it and `vs0/vsh/shell/shell.self` as `eboot.bin`.
+6. `vita3k/scripts/run-shell.sh 30 shell.log`. The log says "Game started: Settings (SHELL0001)" and screenshots land in `xdg/Vita3K/screenshots/`.
+
+Config needed in `xdgc/Vita3K/config.yml`: `modules-mode: 2` and `lle-modules: [libpaf]`.
+RADV works only with a real display (the Deck's headless gamescope plus the host X socket); Xvfb gets lavapipe.

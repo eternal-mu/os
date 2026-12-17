@@ -1,0 +1,73 @@
+From 0792a53db901c778c390f94ae7950713f6b92412 Mon Sep 17 00:00:00 2001
+From: EternalOS agent <agent@example.invalid>
+Date: Thu, 17 Dec 2026 17:16:59 -0600
+Subject: [PATCH 5/5] Zero the AppMgr state the shell polls, autoshot env for
+ the SDL frontend
+
+---
+ vita3k/modules/SceDriverUser/SceAppMgrUser.cpp | 12 +++++++++---
+ vita3k/sdl-frontend/src/session.cpp            | 10 ++++++++++
+ 2 files changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp b/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
+index afb9586..6be4f00 100644
+--- a/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
++++ b/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
+@@ -18,6 +18,7 @@
+ #include "SceAppMgrUser.h"
+ 
+ #include <emuenv/app_util.h>
++#include <cstring>
+ #include <io/device.h>
+ #include <io/functions.h>
+ #include <io/io.h>
+@@ -254,9 +255,14 @@ EXPORT(int, sceAppMgrGetAppInfo) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, sceAppMgrGetAppMgrState) {
+-    TRACY_FUNC(sceAppMgrGetAppMgrState);
+-    return UNIMPLEMENTED();
++// SceAppMgrState is 0x80 bytes: the number of pending system and app events, whether the system UI is overlaid, reserved.
++// SceShell polls it every frame and fills its buffer with 0xAF first, so nothing pending has to be written as zeros.
++EXPORT(int, sceAppMgrGetAppMgrState, Ptr<void> state) {
++    TRACY_FUNC(sceAppMgrGetAppMgrState, state);
++    if (!state)
++        return RET_ERROR(0x8080201A); // SCE_APPMGR_ERROR_INVALID
++    memset(state.get(emuenv.mem), 0, 0x80);
++    return 0;
+ }
+ 
+ EXPORT(SceInt32, sceAppMgrGetAppParam, char *param) {
+diff --git a/vita3k/sdl-frontend/src/session.cpp b/vita3k/sdl-frontend/src/session.cpp
+index 39db16a..79bdc36 100644
+--- a/vita3k/sdl-frontend/src/session.cpp
++++ b/vita3k/sdl-frontend/src/session.cpp
+@@ -28,6 +28,8 @@
+ #include <emuenv/state.h>
+ #include <ime/functions.h>
+ #include <interface.h>
++#include <chrono>
++#include <cstdlib>
+ #include <motion/event_handler.h>
+ #include <renderer/state.h>
+ #include <touch/functions.h>
+@@ -357,7 +359,15 @@ int run(EmuEnvState &emuenv, app::AppSessionController &session, AppLaunchReques
+         app::LaunchRuntimeMetrics runtime_metrics{};
+ 
+         bool running = !pending_launch_request.has_value();
++        // EternalOS spike: V3K_AUTOSHOT=<seconds> takes a screenshot of the app's frame that often (private data dir only)
++        const char *const autoshot_env = std::getenv("V3K_AUTOSHOT");
++        const double autoshot_secs = autoshot_env ? std::atof(autoshot_env) : 0.0;
++        auto autoshot_last = std::chrono::steady_clock::now();
+         while (running) {
++            if (autoshot_secs > 0.0 && std::chrono::duration<double>(std::chrono::steady_clock::now() - autoshot_last).count() >= autoshot_secs) {
++                autoshot_last = std::chrono::steady_clock::now();
++                take_screenshot(emuenv);
++            }
+             SDL_Event event;
+             while (SDL_PollEvent(&event)) {
+                 switch (event.type) {
+-- 
+2.55.0
+
