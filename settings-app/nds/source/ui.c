@@ -52,10 +52,21 @@ static void refresh_basics(UI *u)
 }
 
 static void report_result(UI *u);
+static UiFrame *cur(UI *u);
+static int frame_kind(const UiFrame *f);
+static void pop(UI *u);
 
 int ui_poll(UI *u)
 {
     char v[16];
+    if (u->model.conf_on) {   /* a request the device holds for the chord (SR-06): the answer replaces the prompt */
+        if (!sbm_poll_confirm(&u->model)) return 0;
+        u->modal.on = 0;
+        if (!u->model.failed && frame_kind(cur(u)) == FR_CHOICE) pop(u);
+        report_result(u);
+        u->dirty = 1;
+        return 1;
+    }
     if (u->model.update_in_progress) {
         if (!sbm_poll_update(&u->model)) return 0;
         report_result(u);

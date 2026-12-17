@@ -369,11 +369,21 @@ class Wire(unittest.TestCase):
         r2 = self.c.call(id=5, cmd="settings.set", key="dev.ssh.wifi", value=True, confirmed=True)
         self.assertEqual(r2["error"], "confirm_busy")
 
-    def test_a_guest_still_gets_refused_first(self):
-        line = json.dumps({"id": 1, "cmd": "dev.password"})
-        r = self.c.call(via="ds", line=line)
+    def test_a_guest_line_waits_for_the_chord_like_any_other(self):
+        # our own Settings applets reach sysbridge wrapped (SR-04/SR-05): they get the prompt, not a refusal, and not the password
+        r = self.c.call(via="ds", line=json.dumps({"id": 1, "cmd": "dev.password"}))
+        self.assertEqual((r["error"], r["id"]), ("confirm_pending", 1))
+        self.assertNotIn(self.dv.password(), json.dumps(r))
+        r2 = self.c.call(via="3ds", line=json.dumps({"id": 2, "cmd": "settings.set", "key": "dev.ssh.wifi", "value": True}))
+        self.assertEqual(r2["error"], "confirm_busy")
+        self.assertIs(self.store.get("dev.ssh.wifi"), False)
+        self.hold()
+        s = self.c.call(via="ds", line=json.dumps({"id": 3, "cmd": "confirm.status", "token": r["token"]}))
+        self.assertEqual(s["result"]["password"], self.dv.password())
+
+    def test_a_guest_odd_shape_is_still_refused(self):
+        r = self.c.call(via="3ds", line=json.dumps({"id": 1, "cmd": "settings.set", "key": ["dev.ssh.wifi"], "value": True}))
         self.assertEqual(r["error"], "not_from_guest")
-        self.assertEqual(self.c.call(id=2, cmd="confirm.status")["result"]["state"], "idle")
 
 
 class Bench(unittest.TestCase):
