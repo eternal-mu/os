@@ -166,6 +166,18 @@ pins = ["libmali"]
 note = "Redistributed with its licence under clause 1.1(ii) and 1.2; runs only on the Mali-G52 of this device"
 
 [[component]]
+id = "wsi-layer"
+label = "Vulkan WSI layer"
+tag = "MIT"
+name = "Vulkan WSI layer"
+version = "56e7a91"
+licence = "MIT"
+source = "https://gitlab.freedesktop.org/mesa/vulkan-wsi-layer/-/archive/56e7a91f04f4e922a7869119b256770a07524518/vulkan-wsi-layer-56e7a91f04f4e922a7869119b256770a07524518.tar.gz"
+texts = ["mit.txt"]
+pins = ["vulkan-wsi-layer", "vulkan-headers"]
+note = "Built from the pinned upstream ARM source by devices/rgds/card/wsi.sh (Khronos Vulkan-Headers v1.4.371 at build time only). Copyright (c) Arm Limited; the licence text ships in /etc/eternalos/licences"
+
+[[component]]
 id = "realtek-firmware"
 label = "Realtek Wi-Fi/BT firmware"
 tag = "Realtek licence"

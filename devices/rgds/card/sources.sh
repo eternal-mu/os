@@ -6,7 +6,7 @@
 . "$(dirname "$0")/lib.sh"
 [ "${1:-}" = --no-nonfree ] && NONFREE=0
 SYSTEM_IMG=${SYSTEM_IMG:-$OUT/input/system-arm64.img}; S=$OUT/SOURCES.txt; [ "$NONFREE" = 1 ] || S=$OUT/SOURCES-no-nonfree.txt
-used=$(cd "$CARD_DIR" && grep -ho 'cached [a-z0-9_-]*' uboot.sh kernel.sh gpu.sh firmware.sh assemble.sh | awk '{print $2}' | sort -u)
+used=$(cd "$CARD_DIR" && grep -ho 'cached [a-z0-9_-]*' uboot.sh kernel.sh gpu.sh wsi.sh firmware.sh assemble.sh | awk '{print $2}' | sort -u)
 for id in $used; do [ -n "$(pin "$id" file)" ] || die "a build script uses '$id' but pins.txt has no such pin"; done
 KCFG=$BUILD/kernel-out/kernel.config.card
 {
@@ -39,7 +39,7 @@ echo "## Inputs not built here"
 [ -f "$KCFG" ] && echo "kernel-config $(sha256sum "$KCFG" | cut -d' ' -f1) kernel.config.card"
 } > "$S"
 # every binary the image carries must have an entry: loader parts, kernel, modules, firmware, libmali
-need="linux uboot tfa mali_kbase fw-rtw8821c fw-bt8821cs fw-licence"; [ "$NONFREE" = 1 ] && need="$need rkbin libmali"
+need="linux uboot tfa mali_kbase vulkan-wsi-layer vulkan-headers fw-rtw8821c fw-bt8821cs fw-licence"; [ "$NONFREE" = 1 ] && need="$need rkbin libmali"
 for id in $need; do grep -q "^pin $id " "$S" || die "SOURCES.txt has no entry for $id"; done
 [ "$NONFREE" = 1 ] && { grep -q '^nonfree rkbin' "$S" && grep -q '^nonfree libmali' "$S" || die "SOURCES.txt does not list the non-free parts"; }
 # the source set

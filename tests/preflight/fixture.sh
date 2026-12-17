@@ -30,6 +30,11 @@ mkdir -p dp/usr/lib/modules/$KVER/extra dp/etc/eternalos/licences dp/etc/systemd
 printf "vermagic=$MODVER SMP preempt mod_unload aarch64\0name=mali_kbase\0" > mi.bin; objcopy --add-section .modinfo=mi.bin --set-section-flags .modinfo=alloc,readonly m.o dp/usr/lib/modules/$KVER/extra/mali_kbase.ko
 python3 "$REPO/devices/rgds/card/ota-config.py" "$REPO/devices/rgds/ota.json" "$REPO/devices/rgds/card/bootctl.json" dp/etc/eternalos/ota.json; [ "$OTABC" = none ] && sed -i 's/"type": "uboot"/"type": "none"/' dp/etc/eternalos/ota.json; echo '{"version":"0.1.0","build":1}' > dp/etc/eternalos/ota-release.json
 touch dp/usr/lib/modules/$KVER/modules.dep dp/etc/eternalos/storage.sh dp/etc/systemd/system/eternalos-storage.service dp/etc/eternalos/screens.json dp/usr/lib/firmware/rtw88/rtw8821c_fw.bin dp/usr/lib/firmware/rtl_bt/rtl8821cs_fw.bin dp/usr/lib/firmware/LICENCE.rtlwifi-firmware.txt dp/usr/lib/eternalos-gpu/libMaliVulkan.so.1 dp/usr/lib/eternalos-gpu/libmali.so.1 dp/usr/lib/eternalos-gpu/LES-PRE-20769.txt
+# the RG DS device layer: the real shared installer (devices/rgds/layer/install.sh), then the card's Vulkan WSI layer; NOLAYER=1 leaves both out
+if [ "${NOLAYER:-0}" != 1 ]; then
+  "$REPO/devices/rgds/layer/install.sh" dp >/dev/null; touch dp/usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so; mkdir -p dp/etc/vulkan/implicit_layer.d
+  echo '{"layer":{"library_path": "/usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so"}}' > dp/etc/vulkan/implicit_layer.d/VkLayer_window_system_integration.json; echo x > dp/etc/eternalos/licences/Vulkan-WSI-layer-MIT.txt
+fi
 echo rgds > dp/etc/eternalos/device; for f in README.txt Arm-Mali-EULA-LES-PRE-20769.txt Rockchip-DDR-blob.txt U-Boot-GPL-2.0.txt TF-A-BSD-3-Clause.rst Linux-COPYING.txt Realtek-firmware-LICENCE.rtlwifi-firmware.txt; do echo x > dp/etc/eternalos/licences/$f; done
 mksquashfs dp devpack.sqfs -noappend -quiet -all-root >/dev/null
 mkdir -p boot/dtb boot/extlinux boot/licences; cp Image initrd.img devpack.sqfs boot/; cp rg.dtb boot/dtb/rk3568-anbernic-rg-ds.dtb; cp extlinux.conf boot/extlinux/; echo $KVER > boot/kver; echo l > boot/licences/README.txt

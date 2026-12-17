@@ -1,6 +1,6 @@
 #!/bin/bash
 # Host driver: builds the builder image and runs the steps in it. Needs only Docker (colima on the Mac, docker/podman on Linux).
-#   devices/rgds/card/build.sh [--no-nonfree] [steps...]      steps: fetch uboot kernel gpu firmware assemble sources preflight (default: all, in this order)
+#   devices/rgds/card/build.sh [--no-nonfree] [steps...]      steps: fetch uboot kernel gpu wsi firmware assemble sources preflight (default: all, in this order)
 #   devices/rgds/card/build.sh clean                          remove the build volume and out/rgds-card/{build,cache}
 # VERSION=<x> sets the image version (default in lib.sh). Output: out/rgds-card/rgds-card-<version>.img.xz (+ .sha256, SOURCES.txt).
 set -euo pipefail
@@ -12,7 +12,7 @@ if [ "${1:-}" = clean ]; then
   echo cleaned; exit 0
 fi
 NONFREE=1; if [ "${1:-}" = --no-nonfree ]; then NONFREE=0; shift; fi
-STEPS=${*:-fetch uboot kernel gpu firmware assemble sources preflight}
+STEPS=${*:-fetch uboot kernel gpu wsi firmware assemble sources preflight}
 $RUNNER build -q -t $IMG -f "$HERE/devices/rgds/card/Dockerfile" "$HERE/devices/rgds/card" >/dev/null
 for s in $STEPS; do
   echo "=== $s"; ARGS=""; [ "$s" = preflight ] && ARGS="/work/out/rgds-card/rgds-card-${VERSION:-0.1.0-beta1}.img"   # preflight checks the finished .img (it needs the file as an argument)
