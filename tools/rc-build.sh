@@ -53,7 +53,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
           export RETROARCH_DIR=$W/retroarch/out MUPEN64PLUS_DIR=$W/mupen64plus/out
         fi
         AZAHAR_DIR=$W/azahar-out MELONDS_DIR=$W/melonds-out APPLETS_DIR=$W/applets TWILIGHT_DIR=$W/twilight APP_DIR=$W/app FWD_DIR=$W/fwd EWDB_BIN=$W/ewdb/ewdbd-arm64 \
-          T=$W/vm/tmp ARCH=arm64 STEPS=system SPLASH_IN_DOCKER=1 image/build-all.sh && cp "$W/vm/out/system-arm64.img" "$W/vm/out/system-arm64.img.dpkg-status" "$W/input/"
+          T=$W/vm/tmp ARCH=arm64 STEPS=system SPLASH_IN_DOCKER=1 image/build-all.sh 2>&1 | tee "$W/logs/system.log"; [ "${PIPESTATUS[0]}" = 0 ] || { echo "system image build failed; mmdebstrap log tail:"; tail -n 25 "$W/vm/tmp/mmdebstrap.log" 2>/dev/null; die "system image build failed"; } && cp "$W/vm/out/system-arm64.img" "$W/vm/out/system-arm64.img.dpkg-status" "$W/input/"
       else
         tools/build-vm.sh up && tools/build-vm.sh sync && tools/build-vm.sh push "$W/twilight/" /work/twilight/
         tools/build-vm.sh run "ETERNALOS_REPORT_URL=$(printf %q "${ETERNALOS_REPORT_URL:-}") ETERNALOS_REPORT_ANON_KEY=$(printf %q "${ETERNALOS_REPORT_ANON_KEY:-}") ETERNALOS_REPORT_REQUIRE=${ETERNALOS_REPORT_REQUIRE:-} ARCH=arm64 STEPS=system image/build-all.sh" && tools/build-vm.sh pull /work/out/system-arm64.img "$W/input/" && tools/build-vm.sh pull /work/out/system-arm64.img.dpkg-status "$W/input/"

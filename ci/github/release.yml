@@ -85,6 +85,11 @@ jobs:
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq squashfs-tools dosfstools xz-utils e2fsprogs mtools python3 >/dev/null
           [ "$MODE" = fixture ] || sudo apt-get install -y -qq mmdebstrap rsync fdisk gdisk u-boot-tools grub-efi-arm64-bin grub-common cpio zstd busybox-static kmod qemu-utils python3-cryptography python3-pil gcc libc6-dev pkg-config exfatprogs jq >/dev/null
+          if [ "$MODE" != fixture ] && [ ! -e /usr/share/keyrings/debian-archive-trixie-automatic.gpg ]; then
+            # Ubuntu 24.04's debian-archive-keyring predates Debian 13: mmdebstrap could not verify trixie. Take Debian's current keyring package (https, from Debian's own pool).
+            K=$(mktemp -d); f=$(curl -fsSL https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/ | grep -oE 'debian-archive-keyring_[0-9.]+_all\.deb' | sort -uV | tail -1)
+            curl -fsSL -o "$K/k.deb" "https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/$f" && sudo dpkg -i "$K/k.deb" >/dev/null; echo "debian-archive-keyring: $f"
+          fi
       - name: Free runner disk
         if: needs.plan.outputs.mode == 'full'
         run: |
