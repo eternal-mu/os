@@ -62,7 +62,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
     card)
       mkdir -p out/rgds-card/input && cp "$W/input/system-arm64.img" out/rgds-card/input/system-arm64.img
       cp "$W/app/eternalos-settings.manifest.json" out/rgds-card/input/system-arm64.img.applets.json   # preflight accepts our settings-app CIA only by this same-build manifest
-      VERSION=$RC devices/rgds/card/build.sh 2>&1 | tee "$W/logs/card.log" | tail -5
+      JOBS=${JOBS:-$(n=$(nproc 2>/dev/null || sysctl -n hw.ncpu); echo $(( n < 6 ? n : 6 )))} VERSION=$RC devices/rgds/card/build.sh 2>&1 | tee "$W/logs/card.log" | tail -5
       grep -E '^(PASS|FAIL)  |^preflight:' "$W/logs/card.log" > "$W/logs/preflight.txt" || true
       grep -q '^preflight: all selected checks passed' "$W/logs/preflight.txt" && ! grep -q '^FAIL' "$W/logs/preflight.txt" || die "card preflight did not pass (see $W/logs/card.log)";;
     stage)
