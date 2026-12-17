@@ -20,6 +20,10 @@ Parts of EternalOS have been tested in a virtual machine and on one RG DS, not o
 ## Games
 
 - **Speed varies.** Some games run slowly, mostly 3DS ones. Lower the internal resolution.
+- **Classic systems: speed is not measured yet.** The older console systems work, but we have no speed numbers for them.
+- **Nintendo 64 is hidden in the beta.** It does not show in the menu.
+- **PlayStation and Saturn need your BIOS.** Add a BIOS file from your own console, or they will not start.
+- **PSP finds `.iso` and `.cso` files only.** A `.pbp` file is not detected. Convert it or use another format.
 - **A rare crash.** The 3DS emulator sometimes closes by itself. EternalOS goes back to the home menu. Start the game again.
 - **DSi has no Menu icon.** Start DSi games directly.
 
