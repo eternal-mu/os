@@ -202,7 +202,7 @@ raw, sig = open(f"{dl}/manifest.json", "rb").read(), open(f"{dl}/manifest.json.s
 m = mf.parse(raw, sig, [TEST_PUBLIC], "beta", "rgds")      # the device's own parser: signature, structure, url rules
 for k, p in [("system", m["system"]), ("boot", m["boot"])]:
     name = os.path.basename(p["url"]); data = open(f"{dl}/{name}", "rb").read()
-    assert p["url"] == f"https://github.com/{repo}/releases/download/{tag}/{name}", p["url"]
+    assert p["url"] == name, p["url"]   # relative: the blob is in the same release as the manifest
     assert len(data) == p["size"] and hashlib.sha256(data).hexdigest() == p["sha256"], name
     print(f"  {k}: {p['url']}  {p['size']} B  sha256 {p['sha256']}")
 print(f"  manifest ok (signed by the TEST key): https://github.com/{repo}/releases/download/{tag}/manifest.json")

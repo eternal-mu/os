@@ -274,7 +274,7 @@ jobs:
           V: ${{ needs.plan.outputs.version }}
           BUILD: ${{ needs.plan.outputs.build }}
           CHANNEL: ${{ needs.plan.outputs.channel }}
-        run: tools/ci-release sign --manifest "$RUNNER_TEMP/manifest/manifest.json" --kind "$KIND" --repo "$GITHUB_REPOSITORY" --tag "$TAG" --version "$V" --build "$BUILD" --channel "$CHANNEL"
+        run: tools/ci-release sign --manifest "$RUNNER_TEMP/manifest/manifest.json" --kind "$KIND" --version "$V" --build "$BUILD" --channel "$CHANNEL"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-manifest

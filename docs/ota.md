@@ -71,8 +71,8 @@ against a fake runner; neither has run on hardware.
   tool is then asked to publish a bridge release; the engine does not chain updates).
 - `boot` has one entry per supported device name (`device.json` `name`). No entry for this device means **refuse** (never
   install a system whose boot piece is missing).
-- `url` is either a path relative to the manifest's URL or an **absolute http(s) URL** (GitHub release assets are absolute:
-  `https://github.com/<owner>/<repo>/releases/download/<tag>/<sha256>.img`). The host must be the manifest's own host or one
+- `url` is either a path relative to the manifest's URL or an **absolute http(s) URL**. The publisher writes the bare file name (`<sha256>.img`), so a blob sits next to
+  its manifest and follows it wherever the manifest is fetched from (the update host below); no github.com URL is baked into a signed manifest. The host must be the manifest's own host or one
   listed in `ota.json` `hosts`, else `bad_host` (052-0915) before any request; the scheme must be HTTPS (`insecure_url`, 052-0916; plain http only with
   the test-only `allow_http`). Blobs are named by sha256, so a re-uploaded release cannot change a blob under a signed manifest, and
   every blob is hash-checked: the host is untrusted, the signature and the hashes are the security.
@@ -128,28 +128,30 @@ sysbridge store and the engine state (`/var/lib/eternalos`), Azahar user data, t
 those paths except its own `ota/` directory and the one-file store backup above.
 
 ## Hosting
-**Where a card looks (Kyle 12-17): GitHub releases on `eternal-mu/os`**, channel release tags `ch-stable` and `ch-beta`. Beta.1 is the first public image and
-already carries these URLs. Today `eternal-mu/os` is private and has no `ch-beta` release (it appears with the first release cut there, after the 17:00 move), so
-GitHub answers 404 (or 401/403). The engine reads a **404/401/403** as plain "no update right now": `check` returns `available: false`, no error, nothing cached. **No connection,
+**Where a card looks (Kyle 12-17): `https://updates.eternal.mu/os/<channel>/<file>`**, one stable address that names no repo (the Worker `upstream-updates`, `site/updates/`
+in the CL repo, table `projects.json`; later projects are more entries). It answers 302 to the file in GitHub release `ch-<channel>` of `eternal-mu/os`
+(`os-staging` does the same for `eternal-mu/docs`, for tests); anything else is 404, GET/HEAD only, nothing logged. Beta.1 is the first public image and
+already carries these URLs, so where the files live can change without touching a card. Today `eternal-mu/os` is private and has no `ch-beta` release (it appears with the first release cut there, after the 17:00 move), so
+the redirect ends in a GitHub 404 (or 401/403). The engine reads a **404/401/403** as plain "no update right now": `check` returns `available: false`, no error, nothing cached. **No connection,
 DNS or timeout failures, a dropped transfer and 5xx** return `available: false, unreachable: true` (also no stored error): a **manual** check (the Settings Updates page in the 3DS,
 DS and DSi apps through `ota.check`; `update.check` and `update.start` as a `check_failed` error) then says "Couldn't check for updates. Check Wi-Fi and try again.", never
 "Up to date"; the **automatic** check (`maintenance`) stays silent. Either way the next check asks again. A manifest that is there but wrong (signature, channel, device, size) is
 still an error. **Staging (`eternal-mu/docs`, public)** only builds and tags beta.1 (`docs/ci.md`); no card follows it, and the engine is host-agnostic (any HTTPS host that serves `Range`, any redirect chain of at most 5 hops).
 ```
-release v0.0.<build>-test   assets <sha256>.img, <sha256>.boot            (one per build, immutable)
-release ch-stable           assets manifest.json, manifest.json.sig       (replaced on each publish, --clobber)
+release ch-stable           assets <sha256>.img, <sha256>.boot (content-addressed, accumulate), manifest.json, manifest.json.sig (replaced on each publish, --clobber)
 release ch-beta             same, for the beta channel
+release <tag>               CI only: the card image and the source parts (the manifest does not name them)
 ```
 Device config, `/etc/eternalos/ota.json`:
 ```json
-{"manifest_url": {"stable": "https://github.com/eternal-mu/os/releases/download/ch-stable/manifest.json",
-                  "beta":   "https://github.com/eternal-mu/os/releases/download/ch-beta/manifest.json"},
+{"manifest_url": {"stable": "https://updates.eternal.mu/os/stable/manifest.json",
+                  "beta":   "https://updates.eternal.mu/os/beta/manifest.json"},
  "pubkeys": "/etc/eternalos/ota-pubkeys", "channel_default": "stable", "hosts": [], "allow_http": false, "...": "release, state_dir, bootctl"}
 ```
 The signature is fetched from `<manifest_url>.sig`; blob URLs in the manifest resolve against `manifest_url`. `hosts` (extra `host[:port]`
 a manifest may name) and `allow_http` (a local test server) are off on a device.
 
-**Redirects.** `releases/download/...` answers 302 and the bytes come from a CDN host (`objects.githubusercontent.com` and relatives).
+**Redirects.** `updates.eternal.mu/...` answers 302 to `releases/download/...`, which answers 302 again and the bytes come from a CDN host (`objects.githubusercontent.com` and relatives).
 `HttpFetcher` follows at most **5** redirects (`transfer.MAX_REDIRECTS`), every hop must be HTTPS (`RedirectPolicy`, same check as the first
 URL), and the target host is not restricted: whatever it serves must match the signed sha256. **Resume** re-requests the *original*
 asset URL with `Range: bytes=<offset>-` each time (the CDN URL is short-lived and never remembered); urllib carries `Range` across the
@@ -157,8 +159,8 @@ hops, the engine re-hashes what is already on the slot and checks the 206's `Con
 
 Publishing: `tools/ota-make-release build ... --out DIR` then
 `tools/ota-make-release github --dir DIR --channel beta --repo eternal-mu/docs (--test-key | --key SEED) [--dry-run]` (`ota/github.py`):
-blobs go to release `v0.0.<build>-test`, the manifest is rewritten with those absolute asset URLs, re-signed, and uploaded to `ch-<channel>`
-(created if missing, `gh release upload --clobber`), manifest last. It refuses forbidden content and assets over 2 GiB before any `gh` call.
+the manifest is rewritten with bare blob file names, re-signed, and blobs then manifest are uploaded to `ch-<channel>`
+(created if missing, `gh release upload --clobber`), manifest last. With `--tag` extras (the CI card and source parts) go to that release; with the same tag for both everything is one release. It refuses forbidden content and assets over 2 GiB before any `gh` call.
 `--dry-run` prints the gh commands. `tools/ota-make-release serve` is a local range-capable server for tests (`/rN/<path>` redirects N
 times, standing in for GitHub). The `tools/release` R2/rclone upload (`docs/release.md`) is the older static-host path and not a device default.
 The image's trust store is `stage/overlay/etc/eternalos/ota-pubkeys` in the repo (public keys only).

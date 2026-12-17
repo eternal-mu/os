@@ -1,11 +1,12 @@
 """Publish a built release dir to GitHub releases with the `gh` CLI (the test host; the production host is decided later).
 
 Input: <root>/<channel>/{manifest.json,blobs/} as written by ota/release.py (relative blob urls). Output on the repo:
-  release v0.0.<build>-test   the blobs as assets, named <sha256>.img / <sha256>.boot (immutable; one release per build)
-  release ch-<channel>        manifest.json + manifest.json.sig, replaced with --clobber on every publish; devices fetch
-                              https://github.com/<repo>/releases/download/ch-<channel>/manifest.json
-The manifest is rewritten so each blob names its absolute asset URL, then signed again with the same seed. Order: blobs first, the
-manifest last, so no device sees a manifest whose blobs are not up yet. Names are deliberately neutral: this host is public.
+  release ch-<channel>        the blobs as assets, named <sha256>.img / <sha256>.boot (content-addressed, so an upload never replaces different bytes), then
+                              manifest.json + manifest.json.sig, replaced with --clobber on every publish. Devices fetch
+                              https://updates.eternal.mu/<project>/<channel>/manifest.json (a redirect to the release; docs/ota.md)
+  release <tag>               only when extra files are given (CI: the card image and the source parts)
+The manifest is rewritten so each blob names itself by a bare file name (relative to the manifest, so the address devices fetch it from does
+not matter), then signed again with the same seed. Order: blobs first, the manifest last, so no device sees a manifest whose blobs are not up yet. Names are deliberately neutral: this host is public.
 `gh` is already logged in; nothing here reads or prints a token."""
 import base64
 import json
@@ -66,7 +67,7 @@ def prepare(root, channel, repo, seed=None, tag=None, channel_tag=None, n=None, 
         if p["size"] > max_asset:
             raise OtaError("asset_too_big", f"{name} is {p['size']} bytes, limit {max_asset}")
         files[name] = path
-        p["url"] = asset_url(repo, tag, name)
+        p["url"] = name   # relative: devices resolve it against the manifest URL, so the blob sits in the same release as the manifest
     secrets = [seed, seed.hex().encode()] if seed else []
     probs = [x for path in files.values() for x in pub.check_artifact(path, secrets, require_listing=False, manifest=applet_manifest)]
     if probs:
@@ -91,26 +92,38 @@ def sign_manifest(mpath, seed):
 
 
 def upload(plan, repo, runner=None, dry_run=False, out=print, prerelease=False, title=None, notes=None):
-    """Create release plan['tag'] with the blobs and extra files, then (view/create) the channel release and upload the signed manifest last."""
+    """Blobs and manifest go to the channel release plan['channel_tag'] (the manifest's blob urls are relative, so they sit next to it), the manifest
+    last. The extra files (card image, source parts) go to release plan['tag'] when it is a different release; with no extras and another tag there
+    is no such release. In the one-release mode (tag == channel_tag) everything goes to that one release."""
     tag, ctag, mpath = plan["tag"], plan["channel_tag"], plan["manifest"]
     files, extras = plan["files"], plan["extras"]
     base = ["--repo", repo]
     create = lambda t, *f: ["gh", "release", "create", t, *base, "--title", title or t, "--notes", notes or NOTES,  # noqa: E731
                             *(["--prerelease"] if prerelease else []), *f]
     view = ["gh", "release", "view", ctag, *base]
-    upload = ["gh", "release", "upload", ctag, mpath, mpath + ".sig", "--clobber", *base]
+    upload = lambda *f: ["gh", "release", "upload", ctag, *f, "--clobber", *base]  # noqa: E731
+    same = tag == ctag
+    steps = []
+    if same:
+        steps += [("create", create(tag, *files.values(), *extras.values()))]
+    elif extras:
+        steps += [("create", create(tag, *extras.values()))]
+    steps += [("ensure", None)]
+    if not same:
+        steps += [("upload", upload(*files.values()))]
+    steps += [("upload", upload(mpath, mpath + ".sig"))]
+    ensure = f"{shlex.join(view)} >/dev/null 2>&1 || {shlex.join(create(ctag))}"
     if dry_run:
-        for line in (shlex.join(create(tag, *files.values(), *extras.values())),
-                     f"{shlex.join(view)} >/dev/null 2>&1 || {shlex.join(create(ctag))}", shlex.join(upload)):
-            out(line)
+        for kind, argv in steps:
+            out(ensure if kind == "ensure" else shlex.join(argv))
     else:
         run = runner or _run
-        if run(create(tag, *files.values(), *extras.values())):
-            raise OtaError("gh_failed", f"release create {tag}")
-        if run(view) and run(create(ctag)):
-            raise OtaError("gh_failed", f"release create {ctag}")
-        if run(upload):
-            raise OtaError("gh_failed", f"release upload {ctag}")
+        for kind, argv in steps:
+            if kind == "ensure":
+                if run(view) and run(create(ctag)):
+                    raise OtaError("gh_failed", f"release create {ctag}")
+            elif run(argv):
+                raise OtaError("gh_failed", f"release {kind} {argv[3]}")
     return {"tag": tag, "channel_tag": ctag, "manifest": mpath, "assets": sorted([*files, *extras]),
             "url": asset_url(repo, ctag, "manifest.json")}
 
