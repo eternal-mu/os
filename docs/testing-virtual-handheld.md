@@ -4,10 +4,12 @@ One command runs what a person does before the first start: the real Connect ins
 tester run it before Kyle does.
 
 ```
-tests/e2e/virtual-handheld.sh [--card <release tag | rgds-card-*.img.xz>] [--real-files <private dir>] [--site <site/upstream/web>] [--skip-vm] [--keep]
+tests/e2e/virtual-handheld.sh [--card <release tag | rgds-card-*.img.xz>] [--real-files <private dir>] [--site <site/upstream/web>] [--viewport 390x844] [--skip-vm] [--keep]
 ```
 
-It runs on the Mac (HVF, Playwright, and the card's exFAT volume mounted natively with `hdiutil`/`diskutil`; no FUSE, no Docker for the mount).
+The whole run is on the Mac (HVF, Playwright, and the card's exFAT volume mounted natively with `hdiutil`/`diskutil`; no FUSE, no Docker for the mount).
+On Linux (the Deck, CI) pass `--skip-vm`: the browser half (steps 1 to 3 and the Manage walk below) runs against a plain folder standing in for the mounted ETERNALOS volume (no root, no exFAT driver); the VM, the exFAT volume itself and steps 4 and 5 stay on the Mac.
+`--viewport WxH` sets the browser size (the screenshots are taken at 390x844 and 1280x900 before a release).
 Defaults: `--card v0.0.0-fulltest.14` (downloaded read-only from `eternal-mu/docs` and checked against the release's `.sha256`), `--site $VH_SITE`.
 `VH_SITE` is the CL repo's `site/upstream/web`. The harness runs `npm ci` and `npm run build:public` there if `dist-public` is missing (`--rebuild-site` forces it).
 Nothing is deployed and the site's own build is never changed: the install page's card pin moves only in a scratch copy of the build.
@@ -26,7 +28,7 @@ and rebuilds the QEMU boot pieces in a Debian container (`tests/e2e/vh/boot-piec
    that leave it and symlinks, and exists only in the Playwright page. Every file Connect wrote is read back and compared by SHA-256, and nothing else may have been written.
 3. **Fake system.** `vh_fakefiles.py` generates invented system files with the right names and sizes and obviously fake bytes (the DS BIOS and firmware, the DSi BIOS and NAND, the 3DS
    package files and key list, each with a "FAKE ... GENERATED FOR TESTS" marker, built from a keyed hash stream, never derived from a real file) and small test games
-   (a valid DS header, a `.3dsx`, a `.nes`), plus one sparse game above the 900 MiB pre-start limit so the "left for later" path runs.
+   (a valid DS header, a `.3dsx`, a `.nes`), and a stand-in PSP system update (`psp/EBOOT.PBP`, a PBP header with `PSAR` at DATA.PSAR; an optional extra, never counted as a home), plus one sparse game above the 900 MiB pre-start limit so the "left for later" path runs.
    **No test key or allowlist exists**, because none is needed: Connect (`src/lib/os/*`) and the OS (`sysbridge/firstboot.py`, `modes/common/homes.py`, `usbbridge/gamecheck.py`)
    check names, sizes, header words and key-line shape only. `tests/unit/test_vh_guard.py` keeps it that way (no test hook in anything that ships, no mention of the fakes in
    those checks), and the run scans the public build and the card's own image for the hook names (`steps.FORBIDDEN_IN_PUBLIC`).
@@ -37,6 +39,7 @@ and rebuilds the QEMU boot pieces in a Debian container (`tests/e2e/vh/boot-piec
    `homes.status` enables the DS, DSi and 3DS homes; `setup.json`'s language applied; the Wi-Fi profile was created and the password is gone from the card (checked inside the VM, then
    again by mounting the card on the Mac after shutdown and scanning every file); the first-run installer client and its marker; crash reports; the home picker's content;
    DS mode with the invented firmware; the settings store; and no test hook in the image.
+4b. **Manage page, simulated handheld.** `browser/manage-flow.mjs` opens the hosted `/os/manage/?fake=1` (the site's own simulated handheld, since headless Chromium has no WebUSB) and does what the install page promised for later: the games that did not fit (the list the install page kept in the browser), the PSP system update (*Add files* turns the PSP home on), Games, and the update (current and latest version, *Update now*, "up to date"). It runs in `--skip-vm` runs too.
 5. **Connect to the running VM.** The handheld's own Connect page (served by the VM on its Wi-Fi address) is opened in Chromium through a forwarded port, using the network transport the
    device already has (`ws://<host>/bridge`, docs/connect-wifi.md, `installer/PROTOCOL.md`). No new transport was added. The harness logs in with the password the handheld shows, then checks the
    home list, the free space, that Games lists what the install copied, and sends one more game from the browser and finds it on the card.
@@ -68,11 +71,11 @@ Red rows on the shipped card are findings, not harness noise. As of v0.0.0-fullt
   into the emulator's data) never runs and the "System files missing" and "Setting Up" screens never appear.
 - With 3DS as the start home and files the emulator cannot start from, the emulator exits with a crash report and the panels stay on the splash. The docs promise a message, not a crash.
 - With the first-run client on the image (since the firstboot-in-image change) and invented 3DS package files, the install step fails: "Setup: install failed" crash report (`firstboot:install:step_failed`), no `.firstboot-installed` marker, and the 3DS session's teardown adds reports (`hang`, `exit255`) that make the "no crash reports" and the DS-home crash-count rows red. Only `--real-files` can turn those green.
-- The complete page's "On first boot, follow the prompts for language, Wi-Fi and time" is stale once Connect has set the language and Wi-Fi.
+- (Fixed on the site: the complete page now says Connect already sent the language, Wi-Fi and time zone.)
 
 ## Files
 
 `tests/e2e/virtual-handheld.sh` (entry) and `tests/e2e/vh/`: `run.py` (the steps), `vh_card.py` (write and mount), `vh_fakefiles.py`, `vh_vm.py` and `vh_vmphase.py` (the VM), `vh_report.py`,
-`vh_steps.py` (the pure logic), `browser/` (`install-flow.mjs`, `connect-flow.mjs`, `picker-standin.mjs`), `boot-pieces.sh`.
+`vh_steps.py` (the pure logic), `browser/` (`install-flow.mjs`, `manage-flow.mjs`, `connect-flow.mjs`, `picker-standin.mjs`), `boot-pieces.sh`.
 Tests: `tests/unit/test_vh_*.py` (the node tests for the stand-in run from `test_vh_picker.py`).
 `tools/run-arm64.sh` gained `DISK_FORMAT` (default qcow2) so the harness can boot the raw card image.

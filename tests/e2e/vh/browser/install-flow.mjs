@@ -21,7 +21,7 @@ const macJunk = (rel) => /(^|\/)(\.fseventsd|\.Spotlight-V100|\.Trashes|\.Tempor
 
 const { chromium } = playwright();
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1100, height: 1000 }, acceptDownloads: true });
+const page = await browser.newPage({ viewport: cfg.viewport ?? { width: 1100, height: 1000 }, acceptDownloads: true });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -43,6 +43,7 @@ try {
     const st = await text(page, "#status-" + h);
     step(`choose ${h.toUpperCase()} system files`, /ready/i.test(st), st);
   }
+  await rec.shot(page, "files-chosen", { full: true });
   // ---- 2. start home, language, Wi-Fi ----
   if (cfg.startHome) {
     await page.locator(`input[name=start-home]`).evaluateAll((els, id) => els.find((e) => e.closest("label")?.textContent.trim().toLowerCase() === id)?.click(), cfg.startHome.toLowerCase());
@@ -60,9 +61,11 @@ try {
     await page.waitForFunction(() => /game/i.test(document.getElementById("classic")?.innerText || ""), null, { timeout: 15000 });
     step("choose games", /\d+ (classic game|DS)/i.test(await text(page, "#classic")), (await text(page, "#classic")).slice(0, 160));
   }
+  await rec.shot(page, "games", { full: true });
   // ---- 4. device, method, instructions ----
   await page.click("#next");
   await page.waitForSelector("#rg-ds:visible");
+  await rec.shot(page, "device", { full: true });
   await page.click("#rg-ds");
   await page.click("#manual");
   await page.waitForSelector("#instructions:visible");

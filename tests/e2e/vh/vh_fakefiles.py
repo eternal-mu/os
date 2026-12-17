@@ -20,6 +20,7 @@ import sys
 MARK = b"ETERNALOS-VIRTUAL-HANDHELD FAKE FILE - NOT A REAL SYSTEM FILE, NOT A REAL DUMP, GENERATED FOR TESTS. "
 MIB = 1024 * 1024
 HOMES = ("ds", "dsi", "3ds")
+OPTIONAL = ("psp",)   # picked in Connect like a home, but not a home the OS counts: the PSP system update (EBOOT.PBP) is optional
 
 
 def stream(name, size, head=b""):
@@ -85,6 +86,17 @@ def n3ds_files(root, base="3ds"):
             _write(root, base + "/firmware/fake-system-settings.cia", stream("cia-settings", 80 * 1024, struct.pack("<I", 0x2020)))]
 
 
+def psp_files(root, base="psp"):
+    """The PSP step's picker folder: psp/EBOOT.PBP, 1 MiB to 256 MiB, a PBP header with ascending section offsets and "PSAR" at DATA.PSAR (site psp.ts, homes.py RANGES)."""
+    data = bytearray(stream("psp-eboot", 3 * MIB // 2))
+    data[0:4] = b"\0PBP"
+    struct.pack_into("<I", data, 4, 0x00010000)
+    for i, off in enumerate((0x28, 0x40, 0x60, 0x80, 0xa0, 0xc0, 0xe0, 0x100)):
+        struct.pack_into("<I", data, 8 + i * 4, off)
+    data[0x100:0x104] = b"PSAR"
+    return [_write(root, base + "/EBOOT.PBP", bytes(data))]
+
+
 def games(root, base="games", left_over_mib=0):
     """Stand-in homebrew-style games, headers the device's own game check accepts (usbbridge/gamecheck.py): a DS file, a 3DS homebrew and a NES-style file.
     left_over_mib > 0 adds one sparse file of that size so the Connect page has something that does not fit before the first start (900 MiB limit)."""
@@ -115,6 +127,8 @@ def generate(out, homes=HOMES, left_over_mib=0):
         m["homes"]["dsi"] = dsi_files(out)
     if "3ds" in homes:
         m["homes"]["3ds"] = n3ds_files(out)
+    if "psp" in homes:
+        m["homes"]["psp"] = psp_files(out)
     m["games"] = games(out, left_over_mib=left_over_mib)
     with open(os.path.join(out, "manifest.json"), "w") as f:
         json.dump(m, f, indent=1)
@@ -134,7 +148,7 @@ def real_files(src, out):
     """--real-files: the user's own files, read from a private folder with the same layout (ds/ dsi/ 3ds/ games/). Nothing is copied; the manifest just lists
     the folder with each file's size and SHA-256 (what the read-back compares against). `out` is where the manifest goes: a private results dir, never a repo."""
     m = {"marker": None, "homes": {}, "games": [], "source": os.path.abspath(src)}
-    for h in HOMES:
+    for h in HOMES + OPTIONAL:
         d = os.path.join(src, h)
         if os.path.isdir(d):
             m["homes"][h] = [_entry(src, r, f) for r, _, fs in os.walk(d) for f in sorted(fs)]

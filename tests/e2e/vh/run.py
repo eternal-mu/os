@@ -130,9 +130,10 @@ def main(argv=None):
     ap.add_argument("--out", help="results dir (default results/private/virtual-handheld/<time>)")
     ap.add_argument("--work", default=os.path.expanduser("~/.cache/eternalos-vh"), help="cache: downloaded cards, the fake microSD, boot pieces")
     ap.add_argument("--card-size", type=int, default=8_000_000_000, help="bytes of the fake microSD (sparse)")
-    ap.add_argument("--homes", default="ds,dsi,3ds", help="which homes' files to put on the card")
+    ap.add_argument("--homes", default="ds,dsi,3ds,psp", help="which homes' (and the PSP update) files to put on the card")
     ap.add_argument("--start-home", default="3ds")
     ap.add_argument("--left-over-mib", type=int, default=950, help="a sparse game this big that does not fit before the first start (0 = none)")
+    ap.add_argument("--viewport", default="1100x1000", help="browser size WxH (390x844 and 1280x900 for the phone and desktop screenshots)")
     ap.add_argument("--skip-vm", action="store_true")
     ap.add_argument("--keep", action="store_true", help="leave the VM and the fake card in place")
     a = ap.parse_args(argv)
@@ -149,9 +150,11 @@ def main(argv=None):
     cleanup = []
     try:
         # ---- 0 prerequisites ----
-        need = {"qemu-system-aarch64": "brew install qemu", "node": "node 22+", "hdiutil": "macOS", "diskutil": "macOS"}
+        need = {"node": "node 22+"}
+        if not a.skip_vm:
+            need.update({"qemu-system-aarch64": "brew install qemu", "hdiutil": "macOS", "diskutil": "macOS"})
         missing = [f"{k} ({v})" for k, v in need.items() if not shutil.which(k)]
-        R.check("setup", "tools present (qemu, node, hdiutil, diskutil)", not missing, ", ".join(missing))
+        R.check("setup", "tools present (node; with the VM: qemu, hdiutil, diskutil)", not missing, ", ".join(missing))
         if missing:
             return finish(R, out, t0)
         # ---- 1 card, fakes ----
@@ -175,7 +178,7 @@ def main(argv=None):
         sd = os.path.join(a.work, "fake-sd.img")
         mount = os.path.join(out, "mnt")
         writer = [sys.executable, os.path.join(HERE, "vh_card.py"), "write-and-mount", "--xz", xz, "--img", sd, "--size", str(a.card_size), "--mount", mount]
-        cfg = {"url": f"http://127.0.0.1:{srv.port}", "outDir": out, "fakeDir": fake, "homes": homes, "startHome": a.start_home, "language": LANGUAGE,
+        cfg = {"url": f"http://127.0.0.1:{srv.port}", "outDir": out, "fakeDir": fake, "homes": homes, "viewport": dict(zip(("width", "height"), map(int, a.viewport.split("x")))), "startHome": a.start_home, "language": LANGUAGE,
                "ssid": SSID, "psk": PSK, "zone": "America/Chicago", "games": games, "manifest": manifest, "mountsUnder": out,
                "card": {"url": card_url, "xz": xz}, "writeHook": writer}
         cfg_path = os.path.join(out, "install-config.json")
@@ -190,6 +193,10 @@ def main(argv=None):
             R.add("connect install", "card written", rp.FAIL, "the install flow did not reach the copy step; the VM steps are skipped")
             return finish(R, out, t0)
         card_files = json.load(open(os.path.join(out, "card-files.json")))
+        # ---- 3b browser: the hosted Manage page (the games that did not fit, the PSP update, the update check) on the site's simulated handheld ----
+        r = node("manage-flow.mjs", cfg_path, env)
+        (open(os.path.join(out, "manage.log"), "w")).write(r.stdout + r.stderr)
+        R.from_browser("connect manage (simulated handheld)", os.path.join(out, "manage-steps.json"))
         # ---- 4 virtual handheld ----
         cardlib.unmount(sd, mount)
         if a.skip_vm:
