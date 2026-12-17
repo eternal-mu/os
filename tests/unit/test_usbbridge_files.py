@@ -127,11 +127,53 @@ class PutPaths(Base):
         self.svc.put_end(h)
         self.assertEqual(rd(original), data)
 
+    def test_user_part_file_is_preserved_during_restart_resume_and_refusal(self):
+        original = self.write(self.saves, "g.sav.part", b"user file")
+        data = b"replacement"
+        h, committed = self.svc.put_begin("saves", "g.sav", len(data), crc32(data), resume=True)
+        self.assertEqual(committed, 0)
+        self.svc.put_chunk(h, 0, data[:3])
+        self.svc.abandon_all()
+        self.assertEqual([e["name"] for e in self.svc.list("saves")["entries"]], ["g.sav.part"])
+        h, committed = self.svc.put_begin("saves", "g.sav", len(data), 0, resume=True)
+        self.assertEqual(committed, 3)
+        self.svc.put_chunk(h, committed, data[committed:])
+        self.assertEqual(code(self.svc.put_end, h), ERR["VERIFY"])
+        self.assertEqual(rd(original), b"user file")
+        self.assertEqual(os.listdir(self.saves), ["g.sav.part"])
+
+    def test_a_replaced_staging_file_is_never_resumed_or_deleted(self):
+        data = b"abcdef"
+        h, _ = self.svc.put_begin("saves", "g.sav", len(data), crc32(data))
+        self.svc.put_chunk(h, 0, data[:3])
+        self.svc.abandon_all()
+        name, = os.listdir(self.saves)
+        staged = os.path.join(self.saves, name)
+        os.rename(staged, staged + ".moved")
+        self.write(self.saves, name, b"user")
+        h, committed = self.svc.put_begin("saves", "g.sav", len(data), crc32(data), resume=True)
+        self.assertEqual(committed, 0)
+        self.svc.put_chunk(h, 0, data)
+        self.svc.put_end(h)
+        self.assertEqual(rd(staged), b"user")
+        self.assertEqual(rd(staged + ".moved"), data[:3])
+
+    def test_refusal_does_not_unlink_a_replaced_staging_file(self):
+        h, _ = self.svc.put_begin("saves", "g.sav", 3, 0)
+        self.svc.put_chunk(h, 0, b"bad")
+        name, = os.listdir(self.saves)
+        staged = os.path.join(self.saves, name)
+        os.rename(staged, staged + ".moved")
+        self.write(self.saves, name, b"user")
+        self.assertEqual(code(self.svc.put_end, h), ERR["VERIFY"])
+        self.assertEqual(rd(staged), b"user")
+
     def test_put_roundtrip_creates_parents_and_renames_from_part(self):
         data = os.urandom(5000)
         h, c = self.svc.put_begin("saves", "a/b/s.sav", len(data), crc32(data), False)
         self.assertEqual(c, 0)
-        self.assertTrue(os.path.exists(os.path.join(self.saves, "a/b/s.sav.part")))
+        staged, = os.listdir(os.path.join(self.saves, "a/b"))
+        self.assertTrue(staged.startswith(".eternalos-upload-"))
         self.assertFalse(os.path.exists(os.path.join(self.saves, "a/b/s.sav")))
         for o in range(0, len(data), 1000):
             self.svc.put_chunk(h, o, data[o:o + 1000])
@@ -169,7 +211,9 @@ class PutPaths(Base):
         data = b"abcdef"; h, _ = self.svc.put_begin("games", "g.bin", 6, crc32(data), False)
         self.svc.put_chunk(h, 0, b"abc")
         self.assertEqual(code(self.svc.put_end, h), ERR["BAD_STATE"])
-        self.assertEqual(os.listdir(self.games), ["g.bin.part"])
+        staged, = os.listdir(self.games)
+        self.assertTrue(staged.startswith(".eternalos-upload-"))
+        self.assertEqual(rd(os.path.join(self.games, staged)), b"abc")
 
     def test_put_refuses_bad_paths_and_creates_nothing(self):
         for bad in ("../x", "/abs", "a/../../x", "", "a//b", "x\0"):
@@ -182,10 +226,15 @@ class PutPaths(Base):
         self.assertEqual(code(self.svc.put_begin, "reports", "r.txt", 1, 0, False), ERR["READONLY"])
         self.assertEqual(os.listdir(os.path.join(self.t, "reports")), [])
 
-    def test_put_part_name_that_is_a_symlink_is_refused(self):
+    def test_put_leaves_a_legacy_part_symlink_untouched(self):
         victim = self.write(self.outside, "victim.bin", b"keep")
-        os.symlink(victim, os.path.join(self.games, "g.bin.part"))
-        self.assertEqual(code(self.svc.put_begin, "games", "g.bin", 4, 0, False), ERR["BAD_PATH"])
+        legacy = os.path.join(self.games, "g.bin.part")
+        os.symlink(victim, legacy)
+        h, committed = self.svc.put_begin("games", "g.bin", 4, crc32(b"data"), resume=True)
+        self.assertEqual(committed, 0)
+        self.svc.put_chunk(h, 0, b"data")
+        self.svc.put_end(h)
+        self.assertEqual(os.readlink(legacy), victim)
         self.assertEqual(rd(victim), b"keep")
 
     def test_put_resume_continues_from_the_part_size(self):
@@ -241,8 +290,13 @@ class PutPaths(Base):
         self.assertEqual(code(svc.put_begin, "games", "g.bin", 51, 0, False), ERR["NO_SPACE"])
         self.assertEqual(os.listdir(self.games), [])
 
-    def test_put_name_too_long_for_part_suffix_refused(self):
-        self.assertEqual(code(self.svc.put_begin, "games", "n" * 252, 1, 0, False), ERR["BAD_PATH"])
+    def test_put_accepts_a_full_length_destination_name(self):
+        name = "n" * 255
+        h, _ = self.svc.put_begin("saves", name, 3, crc32(b"abc"))
+        self.svc.put_chunk(h, 0, b"abc")
+        self.svc.put_end(h)
+        self.assertEqual(rd(os.path.join(self.saves, name)), b"abc")
+        self.assertEqual(code(self.svc.put_begin, "saves", "n" * 256, 1, 0), ERR["BAD_PATH"])
 
 
 class ReadPaths(Base):

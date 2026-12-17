@@ -218,7 +218,7 @@ def serve(read, write, bridge, lock, stop):
 
 
 def ep0_events(ep0, bridge, lock, stop, log=lambda m: None):
-    """Reads FunctionFS events: a host that left (DISABLE/UNBIND) drops the open uploads (their .part files stay for resume);
+    """Reads FunctionFS events: a host that left (DISABLE/UNBIND) drops the open uploads (their staging files stay for resume);
     vendor/standard requests aimed at the function are not served, so they are stalled."""
     while not stop.is_set():
         try:

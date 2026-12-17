@@ -70,7 +70,11 @@ test('an interrupted put resumes from what the device holds', () => rig(async (c
   const data = randomBytes(5000, 8);
   await assert.rejects(c.put('saves', 'g.sav', blob(data), { stopAfterChunks: 2 }), /stopped/);
   await t.disconnect();
-  assert.equal(fs.statSync(path.join(dir, 'saves/g.sav.part')).size, 2000);
+  const staged = fs.readdirSync(path.join(dir, 'saves')).filter((name) => name.startsWith('.eternalos-upload-'));
+  assert.equal(staged.length, 1);
+  assert.equal(fs.statSync(path.join(dir, 'saves', staged[0])).size, 2000);
+  assert.deepEqual(await c.list('saves'), []);
+  await refused(c.stat('saves', staged[0]), ERR.BAD_PATH);
   assert.equal(fs.existsSync(path.join(dir, 'saves/g.sav')), false);
   const r = await c.put('saves', 'g.sav', blob(data));
   assert.equal(r.resumedFrom, 2000); assert.equal(Buffer.compare(fs.readFileSync(path.join(dir, 'saves/g.sav')), Buffer.from(data)), 0);

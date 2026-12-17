@@ -21,6 +21,6 @@ export class PipeTransport {
   }
   async send(bytes) { const h = Buffer.alloc(4); h.writeUInt32LE(bytes.length); this.p.stdin.write(Buffer.concat([h, Buffer.from(bytes)])); }
   recv() { return this.frames.length ? Promise.resolve(this.frames.shift()) : new Promise((r) => this.waiters.push(r)); }
-  async disconnect() { await this.send(new TextEncoder().encode('\xffDISCONNECT')); await this.recv(); } // the cable pulled: open uploads end, .part files stay
+  async disconnect() { await this.send(new TextEncoder().encode('\xffDISCONNECT')); await this.recv(); } // the cable pulled: open uploads end, staging files stay
   close() { this.p.stdin.end(); }
 }

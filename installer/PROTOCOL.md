@@ -51,7 +51,7 @@ Install commands (2-6) answer `UNSUPPORTED` on the running OS, file commands ans
 that carry names are UTF-8 JSON objects; bulk data is binary. Roots are fixed names, mapped to directories by the device
 profile (`usb_bridge.roots` in `device.json`): `games`, `saves`, `states`, `screenshots`, `reports` (a root can be
 read-only). A path is relative to its root: `/`-separated, no empty, `.` or `..` component, no `\`, no control
-characters, each name <= 255 bytes (<= 250 for a put, room for `.part`), whole path <= 1024. Anything else is `BAD_PATH`
+characters, each name <= 255 bytes, whole path <= 1024. Anything else is `BAD_PATH`
 and nothing is touched. The device walks the path component by component with `O_NOFOLLOW`, so a symlink anywhere under
 a root is refused (`BAD_PATH`) and never followed out of it; symlinks and devices are not listed.
 
@@ -87,18 +87,22 @@ time; the device reads it once (`docs/firstboot.md`, "Card setup file"). Not a g
 (`{path}`), which validates the whole zip, backs up the current saves and places the files. Errors: `NO_SPACE`, `NOT_FOUND`, `BAD_REQUEST`
 (invalid archive or request; message `<code>: <detail>`), `VERIFY` (damaged backup), `BAD_STATE` (another save operation is running).
 
-**Put.** Data goes to `<path>.part` in the destination directory (missing directories are created inside the root).
+**Put.** Data goes to a new `.eternalos-upload-*` staging name beside the destination (missing directories are created
+inside the root). The file service reserves the `.eternalos-upload-*` and `.eternalos-install-*` prefixes, regardless of case,
+and omits those names from listings.
 `PUT_BEGIN` refuses with `EXISTS` when the destination exists and `overwrite` is not true (checked again at `PUT_END`),
 `NO_SPACE` when the rest does not fit, `IS_DIR`, `READONLY`, `BAD_PATH`. A chunk may start only at or before `committed`
 (`GAP`, `aux` = committed); data it already holds is acknowledged without a rewrite; past `size` is `TOO_BIG`.
-`PUT_END` refuses with `BAD_STATE` until all bytes are in, then re-reads the `.part`, compares the CRC32 with the one from
-`PUT_BEGIN` (`VERIFY`: the `.part` is deleted) and renames it onto the destination, replacing it only when `overwrite`
-was set. Until then an existing file is untouched. **Resume:** a `PUT_BEGIN` with `resume: true` keeps the `.part` an
-earlier session left (a page reload, another tab, a pulled cable: the device drops its handles when the host leaves) and
-returns its size as `committed`; without `resume` it restarts from zero. At most 4 uploads are open at once.
+`PUT_END` refuses with `BAD_STATE` until all bytes are in, then checks the staged file's length and CRC32 against
+`PUT_BEGIN` and renames it onto the destination. It replaces an existing destination only when `overwrite` was set.
+On `VERIFY` the service discards the staging file if it still owns it.
+**Resume.** When the host leaves, the running service drops the open handles and remembers the staging files it owns.
+A `PUT_BEGIN` with `resume: true` returns the size of a recognized staging file as `committed`. Without `resume`, or if
+the service restarted or the staging file changed while disconnected, it starts at zero. The service leaves unrecognized
+files in place. At most 4 uploads are open at once.
 
 **Delete.** One regular file, named exactly. Directories (`IS_DIR`), symlinks and anything outside the root (`BAD_PATH`),
-read-only roots (`READONLY`) and missing files (`NOT_FOUND`) are refused and left alone; a `.part` file can be deleted.
+read-only roots (`READONLY`) and missing files (`NOT_FOUND`) are refused and left alone; ordinary user files ending in `.part` are still supported.
 
 Error codes added in v2: 10 `NOT_FOUND`, 11 `EXISTS`, 12 `IS_DIR`, 13 `BAD_ROOT`, 14 `READONLY`, 15 `NO_SPACE`,
 16 `BAD_REQUEST` (not JSON, wrong field type, negative number).
@@ -107,8 +111,8 @@ Error codes added in v2: 10 `NOT_FOUND`, 11 `EXISTS`, 12 `IS_DIR`, 13 `BAD_ROOT`
 
 The device decides; the site only shows the answer. A put into `games` is checked when `PUT_BEGIN` arrives (extension,
 free space), again as soon as the leading bytes are in (the header of a `.3ds`/`.cci`/`.cxi`/`.cia`/`.3dsx`/`.elf`: a
-refusal comes before the rest of a large file is sent) and once more on the finished `.part` before it is renamed. A
-refusal deletes the `.part`, drops the handle and leaves an existing destination alone. Reply: error code 17
+refusal comes before the rest of a large file is sent) and once more on the finished staging file before it is renamed. A
+refusal discards the staging file if the service still owns it, drops the handle and leaves an existing destination alone. Reply: error code 17
 `GAME_REFUSED`, message = JSON `{"reason": ..., "message": ...}` (the JS client maps it to `e.error === 'game_refused'`,
 `e.reason`, `e.message` = the plain-language text).
 
@@ -170,12 +174,12 @@ Failures: `AUTH_FAILED` (19, `aux` = tries left before the lockout); **5 wrong p
 lockout ending resets the count): `LOCKED_OUT` (20, `aux` = seconds left), also answered to `AUTH_BEGIN` and to a correct proof sent meanwhile. `AUTH` with an unknown, used or
 expired nonce is `AUTH_FAILED` (a replay of an old proof fails). Malformed `AUTH` is `BAD_REQUEST`. A device with no password yet answers `AUTH_BEGIN` with `UNSUPPORTED`.
 The session ends when the socket closes. Only one session is logged in at a time: a new login takes over, and the old connection stays open but is logged out (its next request
-answers `AUTH_REQUIRED`) and loses its open uploads (their `.part` files stay for `resume`).
+answers `AUTH_REQUIRED`) and loses its open uploads (their staging files stay for `resume`).
 
 **Verbs.** All file-service, SAVES, HOMES, MUSIC, CRASHES, CRASH_SEND and LOGS verbs, their roots, path rules, game checks and error codes are exactly as above; delete and put-overwrite
 behave as over USB. `BEGIN`, `CHUNK`, `END_ENTRY`, `DONE` and `ABORT` (install) answer error 21 **`USB_ONLY`**. Error codes added for Wi-Fi: 18 `AUTH_REQUIRED`, 19 `AUTH_FAILED`,
 20 `LOCKED_OUT`, 21 `USB_ONLY`. Turning the setting off, or a new password, stops the server and closes every socket (close code 1006 on the page: show "Connect over Wi-Fi was turned off"). Uploads that were open keep
-their `.part` files; reconnect and `PUT_BEGIN` with `resume`.
+their staging files; reconnect and `PUT_BEGIN` with `resume`.
 
 **USB link (no password, and the rule).** A connection to the usb0 listener is logged in from its first message, with no password, **only when both hold**: the listening
 socket is bound to the usb0 device (`SO_BINDTODEVICE`, so a packet that did not arrive on usb0, even one addressed to usb0's IP, never reaches it), and the peer's address lies inside the network usb0 is configured with
