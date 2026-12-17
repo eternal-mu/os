@@ -275,3 +275,14 @@ pinfile = "retroarch/deps/melondsds/yamc.pin"
 component = "retro-cores"
 kind = "git"
 pinfile = "retroarch/deps/melondsds/zlib.pin"
+
+[[source]]
+component = "wsi-layer"
+kind = "git"
+url = "https://gitlab.freedesktop.org/mesa/vulkan-wsi-layer.git"
+commit = "56e7a91f04f4e922a7869119b256770a07524518"
+
+[[source]]
+component = "wsi-layer"
+kind = "repo"
+paths = ["devices/rgds/card/wsi.sh", "devices/rgds/card/pins.txt"]

@@ -121,6 +121,23 @@ c=json.load(open(sys.argv[1])); b=c['bootctl']; t=b['targets']
 assert b['type']=='uboot' and sorted(t)==['boot_a','boot_b','system_a','system_b'] and all(v=='/dev/disk/by-partlabel/'+k for k,v in t.items())
 assert b['esp']=='/dev/disk/by-partlabel/esp' and c['channel_default']=='beta' and json.load(open(sys.argv[2]))['build']>=1" "$W/ota.json" "$W/ota-release.json"
   has etc/eternalos/screens.json && ok "devpack: screens map" || bad "devpack: screens map missing"
+  # the RG DS device layer (devices/rgds/layer/install.sh, shared with the bench build): without it the card boots as qemu-vm, never confirms a slot, has no Mali EGL for sway
+  for f in etc/eternalos/device.json etc/eternalos/splash.conf etc/eternalos/azahar.env etc/eternalos/pre-azahar etc/eternalos/clear-shader-flag.sh etc/systemd/system/kiosk.service.d/gpu.conf \
+           etc/tmpfiles.d/eternalos-roots.conf etc/tmpfiles.d/eternalos-dmaheap.conf etc/tmpfiles.d/eternalos-runtime.conf etc/modprobe.d/eternalos-gpu.conf etc/modules-load.d/eternalos-gpu.conf \
+           etc/vulkan/icd.d/mali.json usr/lib/eternalos-gpu/egl/libEGL.so.1 usr/lib/eternalos-gpu/egl/libGLESv2.so.2 usr/lib/eternalos-gpu/egl/libgbm.so.1; do has "$f" && ok "devpack: $f" || bad "devpack: RG DS layer file $f missing"; done
+  mkdir -p "$W/lay"; for f in device.json splash.conf azahar.env; do unsquashfs -cat "$W/devpack.sqfs" etc/eternalos/$f > "$W/lay/$f" 2>/dev/null || true; done
+  unsquashfs -cat "$W/devpack.sqfs" etc/systemd/system/kiosk.service.d/gpu.conf > "$W/lay/gpu.conf" 2>/dev/null || true
+  grep -q '"name": "rgds"' "$W/lay/device.json" && ok "devpack: device.json is the RG DS profile" || bad "devpack: device.json is not the RG DS profile (the card would say qemu-vm)"
+  grep -q '^DSI-2 ' "$W/lay/splash.conf" && grep -q '^DSI-1 ' "$W/lay/splash.conf" && ok "devpack: splash.conf names DSI-2 and DSI-1 (A/B boot health can confirm the slot)" || bad "devpack: splash.conf does not name DSI-2/DSI-1"
+  grep -q 'LD_LIBRARY_PATH=/usr/lib/eternalos-gpu/egl:/usr/lib/eternalos-gpu$' "$W/lay/gpu.conf" && ok "devpack: kiosk drop-in gives sway the Mali EGL (usr/lib/eternalos-gpu/egl first)" || bad "devpack: kiosk drop-in lacks the Mali EGL path for sway"
+  grep -q '^LD_LIBRARY_PATH=/usr/lib/eternalos-gpu$' "$W/lay/azahar.env" && ok "devpack: azahar.env (Mali Vulkan libraries only)" || bad "devpack: azahar.env missing or wrong"
+  has usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so && has etc/vulkan/implicit_layer.d/VkLayer_window_system_integration.json && ok "devpack: Vulkan WSI layer (.so + implicit layer json)" || bad "devpack: Vulkan WSI layer missing (Azahar has no Wayland surface)"
+  unsquashfs -cat "$W/devpack.sqfs" etc/vulkan/implicit_layer.d/VkLayer_window_system_integration.json 2>/dev/null | grep -q '"library_path": "/usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so"' && ok "devpack: WSI layer json points at the installed library" || bad "devpack: WSI layer json library_path is wrong"
+  has etc/eternalos/licences/Vulkan-WSI-layer-MIT.txt && ok "licences: Vulkan-WSI-layer-MIT.txt" || bad "licences: Vulkan-WSI-layer-MIT.txt missing"
+  # bench-only pieces (USB gadget + ssh, rescue, ROCKNIX state copy, bench flags/failsafe) and anything ROCKNIX-derived must not be on a shipped card
+  for f in etc/eternalos/usbnet.sh etc/systemd/system/eternalos-usbnet.service etc/eternalos/rescue/rescue.py etc/eternalos/state.sh etc/eternalos/selftest.sh etc/eternalos/azahar-run.sh etc/eternalos/corehook.sh etc/eternalos/bench-failsafe.sh \
+           etc/eternalos/bench-mute.sh etc/eternalos/bench-hostkey.sh etc/eternalos/bench-report.sh etc/systemd/system.conf.d/eternalos-watchdog.conf; do has "$f" && bad "devpack: bench-only file $f is in the shipped card" || true; done
+  grep -qE '^etc/eternalos/(usbnet|bench-)|eternalos-bench-' "$W/dp.ls" && bad "devpack: a bench unit is in the shipped card" || ok "devpack: no bench-only pieces (usbnet, ssh, rescue, bench flags/failsafe)"
   if [ "$NONFREE" = 1 ]; then
     has usr/lib/eternalos-gpu/libMaliVulkan.so.1 && has usr/lib/eternalos-gpu/libmali.so.1 && ok "devpack: libmali (libMaliVulkan.so.1, libmali.so.1)" || bad "devpack: libmali missing"
     has usr/lib/eternalos-gpu/LES-PRE-20769.txt && has etc/eternalos/licences/Arm-Mali-EULA-LES-PRE-20769.txt && ok "devpack: Arm EULA LES-PRE-20769 next to libmali and in the licences folder" || bad "devpack: Arm EULA text missing"

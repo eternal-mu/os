@@ -8,5 +8,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       cpio rsync kmod git curl ca-certificates xz-utils zstd patch file \
       u-boot-tools squashfs-tools dosfstools exfatprogs mtools e2fsprogs fdisk gdisk busybox-static binutils \
       meson ninja-build pkg-config patchelf unzip libdrm-dev libwayland-dev \
+      cmake wayland-protocols \
  && find /var/lib/apt/lists -mindepth 1 -delete
 WORKDIR /work

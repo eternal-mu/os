@@ -21,8 +21,7 @@ D=$R/usr/lib/eternalos-gpu; mkdir -p "$D" "$R/usr/share/licenses/libmali"
 cp -a "$I"/lib/libmali* "$I"/lib/libMali* "$D/" 2>/dev/null || true
 [ -d "$I/lib/mali" ] && cp -a "$I/lib/mali" "$D/mali"
 cp "$W/END_USER_LICENCE_AGREEMENT.txt" "$R/usr/share/licenses/libmali/LES-PRE-20769.txt"
-# the window-system-integration layer shipped in the same mirror commit (Vulkan on Wayland)
-[ -f "$W/data/vulkan/lib/aarch64/libVkLayer_window_system_integration.so" ] && cp "$W/data/vulkan/lib/aarch64/libVkLayer_window_system_integration.so" "$D/"
+# (the Vulkan window-system-integration layer is NOT taken from this mirror: wsi.sh builds it from the pinned upstream ARM source)
 log "checks"
 [ -e "$D/libmali.so.1" ] && [ -e "$D/libMaliVulkan.so.1" ] || { ls -la "$D"; die "libmali.so.1 / libMaliVulkan.so.1 missing"; }
 grep -q 'LES-PRE-20769' "$R/usr/share/licenses/libmali/LES-PRE-20769.txt" && grep -q 'MALI USERSPACE DRIVER' "$R/usr/share/licenses/libmali/LES-PRE-20769.txt" || die "EULA text is not the Arm EULA"
