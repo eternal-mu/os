@@ -202,11 +202,11 @@ def scan(roots, modes=None):
 
 SETUP_FILE = "setup.json"   # <system root>/setup.json: `{"start_home": "<home id>"}`, written by Connect's install flow or by hand (docs/firstboot.md)
 SETUP_MAX = 64 * 1024
+CARD_WIFI_TRIES = 30   # NetworkManager may not be up when the first boot starts: the card Wi-Fi is tried again (poll, every 10 s) this many times
 
 
-def read_setup(roots):
-    """The card's setup file: the first root that has a regular, non-symlink `setup.json` holding a JSON object. {} for anything else
-    (missing, unreadable, huge, not an object): a bad file is never fatal and never changes anything."""
+def _setup_file(roots):
+    """(path, object) of the card's setup file: the first root that has a regular, non-symlink `setup.json` holding a JSON object, else (None, {})."""
     for r in roots or []:
         if not isinstance(r, str) or not r:
             continue
@@ -219,8 +219,79 @@ def read_setup(roots):
         except (OSError, ValueError):
             continue
         if isinstance(d, dict):
-            return d
-    return {}
+            return p, d
+    return None, {}
+
+
+def read_setup(roots):
+    """The card's setup file: the first root that has a regular, non-symlink `setup.json` holding a JSON object. {} for anything else
+    (missing, unreadable, huge, not an object): a bad file is never fatal and never changes anything."""
+    return _setup_file(roots)[1]
+
+
+def card_language(setup, region):
+    """`language` from the setup file: a system-language id (an int, zero is Japanese) the installed HOME's region can show; with no HOME installed
+    yet, any id the wizard knows. None for anything else: the home's own first-run asks."""
+    v = setup.get("language") if isinstance(setup, dict) else None
+    if type(v) is not int:
+        return None
+    ok = set(region_language_ids(region)) if region in REGIONS else {l["id"] for l in LANGUAGES}
+    return v if v in ok else None
+
+
+def _text_ok(s):
+    return isinstance(s, str) and not any(ord(c) < 32 or ord(c) == 127 for c in s)
+
+
+def card_wifi(setup):
+    """`wifi` from the setup file -> {"ssid", "security", "psk", "hidden"}, or None (missing, bad, or already applied and scrubbed).
+    No `psk` or an empty one is an open network; a password is 8-63 characters or 64 hex digits (WPA2)."""
+    w = setup.get("wifi") if isinstance(setup, dict) else None
+    if not isinstance(w, dict) or w.get("applied") is True:
+        return None
+    ssid, psk = w.get("ssid"), w.get("psk", "")
+    if not _text_ok(ssid) or not 1 <= len(ssid.encode("utf-8")) <= 32 or not _text_ok(psk):
+        return None
+    if psk and not (8 <= len(psk) <= 63 or (len(psk) == 64 and re.fullmatch(r"[0-9A-Fa-f]{64}", psk))):
+        return None
+    return {"ssid": ssid, "security": "wpa2" if psk else "open", "psk": psk, "hidden": w.get("hidden") is True}
+
+
+def _scrub_setup(path):
+    """Rewrite the setup file without the Wi-Fi password and with `wifi.applied` true: a temp file beside it, fsync, rename, fsync the folder.
+    The old file stays whole until the rename; any failure leaves it as it was and raises OSError."""
+    with open(path, "rb") as f:
+        d = json.loads(f.read(SETUP_MAX + 1).decode("utf-8"))
+    w = d.get("wifi") if isinstance(d, dict) else None
+    if not isinstance(w, dict):
+        raise OSError("no wifi in the setup file")
+    d["wifi"] = dict({k: w[k] for k in ("ssid", "hidden") if k in w}, applied=True)
+    tmp = os.path.join(os.path.dirname(path), ".setup.json.eternalos-tmp")
+    try:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
+        with os.fdopen(fd, "wb") as f:
+            f.write(json.dumps(d).encode("utf-8"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except (OSError, ValueError, TypeError):
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise OSError("setup file not rewritten")
+    try:
+        dfd = os.open(os.path.dirname(path), os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
 
 
 # ---- which screen ----
@@ -441,6 +512,7 @@ class FirstBoot:
         # native onboarding (docs/native-onboarding.md): hooks sysbridge fills in (the clock, Wi-Fi) and the DSi NAND tool
         self.on_clock, self.on_wifi, self.nand_cli = None, None, self._nand_cli
         self.melonds, self.log = MELONDS, (lambda m: print(m, file=sys.stderr))
+        self.wifi_put, self.wifi_drop, self._card_tries = None, None, 0  # sysbridge's Wi-Fi slot 1: wifi_put(ssid, security, psk, hidden) / wifi_drop()
 
     def _load(self):
         try:
@@ -488,6 +560,62 @@ class FirstBoot:
         v = read_setup(self.roots).get("start_home")
         return v if isinstance(v, str) and any(h["id"] == v and h["enabled"] for h in self.homes()["homes"]) else None
 
+    # ---- card setup: the language and Wi-Fi Connect wrote into setup.json (docs/firstboot.md) ----
+    def card_status(self):
+        """Which of the card's language and Wi-Fi answers are in place (so the device need not ask for them)."""
+        d, setup = self._load(), read_setup(self.roots)
+        w = setup.get("wifi")
+        return {"language": d.get("card_language") is not None, "wifi": bool(d.get("card_wifi")) or (isinstance(w, dict) and w.get("applied") is True)}
+
+    def card_wifi_pending(self):
+        return self.wifi_put is not None and self._card_tries < CARD_WIFI_TRIES and card_wifi(read_setup(self.roots)) is not None
+
+    def apply_card_setup(self):
+        with self._lock:
+            return self._apply_card_setup()
+
+    def _apply_card_setup(self):
+        """Once each: the card's `language` goes where the on-device choice would (the settings key the DS and DSi homes follow, and the 3DS home
+        at its next start), and its `wifi` becomes Wi-Fi slot 1 and then leaves the card: the password is rewritten out of setup.json. A missing or
+        bad field, or any failure, changes nothing: the home's own first-run asks. Never raises."""
+        try:
+            path, setup = _setup_file(self.roots)
+            d = self._load()
+            dirty = False
+            lang = card_language(setup, home_region(self.nand))
+            if lang is not None and d.get("card_language") != lang:
+                if lang in DS_LANGUAGE and self.store is not None:
+                    self.store.set("user.language", DS_LANGUAGE[lang])
+                d["language_pending"], d["card_language"] = lang, lang
+                dirty = True
+            w = card_wifi(setup)
+            if w is not None and d.get("card_wifi"):          # applied before, and the file came back with its password: take it out again
+                try:
+                    _scrub_setup(path)
+                except OSError:
+                    pass
+            elif w is not None and path is not None and self.wifi_put is not None and self._card_tries < CARD_WIFI_TRIES:
+                self._card_tries += 1
+                try:
+                    self.wifi_put(w["ssid"], w["security"], w["psk"], w["hidden"])
+                except Exception as e:  # noqa: BLE001  (NetworkManager not up yet: tried again; the message may carry the password, so only the type is logged)
+                    self.log("firstboot: card Wi-Fi not applied yet (%s)" % type(e).__name__)
+                else:
+                    try:
+                        _scrub_setup(path)
+                    except OSError:
+                        self._card_tries = CARD_WIFI_TRIES  # a card that cannot be written will not get better: stop, and the home asks
+                        self._hook(self.wifi_drop)
+                        self.log("firstboot: card Wi-Fi taken back, setup.json could not be rewritten")
+                    else:
+                        d["card_wifi"] = True
+                        dirty = True
+            if dirty:
+                self._save(d)
+        except Exception as e:  # noqa: BLE001  (a bad card never stops a boot)
+            self.log("firstboot: card setup skipped (%s)" % type(e).__name__)
+        return self.card_status()
+
     def seed_start_home(self):
         """Once: save the card's `start_home` to `session.mode` (the settings apps' System row), so the first boot goes straight to that home.
         Never applied again after it took effect (the user's own changes and later files never move it); a key naming a home that is still
@@ -495,6 +623,7 @@ class FirstBoot:
         if self.store is None:
             return {"applied": False, "mode": None}
         with self._lock:
+            self._apply_card_setup()
             d = self._load()
             v = None if d.get("start_home_applied") else self.card_start_home()
             if v is not None:
@@ -637,11 +766,13 @@ class FirstBoot:
         """While the 3DS or DS home's first-run is under way: its file can be read while the emulator runs (Azahar's config savegame, melonDS'
         firmware copy are written whole), so the answers sync without waiting for a switch. DSi (inside the NAND) syncs at the stop only.
         -> True once there is nothing left to wait for."""
+        self.apply_card_setup()
+        wifi_left = self.card_wifi_pending()   # NetworkManager can come up after the first boot started: the card's Wi-Fi is tried again
         o = self.onboard_status()
         if o["state"] != "armed":
-            return o["state"] in ("done", "none")
+            return o["state"] in ("done", "none") and not wifi_left
         if o["home"] in ("3ds", "ds"):
-            return self.onboard_sync(o["home"])["synced"]
+            return self.onboard_sync(o["home"])["synced"] and not wifi_left
         return False
 
     def _hook(self, fn, *a):

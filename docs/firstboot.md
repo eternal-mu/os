@@ -56,6 +56,31 @@ value to `session.mode` (the settings apps' System row, one source of truth) and
 again (the user's own changes in Settings, files arriving later and a re-edit all leave the choice alone); a key naming a home whose files are not there yet waits
 until that home is on. `firstboot.reset` lets it apply once more. So the first boot goes straight to that home, with no step asked in setup.
 
+### Language and Wi-Fi from Connect
+
+Connect's install flow may also write the language and the Wi-Fi network, so the handheld does not ask for them:
+
+```json
+{"start_home": "ds", "time_zone": "Europe/Paris", "language": 2, "wifi": {"ssid": "HomeNet", "psk": "the password", "hidden": false}}
+```
+
+- `language`: a system-language id (`LANGUAGES` in `sysbridge/firstboot.py`; 0 is Japanese), an integer. It must be one the installed HOME's region can show
+  (`region_language_ids`); with no HOME installed yet, any id the table knows. Connect offers the region's list once it can see the region from the files
+  (the 3DS HOME title in `system/3ds`), else the set every DS-family home shares (`DS_LANGUAGE`: ja en fr de it es).
+- `wifi`: `ssid` (1 to 32 bytes), `psk` (8 to 63 characters, or 64 hex digits; absent or empty means an open network) and optional `hidden` (`true` only). The first boot
+  makes Wi-Fi slot 1 (the NetworkManager connection `eternalos-slot1`, the same one Settings edits) and connects in the background.
+- Applying: `firstboot.seed_start` (and the sysbridge poll, every 10 s, for the Wi-Fi) calls `FirstBoot.apply_card_setup`. The language goes where the wizard's did:
+  `user.language` when the DS and DSi can show it, and `language_pending` for the 3DS home (taken once at Azahar's start, patch 0005). Each is applied once
+  (`card_language`, `card_wifi` in `firstboot.json`); a later change in Settings is never overwritten. `firstboot.reset` applies them again.
+- **The password leaves the drive.** After slot 1 exists the first boot rewrites `setup.json` without `psk` (a temp file beside it, fsync, rename, fsync of the folder) and sets
+  `"wifi": {"ssid": ..., "applied": true}`. If that rewrite fails the slot is deleted again and nothing is recorded: the file is exactly as it was, and the home's own
+  Internet settings ask. NetworkManager not being up yet is retried (30 tries, 10 s apart), the file untouched until then. Only the error's type is logged, never its text.
+- Old cards, a missing field, a wrong type, a language outside the region, a bad network, a symlinked or unreadable file: that field is ignored and the home's own first-run
+  asks, as before. Never a crash.
+- `FirstBoot.card_status()` says which of the two are in place. The homes' own first-run screens (3DS initial setup, DS settings, DSi initial setup) are the homes' code, so
+  the device cannot hide one of them. What changes is the answer: the language is already set in every home, and the Wi-Fi is saved and connecting. The rest of each first-run
+  (name, birthday, country) is still the home's own.
+
 ### What the first boot shows in each home
 
 The start home's own first-run, in every home: the 3DS initial setup, the DS firmware's settings screen or the DSi's initial setup (`docs/native-onboarding.md`). EternalOS has no setup screen of its own, so nothing else is asked on a first start.

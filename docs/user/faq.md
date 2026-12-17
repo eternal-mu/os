@@ -57,7 +57,7 @@ Under **Update channel**, choose **Stable** for tested releases or **Beta** to t
 Open **Settings → Report a Problem**.
 
 - In DS or DSi, choose **Collect logs**. Use **Where is my report?** to see the saved file's location. The archive contains raw logs and settings. Review it before sharing.
-- In 3DS, pick a category, choose whether to include screenshots, then select **Send Report** and enter a note. EternalOS gives you a report code. If the network is down, the report can be queued for later. EternalOS removes game names, Wi-Fi names and addresses from the logs. You can send a report without an account.
+- In 3DS, pick a category, choose whether to include screenshots, then select **Send Report** and enter a note. EternalOS gives you a report code. If the network is down, the report can be queued for later. EternalOS removes game names, Wi-Fi names and addresses from the logs. Anyone can send a report.
 
 ## How do I go back to the stock system?
 

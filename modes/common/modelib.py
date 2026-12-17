@@ -474,6 +474,7 @@ class Controller:
     def prepare(self, mode): pass                          # after the old system stopped, before the config: files the mode runs on (DSi's NAND working copy)
     onboarding = False                                     # the target home runs its own first-run now (onboard_arm said so; docs/native-onboarding.md)
     def onboard_sync(self): pass                           # after a stop: sysbridge reads back what the stopped home's first-run wrote
+    def theme_sync(self): pass                             # after a stop: sysbridge writes the HOME theme the user chose to apply now (docs/themes.md section 3)
     def onboard_arm(self, mode): return False              # before a melonDS home starts: its work copy marked "setup not done" once
     def agent(self, on): raise NotImplementedError         # heartbeat + HOME + sleep keeper for melonDS modes
     def engine(self, mode, game):
@@ -521,6 +522,7 @@ def switch(mode, modes, ctl, game=None, missing=None):
     run = ctl.current_running()
     if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")
     getattr(ctl, "onboard_sync", lambda: None)()
+    getattr(ctl, "theme_sync", lambda: None)()
     if eng == "melonds":
         getattr(ctl, "prepare", lambda m: None)(mode)
         ctl.onboarding = bool(getattr(ctl, "onboard_arm", lambda m: False)(mode))

@@ -457,6 +457,19 @@ class Onboarding(unittest.TestCase):
             c, _ = cfg(mode, full, onboarding=True); self.assertFalse(c["Instance0"]["Firmware"]["OverrideSettings"], mode)
             self.assertNotIn("Username", c["Instance0"]["Firmware"])
 
+    def test_theme_write_runs_after_the_stop_and_before_the_start(self):
+        calls = []
+        class Ctl(ml.Controller):
+            def current_running(self): return "azahar"
+            def stop(self, k): calls.append("stop"); return True
+            def theme_sync(self): calls.append("theme")
+            def write_config(self, m, g): calls.append("config")
+            def start(self, m, g): calls.append("start")
+            def set_mode(self, m): pass
+            def agent(self, on): pass
+        ml.switch("3ds", MODES, Ctl(), missing=[])
+        self.assertEqual(calls, ["stop", "theme", "start"])
+
     def test_switch_syncs_after_the_stop_and_arms_the_target(self):
         calls = []
         class Ctl(ml.Controller):
