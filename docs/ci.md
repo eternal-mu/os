@@ -1,7 +1,7 @@
 # CI: releases by tag, and the host test suites (2026-12-16)
 
 Status: **pipeline built and proven on the staging repo `eternal-mu/docs` with a real full build** (`v0.0.0-fulltest.N`: every part built on GitHub's arm64 runners, the card image, OTA blobs and the strict, split source bundle published and verified; TEST key, never the real one; see "What was proven").
-The public repo `eternal-mu/os` is created fresh at release ("Launch checklist"); the private source repo stays `eternal-mu/os`.
+The public repo `eternal-mu/os` is created fresh at release ("Launch checklist"); the private source repo keeps its name (repo variable `SOURCE_REPO`).
 
 Source of truth for the workflows: `ci/github/` in this repo. `ci/github/sync.sh TARGET_DIR [--release-only]` installs them into a target repo's
 `.github/workflows/` (`--check` compares). The code the jobs run is in the repo too, so it is unit-tested: `ota/ci.py`, `tools/ci-release`
@@ -92,19 +92,19 @@ tools/rc-build.sh publish 0.1.0-rc<N> --stage <dir>  # the rc-style publisher: c
 
 ## Staging (now) and the launch checklist (release day)
 Now: the workflow runs in **`eternal-mu/docs`** (public) and checks out the private source with a **read-only deploy key** (repo secret `ETERNALOS_SOURCE_KEY`; the key
-is on the private `eternal-mu/os`), at the ref in repo variable `SOURCE_REF`. Repo variables `SOURCE_REPO`, `SOURCE_REF`, `ALLOW_CITEST`; environments `release`
+is on the private source repo), at the ref in repo variable `SOURCE_REF`. Repo variables `SOURCE_REPO`, `SOURCE_REF`, `ALLOW_CITEST`; environments `release`
 (required reviewer `likeich`, tags `v*` only, secret `OTA_SIGNING_KEY` = real key) and `release-test` (no reviewer, TEST key).
 
 Launch on release day: create the public repo `eternal-mu/os` fresh (no slug swap; `tools/public-repo-build.sh` builds its scrubbed history):
 1. History audit done (`docs/release-rgds.md` row 14) and the repo public (free runners for the arm64 build and environment reviewers need a public repo on the free plan).
 2. `ci/github/sync.sh <eternalos checkout>` (installs `release.yml` and `ci.yml`), commit, push to `main`.
 3. Settings, Environments: create **`release`** (required reviewer = the release owner, deployment tags `v*`) and add secret `OTA_SIGNING_KEY`
-   (`gh secret set OTA_SIGNING_KEY --env release -R eternal-mu/os < ~/.config/eternalos-secrets/ota-signing-key`). Do **not** create `release-test` or the variables
+   (`gh secret set OTA_SIGNING_KEY --env release -R <source-repo> < ~/.config/eternalos-secrets/ota-signing-key`). Do **not** create `release-test` or the variables
    `SOURCE_REPO`, `SOURCE_REF`, `ALLOW_CITEST` there, and no `ETERNALOS_SOURCE_KEY` (the real repo builds itself with the built-in token).
 4. Devices already point at the real repo (Kyle 12-17): beta.1, the first public image, ships an `ota.json` whose `manifest_url` is `updates.eternal.mu/os/beta|stable` (redirects to `eternal-mu/os` `ch-beta`/`ch-stable`)
    (`docs/ota.md` "Hosting"), so no old-channel hop is needed. Docs staging builds and tags beta.1 only; every later release is cut on `eternal-mu/os` after this move.
    Until the first release exists (and while it is private) a card's check gets 404/401 and reports no update right now, without an error.
-5. Clean up staging (cards never follow docs, so this is safe once beta.1 is built): delete the deploy key (`gh repo deploy-key delete <id> -R eternal-mu/os`), `gh secret delete ETERNALOS_SOURCE_KEY -R eternal-mu/docs`, the docs variables,
+5. Clean up staging (cards never follow docs, so this is safe once beta.1 is built): delete the deploy key (`gh repo deploy-key delete <id> -R <source-repo>`), `gh secret delete ETERNALOS_SOURCE_KEY -R eternal-mu/docs`, the docs variables,
    environments and `.github/workflows/release.yml`, and the test releases (`ch-citest`, `v0.0.0-citest.*`).
 6. Cut the first real tag (`v0.1.0-beta.1`), approve, and check the `verify` step in the summary.
 

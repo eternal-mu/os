@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Guard: the old product names must not appear where a user can see them.
 
-The product is EternalOS. `ds-os`, `eternalos`, `eternalos` and `duo 3ds` (any case) are internal names (docs/naming.md) and may stay
-in identifiers, paths, unit names and comments, but not in text a user reads: screen strings, USB descriptors, logs,
-bug-report names, installer page, labels, hostname, os-release, release asset names.
+The product is EternalOS. Every earlier name (the old product names, `ds-os`, `duo 3ds`; written in pieces below so this file
+carries none of them) must be gone from text a user reads: screen strings, USB descriptors, logs, bug-report names,
+installer page, labels, hostname, os-release, release asset names. tools/rename-ids.py --check guards the rest of the tree.
 
 Two kinds of source are checked (the lists below ARE the list of user-visible sources):
   WHOLE    every byte of the file is user-visible text (installer page, os-release, motd, hostname, ...).
@@ -22,14 +22,13 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OLD = re.compile(r"ds-os|eternalos|eternalos|duo 3ds", re.I)
-# The product's previous name as a person reads it: "EternalOS", "EternalOS", "ETERNALOS" (the drive label) and "EternalOS" alone ("EternalOS Connect").
-# Case-sensitive on purpose: a lowercase `eternalos` is a file, unit, log-prefix or label name (renamed in the follow-up sweep), but the
-# hostname and the public addresses are shown to people, so OLD_URL catches those in any case.
-OLD_NAME = re.compile(r"EternalOS ?OS|\bETERNALOS\b|\bEternalos\b")
+_P = "".join   # old names are written in pieces so this file does not carry them
+OLD = re.compile(_P(["ds", "-os|duo 3", "ds"]), re.I)
+# The previous product name as a person reads it, and the drive label.
+OLD_NAME = re.compile(_P(["Du", r"et ?OS|\bDU", r"ETOS\b|\bDu", r"et\b"]))
 # The pre-rename public addresses. Checked on the raw string (before MACHINE drops anything holding a "/"): a URL is user-visible.
-OLD_URL = re.compile(r"upstream\.mu/eternalos\b|eternal-mu/os|\beternalos\.local\b", re.I)
-HOSTNAME_SET = re.compile(r"echo\s+(\S*eternalos\S*)\s*>\s*\S*etc/hostname", re.I)   # a shell line that sets the host name (shown as <name>.local)
+OLD_URL = re.compile(_P([r"upstream\.mu/du", r"et\b|eter" r"nal-mu/du", r"etos|\bdu", r"etos\.local\b"]), re.I)
+HOSTNAME_SET = re.compile(_P([r"echo\s+(\S*du", r"et\S*)\s*>\s*\S*etc/hostname"]), re.I)   # a shell line that sets the host name (shown as <name>.local)
 
 WHOLE = [
     "installer/site/index.html", "installer/site/*.css", "installer/site/images/manifest.json",

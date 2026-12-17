@@ -9,7 +9,7 @@ def read(*p):
 
 
 # The terms that must not appear in public text, built from pieces so this file does not spell them out.
-HIDDEN = r"(?i)eternalos|upstream\s+" + "(?:emu|onl" + "ine)"
+HIDDEN = r"(?i)due" + "t|duo3" + "ds|ds" + "os|upstream\s+" + "(?:emu|onl" + "ine)"   # an earlier name, or the other products
 
 
 class CommunityFiles(unittest.TestCase):
