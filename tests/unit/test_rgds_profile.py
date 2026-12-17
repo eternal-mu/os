@@ -160,10 +160,12 @@ class RgdsDataRoots(unittest.TestCase):
         out = subprocess.run([sys.executable, "-I", str(ROOT / "devices/rgds/boot/roots-tmpfiles.py"), str(ROOT / "devices/rgds/device.json")],
                              capture_output=True, text=True, check=True).stdout.splitlines()
         want = {"/storage/eternalos/games", "/storage/eternalos/music", "/storage/eternalos/transfer", "/storage/eternalos/system",
-                "/storage/eternalos/art", "/storage/eternalos/themes", "/storage/eternalos/screenshots"}
+                "/storage/eternalos/art", "/storage/eternalos/themes", "/storage/eternalos/screenshots", "/storage/eternalos/state"}
         self.assertEqual({l.split()[1] for l in out if l.startswith("d ")}, want)
         shots = [l for l in out if l.split()[1] == "/storage/eternalos/screenshots"][0].split()
         self.assertEqual(shots[3:5], ["kiosk", "kiosk"])   # grim runs as the kiosk user
+        st = [l for l in out if l.split()[1] == "/storage/eternalos/state"][0].split()
+        self.assertEqual(st[3:5], ["kiosk", "kiosk"])   # e2e 2026-12-16: `eternalos-mode ds` runs as kiosk and makes state/ds (work copies); root-owned state/ = PermissionError, no DS/DSi mode
         self.assertTrue(all(l.split()[2] == "0755" for l in out))
 
     def test_state_script_makes_the_states_root_after_the_bind(self):

@@ -5,9 +5,10 @@ E2E 2026-12-16: the card never created /storage/eternalos/{games,music,transfer,
 eternalos-state.sh, which creates them after the bind. usage: roots-tmpfiles.py device.json"""
 import json, sys
 
-OWNER = {"/storage/eternalos/screenshots": "kiosk"}   # grim runs as the kiosk user
+OWNER = {"/storage/eternalos/screenshots": "kiosk",   # grim runs as the kiosk user
+         "/storage/eternalos/state": "kiosk"}          # `eternalos-mode` runs as kiosk and creates state/<mode> (DS/DSi work copies of firmware and nand)
 p = json.load(open(sys.argv[1]))
-paths = [r["path"] for r in p["usb_bridge"]["roots"].values()] + [p.get("themes", {}).get("library_dir")]
+paths = [r["path"] for r in p["usb_bridge"]["roots"].values()] + [p.get("themes", {}).get("library_dir"), "/storage/eternalos/state"]
 for path in sorted({x for x in paths if x and x.startswith("/storage/eternalos/")}):
     o = OWNER.get(path, "root")
     print("d %s 0755 %s %s -" % (path, o, o))
