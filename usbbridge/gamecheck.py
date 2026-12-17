@@ -41,7 +41,7 @@ MSG = {
 NCSD_EXT, NCCH_EXT = {"3ds", "cci"}, {"cxi", "app"}
 DS_EXT = {"nds", "dsi", "srl"}
 # Older consoles (games/consoles.py, docs/classic-consoles.md): accepted by name; the device's index decides what is playable (header fields, one game per zip).
-CLASSIC_EXT = {"nes", "sfc", "smc", "gb", "gbc", "gba", "md", "gen", "bin", "pce", "sms", "gg", "sg", "a26", "a78", "lnx", "ngp", "ngc", "ngpc", "ws", "wsc", "col", "min", "int", "mx1", "z64", "v64", "n64", "cue", "iso", "img", "cso", "gdi", "cdi", "zip"}
+CLASSIC_EXT = {"nes", "sfc", "smc", "gb", "gbc", "gba", "md", "gen", "bin", "pce", "sms", "gg", "sg", "a26", "a78", "lnx", "ngp", "ngc", "ngpc", "ws", "wsc", "col", "min", "int", "mx1", "z64", "v64", "n64", "cue", "iso", "img", "cso", "pbp", "gdi", "cdi", "zip"}
 ALL_EXT = NCSD_EXT | NCCH_EXT | DS_EXT | CLASSIC_EXT | {"cia", "3dsx", "elf", "axf"}
 
 

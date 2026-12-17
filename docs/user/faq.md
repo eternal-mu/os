@@ -22,7 +22,7 @@ Use these folders on the `ETERNALOS` drive.
 - `games/dsi` for `.dsi`, `.nds` and `.srl`.
 - `games/3ds` for `.3ds`, `.cci`, `.cxi`, `.app`, `.cia` and `.3dsx`. Use decrypted cartridge images.
 
-Put older console games in `games` or in subfolders such as `games/PSP`. Use `.iso` or `.cso` for PSP. PlayStation needs a BIOS in `system/bios/ps1/`, and Saturn needs one in `system/bios/saturn/`. A BIOS is optional for GBA (`system/bios/gba/`), Dreamcast (`system/bios/dc/`), Atari 7800 (`system/bios/a78/`) and Pokémon mini (`system/bios/pokemini/`).
+Put older console games in `games` or in subfolders such as `games/PSP`. Use `.iso`, `.cso` or `.pbp` for PSP. PlayStation needs a BIOS in `system/bios/ps1/`, and Saturn needs one in `system/bios/saturn/`. A BIOS is optional for GBA (`system/bios/gba/`), Dreamcast (`system/bios/dc/`), Atari 7800 (`system/bios/a78/`) and Pokémon mini (`system/bios/pokemini/`).
 
 The folders `system/bios/lynx/`, `system/bios/coleco/`, `system/bios/intv/` and `system/bios/msx/` are reserved for systems still in testing. Adding files there will not enable them in this beta.
 

@@ -17,7 +17,7 @@
 - **Atari Lynx, Neo Geo Pocket (monochrome), ColecoVision, Intellivision, MSX and Sega CD are hidden.** We could not verify play and a return to HOME on these systems.
 - **N64 is hidden in the beta.** N64 games do not show up in the menu.
 - **PlayStation and Saturn need your own BIOS files.** See the [FAQ](faq.md) for the folders.
-- **PSP packages in `.pbp` format do not show up.** Use `.iso` or `.cso`.
+- **PlayStation packages in `.pbp` format do not show up.** PSP `.pbp` files do.
 - **A 3DS game may close unexpectedly.** Try starting it again from the HOME Menu.
 - **Wi-Fi play is experimental.**
 
