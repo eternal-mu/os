@@ -242,7 +242,7 @@ def wanted(games):
             out[gid] = {"mode": e["system"], "folder": FOLDER_DS}
         elif e.get("system") == "3ds" and I.ext_of(e["path"]) == "3dsx":
             out[gid] = {"mode": "3ds", "folder": FOLDER_HOMEBREW}
-        elif e.get("system") in consoles.SYSTEMS:
+        elif e.get("system") in consoles.SHOWN:
             out[gid] = {"mode": "retro", "folder": consoles.folder(e["system"])}
         else:
             continue

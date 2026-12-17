@@ -33,12 +33,19 @@ class Detect(unittest.TestCase):
     def test_each_system_by_extension_and_header(self):
         cases = [("a.nes", M.nes(), "nes"), ("a.gb", M.gb(), "gb"), ("a.gbc", M.gb(True), "gbc"), ("a.gba", M.gba(), "gba"),
                  ("a.sfc", M.snes(), "snes"), ("a.smc", M.snes(hirom=True), "snes"), ("a.md", M.md(), "md"), ("a.gen", M.md(), "md"),
-                 ("a.pce", M.pce(), "pce"), ("a.z64", M.n64(), "n64"), ("a.v64", M.n64("v64"), "n64"), ("a.n64", M.n64("n64"), "n64"),
+                 ("a.pce", M.pce(), "pce"),
                  ("a.cso", M.cso(), "psp"), ("a.iso", M.disc(), "ps1"), ("b.iso", M.disc(raw=True), "ps1"), ("c.iso", M.disc(b"PSP GAME"), "psp"),
                  ("a.iso", M.sega_disc(), "saturn"), ("b.bin", M.sega_disc(raw=True), "saturn"), ("a.gdi", M.gdi(), "dc"),
                  ("d.iso", M.sega_disc(b"SEGA SEGAKATANA "), "dc"), ("a.cdi", b"\0" * (2 << 20), "dc")]
         for name, data, want in cases:
             self.assertEqual(self.det(name, data), want, name)
+
+    def test_n64_is_hidden_in_the_beta_so_its_files_are_not_games(self):
+        # mupen64plus' Rice plugin is desktop GL and segfaults on the RG DS (docs/classic-consoles.md, "Beta status"): the system stays in the table, nothing finds its files
+        self.assertIn("n64", C.HIDDEN)
+        for name, data in (("a.z64", M.n64()), ("a.v64", M.n64("v64")), ("a.n64", M.n64("n64"))):
+            self.assertIsNone(self.det(name, data), name)
+        self.assertEqual(C.SHOWN, tuple(s for s in C.SYSTEMS if s != "n64"))
 
     def test_snes_copier_header_and_hirom_and_a_bin_that_is_a_megadrive_dump(self):
         self.assertEqual(self.det("a.smc", M.snes(copier=True)), "snes")
@@ -261,6 +268,20 @@ class IndexScan(unittest.TestCase):
         self.assertEqual((e["title"], e["homebrew"]), ("One", False))
         self.assertTrue(e["icon"])
         self.assertNotIn("install", e)
+
+    def test_a_hidden_system_is_not_indexed_and_a_cached_entry_of_one_is_dropped(self):
+        write(self.root, "classic/Sixty.z64", M.n64())
+        write(self.root, "classic/One.nes", M.nes())
+        r = self.scan()
+        self.assertEqual({e["path"] for e in r.values()}, {"classic/One.nes"})
+        st = os.stat(os.path.join(self.root, "classic/Sixty.z64"))
+        stale = {"x" * 16: {"id": "x" * 16, "system": "n64", "path": "classic/Sixty.z64", "size": st.st_size, "mtime_ns": st.st_mtime_ns, "title": "S", "icon": None,
+                            "homebrew": False, "added": 1, "played": None}}
+        self.assertEqual({e["path"] for e in self.scan(stale).values()}, {"classic/One.nes"})
+
+    def test_a_hidden_system_gets_no_forwarder_tile(self):
+        games = {"a": {"id": "a", "system": "n64", "path": "classic/a.z64", "title": "A"}, "b": {"id": "b", "system": "nes", "path": "classic/b.nes", "title": "B"}}
+        self.assertEqual(set(F.wanted(games)), {"b"})
 
     def test_unsupported_files_are_left_out_without_a_trace(self):
         write(self.root, "classic/bad.nes", b"x" * 100)
