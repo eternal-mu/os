@@ -209,7 +209,8 @@ class Imu(unittest.TestCase):
 
     def test_device_that_goes_away_reads_none_then_comes_back(self):
         d, dev = self.make()
-        imu = M.IioImu(root=d, name="icm42607p")
+        clock = [10.0]
+        imu = M.IioImu(root=d, name="icm42607p", now=lambda: clock[0])
         imu.read()
         os.remove(os.path.join(dev, "in_accel_y_raw"))
         import shutil
@@ -217,7 +218,55 @@ class Imu(unittest.TestCase):
         self.assertIsNone(imu.read())
         d2, dev2 = self.make()
         os.rename(dev2, os.path.join(d, "iio:device4"))   # re-probed under another number
+        clock[0] += M.IioImu.RESCAN_S + 1
         self.assertIsNotNone(imu.read())
+
+    def make_split(self):
+        """The RG DS: two IIO devices, icm42607p-accel and icm42607p-gyro (read on the device 2026-12-16)."""
+        d = tempfile.mkdtemp()
+        for n, kind, files in (("iio:device2", "icm42607p-accel", {"in_accel_x_raw": "100\n", "in_accel_y_raw": "-200\n", "in_accel_z_raw": "4096\n",
+                                                               "in_accel_scale": "0.0024\n", "in_accel_mount_matrix": "-1, 0, 0; 0, 1, 0; 0, 0, -1\n"}),
+                               ("iio:device3", "icm42607p-gyro", {"in_anglvel_x_raw": "10\n", "in_anglvel_y_raw": "20\n", "in_anglvel_z_raw": "-30\n",
+                                                                  "in_anglvel_scale": "0.001\n"}),
+                               ("iio:device0", "fe720000.saradc", {})):
+            dev = os.path.join(d, n)
+            os.makedirs(dev)
+            for k, v in dict(files, name=kind + "\n").items():
+                with open(os.path.join(dev, k), "w") as f:
+                    f.write(v)
+        return d
+
+    def test_accel_and_gyro_as_two_devices(self):
+        d = self.make_split()
+        r = M.IioImu(root=d, name="icm42607p").read()
+        self.assertTrue(near(r["accel"], (0.24, -0.48, 9.8304), 1e-6), r)
+        self.assertTrue(near(r["gyro"], (0.01, 0.02, -0.03), 1e-9), r)
+        self.assertEqual(r["matrix"], RG_DS)
+
+    def test_one_half_alone_reads_none(self):
+        d = self.make_split()
+        import shutil
+        shutil.rmtree(os.path.join(d, "iio:device3"))
+        self.assertIsNone(M.IioImu(root=d, name="icm42607p").read())
+
+    def test_a_missing_imu_is_not_rescanned_every_tick(self):
+        """At 100 Hz a sensor that is not there must not glob and read every iio name each tick (it cost ~20% of a core)."""
+        d = tempfile.mkdtemp()
+        t = [100.0]
+        imu = M.IioImu(root=d, name="icm42607p", now=lambda: t[0])
+        scans = []
+        orig = M.glob.glob
+        M.glob.glob = lambda *a, **k: (scans.append(a), orig(*a, **k))[1]
+        try:
+            for i in range(200):
+                t[0] += 0.01
+                imu.read()
+            self.assertLessEqual(len(scans), 1)
+            t[0] += M.IioImu.RESCAN_S + 1
+            imu.read()
+            self.assertEqual(len(scans), 2)   # but it looks again after a while (the driver may probe late)
+        finally:
+            M.glob.glob = orig
 
     def test_missing_matrix_falls_back_to_profile_then_identity(self):
         d, _ = self.make(with_matrix=False)
