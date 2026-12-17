@@ -16,6 +16,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -308,12 +309,20 @@ def _walk_copy(src, dst):
     n = 0
     for base, dirs, files in os.walk(src, followlinks=False):
         dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(base, d))]
-        rel = os.path.relpath(base, src)
-        os.makedirs(os.path.join(dst, rel) if rel != "." else dst, exist_ok=True)
+        target_dir = os.path.join(dst, os.path.relpath(base, src))
+        os.makedirs(target_dir, exist_ok=True)
         for f in files:
             p = os.path.join(base, f)
             if os.path.isfile(p) and not os.path.islink(p):
-                shutil.copyfile(p, os.path.join(dst, rel, f) if rel != "." else os.path.join(dst, f)); n += 1
+                fd, tmp = tempfile.mkstemp(prefix=".firstboot-copy-", dir=target_dir)
+                os.close(fd)
+                try:
+                    shutil.copyfile(p, tmp)
+                    os.replace(tmp, os.path.join(target_dir, f))
+                except OSError:
+                    os.unlink(tmp)
+                    raise
+                n += 1
     return n
 
 

@@ -1,6 +1,10 @@
 """First-boot logic (sysbridge/firstboot.py, docs/firstboot.md): the system-files check, which screen a boot shows, the wizard's
 settings writes, the one-shot language hand-off to Azahar, the install steps and the boot-health "mark good" rule."""
 import json, os, struct, sys, tempfile, unittest
+import errno
+from pathlib import Path
+import subprocess
+from unittest.mock import patch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge"))
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -212,6 +216,22 @@ class StorageScript(unittest.TestCase):
         m = re.search(r"^for d in ([^;]+); do mkdir -p", sh, re.M)
         self.assertIsNotNone(m)
         self.assertEqual(sorted(m.group(1).split()), sorted(fb.TREE))
+
+
+    def test_licence_copy_keeps_existing_files_and_adds_missing_notices(self):
+        script = Path(__file__).resolve().parents[2] / "devices/rgds/card/overlay/etc/eternalos/storage.sh"
+        # Run the production copy block with ordinary temp directories and no mounts.
+        copy = script.read_text().split("\nLIC=", 1)[1].split('\nsay "games mounted', 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            source, card = Path(tmp) / "source", Path(tmp) / "card"
+            source.mkdir()
+            (card / "licences").mkdir(parents=True)
+            (source / "notice.txt").write_text("notice")
+            (card / "licences" / "my notes.txt").write_text("keep")
+            subprocess.run(["sh", "-eu", "-c", "say() { :; }\nLIC=" + copy],
+                           env=dict(os.environ, LICENCES_SRC=str(source), MNT=str(card)), check=True)
+            self.assertEqual((card / "licences" / "my notes.txt").read_text(), "keep")
+            self.assertEqual((card / "licences" / "notice.txt").read_text(), "notice")
 
 
 class Storage(T):
@@ -469,6 +489,26 @@ class Install(T):
         self.assertEqual(seen, sorted(seen)); self.assertEqual(seen[-1], 100)
         # the user's own source files are never modified or removed
         self.assertTrue(os.path.exists(self.root + "/3ds/firmware/a.cia"))
+
+    def test_full_destination_keeps_the_existing_file_and_cleans_up(self):
+        src, dst = Path(self.root), Path(self.dest)
+        dst.mkdir()
+        name = "User data " + "é" * 120 + ".bin"
+        (src / name).write_bytes(b"replacement")
+        (dst / name).write_bytes(b"original")
+
+        def fail_after_writing(source, destination):
+            Path(destination).write_bytes(b"partial")
+            raise OSError(errno.ENOSPC, "disk full")
+
+        with patch.object(fb.shutil, "copyfile", side_effect=fail_after_writing):
+            with self.assertRaises(OSError) as failure:
+                fb._walk_copy(src, dst)
+        self.assertEqual(failure.exception.errno, errno.ENOSPC)
+        self.assertEqual((dst / name).read_bytes(), b"original")
+        self.assertEqual(list(dst.iterdir()), [dst / name])
+        self.assertEqual(fb._walk_copy(src, dst), 1)
+        self.assertEqual((dst / name).read_bytes(), b"replacement")
 
     def test_a_failing_step_stops_and_reports(self):
         put_3ds(self.root)

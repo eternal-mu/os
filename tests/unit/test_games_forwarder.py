@@ -222,6 +222,19 @@ class Wanted(Base):
 
 
 class Sync(Base):
+    def test_install_keeps_preexisting_files_in_the_legacy_staging_folder(self):
+        old = os.path.join(self.user, "eternalos-fwd")
+        os.makedirs(old)
+        note = os.path.join(old, "my notes.txt")
+        with open(note, "w") as f:
+            f.write("keep")
+
+        gid = "a" * 16
+        self.assertEqual(self.sync([entry(gid, "ds")])["added"], [gid])
+        with open(note) as f:
+            self.assertEqual(f.read(), "keep")
+        self.assertEqual(os.listdir(self.user).count("eternalos-fwd"), 1)
+
     def test_ds_dsi_and_3dsx_each_get_an_installed_forwarder(self):
         r = self.sync([entry("a" * 16, "ds", "Alpha"), entry("b" * 16, "dsi", "Beta"), entry("c" * 16, "3ds", "Gamma", path="3ds/g.3dsx")])
         self.assertEqual(sorted(r["added"]), ["a" * 16, "b" * 16, "c" * 16])

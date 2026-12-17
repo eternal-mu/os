@@ -14,8 +14,8 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import struct
+import tempfile
 import zlib
 
 from . import art as A
@@ -403,12 +403,9 @@ class Forwarders:
 
     def _install(self, tid, gid, spec, tmpl, icon, owned):
         out = build(tmpl, tid, gid, spec["mode"], spec["title"], icon)
-        tmp = os.path.join(self.az.user, "eternalos-fwd")
-        try:
-            os.makedirs(tmp, exist_ok=True)
+        os.makedirs(self.az.user, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".eternalos-fwd-", dir=self.az.user) as tmp:
             p = os.path.join(tmp, tid + ".cxi")
             with open(p, "wb") as f:
                 f.write(out)
             return I.install(self.az, p, owned)
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
