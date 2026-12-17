@@ -15,6 +15,8 @@ drops="$HOME/.config/eternalos-secrets/history-drop-paths.txt"
 [[ -f "$drops" && -r "$drops" && -s "$drops" ]] || fail 'drop list is missing or empty'
 python3 "$tools/public-repo-build-support.py" drops "$drops" > /dev/null 2>&1 ||
     fail 'drop list must contain relative literal paths'
+python3 "$tools/public-repo-build-support.py" rename-table - > /dev/null 2>&1 ||
+    fail 'rename table (tools/rename-ids.py) is missing or unreadable'
 origin=$(git remote get-url origin 2>/dev/null) || fail 'cannot resolve origin from the current repository'
 parent=$(cd -- "$(dirname -- "$1")" && pwd -P) || fail 'output parent must exist'
 out="$parent/$(basename -- "$1")"
@@ -38,18 +40,22 @@ git clone --quiet --mirror --single-branch --branch main --no-tags --no-local --
 source_head=$(git -C "$source" rev-parse HEAD)
 source_count=$(git -C "$source" rev-list --count HEAD)
 if git filter-repo --version >/dev/null 2>&1; then
-    # --filename-callback: the same OLD==>NEW rules rename files and directories (rules are read once per run).
+    # Callbacks, not --replace-text: the literal OLD==>NEW rules and then the rename table run in one fixed order
+    # over every blob, path and message (rules are read once per run).
+    export ETERNALOS_BUILD_SUPPORT="$tools/public-repo-build-support.py"
     export ETERNALOS_BUILD_RULES="$stage/rules"
-    callback='import os
-r = globals().get("_rules")
-if r is None:
-    r = globals()["_rules"] = [l.split(b"==>") for l in open(os.environ["ETERNALOS_BUILD_RULES"], "rb").read().splitlines()]
-if filename is None:
-    return filename
-for o, n in r:
-    filename = filename.replace(o, n)
-return filename'
-    git -C "$source" filter-repo --paths-from-file "$drops" --invert-paths --replace-text "$stage/rules" --replace-message "$stage/rules" --filename-callback "$callback" \
+    loader='import importlib.util, os
+s = globals().get("_s")
+if s is None:
+    spec = importlib.util.spec_from_file_location("pubsupport", os.environ["ETERNALOS_BUILD_SUPPORT"])
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    s = globals()["_s"] = m.Scrubber.from_env()
+'
+    git -C "$source" filter-repo --paths-from-file "$drops" --invert-paths \
+        --blob-callback "${loader}blob.data = s.blob(blob.data)" \
+        --message-callback "${loader}return s.message(message)" \
+        --filename-callback "${loader}return None if filename is None else s.path(filename)" \
         --prune-empty never --prune-degenerate never > "$stage/git.log" 2>&1 ||
         fail 'git filter-repo could not rewrite main'
 else
@@ -77,6 +83,9 @@ count=$(git -C "$result" rev-list --count HEAD)
 [[ "$count" == "$source_count" ]] || fail 'the rewrite changed the commit count'
 
 status=0
+python3 "$tools/public-repo-build-support.py" old-names "$result" > "$stage/old-names.txt" 2>/dev/null || status=$?
+cat -- "$stage/old-names.txt"
+(( status == 0 )) || fail 'old name left in the scrubbed history (contents, paths or messages)'
 python3 "$tools/public-repo-check.py" "$result" --json --bench-serials --terms "$stage/terms.json" \
     > "$stage/hits.json" 2> "$stage/check.log" || status=$?
 (( status <= 1 )) || fail 'public repo check could not complete'
