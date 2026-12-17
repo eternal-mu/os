@@ -134,6 +134,7 @@ def stage_bios(eternalos_root, system, run, assets=None):
     if os.path.isdir(root) and not os.path.islink(root): shutil.rmtree(root)
     elif os.path.lexists(root): os.unlink(root)
     sub = os.path.join(root, "dc") if system == "dc" else root
+    if system == "msx": sub = os.path.join(root, "Machines", "Shared Roms")
     os.makedirs(sub, exist_ok=True)
     if system in consoles.BIOS:
         src = consoles.bios_dir(eternalos_root, system)

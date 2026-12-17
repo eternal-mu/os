@@ -2,13 +2,12 @@
 
 Optional, beta. Games for older consoles run in RetroArch cores on the RG DS's own aarch64 Linux. They show up as 3DS HOME tiles through the
 forwarder system (`docs/forwarders.md`), so there is nothing to launch by hand. Code: `games/consoles.py` (the one table and the detection),
-`modes/common/retro.py` (the config RetroArch is started with), `retroarch/` (the build), `tests/classic-vm.sh` (VM check, not run yet).
+`modes/common/retro.py` (the config RetroArch is started with), `retroarch/` (the build), `tests/classic-vm.sh` (generated games), `tests/classic-motion.py` (homebrew).
 
 ## What the user sees
 
 1. Files go into the card's `games/` folder (Connect, a card reader or USB), in any sub-folder except the top-level `3ds`, `ds` and `dsi`.
-2. On the next sync each game that is recognised gets its own tile inside one HOME folder per console (NES, SNES, Game Boy, GBA, Genesis,
-   PC Engine, N64, PlayStation, PSP, Saturn, Dreamcast; Game Boy and Game Boy Color share one). The title comes from the file name (the
+2. On the next sync each game that is recognised gets its own tile inside one HOME folder per console. New Game Boy and Game Boy Color tiles go into separate folders. Existing tiles keep their positions. Neo Geo Pocket Color uses `NGP Color` to fit the 17-character limit. The title comes from the file name (the
    `(...)` and `[...]` tags are dropped). The icon is drawn by us per console (`consoles.icon`, our own 3x5 pixel font, a Fold-style palette,
    no maker logo, no box art, no scraping, no network).
 3. Tapping the tile plays the EternalOS transition, then the game runs full screen on the top screen. The bottom screen shows a small EternalOS
@@ -34,7 +33,7 @@ tested there is what runs here. `tools/sync-core-pins.py [--ce <pin-source check
 licence into every pin file that carries `upstream=<id>` (`retroarch/cores/*.pin`, `mupen64plus/core.pin`) and records the lock entries it used and the CE
 commit in `retroarch/upstream-lock.json`; `tools/sync-core-pins.py --check` and `tests/unit/test_core_pins.py` fail when a pin was edited by hand or drifted
 from that record (and, with a CE checkout next to this one, when the record is not what the lock said at that commit). To bump a core: bump it in the list,
-rerun the sync, rebuild, rerun `tests/classic-vm.sh`. Last sync: CE `a59be0af5a` (`origin/epic/shell`).
+rerun the sync, rebuild, rerun `tests/classic-vm.sh`. Last sync: CE `4b79ebb8c2` (`origin/epic/shell`).
 
 | System | Core (id) | Pinned commit | Licence (per our lock) | Delivered as |
 |---|---|---|---|---|
@@ -48,9 +47,18 @@ rerun the sync, rebuild, rerun `tests/classic-vm.sh`. Last sync: CE `a59be0af5a`
 | Dreamcast | Flycast (`flycast`), libretro target | `5aa091fde6` (v2.7) | GPL-2.0-or-later | `flycast_libretro.so` |
 | Saturn | Yaba Sanshiro (`yabasanshiro`) | `09ed8e5b2e` | GPL-2.0-or-later | `yabasanshiro_libretro.so` |
 | N64 | mupen64plus-core (`n64`), **standalone app** | `dc1411a196` | GPL-2.0-or-later | `/opt/mupen64plus/` |
+| Master System, Game Gear, SG-1000 | `gearsystem` | `0ec65baab3` | GPL-3.0-or-later | `gearsystem_libretro.so` |
+| Atari 2600 | `stella` | `514efcfea1` | GPL-2.0-or-later | `stella_libretro.so` |
+| Atari 7800 | `prosystem` | `8a88014287` | GPL-2.0-or-later | `prosystem_libretro.so` |
+| Atari Lynx | `beetlelynx` | `fcdefcfb3c` | GPL-2.0-or-later | `mednafen_lynx_libretro.so` |
+| Neo Geo Pocket, Neo Geo Pocket Color | `neopop` | `a50d5ac288` | GPL-2.0-or-later | `mednafen_ngp_libretro.so` |
+| WonderSwan, WonderSwan Color | `cygne` | `4b01295838` | GPL-2.0-or-later | `mednafen_wswan_libretro.so` |
+| ColecoVision | `gearcoleco` | `e8d9ed7ab1` | GPL-3.0-or-later | `gearcoleco_libretro.so` |
+| Pokémon mini | `pokemini` | `132111b763` | GPL-3.0-or-later | `pokemini_libretro.so` |
+| Intellivision | `freeintv` | `ef3e0fe322` | GPL-2.0-or-later | `freeintv_libretro.so` |
+| MSX | `bluemsx` | `e3086eb5d3` | GPL-2.0-or-later | `bluemsx_libretro.so` |
 
-No non-commercial or GPLv2-only licence anywhere (the sync tool refuses one). also lists Gearsystem (Master System, Game Gear, SG-1000), and it has
-more cores for systems EternalOS does not index (Atari, Lynx, Neo Geo, ...): EternalOS has no table row, detection or icon for them yet, so they are not in the image.
+The sync tool rejects non-commercial and GPLv2-only licences. The build includes hidden candidates so the next VM run can use the same binaries.
 The old light cores (FCEUmm, bsnes-mercury, Gambatte) are gone; mGBA plays Game Boy and Game Boy Color too, as in upstream. our `arq*` cores marked
 `optIn` (arqSNES, arqGBA, ...) are spike cores, not its defaults, so they are not used here.
 **Differences from our builds:** the libretro cores are built from the pinned commits with **none of our `cores/patches/*.patch`** (netplay and
@@ -82,6 +90,45 @@ removes the work tree, the volume and the image. `mupen64plus/build.sh` builds t
 Pins are in `licences/source-pins.toml` and `licences/components.toml` (`retroarch`, `retro-cores`), so `tools/source-release.py` bundles them. The image also
 needs `swaybg` (added to `image/packages.txt`) for the bottom panel.
 
+## Arm64 VM checks, 2026-12-17
+
+The VM used the 12-16 two-screen disk with the branch code, RetroArch and arm64 cores staged over `/opt` in a disposable snapshot.
+Games went through the USB file service and games sync. Each launch used the installed forwarder's game ID and `mode.switch` request.
+We compared top-screen frames, sent HOME (B) and checked that RetroArch exited and Azahar returned. These results cover the VM only.
+
+| System | Core | VM result | Beta |
+|---|---|---|---|
+| Master System (`.sms`) | gearsystem | Counter advanced, HOME returned | Shipped |
+| Game Gear (`.gg`) | gearsystem | Counter advanced, HOME returned | Shipped |
+| SG-1000 (`.sg`) | gearsystem | Moving sprite and changing colours, HOME returned | Shipped |
+| Game Boy Color (`.gbc`) | mgba | Counter advanced, HOME returned | Shipped, separate folder |
+| Atari 2600 (`.a26`) | stella | Pipes cursor moved and placed a pipe, HOME returned | Shipped |
+| Atari 7800 (`.a78`) | prosystem | Scrolling colour bars, HOME returned | Shipped |
+| Atari Lynx | beetlelynx | Launch stopped at `bios_missing` | Hidden |
+| Neo Geo Pocket | neopop | No verified monochrome homebrew | Hidden |
+| Neo Geo Pocket Color (`.ngc`, `.ngpc`) | neopop | Stargunner entered play, HOME returned | Shipped |
+| WonderSwan (`.ws`) | cygne | Counter stripes changed, HOME returned | Shipped |
+| WonderSwan Color (`.wsc`) | cygne | WonderCell dealt cards and responded to input, HOME returned | Shipped |
+| ColecoVision | gearcoleco | Launch stopped at `bios_missing` | Hidden |
+| Pokémon mini (`.min`) | pokemini | Moving LCD ramp, HOME returned | Shipped |
+| Intellivision | freeintv | Launch stopped at `bios_missing` | Hidden |
+| MSX | bluemsx | Exited during launch without a working machine configuration | Hidden |
+| Sega CD | clownmdemu | Exited at startup on the 240p suite ISO. A verbose retry hit a glibc allocation assertion | Hidden |
+| 32X | — | No pinned core supports it | Skipped |
+
+### Repeating the motion check
+
+Use the author links and ROM SHA-256 values in [the test list](../tests/classic-cards.tsv). Cache the files outside the checkout.
+For our GPL test programs, take the indicated prebuilt or run the linked Python generator in its pinned checkout with the output path as its argument.
+The original 7800 program shows a static blue screen. For the motion test replace eight bytes at file offset 153 with
+`e8 86 24 86 20 4c 19 c0` (increment X, wait one scanline, write X to the background register, loop). The list hashes this animated version.
+Use the USA ISO from the author's Sega CD 1.32 archive and the `.mx1` extension for the MSX cartridge. No BIOS or game belongs in the image.
+
+On a disposable, configured VM with the cores installed, copy the visible systems' test files into `games/classic/` via Connect.
+After sync, run `R=<VM socket directory> SHOTS=<private directory> python3 tests/classic-motion.py` (Pillow required).
+Optional arguments select system IDs. The check verifies the installed tiles, hashes, core and game paths, compares frames before and after input,
+and checks HOME. Inspect the screenshots for game content before enabling a system. A transition alone can change the pixels.
+
 ## Detection (`games/consoles.py`)
 
 By extension first, then by header fields or a checksum, never by comparing logo bytes: iNES magic (NES); header checksum at 0x14D (GB, GBC) and
@@ -106,7 +153,13 @@ The names, sizes and digests are our BIOS catalog (`rust/upstream-bios/src/catal
 | Saturn | `saturn` | any one of `saturn_bios.bin`, `sega_101.bin`, `mpr-17933.bin` (512 KiB; Yaba Sanshiro refuses to load without one; no digest known, size only) | yes |
 | Dreamcast | `dc` | `dc_boot.bin` (2 MiB), `dc_flash.bin` (128 KiB); size only | no: Flycast boots on its HLE BIOS and uses real dumps when present |
 | GBA | `gba` | `gba_bios.bin` (16 KiB, MD5 `a860e8c0...`) | no: mGBA has a built-in BIOS |
-| PSP, N64, NES, SNES, GB/GBC, Genesis, PC Engine | | none | no |
+| Atari 7800 | `a78` | `7800 BIOS (U).rom` (4 KiB, MD5) or `7800 BIOS (E).rom` (16 KiB) | optional |
+| Pokémon mini | `pokemini` | `bios.min` (4 KiB) | optional |
+| Atari Lynx | `lynx` | `lynxboot.img` (512 bytes, MD5) | hidden, required |
+| ColecoVision | `coleco` | `colecovision.rom` (8 KiB, MD5) | hidden, required |
+| Intellivision | `intv` | both `exec.bin` (8 KiB) and `grom.bin` (2 KiB) | hidden, required |
+| MSX | `msx` | `MSX.rom` (32 KiB, starts with F3 C3) | hidden, optional in with C-BIOS |
+| PSP, N64, NES, SNES, GB/GBC, Genesis, PC Engine, Sega, Atari 2600, Neo Geo Pocket, WonderSwan | | none | no |
 
 A game whose required BIOS is missing still gets its tile; starting it shows "This console needs its BIOS file. Add it with EternalOS Connect."
 (`mode.switch` answers `bios_missing`; the forwarder shows the text). The hash is never logged. At launch `retro.stage_bios` symlinks the verified files

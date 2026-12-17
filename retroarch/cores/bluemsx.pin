@@ -1,0 +1,10 @@
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
+upstream=bluemsx
+submodules=0
+build=make
+dir=.
+args="platform=unix"
+out=bluemsx_libretro.so
+repo=https://github.com/libretro/blueMSX-libretro
+commit=e3086eb5d36d77fa11704cf53dc176686e70127d
+licence=GPL-2.0-or-later

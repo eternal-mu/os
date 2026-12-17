@@ -1,0 +1,10 @@
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
+upstream=gearsystem
+submodules=0
+build=make
+dir=platforms/libretro
+args="platform=unix"
+out=gearsystem_libretro.so
+repo=https://github.com/drhelius/Gearsystem
+commit=0ec65baab330c34cb23f75d90d59a6833d8290e4
+licence=GPL-3.0-or-later

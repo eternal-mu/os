@@ -80,6 +80,56 @@ pinfile = "retroarch/PIN"
 [[source]]
 component = "retro-cores"
 kind = "git"
+pinfile = "retroarch/cores/bluemsx.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/freeintv.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/pokemini.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/gearcoleco.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/cygne.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/neopop.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/beetlelynx.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/prosystem.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/stella.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
+pinfile = "retroarch/cores/gearsystem.pin"
+
+[[source]]
+component = "retro-cores"
+kind = "git"
 pinfile = "retroarch/cores/armnes.pin"
 submodules = true
 

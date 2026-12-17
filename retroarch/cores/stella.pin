@@ -1,0 +1,10 @@
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
+upstream=stella
+submodules=0
+build=make
+dir=src/os/libretro
+args="platform=unix"
+out=stella_libretro.so
+repo=https://github.com/stella-emu/stella
+commit=514efcfea1216d43b0ed9068669a5d456e011c26
+licence=GPL-2.0-or-later

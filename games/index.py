@@ -9,7 +9,7 @@ game wherever it sits or whatever it is called. Sampling means two different fil
 a source is deleted only after install.verify() proved the installed bytes (full sha256) from disk. Each file's id, title and icon are cached by
 (path, size, mtime_ns) in the previous index, so only new or changed files are read.
 
-Entry: {id, system: 3ds|ds|dsi|nes|snes|gb|gbc|gba|md|pce|n64|ps1|psp|saturn|dc (older consoles: games/consoles.py; also needs_bios), path: "3ds/x.3ds" | null (3DS game installed and its file removed), size, mtime_ns, title, icon: "games-icons/<id>.png" | null,
+Entry: {id, system: 3ds|ds|dsi or a classic system ID (games/consoles.py, also needs_bios), path: "3ds/x.3ds" | null (3DS game installed and its file removed), size, mtime_ns, title, icon: "games-icons/<id>.png" | null,
         homebrew: bool (header heuristic, rule in games/fmt.py; .3dsx always: indexed, never installed),
         added, played (epoch seconds | null), install: {state: installed|error|unsupported, ...} (3ds only)}
         install.installed also carries title_id, contents, ticket (games.install's record: what uninstall may remove)."""
