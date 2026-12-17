@@ -28,6 +28,7 @@
 
 #define PEEP_W 64
 #define IDLE_LIMIT_US 150000000LL
+#define QUIT_LIMIT_US 3000000LL
 
 struct surf {
     struct panel p;
@@ -257,12 +258,18 @@ int main(int argc, char **argv) {
     char inbuf[256]; size_t inlen = 0;
     fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
     while (!exiting) {
-        wl_display_flush(dpy);
-        while (wl_display_prepare_read(dpy)) wl_display_dispatch_pending(dpy);
+        /* The compositor is gone (kiosk restart, crash) or the connection failed: nothing will ever draw the fade-out, and prepare_read
+         * fails for good on a dead display, so the loop below would spin at full CPU forever (the 52-minute leak of 2026-12-17). Exit. */
+        if (wl_display_flush(dpy) < 0 && errno != EAGAIN) break;
+        int dead = 0;
+        while (wl_display_prepare_read(dpy)) if (wl_display_dispatch_pending(dpy) < 0) { dead = 1; break; }
+        if (dead) break;
         struct pollfd pf[2] = { { wl_display_get_fd(dpy), POLLIN, 0 }, { eof ? -1 : 0, POLLIN, 0 } };
         poll(pf, 2, 8);
-        if (pf[0].revents & POLLIN) wl_display_read_events(dpy); else wl_display_cancel_read(dpy);
-        wl_display_dispatch_pending(dpy);
+        if (pf[0].revents & POLLIN) { if (wl_display_read_events(dpy) < 0) break; } else wl_display_cancel_read(dpy);
+        if (pf[0].revents & (POLLHUP | POLLERR | POLLNVAL)) break;
+        if (wl_display_dispatch_pending(dpy) < 0 || wl_display_get_error(dpy)) break;
+        if (quitting && now_us() - fade_t0 > QUIT_LIMIT_US) break;   /* the fade-out takes 250 ms; a compositor that no longer draws it must not hold us */
         if (pf[1].revents & (POLLIN | POLLHUP)) {
             ssize_t n = read(0, inbuf + inlen, sizeof inbuf - inlen - 1);
             if (n == 0 || (n < 0 && errno != EAGAIN)) {
