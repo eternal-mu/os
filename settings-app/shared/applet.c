@@ -28,15 +28,11 @@ static const Item menus[][10] = {
         {"Hotkey","Press these buttons together during a game to open the overlay.",1},
         {"Lid Closes Game","Closing the handheld puts the game in sleep mode, as on a real DS, DSi or 3DS.",2},
         {"Account","Your RetroAchievements account and progress in the running game.",3},
-        {"Sign In","Sign in once with your RetroAchievements username and password.
-Only a login token is kept, never the password.",4},
+        {"Sign In","Sign in once with your RetroAchievements username and password.\nOnly a login token is kept, never the password.",4},
         {"Sign Out","Forget this account on this card.",5},
-        {"Achievements","Track RetroAchievements in DS, DSi, PSP and classic console games.
-Takes effect when the game starts.",6},
-        {"Hardcore","For DS and DSi games started from the Games list, and for PSP games.
-No loading states, cheats, rewind or slow motion.",7},
-        {"Hardcore (classic)","For classic console games: no loading saved states, cheats, rewind or slow motion.
-Turning it on restarts the game.",8},
+        {"Achievements","Track RetroAchievements in DS, DSi, PSP and classic console games.\nTakes effect when the game starts.",6},
+        {"Hardcore","For DS and DSi games started from the Games list, and for PSP games.\nNo loading states, cheats, rewind or slow motion.",7},
+        {"Hardcore (classic)","For classic console games: no loading saved states, cheats, rewind or slow motion.\nTurning it on restarts the game.",8},
         {"Classic Consoles","Settings for older console games: screen, smoothing and saving.",11}},
     [SCREEN] = {
         {"Upper Screen","How the upper screen's picture fits the panel. Matched sets both screens.",0},
