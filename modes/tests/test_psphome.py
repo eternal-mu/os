@@ -573,6 +573,41 @@ class Keeper(Scratch):
         self.assertEqual(lines, ["net.take", "wlan on"])
         self.assertIn(("wifi.join", {"ssid": "HomeNet", "security": "wpa2", "passphrase": "hunter2hunter2", "connect": True}), joins)
 
+    def _running(self):
+        self.rt.pids = lambda n: [os.getpid()] if n == "PPSSPPSDL" else []
+        json.dump({"mode": "psp", "game": None, "title_id": "psp"}, open(os.path.join(self.rt.RUN, "launch.json"), "w"))
+        json.dump({"ok": True, "pid": os.getpid(), "ts": time.time() * 1000}, open(os.path.join(self.rt.RUN, "ppsspp-status.json"), "w"))
+
+    def _index(self, *ids):
+        os.makedirs(os.path.join(self.root, "state"), exist_ok=True)
+        games = {}
+        for i in ids:
+            os.makedirs(os.path.join(self.root, "games", "PSP"), exist_ok=True); open(os.path.join(self.root, "games", "PSP", i + ".iso"), "wb").close()
+            games[i] = {"id": i, "system": "psp", "path": f"PSP/{i}.iso", "title": "Game " + i[:2]}
+        with open(os.path.join(self.root, "state", "games.json"), "w") as f: json.dump({"schema": 1, "games": games}, f)
+
+    def test_a_game_added_while_the_home_runs_gets_a_tile_and_the_xmb_rescans(self):
+        self._running(); ms = os.path.join(self.root, "memstick")
+        saved = (psphome.ctl, psphome.run_paths); lines = []
+        psphome.ctl = lambda sock, line, timeout=3: lines.append(line) or {"ok": True}
+        psphome.run_paths = lambda m: (os.path.join(self.root, "cfg"), ms)
+        try:
+            a = self.ag.Agent(self.root); self._index("0123456789abcdef"); self.assertTrue(a.beat())
+            self.assertTrue(os.path.isdir(os.path.join(ms, "PSP", "GAME", "EOS0123456789abcdef"))); self.assertIn("rescan", lines)
+            a.last_psp = 0; lines.clear(); self._index(); a.beat()
+            self.assertFalse(os.path.exists(os.path.join(ms, "PSP", "GAME", "EOS0123456789abcdef"))); self.assertIn("rescan", lines)
+        finally: psphome.ctl, psphome.run_paths = saved
+
+    def test_rescan_asks_the_patched_emulator_and_reads_its_answer(self):
+        saved = psphome.ctl
+        try:
+            psphome.ctl = lambda s, l, timeout=3: {"ok": True, "rescanning": True} if l == "rescan" else None
+            self.assertTrue(psphome.rescan("x.sock"))
+            psphome.ctl = lambda s, l, timeout=3: {"ok": False, "error": "bad_command"}; self.assertFalse(psphome.rescan("x.sock"))
+            psphome.ctl = lambda s, l, timeout=3: None; self.assertFalse(psphome.rescan("x.sock"))
+            psphome.ctl = lambda s, l, timeout=3: {"ok": True, "rescanning": False, "why": "game"}; self.assertTrue(psphome.rescan("x.sock"))   # a title runs: the XMB lists the folder when it exits
+        finally: psphome.ctl = saved
+
     def test_the_keeper_looks_nowhere_with_a_stock_ppsspp(self):
         self.rt.pids = lambda n: [os.getpid()] if n == "PPSSPPSDL" else []
         json.dump({"mode": "psp", "game": None, "title_id": "psp"}, open(os.path.join(self.rt.RUN, "launch.json"), "w"))

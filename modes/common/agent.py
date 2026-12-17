@@ -12,7 +12,7 @@ Exits when melonDS is gone for 10 s (the session supervisor takes over)."""
 import json, os, select, struct, subprocess, sys, time, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import otherhome, dshardcore, modelib, psphome, runtime, sbclient
+import otherhome, dshardcore, modelib, psphome, psptiles, runtime, sbclient
 
 MODES = modelib.load_modes()
 MEL = MODES["melonds"]
@@ -76,7 +76,7 @@ class Agent:
         self.last_home = 0
         self.last_beat = 0
         self.last_arrange = 0
-        self.last_psp, self.psp_state = 0, {}
+        self.last_psp, self.psp_state, self.tiles = 0, {}, None
         self.real = runtime.Real(MODES, self.storage)
 
     def kb(self):
@@ -152,6 +152,8 @@ class Agent:
         try:
             psphome.network_tick(sock, lambda **kw: sbclient.call("wifi.join", **kw), log=self.real.log)
             psphome.wlan_tick(sock, psphome.link_up(sbclient.call), self.psp_state)
+            if self.tiles is None: self.tiles = psptiles.Watch(psphome.run_paths(MODES)[1], self.storage, log=self.real.log)
+            self.tiles.tick(lambda: psphome.rescan(sock))     # a game added or removed since the home started: new tiles, and the XMB lists them again
         except Exception as e: self.real.log(f"psp: network tick failed ({type(e).__name__})")   # noqa: BLE001 (never ends the keeper)
 
     def sleep_poll(self):

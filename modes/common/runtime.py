@@ -420,7 +420,7 @@ class Real(modelib.Controller):
         for d in (cfg, ms, f"{self.storage}/eternalos/log"): os.makedirs(d, exist_ok=True)
         psphome.write_config(f"{cfg}/ppsspp.ini", sbclient.settings(), modelib.load_profile(), linked=psphome.link_up(sbclient.call))
         try:     # the Games index's PSP titles as XMB tiles, read when the XMB starts (modes/common/psptiles.py); never stops the home
-            r = psptiles.sync(ms, self.storage, psptiles.load_index(self.storage), log=self.log)
+            r = psptiles.sync_index(ms, self.storage, log=self.log)
             if r["added"] or r["updated"] or r["removed"]: self.log(f"psp: tiles +{len(r['added'])} ~{len(r['updated'])} -{len(r['removed'])}")
         except Exception as e: self.log(f"psp: tiles not updated ({type(e).__name__})")   # noqa: BLE001
         self._mkdir_run(RUN)
