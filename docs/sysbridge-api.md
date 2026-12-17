@@ -75,14 +75,14 @@ Screens, inputs, `reserved_keys` (chord names the quick overlay may bind), `batt
 
 ## OTA (`ota.*`, engine in `ota/`, design in `docs/ota.md`)
 `hello` reports `ota: true` when `/etc/eternalos/ota.json` exists; without it every `ota.*` command answers `ota_unavailable`.
-Callers: the settings app (everything) and the NIM HLE ("System Update": `check`, `apply`, poll `status`, then reboot).
-The engine never reboots; the caller does, after `reboot_required`.
+EternalOS Settings uses these commands for release information, configuration, and rollback. Both menus install through
+`update.start` and request a reboot after `reboot_required`.
 
 | cmd | args | result |
 |---|---|---|
-| `ota.status` | | `ota` (command-set version), `state`, `version`, `build`, `slot`, `channel`, `auto`, `update`, `can_rollback`, `previous` (`{version,build}` or null), `progress` (`{piece,done,total}` or null), `last_result`, `last_error`, `busy` |
+| `ota.status` | | `ota` (command-set version), `state`, `version`, `build`, `slot`, `channel`, `auto`, `update`, `pending_update`, `can_rollback`, `previous` (`{version,build}` or null), `progress` (`{piece,done,total}` or null), `last_result`, `last_error`, `busy` |
 | `ota.check` | | `{available, version, build, notes, released, download_bytes, boot_changed, checked_at}`, or `{available:false}` (`blocked:"too_old"` when the device is below the release's `min_build`). Verifies the signature before using anything |
-| `ota.apply` | `switch?` (default true) | `{started:true}` and returns at once. Runs check (if needed) → download → write inactive slot → read-back verify → switch. `switch:false` stops at `state:"ready"`. Poll `ota.status` |
+| `ota.apply` | `switch?` (default true) | Legacy install command. Starts the same worker as `update.start` and returns `{started}`. Poll `update.status`. With `switch:false`, only stage the release and poll `ota.status` for `state:"ready"` |
 | `ota.cancel` | | `{}`; the running download stops at the next chunk and can resume |
 | `ota.mark_good` | | `{slot,version}`: confirm the running slot. Called by the boot-health timer, not by clients |
 | `ota.rollback` | | `{reboot_required:true,slot,version}`: next boot is the previous slot (only when it holds a good image) |
@@ -94,7 +94,7 @@ The engine never reboots; the caller does, after `reboot_required`.
 `last_result.kind`: `updated` · `rolled_back` (the new slot failed to boot; `build`, `version`, `reason`) · `rolled_back_by_user`.
 `progress.piece`: `system` or `boot`.
 
-OTA errors: `network`, `empty_manifest`, `unsigned`, `bad_signature`, `bad_manifest`, `unsupported_format`, `wrong_channel`,
+OTA errors: `network`, `clock` (TLS certificate date check), `empty_manifest`, `unsigned`, `bad_signature`, `bad_manifest`, `unsupported_format`, `wrong_channel`,
 `no_boot_for_device`, `nothing_to_apply`, `too_old`, `busy`, `hash_mismatch`, `too_big`, `bad_blob`, `slot_unavailable`,
 `nothing_staged`, `no_previous`, `cancelled`, `bootctl_failed`, `bad_config`, `bad_keyfile`, `bad_value`, `ota_unavailable`.
 
@@ -113,12 +113,12 @@ not start another: it answers `running:true` with the owner and the same status,
 
 | cmd | args | result |
 |---|---|---|
-| `update.status` | | `{phase, owner, seq, version, build, channel, update, progress, error, last_result, reboot_required}`. `phase`: `idle`, `checking`, `downloading`, `available`, `up_to_date`, `reboot_required`, `error`. `owner`: `"nim"`, `"app"` or null. `progress`: `{done,total,pct}` of the real `ota.stage` download or null. `error`: `{ota, code, result, text}` (see the error table in `docs/system-update.md`). `seq` increases on every phase change |
-| `update.check` | `owner?` | Runs `ota.check` in the background; poll `update.status` for `up_to_date` / `available` |
-| `update.start` | `owner?` (`nim`/`app`) | Check, then (if an update exists and the battery and free space allow) download, verify and mark the new slot. `{started:true,owner,status}` or `{started:false,running:true,owner,status}` when one is already running |
+| `update.status` | | `{phase, owner, seq, version, build, channel, update, progress, error, last_result, reboot_required}`. `phase`: `idle`, `checking`, `downloading`, `available`, `up_to_date`, `reboot_required`, `error`. `owner`: `"nim"`, `"app"` or null. `progress`: `{done,total,pct}` of the real `ota.stage` download or null. `error`: `{ota, code, result, text}` (see the error table in `docs/system-update.md`). `seq` increases with each new run |
+| `update.check` | `source?` | Runs `ota.check` and returns the result and status. If another operation is running, returns `started:false` with the current status |
+| `update.start` | `source?` (`nim`/`app`) | Check the release, battery, free space, running game, and pending resume. Back up saves, recheck, then stage and verify the slot. Recheck the session and pending resume before switching. Returns `{started:true,owner,seq}` or `{started:false,running:true,owner,status}` |
 | `update.cancel` | | Stops a running update (`ota.cancel`) |
 | `update.dismiss` | | Clears a shown `error` or `up_to_date` back to `idle` |
-| `update.reboot` | | Only in `reboot_required` (else `nothing_staged`): real system reboot through `power.reboot` |
+| `update.reboot` | | In `reboot_required`, recheck the running game and pending resume and restart the device. Otherwise returns `nothing_staged` or `busy` |
 
 Errors: the `ota.*` error codes, plus `nothing_staged` for `update.reboot` outside `reboot_required`. Failures during an update are reported in
 `status.error`, not as command errors.

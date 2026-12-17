@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from backends import WifiError  # noqa: E402
 from ota.api import OtaApi, from_file  # noqa: E402,F401
 from ota.errors import OtaError  # noqa: E402
+from update_bridge import error_info  # noqa: E402
 
 
 def load(config_path, device, store_path, store_schema):
@@ -22,4 +23,4 @@ def dispatch(api, cmd, req):
         return api.handle(cmd, req)
     except OtaError as e:
         api._failed(cmd.split(".", 1)[-1], e.code)  # only the codes in crashes.FAIL_CODES become a report (busy, offline, cancelled do not)  # the socket server turns WifiError.code into the reply's error string
-        raise WifiError(e.code)
+        raise WifiError(e.code, error_info(e.code)["text"] if e.code == "clock" else None)

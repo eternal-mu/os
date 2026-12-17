@@ -279,9 +279,10 @@ static void run_action(sb_model *m, const sb_row *r)
         } else {
             setstatus(m, "Up to date", NULL);
         }
-    } else if (strcmp(r->cmd, "ota.apply") == 0) {
+    } else if (strcmp(r->cmd, "update.start") == 0) {
         m->update_available = 0;
-        setstatus(m, "Update started", NULL);
+        m->update_in_progress = 1;
+        setstatus(m, "Installing update...", NULL);
     } else if (strcmp(r->cmd, "ota.rollback") == 0) {
         setstatus(m, "Rolled back: restart to finish", NULL);
     } else if (r->field && sb_field(reply, r->field, m->detail, sizeof m->detail)) {
@@ -289,6 +290,26 @@ static void run_action(sb_model *m, const sb_row *r)
         if (strcmp(r->field, "path") == 0) snprintf(m->status, sizeof m->status, "Report saved");
     }
     load_page(m, 1);
+}
+
+int sbm_poll_update(sb_model *m)
+{
+    char reply[SBM_REPLY], phase[32];
+    if (!m->update_in_progress) return 0;
+    if (simple(m, "update.status", reply, sizeof reply)) {
+        sb_field(reply, "phase", phase, sizeof phase);
+        if (!strcmp(phase, "checking") || !strcmp(phase, "downloading")) return 0;
+        if (!strcmp(phase, "reboot_required")) {
+            if (simple(m, "update.reboot", reply, sizeof reply)) setstatus(m, "Restarting...", NULL);
+        } else if (!strcmp(phase, "up_to_date")) {
+            setstatus(m, "Up to date", NULL);
+        } else {
+            m->failed = 1;
+            if (!sb_field(reply, "text", m->status, sizeof m->status)) setstatus(m, "The update failed.", NULL);
+        }
+    }
+    m->update_in_progress = 0;
+    return 1;
 }
 
 void sbm_adjust(sb_model *m, int row, int dir)

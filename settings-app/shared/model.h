@@ -27,7 +27,7 @@ typedef struct {
     sb_ui ui;
     int next_id;
     int connected;
-    int failed, update_available;
+    int failed, update_available, update_in_progress;
     char status[96];
     char detail[SBM_REPLY];
     char device[40];
@@ -51,6 +51,8 @@ int sbm_page_index(const char *id);   /* the index of the page with this schema 
 const char *sbm_row_value(const sb_model *m, int row);
 /* A / tap on a row: toggle, next choice, or run the action. */
 void sbm_activate(sb_model *m, int row);
+/* Poll an install until it finishes. Returns 1 when there is a final message to show. */
+int sbm_poll_update(sb_model *m);
 /* Left/right on a row: int +-step, choice prev/next, toggle. */
 void sbm_adjust(sb_model *m, int row, int dir);
 /* Choice lists, for a UI that shows them as a page of options (the DS and DSi applets). A bool row is the two choices On/Off; an int row has none.

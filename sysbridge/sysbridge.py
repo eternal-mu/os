@@ -124,7 +124,9 @@ class Bridge:
         self.sleeper = sleeper  # sleep.Sleeper or None: without it power.sleep is a plain suspend (docs/sleep.md)
         self.saves = saves  # saves.SavesApi or None (docs/saves.md)
         self.themes = themes  # themes.api.ThemesApi or None (docs/themes.md)
-        self.update = update_bridge.build(ota, self.battery, self.power, saves=saves)  # update.* glue (docs/system-update.md)
+        if ota is not None and sleeper is not None:
+            ota.e.guard = sleeper.ota_guard
+        self.update = update_bridge.build(ota, self.battery, self.power, saves=saves, game_running=self._ota_game_running)
         self._apply_all()
         if scan_every:
             threading.Thread(target=self._scan_loop, args=(scan_every,), daemon=True).start()
@@ -140,6 +142,8 @@ class Bridge:
         p = self._switch_proc
         if p is not None and p.poll() is None:
             raise WifiError("busy", "A system switch is already running. Try again in a moment.")
+        if self.update is not None and self.update.installing():
+            raise WifiError("busy", "Wait for the system update to finish before switching systems.")
 
     ONBOARD_WIFI_WAIT_S, ONBOARD_WIFI_STEP_S = 60, 2
 
@@ -240,6 +244,30 @@ class Bridge:
             with open(os.path.join(os.path.dirname(self.mode_file), "launch.json")) as f: d = json.load(f)
         except (OSError, ValueError): return {}
         return d if isinstance(d, dict) else {}
+
+    def _ota_game_running(self):
+        with self._switch_lock:
+            if self._switch_proc is not None and self._switch_proc.poll() is None:
+                return True
+            launch = self.launch_info()
+            try:
+                with open(self.mode_file) as f:
+                    mode = f.read().strip()
+            except OSError:
+                mode = launch.get("mode")
+            if mode in ("ds", "dsi", "twilight"):
+                # Firmware menus can launch software in place. Only the shipped carts are known idle.
+                cart_mode = "ds" if mode == "ds" else "dsi"
+                carts = [os.path.join(self.applet_dir, f"eternalos-{name}-{cart_mode}.nds") for name in ("games", "settings")]
+                return launch.get("mode") != mode or launch.get("game") not in carts
+            if mode in GAME_MODES or mode == "hb":
+                return True
+            emu = self.sleeper.emu if self.sleeper else None
+            title = str(emu.info.get("title_id", "")).lower() if emu else ""
+            if mode == "3ds" or re.fullmatch(r"[0-9a-f]{16}", title):
+                # Azahar reports the running title, which can change without a eternalos-mode launch.
+                return not (emu and emu.alive() and title.startswith(("00040010", "00040030")))
+            return False
 
     def _running_mode(self):
         try:
@@ -472,6 +500,9 @@ class Bridge:
                 return self.ra.dispatch(cmd, req)
             if cmd.startswith("localplay."):
                 return self._localplay(cmd, req)
+            if cmd == "ota.apply" and req.get("switch") is not False:
+                result = update_bridge.dispatch(self.update, "update.start", req)
+                return {"started": result["started"]}
             if cmd.startswith("ota."):
                 return ota_hook.dispatch(self.ota, cmd, req)
             if cmd.startswith("firstboot."):
@@ -602,6 +633,8 @@ class Bridge:
                 self.supervisor.beat()
                 return {}
             if cmd in ("power.off", "power.reboot", "power.sleep"):
+                if cmd == "power.reboot" and self.update is not None:
+                    return update_bridge.dispatch(self.update, cmd, req)
                 if cmd == "power.sleep" and self.sleeper:
                     das = req.get("deep_after_s")  # diagnostic override of sleep.deep_after_h (tests, device measurements)
                     if das is not None and (not isinstance(das, int) or isinstance(das, bool) or das < 0):
@@ -789,7 +822,6 @@ def main():
     sleeper = Sleeper(store, battery, PowerCtl(), EmuLink(), Marker(a.resume_marker), backlight=backlight, hardcore=hardcore_now)
     if ota is not None:
         ota.on_failure = lambda step, code: crashes.note_failure("ota", step, code)
-        ota.e.guard = sleeper.ota_guard  # no switch/rollback while a saved game is waiting to resume
     sleeper.on_boot()
     threading.Thread(target=sleeper.monitor_loop, daemon=True).start()
     fbk, _ = firstboot_mod.default(store=store)

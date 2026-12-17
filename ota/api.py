@@ -42,7 +42,7 @@ class OtaApi:
         self.worker = threading.Thread(target=run, daemon=True)
         self.worker.start()
 
-    def handle(self, cmd, req):
+    def handle(self, cmd, req, *, before_switch=None):
         e = self.e
         if cmd == "ota.status":
             s = e.status()
@@ -63,7 +63,12 @@ class OtaApi:
             if cmd == "ota.check":
                 return e.check()
             if cmd == "ota.apply":  # background: poll ota.status; state goes downloading -> reboot_required
-                self._spawn(e.apply if req.get("switch", True) else e.prepare)
+                if not req.get("switch", True):
+                    self._spawn(e.prepare)
+                elif before_switch is None:
+                    self._spawn(e.apply)
+                else:
+                    self._spawn(lambda: e.apply(before_switch=before_switch))
                 return {"started": True}
             if cmd == "ota.rollback":
                 return e.rollback()

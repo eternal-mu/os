@@ -22,6 +22,8 @@ static char ra_user[40], ra_pass[40], ra_seen_user[40], ra_seen_pass[40];
 static int ra_logins, ra_logouts, ra_fail;
 static int rep_shots = 1, rep_begins, rep_queued, rep_offline;
 static int hb_new = 1, hb_updates;
+static int install_requests, reboot_requests;
+static const char *install_phase = "downloading";
 static char home_cur[8] = "3ds", switched[8];   /* mode.current / the last mode.switch */
 static int home_dsi_on = 0, switches, switch_fail;
 
@@ -62,6 +64,9 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "ota.channel")) { sb_field(req, "channel", v, sizeof v); strcpy(channel, v); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"channel\": \"%s\"}}", channel); }
     else if (!strcmp(cmd, "ota.auto")) { sb_field(req, "enabled", v, sizeof v); auto_upd = !strcmp(v, "true"); snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"enabled\": %s}}", v); }
     else if (!strcmp(cmd, "ota.check")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"available\": true, \"version\": \"0.4.0\", \"notes\": \"Fixes\\nMore fixes\"}}");
+    else if (!strcmp(cmd, "update.start")) { install_requests++; snprintf(reply, cap, "{\"ok\":true,\"result\":{\"started\":true}}"); }
+    else if (!strcmp(cmd, "update.status")) snprintf(reply, cap, "{\"ok\":true,\"result\":{\"phase\":\"%s\",\"error\":{\"text\":\"Save and close your game before updating.\"}}}", install_phase);
+    else if (!strcmp(cmd, "update.reboot")) { reboot_requests++; snprintf(reply, cap, "{\"ok\":true,\"result\":{}}"); }
     else if (!strcmp(cmd, "hbmenu.status"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"installed\": \"v2.4.4\", \"summary\": \"%s\"}}", hb_new ? "v2.4.4, v2.4.5 ready" : "v2.4.5");
     else if (!strcmp(cmd, "hbmenu.update")) { hb_updates++; hb_new = 0; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"installed\": \"v2.4.5\", \"message\": \"Homebrew Launcher is now v2.4.5.\"}}"); }
@@ -410,6 +415,15 @@ int main(void)
     r = row_index(p, "Check for update"); sbm_activate(&m, r);
     CHECK(strstr(sbm_status(&m), "0.4.0") && !strncmp(sbm_detail(&m), "Fixes\nMore", 10));
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Changelog")), "Fixes")); /* first line in the row */
+    sbm_activate(&m, row_index(p, "Install update"));
+    CHECK(install_requests == 1);
+    CHECK(!sbm_poll_update(&m) && reboot_requests == 0);
+    install_phase = "error";
+    CHECK(sbm_poll_update(&m) && m.failed && reboot_requests == 0);
+    CHECK(!strcmp(sbm_status(&m), "Save and close your game before updating."));
+    sbm_activate(&m, row_index(p, "Install update"));
+    install_phase = "reboot_required";
+    CHECK(sbm_poll_update(&m) && !m.failed && reboot_requests == 1);
     r = row_index(p, "Homebrew Launcher"); CHECK(!strcmp(sbm_row_value(&m, r), "v2.4.4, v2.4.5 ready"));      /* the version, and that a verified newer one is ready */
     r = row_index(p, "Update Homebrew Launcher"); sbm_activate(&m, r);
     CHECK(hb_updates == 1 && !strncmp(sbm_detail(&m), "Homebrew Launcher is now v2.4.5.", 32));

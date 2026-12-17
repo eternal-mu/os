@@ -60,10 +60,13 @@ against a fake runner; neither has run on hardware.
  "boot": {"rgds":  {"rev": 4, "url": "blobs/<sha256>.boot", "size": 2570240, "sha256": "<hex>", "kind": "raw"},
           "rpduo": {"rev": 7, "url": "...", "size": 0, "sha256": "...", "kind": "raw"}}}
 ```
-- `build` is a monotonic integer; **it** orders releases (`version` is for display). A device only moves to a higher
-  `build` than it runs (downgrade and replay protection); only a user rollback goes back, and only to the slot it still
-  holds. Switching channel never downgrades: a beta user going to stable waits until stable's build passes the one
-  running.
+- `build` is a monotonic integer and orders releases. `version` is for display. The on-disk OTA state records a release
+  high-water mark shared by all channels. Checks, staging, and slot switches require a build above that mark. The floor
+  starts with the running release and advances when the bootloader accepts a new slot, including builds that later fail
+  to boot. Downloading or verifying a release leaves the floor as it was. Existing state initializes the floor from
+  the running build, known-good slots, and recorded boot failures. Manual rollback and undo can still select a
+  previously good slot and preserve the floor. A slot with a pre-fix updater enforces its own release checks until
+  the device boots a slot with the high-water check again.
 - `min_build`: the lowest installed build that may apply this directly. A device below it is told `too_old` (the release
   tool is then asked to publish a bridge release; the engine does not chain updates).
 - `boot` has one entry per supported device name (`device.json` `name`). No entry for this device means **refuse** (never
@@ -85,13 +88,18 @@ against a fake runner; neither has run on hardware.
 ## Flow
 1. **check**: fetch the channel's `manifest_url` and `<manifest_url>.sig`; verify signature, then structure; compare `build`.
    Result `available` with version, notes, sizes (system size only if the system differs; boot size only if changed).
+   An HTTPS certificate date failure reports `clock` (052-0904) and asks the user to set the date and time. TLS certificate
+   verification stays enabled.
+   Both install menus use `update.start`. Sysbridge checks battery and disk space, refuses while a game is open, and
+   backs up saves before starting the install. See [System Update](system-update.md).
 2. **download + write** (resumable): the inactive slot is marked unbootable/invalid first. Raw blobs stream **straight into
    the inactive slot** (no staging space needed on a small data partition). State records the byte offset; a resume
    re-hashes what is already written, then continues with an HTTP `Range` request (server answers 206; a 200 restarts
    from 0). `tar` blobs stage to a file in `ota/` then extract. Size must equal the manifest, sha256 must match.
-3. **verify before switch**: read the slot back and check sha256 again (catches a bad write). Only then `set_active`.
+3. **verify before switch**: read the slot back and check sha256 again. Sysbridge rechecks for a game or pending resume
+   before selecting the verified slot.
 4. **switch + reboot**: state records `pending` (from-slot, to-slot, build). The caller reboots (the engine never
-   reboots by itself; sysbridge/NIM HLE decides when).
+   reboots by itself). Sysbridge checks again for an open game or pending resume before restarting into an update.
 5. **boot-success mark**: after boot, sysbridge calls `mark_good` once the health check passes (HOME menu process alive
    60 s, `ota good` run by a systemd timer after `kiosk.service`). That marks the slot successful and makes the previous
    slot the rollback target.
@@ -104,15 +112,14 @@ against a fake runner; neither has run on hardware.
    so "undo the rollback" works while the slot is intact). The next update overwrites it.
 
 Auto-update (setting): when on, `maintenance()` (called by sysbridge on a timer and after Wi-Fi connects) does check +
-download + write + verify and leaves the slot ready (`state: ready`); the **switch** still waits for the user's
-reboot or the NIM HLE's "update now" screen, so a game is never interrupted.
+download + write + verify and leaves the slot ready (`state: ready`). The switch waits for the user to install the update
+from either menu.
 
 ## Guard: a saved game waiting to resume (docs/sleep.md)
-A hybrid-sleep state (Azahar savestate) is only valid for the build that wrote it, so `Engine.guard` (a callable sysbridge sets to
-`Sleeper.ota_guard`) makes `switch` and `rollback` raise `OtaError("resume_pending")` while the `resume-pending` marker exists (`apply`
-goes through `switch`). check, download, write and verify are not blocked: an update can be staged during a sleep and switched after
-the game resumes (the marker clears on the first ok load) or after the user discards the saved game. Settings UI: show
-`resume_pending` as "finish resuming your game first". The state file is never deleted by OTA.
+A hybrid-sleep savestate is valid for the build that wrote it. Sysbridge checks the `resume-pending` marker before and after
+the save backup, again before switching the slot, and again before rebooting into the update. The engine also checks the
+marker before switching or rolling back. Background staging can proceed with a pending resume. Resume the game successfully
+or discard the saved state before installing. OTA leaves the saved state in place.
 
 ## What survives an update
 sysbridge store and the engine state (`/var/lib/eternalos`), Azahar user data, the user's 3DS files under `private/` and
@@ -183,6 +190,5 @@ mark-good` / `mark-active` without touching the API above.
 ## Not done yet (honest list)
 - The GitHub loop (check, HTTPS download with redirects, verify, stage into slot b) has run against the real host from Linux (2026-12-17); inside the arm64 VM guest the same fetch still returned HTTP 404 (cause not found).
 - `AndroidAB` / `UBootEnv` have not run on a device (they need the standalone card, not the ROCKNIX one-shot, which has no slots); slot layouts are as described, not measured.
-- No NIM HLE and no settings app: both will call the `ota.*` sysbridge commands only.
 - No delta updates, no bridge-release chaining, no manifest `expires` (the device clock is unreliable).
 - The health check that calls `mark_good` is specified here, not yet wired into systemd.

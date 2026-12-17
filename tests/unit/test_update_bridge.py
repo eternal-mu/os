@@ -1,6 +1,8 @@
 """update.* glue (sysbridge/update_bridge.py): one update at a time across both menus, state derived from the engine, and the
 ota-error -> 3DS-error mapping table. Runs the real OTA engine against a local release server (tests/unit/otahelp.py)."""
-import os, sys, tempfile, threading, time, unittest
+import json, os, ssl, sys, tempfile, threading, time, unittest
+from unittest.mock import patch
+from urllib.error import URLError
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge"))
 from otahelp import Env  # noqa: E402
@@ -14,6 +16,8 @@ from sysbridge import Bridge, make_server  # noqa: E402
 from test_sysbridge import Client  # noqa: E402
 import update_bridge as ub  # noqa: E402
 from saves import store  # noqa: E402
+from sleep import EmuLink  # noqa: E402
+from types import SimpleNamespace
 
 
 class Gate:
@@ -57,6 +61,21 @@ class Base(unittest.TestCase):
 
 
 class GlueTest(Base):
+    def test_game_started_during_download_prevents_slot_switch(self):
+        self.env.publish("0.2.0", 20); self.env.serve()
+        gate = Gate()
+        playing = []
+        u = self.glue(wrap=lambda f: gate, game_running=lambda: bool(playing))
+        u.start("app")
+        try:
+            self.assertTrue(gate.reached.wait(10))
+            playing.append(True)
+        finally:
+            gate.open_gate.set()
+        status = self.wait_phase(("error", "reboot_required"))
+        self.assertEqual(self.env.bc.active(), "a")
+        self.assertEqual(status["error"]["ota"], "game_running")
+
     def test_reboot_refused_while_switch_is_still_running(self):
         self.env.publish("0.2.0", 20); self.env.serve()
         u = self.glue()
@@ -420,14 +439,99 @@ class TableTest(unittest.TestCase):
 class SocketTest(Base):
     """update.* through the real sysbridge socket (what the Azahar HLE and the settings app use)."""
 
-    def start(self):
+    def start(self, **kwargs):
         self.env.publish("0.2.0", 20, notes="Faster HOME launch."); self.env.serve()
-        d = tempfile.mkdtemp(); path = os.path.join(d, "s.sock")
-        self.bridge = Bridge(FakeWifi({}), ota=OtaApi(self.env.boot()), battery=self.bat)
+        path = os.path.join(self.env.tmp, "s.sock")
+        self.bridge = Bridge(FakeWifi({}), ota=OtaApi(self.env.boot()), battery=self.bat, **kwargs)
         self.srv = make_server(path, self.bridge)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(lambda: (self.srv.shutdown(), self.srv.server_close()))
+        self.u = self.bridge.update
         return Client(path)
+
+    def test_legacy_apply_runs_prechecks_before_overwriting_slot(self):
+        c = self.start()
+        self.bat.percent = 5
+        before = self.env.slot_hash("system", "b")
+        self.assertTrue(c.call(id=1, cmd="ota.apply")["ok"])
+        status = self.wait_phase(("error", "reboot_required"))
+        self.assertEqual(self.env.slot_hash("system", "b"), before)
+        self.assertEqual(status["error"]["ota"], "low_battery")
+
+    def test_running_3ds_game_blocks_backup_and_slot_write(self):
+        saves = []
+        emu = EmuLink()
+        emu.poll({"title_id": "0004000000070f00"})
+        c = self.start(sleeper=SimpleNamespace(emu=emu, ota_guard=lambda: None),
+                       saves=SimpleNamespace(backup_for_update=lambda v: saves.append(v) or {"status": "ok"}))
+        self.assertTrue(c.call(id=1, cmd="update.start", source="app")["ok"])
+        status = self.wait_phase(("error", "reboot_required"))
+        self.assertEqual(saves, [])
+        self.assertEqual(self.env.bc.active(), "a")
+        self.assertEqual(status["error"]["ota"], "game_running")
+        self.assertIn("close your game", status["error"]["text"].lower())
+        emu.poll({"title_id": "0004001000021000"})  # Nintendo System Settings
+        c.call(id=2, cmd="update.start", source="nim")
+        self.assertEqual(self.wait_phase(("error", "reboot_required"))["phase"], "reboot_required")
+        self.assertEqual(saves, ["0.1.0"])
+
+    def test_running_ds_game_blocks_the_legacy_install_path(self):
+        mode = os.path.join(self.env.tmp, "mode")
+        with open(mode, "w") as f:
+            f.write("ds")
+        with open(os.path.join(self.env.tmp, "launch.json"), "w") as f:
+            json.dump({"mode": "ds", "game": "/storage/games/game.nds"}, f)
+        c = self.start(mode_file=mode)
+        c.call(id=1, cmd="ota.apply")
+        status = self.wait_phase(("error", "reboot_required"))
+        self.assertEqual(self.env.bc.active(), "a")
+        self.assertEqual(status["error"]["ota"], "game_running")
+
+    def test_resume_created_during_backup_blocks_the_slot_write(self):
+        pending = []
+
+        def backup(version):
+            pending.append("resume_pending")
+            return {"status": "ok"}
+
+        c = self.start(sleeper=SimpleNamespace(emu=EmuLink(), ota_guard=lambda: next(iter(pending), None)),
+                       saves=SimpleNamespace(backup_for_update=backup))
+        before = self.env.slot_hash("system", "b")
+        c.call(id=1, cmd="update.start", source="nim")
+        status = self.wait_phase(("error", "reboot_required"))
+        self.assertEqual(self.env.slot_hash("system", "b"), before)
+        self.assertEqual(self.env.bc.active(), "a")
+        self.assertEqual(status["error"]["ota"], "resume_pending")
+
+    def test_reboot_rechecks_resume_for_both_commands(self):
+        rebooted, pending = [], []
+        c = self.start(power=SimpleNamespace(act=rebooted.append),
+                       sleeper=SimpleNamespace(emu=EmuLink(), ota_guard=lambda: next(iter(pending), None)))
+        c.call(id=1, cmd="update.start", source="app")
+        self.assertEqual(self.wait_phase(("error", "reboot_required"))["phase"], "reboot_required")
+        pending.append("resume_pending")
+        for cmd in ("update.reboot", "power.reboot"):
+            self.assertEqual(c.call(id=2, cmd=cmd).get("error"), "resume_pending")
+        self.assertEqual(rebooted, [])
+        pending.clear()
+        self.assertTrue(c.call(id=3, cmd="update.reboot")["ok"])
+        self.assertEqual(rebooted, ["reboot"])
+
+    def test_tls_certificate_dates_produce_an_actionable_clock_error(self):
+        c = self.start()
+        fetcher = self.env.engine.fetcher
+        self.env.engine.cfg.manifest_urls["stable"] = "https://updates.example/manifest.json"
+        for verify_code, expected in ((9, "clock"), (10, "clock"), (18, "network")):
+            cert_error = ssl.SSLCertVerificationError("certificate verify failed")
+            cert_error.verify_code = verify_code
+            with self.subTest(verify_code=verify_code), patch.object(fetcher.opener, "open", side_effect=URLError(cert_error)):
+                r = c.call(id=1, cmd="ota.check")
+                self.assertEqual(r["error"], expected)
+                if expected == "clock":
+                    self.assertIn("set the date", r["message"].lower())
+                    status = c.call(id=2, cmd="update.check")["result"]["status"]
+                    self.assertEqual(status["error"]["ota"], "clock")
+                    self.assertIn("set the date", status["error"]["text"].lower())
 
     def test_start_status_over_the_socket(self):
         c = self.start()
