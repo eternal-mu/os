@@ -48,6 +48,12 @@ want="clean azahar melonds retroarch mupen64plus ctrapp ndsapps forwarder ewdb t
 RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run --steps "card nope" >/dev/null 2>&1 && bad "accepted an unknown step" || ok "unknown step refused"
 out=$(RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run --steps "system card stage"); [ "$(echo "$out" | grep -c '^  step')" = 3 ] && ok "--steps resumes part-way" || bad "--steps: $out"
 
+# --- the applet folder of a release build holds both Games carts (the SR-05 mailbox gate serves only carts there; modes.json and the DSi tile point at them)
+ndsapps=$(sed -n 's/^    ndsapps) \([^;]*\);;.*$/\1/p' "$RC")
+case "$ndsapps" in *"settings-app/nds/build.sh \"\$W/applets\""*"gamescart/build.sh \"\$W/applets\""*) ok "ndsapps builds the Games carts into \$W/applets";; *) bad "ndsapps does not build the Games carts: $ndsapps";; esac
+req=$(grep -m1 'for f in azahar-out/azahar' "$RC")
+for f in applets/eternalos-games-ds.nds applets/eternalos-games-dsi.nds; do case "$req" in *"$f"*) ok "release image requires $f";; *) bad "release image does not require $f";; esac; done
+
 # --- publish dry run: prints the plan, calls gh for nothing, creates nothing
 : > "$W/gh.log"
 out=$("$RC" publish 0.1.0-rc0 --stage "$S" --dry-run 2>&1); r=$?
