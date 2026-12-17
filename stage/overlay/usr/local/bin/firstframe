@@ -5,7 +5,7 @@
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/1000}
 RUN=${FF_RUN:-/run/eternalos}; TTY=${FF_TTY:-/dev/ttyS0}; NAP=${FF_NAP:-.2}; SLOW=${FF_SLOW:-1}; HOME_FOR=${FF_HOME_FOR:-180}; WAIT_FOR=${FF_WAIT_FOR:-3600}
 read -r output _ < "${FF_CONF:-/etc/eternalos/splash.conf}"
-home_since=
+home_since=; fade_since=
 while :; do
   phase=$(cat "$RUN/phase" 2>/dev/null)
   # no phase file once Azahar started = a device without the first-boot client (RG DS: eternalos-azahar skips its phase loop): plain HOME
@@ -13,7 +13,13 @@ while :; do
   if [ "$phase" = home ]; then [ -n "$home_since" ] || home_since=$SECONDS; fi
   if [ -n "$home_since" ]; then [ $((SECONDS - home_since)) -ge "$HOME_FOR" ] && exit 0
   elif [ "$SECONDS" -ge "$WAIT_FOR" ]; then exit 0; fi
-  if [ -e "$RUN/splash-done" ]; then
+  go=
+  if [ -e "$RUN/splash-done" ]; then go=1
+  elif [ -e "$RUN/fade" ]; then   # a device whose overlay never writes splash-done (RG DS): HOME's first service call (fade) plus a grace for the fade itself
+    [ -n "$fade_since" ] || fade_since=$SECONDS
+    [ $((SECONDS - fade_since)) -ge "${FF_FADE_GRACE:-4}" ] && go=1
+  fi
+  if [ -n "$go" ]; then
     for socket in "$XDG_RUNTIME_DIR"/wayland-?; do
       [ -S "$socket" ] || continue
       n=$(WAYLAND_DISPLAY=${socket##*/} grim -o "$output" -s 0.06 -t ppm - 2>/dev/null | tail -c +12 | tr -d '\0' | wc -c)

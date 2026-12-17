@@ -52,6 +52,18 @@ class FirstFrame(unittest.TestCase):
         self.set_frame(GOOD); open(self.run + "/azahar-start", "w").close()
         p = self.start(); self.assertEqual(p.wait(10), 0); self.assertTrue(self.marker())
 
+    def test_device_without_the_splash_uses_the_fade_marker_as_the_go(self):
+        """RG DS: no splash service writes splash-done, so the probe never looked at a frame (live e2e 2026-12-16: no home-frame 115 s after boot).
+        The fade marker (HOME's first service call logged) is the same signal."""
+        os.unlink(self.run + "/splash-done"); open(self.run + "/azahar-start", "w").close(); open(self.run + "/fade", "w").close()
+        self.set_frame(GOOD)
+        p = self.start(FF_FADE_GRACE="1"); time.sleep(0.4); self.assertFalse(self.marker(), "looked before the fade grace")
+        self.assertEqual(p.wait(10), 0); self.assertTrue(self.marker())
+
+    def test_no_splash_and_no_fade_yet_does_not_look(self):
+        os.unlink(self.run + "/splash-done"); open(self.run + "/azahar-start", "w").close(); self.set_frame(GOOD)
+        p = self.start(FF_WAIT_FOR="1", FF_HOME_FOR="1"); self.assertEqual(p.wait(10), 0); self.assertFalse(self.marker())
+
     def test_no_phase_file_before_azahar_started_is_not_home(self):
         self.set_frame(GOOD)
         p = self.start(FF_WAIT_FOR="1"); self.assertEqual(p.wait(10), 0); self.assertFalse(self.marker())
