@@ -13,7 +13,7 @@ s.send(b'\n'); b = rd(1)
 if b'login:' in b: s.send(b'root\n'); rd(2)
 s.send(b'\n'); rd(1)
 for attempt in range(4):
-    s.send(('eternalos-ctl grim ' + (('-o ' + sys.argv[3] + ' ') if len(sys.argv) > 3 else '') + os.environ.get('GRIM_FLAGS', '') + ' -l 3 /tmp/s.png; echo ===S; base64 -w 100 /tmp/s.png; echo ===E\n').encode())
+    s.send(('eternalos-ctl grim ' + (('-o ' + sys.argv[3] + ' ') if len(sys.argv) > 3 else '') + os.environ.get('GRIM_FLAGS', '') + ' -l 3 /tmp/s.png && echo ===S && base64 -w 100 /tmp/s.png; echo ===E\n').encode())
     o = rd(60, b'\n===E\r')
     body = o.split(b'===S\r\n')[-1].split(b'===E')[0].replace(b'\r', b'')
     try: data = base64.b64decode(b''.join(re.findall(rb'^[A-Za-z0-9+/=]+$', body, re.M)))

@@ -21,3 +21,6 @@ results/*
 # DS/DSi applet build
 settings-app/nds/.stage.*
 settings-app/nds/out/
+
+/shots/out
+/shots/.work-*/

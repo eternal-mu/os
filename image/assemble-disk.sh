@@ -32,4 +32,6 @@ put() { dd if="$1" of="$RAW" bs=1M seek="$2" conv=notrunc,sparse status=none; }
 put "$ESP" $ESP_START; put "$BOOT" $BA; put "$SYS" $SA; put "$DATA" $DS; put "$G" $GS
 [ "${SLOT_B:-}" = copy ] && { put "$BOOT" $BB; put "$SYS" $SB; }
 sfdisk -l "$RAW" | tail -8
+# A host with qemu-img outside the build container can convert the raw disk there.
+if [ "${RAW_ONLY:-0}" = 1 ]; then exit 0; fi
 qemu-img convert -c -O qcow2 "$RAW" "$OUT/$DISK_NAME"; rm -f "$RAW" "$G"; ls -l "$OUT/$DISK_NAME"
