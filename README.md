@@ -15,7 +15,7 @@ not affiliated with or endorsed by Nintendo or any other console maker; console 
 
 1. Open [EternalOS Connect](https://eternal.mu/os/) on a computer. Use a spare microSD card (8 GB or more) and a card reader. Writing the image erases the selected card.
 2. Follow Connect to write the RG DS image to the card.
-3. Copy your DS, DSi and 3DS system files and your games to the `ETERNALOS` drive on the card, right away. Connect can copy them for you, or you can copy them yourself with the card reader.
+3. Right after the card is written, put your DS, DSi and 3DS system files and your games on the `ETERNALOS` drive of the card. Choose **Web install** and Connect copies them for you (Chrome or Edge), or choose **Manual** and copy them yourself with the card reader.
 4. Put the card in the RG DS and start it. The first start takes longer while EternalOS makes the `ETERNALOS` drive as big as the card. To go back to the stock system, power off and remove the card.
 
 See [install](docs/user/install.md), the [FAQ](docs/user/faq.md), [known issues](docs/user/known-issues.md) and [recovery steps](docs/user/recovery.md).

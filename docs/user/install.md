@@ -3,7 +3,7 @@
 You need an Anbernic RG DS, a microSD card of **8 GB or more** and a card reader. Writing the card erases it.
 
 1. Open [EternalOS Connect](https://eternal.mu/os/) on a computer and write the EternalOS image to the card.
-2. Copy your files to the `ETERNALOS` drive that shows up on the computer. Connect can do this for you, or you can copy them yourself:
+2. Right after the card is written, put your files on the `ETERNALOS` drive that shows up on the computer. Choose **Web install** and Connect copies them for you (Chrome or Edge), or choose **Manual** and copy them yourself:
    - Your system files for the DS, the DSi and the 3DS go in `system/ds/`, `system/dsi/` and `system/3ds/`. You need a complete set for each system you want to start. The [FAQ](faq.md) lists the files.
    - Your games go in `games/ds/`, `games/dsi/` and `games/3ds/`.
 3. Eject the card, put it in the RG DS and power it on.
