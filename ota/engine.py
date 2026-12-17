@@ -222,8 +222,18 @@ class Engine:
         ch = self.st["channel"]
         try:
             url = self._manifest_url(ch)
-            raw = self.fetcher.get(url, mf.MAX_MANIFEST)
-            sig = self.fetcher.get(url + ".sig", MAX_SIG).decode("ascii", "replace")
+            try:
+                raw = self.fetcher.get(url, mf.MAX_MANIFEST)
+                sig = self.fetcher.get(url + ".sig", MAX_SIG).decode("ascii", "replace")
+            except OtaError as e:
+                if e.code != "network":
+                    raise
+                # Not published yet (404), not allowed yet (401/403: a private repo), a server error or no network: no update right now. No error
+                # for the user and nothing cached about it, so the next check (the page, the auto update) simply asks again. A manifest that IS
+                # there but wrong (signature, channel, device, size) is still an error below. beta.1 cards look on eternal-mu/os (docs/ota.md).
+                self.st["last_error"] = None
+                self._save()
+                return {"available": False, "checked_at": self.clock(), "channel": ch, "unreachable": True}
             m = self._load_manifest(raw, sig)
         except OtaError as e:
             self.st["last_error"] = e.code

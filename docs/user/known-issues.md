@@ -29,6 +29,7 @@
 ## Updates
 
 - **Close games before updating.** From the DS menu, DSi Menu or 3DS HOME Menu, open **EternalOS Settings → Updates**. Choose **Check for updates**, then **Install update** if available.
+- **Installing updates on the device is new in this beta.** Checking works, but this is the first release where an update installs on the card itself. Back up your saves first (see [Recovery](recovery.md)).
 - **A failed update can take several boot attempts to roll back.** Back up your saves before updating. See [Recovery](recovery.md) if the device gets stuck.
 
 ## Where to report

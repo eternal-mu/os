@@ -100,10 +100,10 @@ Move to `eternal-mu/os` on release day:
 3. Settings, Environments: create **`release`** (required reviewer = the release owner, deployment tags `v*`) and add secret `OTA_SIGNING_KEY`
    (`gh secret set OTA_SIGNING_KEY --env release -R eternal-mu/os < ~/.config/eternalos-secrets/ota-signing-key`). Do **not** create `release-test` or the variables
    `SOURCE_REPO`, `SOURCE_REF`, `ALLOW_CITEST` there, and no `ETERNALOS_SOURCE_KEY` (the real repo builds itself with the built-in token).
-4. Point devices at the real repo. `docs/ota.md` "Hosting" names `eternal-mu/docs` in the device's `ota.json` `manifest_url`; the first image that trusts and follows
-   `eternal-mu/os` must ship **from the old channel first**: cut a last release on the docs staging channel whose `ota.json` points at the new manifest URLs, wait until
-   installs have moved, then cut the first release in the real repo (a device only follows the URL it has).
-5. Clean up staging: delete the deploy key (`gh repo deploy-key delete <id> -R eternal-mu/os`), `gh secret delete ETERNALOS_SOURCE_KEY -R eternal-mu/docs`, the docs variables,
+4. Devices already point at the real repo (Kyle 12-17): beta.1, the first public image, ships an `ota.json` whose `manifest_url` is `eternal-mu/os` `ch-beta`/`ch-stable`
+   (`docs/ota.md` "Hosting"), so no old-channel hop is needed. Docs staging builds and tags beta.1 only; every later release is cut on `eternal-mu/os` after this move.
+   Until the first eternalos release exists (and while it is private) a card's check gets 404/401 and reports no update right now, without an error.
+5. Clean up staging (cards never follow docs, so this is safe once beta.1 is built): delete the deploy key (`gh repo deploy-key delete <id> -R eternal-mu/os`), `gh secret delete ETERNALOS_SOURCE_KEY -R eternal-mu/docs`, the docs variables,
    environments and `.github/workflows/release.yml`, and the test releases (`ch-citest`, `v0.0.0-citest.*`).
 6. Cut the first real tag (`v0.1.0-beta.1`), approve, and check the `verify` step in the summary.
 
