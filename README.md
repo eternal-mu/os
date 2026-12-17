@@ -29,7 +29,7 @@ See [install](docs/user/install.md), the [FAQ](docs/user/faq.md), [known issues]
 | System image, overlay, boot | `docs/image.md`, `docs/os-base.md`, `docs/rgds-card-boot.md` |
 | Device notes (RG DS) | `docs/dev.md`, `devices/rgds.md` |
 | Unit tests | `python3 -m unittest discover -s tests/unit` (or one module: `python3 -m unittest tests.unit.test_report`) |
-| Check a repo before publishing it | `python3 tools/public-repo-check.py <repo>` (`docs/history-audit.md`) |
+| Check a repo before publishing it | `python3 tools/public-repo-check.py <repo>` |
 | Feature docs | `docs/features.md`, `docs/games.md`, `docs/classic-consoles.md`, `docs/ota.md`, `docs/settings-app.md` |
 
 ## Licence
