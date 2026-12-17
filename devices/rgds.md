@@ -3,6 +3,39 @@
 Serial `<serial: see ~/.config//devices.json>`, lock `/tmp/device.lock`. Android 14, kernel 6.1.141 (Rockchip BSP), U-Boot 2017.09 (Rockchip, fw 12/08/2025), 2956 MB RAM, eMMC `mmcblk2` 31.27 GB (RX1BMB), no SD inserted.
 Nothing was ever written to storage. Partition images read with `adb exec-out dd` into `/tmp/eternalos-probe/rgds/parts/` (not committed).
 
+## STATUS (2026-12-17, e2e check on the rebuilt card, `eternalos-rgds-e2e-main`): HOME runs, 10 findings fixed, rest ranked below
+
+Card rebuilt from main on the Mac (clean pinned Azahar, preflight PASS 125), installed through ROCKNIX, one-shot `tryboot.sh real 600`, failsafe disarmed. Ends on EternalOS HOME, muted, failsafe disarmed. Screenshots of HOME/DS/DSi/TWiLight stay private (not in the repo).
+
+**The Azahar "Pipeline worker" SIGSEGV on the first rebuilt card was main's patch series**: 4c205f5 regenerated 0001 but not 0003/0006 (both edit `ac_net.cpp`), so they did not apply on a fresh tree, and the build loop swallowed the failure and compiled a half-patched tree. Fixed: patches regenerated, `tools/apply-patches.sh` (reset to the pin, clean, strict) used by every Azahar and melonDS build, test `tests/unit/test_apply_patches.py`. The clean build runs HOME for minutes without a crash.
+
+| Check | Result | Evidence |
+|---|---|---|
+| 3DS HOME, homebrew 3DS title | PASS | HOME on both panels; padtest3ds launches through `mode.switch {mode:3ds, game}`, input visualiser drawn |
+| DS home, DSi home, homebrew DS title | PASS (launch) | DS firmware menu, DSi health-and-safety screen, keytest.nds runs (text on the bottom screen); pad presses inside the title not exercised |
+| TWiLight | PARTIAL | boots to the DSi logo + "Touch the Touch Screen to continue"; menu beyond not verified |
+| Physical pad, HOME hold, volume, power SHORT | PASS | one recorded press of every key (216 evdev events): A/B/X/Y 305/304/307/308, L/R 310/311, Start/Select 315/314, D-pad 544-547, circle pad `adc-joystick`, volume keys, HOME hold -> `action overlay`, power key 116. Open: second analogue pair ABS_RX/RY not in the profile's stick map; two quick power presses suspend and wake 27 ms later |
+| Touch | PARTIAL | 3 taps seen, node per tap not recorded |
+| Settings tile + banner | PASS | Fold icon, "EternalOS Settings" banner. Banner variants (Settings title 0004000000D5B100): **A keeps the text still** (the spinning logo only passes in front of it); constant and detached rotate the text with the logo (mirrored mid-loop). Stock CIA put back |
+| Settings pages by touch, Switch System from the app | NOT DONE | needs a hand on the device; the switches themselves were driven through `mode.switch` (DS, DSi, 3DS, TWiLight and back) and work |
+| Scale Fit / Fill / Integer | PASS (Fit, Fill) | text bbox y 48-164 vs 0-145 on a homebrew title; the setting values are `fit`, `fill`, `matched` (no separate integer value, `matched` looks like fit on this panel) |
+| Connect over USB (HTTP + WebSocket from Linux, not browser WebUSB) | PASS | hello/info, storage report, homes, classic, music upload, crash list, LIST/PUT round trip. Theme install and `themes.list` (`ready:false`, cause not found), Wi-Fi Connect, browser WebUSB: NOT DONE |
+| Classic: one CC0 ROM on two cores, save state, return | PASS | NES (arqnes) and GBA (mgba) test ROMs from pinobatch/240p-test-mini (zlib); `.state.auto` written on exit for both; return to HOME by `mode.switch 3ds` (`mode.return` with no origin did nothing) |
+| Time zone | PASS | `settings.set time.zone` -> timedatectl CST, back to UTC |
+| Wi-Fi join, lid/hall sleep, headphone jack, mic | NOT DONE | no credentials; lid and jack need hands; profile says no mic. Scan works (`nmcli dev wifi list`) |
+| Perf numbers | DONE | `docs/performance.md` section 7 |
+
+**Fixed in this branch (tests first):** `/storage/eternalos` and `/storage/eternalos/state` were root-owned so DS/DSi/Classic mode switches died with PermissionError (tmpfiles via `devices/rgds/boot/roots-tmpfiles.py`, kiosk-owned); Connect roots, themes block and games root paths in `device.json`; sysbridge crash loop when a backlight node is missing (qemu preflight R1/R2); IIO IMU split accel/gyro and the 100 Hz idle DSU stream; `ConnectionResetError` traceback noise in the sysbridge handler; firstframe never wrote `home-frame` on this device (no phase file, no splash-done, wrong grim output): added the fade-marker path and an RG DS `splash.conf` (DSI-2/DSI-1), verified live; without it the OTA boot health never marks an A/B slot good; preflight retries its sysbridge stability probe and prints the journal; BSD `install -D` in two build scripts on the Mac; the patch-series build bug above.
+
+**Broken or open, ranked:**
+1. The 3DS home needs `3ds/sysdata/aes_keys.txt` and a HOME CIA in `3ds/firmware/` in the Connect system root: without them `mode.switch 3ds` returns `home_off` and a user who switched to DS/DSi cannot come back to 3DS (the card ships none, correctly). The UI needs a clear message, and `hb` stays disabled (launcher missing).
+2. Azahar aborts with a `bits/unique_ptr.h` assertion (coredump, `corehook.sh pipe failed`) every time it is stopped for a mode switch: harmless to the user but pollutes the crash list (old records `sysbridge:exit1` x62, `kiosk:hang`).
+3. Overlapping `mode.switch` calls started two Azahar instances (not reproduced under test; needs a lock in `run_mode_switch`).
+4. HOME idle: Azahar 146% of a core (frame pacing, `docs/performance.md` 5.1/5.4), sysbridge 21%, sway 13%.
+5. melonDS shows its Qt menu bar on both panels in DS/DSi (not TWiLight); the NES info panel text is clipped at both edges.
+6. `themes.list` ready:false after the live fix; theme install untested.
+7. Untested: Settings pages by touch, Wi-Fi join and Wi-Fi join on boot (D5), lid sleep, jack detect, Connect over Wi-Fi, browser WebUSB, D11-D13.
+
 ## STATUS (2026-12-16, `eternalos-rgds-input-ota-fixes`): the device check 2 blockers fixed in the repo, host tests only (device was off); card rebuild + one real press needed
 All seven items below have host tests (`modes/tests/test_padmap.py`, `tests/unit/test_rgds_release_fixes.py`, `tests/unit/test_audio_jack_poll.py`); nothing ran on the RG DS.
 - **(a) Pad in games.** `devices/rgds/device.json` has a `pad` block (physical `gpio-keys-control`, its clone `eternalos-clone gpio-keys-control`, role -> key code, stick `adc-joystick` ABS_X/ABS_Y). `modes/common/padmap.py` reads the live `/sys/class/input` at mode start and reproduces SDL's view: GUID (bus, CRC-16 of the name, vendor, product, version), button index (key codes from BTN_JOYSTICK up), axis index, joystick index (udev path order; the uinput clone sorts last). Azahar: `azahar_pad_ini` writes `[Controls] profiles\1\button_*` and `circle_pad` as `engine:sdl,guid:...,port:0,button:N` (merged by `eternalos-azahar` via `eternalos-mode azahar-ff`, dual copy inherits); melonDS: `Instance0.Joystick.*` + `JoystickID`; RetroArch: `input_player1_*_btn`, `input_player1_joypad_index`, autodetect off (no autoconfig file needed). Profiles without `pad` (qemu keyboard) write nothing. **Confirm on the device:** (1) positions: 3DS A = east (BTN_EAST), B = south, X = north, Y = west, assumed from Linux positional codes; (2) the SDL GUID and button order really match (`SDL_GetJoystickGUID` of the clone; if Azahar shows no input, compare against the `guid:` in the generated `qt-config.ini`); (3) the circle pad axes (adc-joystick may report other ABS codes; the profile says ABS_X/ABS_Y); (4) the joystick index for melonDS/RetroArch (SDL also lists the grabbed physical node). The key list in the profile is only the fallback when the node is missing.
