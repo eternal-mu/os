@@ -3,14 +3,17 @@
 #   Case A (empty shipped `games`, disk bigger than the image, like a card larger than the 2 GiB-ish image):
 #     boot 1: partition 7 grows to the end of the disk, exFAT label ETERNALOS, mounted at /storage/eternalos with the folder set, mark file written;
 #     boot 2: not grown or reformatted again (same partition table, the file written after boot 1 is still there, no "grown" line in the log).
-#   Case B (`games` already holds one file): not grown, not reformatted, the file is still there, the mark is written.
-#   tests/storage-grow.sh        env: OUT_DIR (default ~/.cache/eternalos-build-vm/out: disk-qemu-arm64.qcow2, disk-qemu-arm64-onefile.qcow2),
-#                                      GROW_MIB (256, how much bigger the disk is than the image), BOOT_WAIT (s, default 180)
+#   Case B (the user's files were copied to ETERNALOS before the first start: ~450 MiB, firmware + keys + games, nested folders, an empty file and folder):
+#     boot 1: partition 7 grows to the end of the disk, exFAT ETERNALOS, EVERY file is back with the same sha256, the stash on /data is gone, the mark is written;
+#     boot 2: nothing is done again.
+#   Case C (the same card, power cut = qemu killed -9 while the files are being put back): the next boot finishes; every file intact (sha256), stash gone.
+#   tests/storage-grow.sh        env: OUT_DIR (default ~/.cache/eternalos-build-vm/out: disk-qemu-arm64.qcow2, disk-qemu-arm64-files.qcow2 + .sha256 (image/assemble-disk.sh with GAMES_DIR)),
+#                                      GROW_MIB (256, how much bigger the disk is than the image), BOOT_WAIT (s, default 900: a grow with 450 MiB of files stashes, formats and restores)
 # The disks are copied to a scratch dir (deleted at exit); the originals are never booted with --persist. No private data is used.
 set -u
 cd "$(dirname "$0")/.." && HERE=$PWD
-O=${OUT_DIR:-$HOME/.cache/eternalos-build-vm/out}; GROW=${GROW_MIB:-256}; BOOT_WAIT=${BOOT_WAIT:-180}
-for f in disk-qemu-arm64.qcow2 disk-qemu-arm64-onefile.qcow2; do [ -f "$O/$f" ] || { echo "missing $O/$f (build it: image/assemble-disk.sh, docs/image.md)"; exit 2; }; done
+O=${OUT_DIR:-$HOME/.cache/eternalos-build-vm/out}; GROW=${GROW_MIB:-256}; BOOT_WAIT=${BOOT_WAIT:-900}
+for f in disk-qemu-arm64.qcow2 disk-qemu-arm64-files.qcow2 disk-qemu-arm64-files.sha256; do [ -f "$O/$f" ] || { echo "missing $O/$f (build it: image/assemble-disk.sh, docs/image.md)"; exit 2; }; done
 S=$(mktemp -d "${TMPDIR:-/tmp}/storage-grow.XXXXXX"); export R=$S/run; mkdir -p "$R"; FAILED=0
 stopvm() { if [ -f "$R/qemu.pid" ]; then p=$(cat "$R/qemu.pid"); kill "$p" 2>/dev/null; for _ in $(seq 20); do kill -0 "$p" 2>/dev/null || break; sleep .5; done; rm -f "$R/qemu.pid"; fi; }
 trap 'stopvm; [ -d "${S:-}" ] && find "$S" -mindepth 1 -delete && rmdir "$S"' EXIT
@@ -54,14 +57,54 @@ check "boot 2: the log has no grow or format line" '! gx "grep -E \"games grown|
 check "boot 2: still mounted at /storage/eternalos" '[ "$MNT" = /storage/eternalos ]'
 poweroff_vm
 
-echo "== case B: games already holds one file, disk ${GROW} MiB bigger than the image"
-cp "$O/disk-qemu-arm64-onefile.qcow2" "$S/b.qcow2" && qemu-img resize -q "$S/b.qcow2" +${GROW}M
+M64=$(base64 < "$O/disk-qemu-arm64-files.sha256" | tr -d '\n')   # the file list with sha256, written to the guest and checked there
+# after a grown boot of the files card: grown to the end, every file identical, stash gone, mark written, one grow in the log
+files_checks() { # $1 = label
+  read -r START SIZE DISKSZ FST LABEL MNT <<<"$(facts)"; echo "$1: games start=$START size=$SIZE disk=$DISKSZ fs=$FST label=$LABEL mount=$MNT"
+  check "$1: games was grown to the end of the disk, beyond the shipped 1 GiB" '[ -n "$SIZE" ] && [ $((START + SIZE)) -ge $((DISKSZ - 33 - 2048)) ] && [ "$SIZE" -gt 2097152 ]'
+  check "$1: exFAT, label ETERNALOS, mounted at /storage/eternalos" '[ "$FST" = exfat ] && [ "$LABEL" = ETERNALOS ] && [ "$MNT" = /storage/eternalos ]'
+  gx "echo $M64 | base64 -d > /tmp/m.sha" >/dev/null
+  RES=$(gx -t 400 'cd /storage/eternalos && sha256sum -c --quiet /tmp/m.sha >/tmp/m.out 2>&1; echo sums_rc=$? files=$(wc -l < /tmp/m.sha) empty=$([ -d empty-dir ] && echo y)' | grep -o 'sums_rc=.*' | tail -1)
+  echo "$1: $RES"
+  check "$1: every file is back with the same sha256, the empty file and the empty folder too" 'case $RES in "sums_rc=0 files=8 empty=y") true;; *) false;; esac'
+  check "$1: the stash on /data is deleted and the grow mark is written" 'gx "test ! -e /data/.eternalos-grow-stash && test -e /data/.eternalos-games-grown && echo y" | tail -1 | grep -q y'
+  check "$1: the log says the grow finished" 'gx "grep -c \"grow finished\" /run/eternalos/storage.log" | tail -1 | grep -q "^1$"'
+  echo "$1: /data $(gx 'df -Pk /data | tail -1' | tail -1)   boot-time storage log: $(gx 'grep eternalos-storage /run/eternalos/storage.log | cut -c1-110 | tr "\n" "|"' | tail -1)"
+}
+
+echo "== case B: games holds ~450 MiB of the user's files (copied before the first start), disk ${GROW} MiB bigger than the image"
+cp "$O/disk-qemu-arm64-files.qcow2" "$S/b.qcow2" && qemu-img resize -q "$S/b.qcow2" +${GROW}M
+T0=$SECONDS; boot "$S/b.qcow2" || { poweroff_vm; }; echo "boot 1 took $((SECONDS - T0)) s to a finished storage unit"
+files_checks "boot 1"
+poweroff_vm
 boot "$S/b.qcow2" || { poweroff_vm; }
-read -r START SIZE DISKSZ FST LABEL MNT <<<"$(facts)"; echo "boot 1: games start=$START size=$SIZE disk=$DISKSZ fs=$FST label=$LABEL mount=$MNT"
-check "one-file games: not grown (still the shipped 128 MiB = 262144 sectors)" '[ "$SIZE" = 262144 ]'
-check "one-file games: the file is still there, unchanged" '[ "$(gx "cat /storage/eternalos/one.txt" | tail -1)" = hello ]'
-check "one-file games: still exFAT, label ETERNALOS, mounted at /storage/eternalos" '[ "$FST" = exfat ] && [ "$LABEL" = ETERNALOS ] && [ "$MNT" = /storage/eternalos ]'
-check "one-file games: the log says it was left alone" 'gx "grep -c \"already holds files\" /run/eternalos/storage.log" | tail -1 | grep -q "^1$"'
+check "boot 2: nothing is done again (no grow line in this boot's log)" '! gx "grep -E \"grow|stash\" /run/eternalos/storage.log" | grep -q .'
+gx "echo $M64 | base64 -d > /tmp/m.sha" >/dev/null
+check "boot 2: the files are still all there (sha256)" '[ "$(gx -t 400 "cd /storage/eternalos && sha256sum -c --quiet /tmp/m.sha >/dev/null 2>&1; echo rc=\$?" | tail -1)" = rc=0 ]'
+poweroff_vm
+
+echo "== case C: the same card, power cut while the files are put back, then the next boot"
+cp "$O/disk-qemu-arm64-files.qcow2" "$S/c.qcow2" && qemu-img resize -q "$S/c.qcow2" +${GROW}M
+stopvm; BOOT_TIMEOUT=5 DISK="$S/c.qcow2" tools/run-arm64.sh --headless --keep --persist >/dev/null 2>&1
+# the serial login only comes up after the storage unit, so the cut is timed from the console: storage.sh prints "grow step: <state>" there
+SEEN=$(python3 - "$R/ser.sock" "$BOOT_WAIT" <<'PY'
+import re, socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.settimeout(2); end = time.time() + float(sys.argv[2]); buf = b""
+while time.time() < end:
+    try: d = s.recv(4096)
+    except socket.timeout: continue
+    if not d: break
+    buf += d; m = re.search(rb"grow step: restoring", buf)
+    if m: print("restoring"); sys.exit(0)
+print("none")
+PY
+)
+echo "state seen before the cut: ${SEEN:-none}"
+check "case C: the storage unit was in the middle of putting the files back" '[ "$SEEN" = restoring ]'
+sleep 6; kill -9 "$(cat "$R/qemu.pid")" 2>/dev/null; sleep 1; rm -f "$R/qemu.pid"; echo "power cut (qemu killed -9)"
+boot "$S/c.qcow2" || { poweroff_vm; }
+check "case C: the log of the next boot says it continued from a grow in progress" 'gx "grep -c \"grow in progress\" /run/eternalos/storage.log" | tail -1 | grep -q "^1$"'
+files_checks "after the cut"
 poweroff_vm
 
 [ $FAILED = 0 ] && echo "storage-grow: ALL PASS" || echo "storage-grow: FAILED"

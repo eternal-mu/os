@@ -24,18 +24,29 @@ hardware.
 | 4 | `system_a` | the shared system image, **raw squashfs** written at the start of the partition | image + 64 MiB (rounded to 16 MiB) | installer, then OTA |
 | 5 | `system_b` | same, other slot | same | OTA |
 | 6 | `data` | ext4 label `eternalos-data`: OS state only (`/home`, `/var`, sysbridge settings, OTA state, queued bug reports). **Fixed 2 GiB**, never grows, never touched by OTA | 2 GiB | installer |
-| 7 | `games` | **exFAT, volume label `ETERNALOS`, always the LAST partition.** What the user handles with a card reader (Windows and macOS cannot read ext4): mounted at `/storage/eternalos`. First boot grows it to fill the card | 128 MiB in the shipped image, then the rest of the card | installer; first boot grows it |
+| 7 | `games` | **exFAT, volume label `ETERNALOS`, always the LAST partition.** What the user handles with a card reader (Windows and macOS cannot read ext4): mounted at `/storage/eternalos`. First boot grows it to fill the card | 1 GiB in the shipped image (so files can be copied onto it before the first start), then the rest of the card | installer; first boot grows it |
 
 ### The `games` volume (contract with Connect and first-boot setup)
 Mounted at `/storage/eternalos` (exFAT, `uid/gid` 1000). Folder names are fixed:
 `system/3ds`, `system/ds`, `system/dsi` (the user's own system files), `games/3ds`, `games/ds`, `games/dsi`, `saves/`, `updates/` (signed
 update files for a manual update), `screenshots/`, `reports/` (queued bug reports may also stay on `data`).
 `/etc/eternalos/storage.sh` (devpack, run by `eternalos-storage.service`) mounts it, creates the folders and, **once**, grows it: it extends
-partition 7 to the end of the card (`sfdisk --relocate gpt-bak-std`, `sfdisk -N 7`), re-creates the exFAT (`mkfs.exfat -L ETERNALOS`) only
-when the shipped volume is still completely empty (exFAT has no resize tool and no file can be put in the image without root), then
-writes `/data/.eternalos-games-grown`. It needs `fdisk` and `exfatprogs` in the system image (added to `image/packages.txt`); without
-them it logs `grow skipped` to `/run/eternalos/storage.log` and the volume keeps its shipped size. Anything else already on `games` is never reformatted.
-The grow targets `games`, never `data`.
+partition 7 to the end of the card (`sfdisk --relocate gpt-bak-std`, `sfdisk -N 7`) and makes a new exFAT (`mkfs.exfat -L ETERNALOS`; exFAT has no
+resize tool), then writes `/data/.eternalos-games-grown`. It needs `fdisk` and `exfatprogs` in the system image (added to `image/packages.txt`); without
+them it logs `grow skipped` to `/run/eternalos/storage.log` and the volume keeps its shipped size. The grow targets `games`, never `data`.
+
+**The user's files survive the grow** (one insert: write the card, copy firmware and games to `ETERNALOS`, put the card in the device). The card ships
+`games` at 1 GiB, formatted and empty (it compresses to almost nothing in the `.img.xz`). Connect writes at most 900 MiB to it before the first start.
+- Empty volume: extend and format, as before.
+- Files on it, partition still at a shipped size (128 MiB older images, 1 GiB now): any layout, any folders; the grow stashes everything on `data` at `/data/.eternalos-grow-stash/`,
+  extends, formats, restores, verifies and deletes the stash. A bigger partition with files was grown already: left alone, mark set.
+- **Room rule:** the stash needs the files' size + 64 MiB free on `data` (`df` available). If it does not fit, nothing is touched: no grow, no mark, a line in the log;
+  every later boot measures again, so freeing space on `data` lets the grow happen at a later boot. A 2 GiB `data` on a fresh card has about 1.8 GiB available, so 900 MiB fits.
+- State file `/data/.eternalos-grow-stash/state`, each step flushed before the next: `stashing` (copy; partition untouched, a cut redoes it) -> `stashed` (names, sizes and sha256 of every
+  file match the list in `manifest`) -> `partitioned` -> `formatted` (mkfs only runs after the stash verified again) -> `restoring` (copy back; a cut repeats it whole) -> `restored`
+  (the volume's list equals the stash list) -> stash deleted -> mark. Every boot reads the state first and continues. An unreadable or unknown state, a stash folder without a state
+  file, a failed mount or a zero-length listing: nothing is touched and the stash stays. The first start of such a card takes longer (it reads and writes the files twice and hashes them three
+  times): the storage unit has no start timeout and the splash stays up until it ends. Proof: `tests/unit/test_storage_grow.py` (fake tools, cuts after every state), `tests/storage-grow.sh` (VM).
 
 Partition numbers 1/2/3 are fixed because the boot loader scripts address the slot's boot partition by number (GRUB and
 U-Boot cannot search GPT names). Real devices: the Qualcomm/Android-style A/B of `docs/ota.md` maps `boot_a/b` to the same
@@ -60,7 +71,7 @@ The boot splash (`stage/splash`) is built by `image/build-system.sh` on the buil
 qemu two-head map (`devices/qemu.screens.toml`, override with `SPLASH_DEVICE`). The screen map itself (`screens.json`, `sway.conf`) is **not** in the image; a device layer that
 has another output layout puts its own `/etc/eternalos/splash.conf` over the default. `eternalos-splash.service` is enabled; `firstframe` then prints its `FF <uptime> <n>` marker, which `tools/boottime.py` and
 `tools/run-arm64.sh` read. The RG DS devpack (`devices/rgds/boot/build.sh`) still masks the splash unit: nobody has driven the splash on that panel's DRM, which stays a device test.
-The test disk (`image/assemble-disk.sh`) has the same 7 partitions as the card (`games` last, exFAT `ETERNALOS`, 128 MiB); `tests/storage-grow.sh` proves the first-boot grow in the VM.
+The test disk (`image/assemble-disk.sh`) has the same 7 partitions as the card (`games` last, exFAT `ETERNALOS`, 1 GiB; `GAMES_DIR=<dir>` copies a tree into it); `tests/storage-grow.sh` proves the first-boot grow in the VM, with and without files, and after a power cut mid-restore.
 DS/DSi modes: `modes/` goes to `/opt/eternalos/modes` and, when `MELONDS_DIR` (melonDS binary + `runtime-packages.txt`, from `melonds/build.sh`) is set, the pinned melonDS to
 `/opt/melonds/melonDS` with its runtime packages. The session starts through `eternalos-boot` (`eternalos-mode --boot`); user files live on the card under
 `/storage/eternalos/system/<mode>/`, never in the image (`docs/ds-dsi-integration.md`, section 10).

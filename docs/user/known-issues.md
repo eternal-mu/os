@@ -2,7 +2,7 @@
 
 ## Setup and the home menu
 
-- **First start takes longer.** When EternalOS shows **Setting Up**, keep the device on while it prepares your system files. The first run of your chosen system may ask its own setup questions.
+- **First start takes longer.** When EternalOS shows **Setting Up**, keep the device on while it prepares your system files. If you copied many files to the `ETERNALOS` drive before the first start, it also moves them while it makes the drive as big as the card. This can take a few minutes. The first run of your chosen system may ask its own setup questions.
 - **Settings service not available.** Press B or HOME to close Settings and try again after a restart. If it keeps happening, collect a report.
 
 ## Screen and picture

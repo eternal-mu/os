@@ -13,7 +13,8 @@ STORAGE=${STORAGE_ROOT:-/storage}; SYSFS=${GAMES_SYSFS:-/sys/class/block}; DATA=
 SHIPPED=${GAMES_SHIPPED_SECTORS:-"262144 2097152"}   # 128 MiB (older images) and 1 GiB, in 512-byte sectors: the sizes `games` ships at
 ROOM_MB=${GROW_ROOM_MB:-64}                          # free space wanted on /data beyond the files themselves
 TMPM=$RUN/g; STATE=$STASH/state; MANIFEST=$STASH/manifest; FILES=$STASH/files
-say() { echo "eternalos-storage: $*"; }
+# every line goes to the log; on the device it also goes to the console (UART), so a long first-boot grow can be followed from outside (tests/storage-grow.sh does)
+say() { echo "eternalos-storage: $*"; [ -n "${GAMES_DEV_IS_FILE:-}" ] || { echo "eternalos-storage: $*" >/dev/console; } 2>/dev/null; return 0; }
 isdev() { [ -b "$1" ] || { [ -n "${GAMES_DEV_IS_FILE:-}" ] && [ -e "$1" ]; }; }
 isdev "$DEV" || { say "no partition named games ($DEV): nothing to mount"; exit 0; }
 # /storage is an empty directory on the read-only system: put a tiny tmpfs on it so the mount point can exist
@@ -65,6 +66,7 @@ finish() { # the restore is verified: only now delete the stash (files first, th
 resume_or_start() { # $1 = the state to continue from. Returns 0 when finished, 1 when stopped (stash and volume left as they are)
   st=$1
   while :; do
+    say "grow step: $st"
     case $st in
       stashing)
         wipe "$FILES"; rm -f "$MANIFEST" "$MANIFEST.new"; mkdir -p "$FILES" || return 1
