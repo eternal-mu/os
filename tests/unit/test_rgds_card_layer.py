@@ -36,6 +36,10 @@ RELEASE_PIECES = [
     "etc/modprobe.d/eternalos-gpu.conf",
     "etc/modules-load.d/eternalos-gpu.conf",
     "etc/systemd/system.conf.d/eternalos-watchdog.conf",   # systemd takes over the watchdog the initramfs armed: a hung shipped card resets (docs/ota.md)
+    "etc/systemd/system-sleep/eternalos-watchdog",   # closes systemd's watchdog before suspend, reopens it after resume (tests/unit/test_watchdog_sleep_hook.py)
+    "etc/systemd/system/eternalos-watchdog-ensure.service",
+    "etc/systemd/system/eternalos-watchdog-ensure.timer",
+    "etc/systemd/system/timers.target.wants/eternalos-watchdog-ensure.timer",
     "etc/vulkan/icd.d/mali.json",
     "usr/lib/eternalos-gpu/egl/libEGL.so.1",
     "usr/lib/eternalos-gpu/egl/libGLESv2.so.2",

@@ -32,7 +32,7 @@ python3 "$REPO/devices/rgds/card/ota-config.py" "$REPO/devices/rgds/ota.json" "$
 touch dp/usr/lib/modules/$KVER/modules.dep dp/etc/eternalos/storage.sh dp/etc/systemd/system/eternalos-storage.service dp/etc/eternalos/screens.json dp/usr/lib/firmware/rtw88/rtw8821c_fw.bin dp/usr/lib/firmware/rtl_bt/rtl8821cs_fw.bin dp/usr/lib/firmware/LICENCE.rtlwifi-firmware.txt dp/usr/lib/eternalos-gpu/libMaliVulkan.so.1 dp/usr/lib/eternalos-gpu/libmali.so.1 dp/usr/lib/eternalos-gpu/LES-PRE-20769.txt
 # the RG DS device layer: the real shared installer (devices/rgds/layer/install.sh), then the card's Vulkan WSI layer; NOLAYER=1 leaves both out
 if [ "${NOLAYER:-0}" != 1 ]; then
-  "$REPO/devices/rgds/layer/install.sh" dp >/dev/null; touch dp/usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so; mkdir -p dp/etc/vulkan/implicit_layer.d
+  "$REPO/devices/rgds/layer/install.sh" dp >/dev/null; [ "${NOHOOK:-0}" = 1 ] && rm -f dp/etc/systemd/system-sleep/eternalos-watchdog; touch dp/usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so; mkdir -p dp/etc/vulkan/implicit_layer.d
   echo '{"layer":{"library_path": "/usr/lib/eternalos-gpu/libVkLayer_window_system_integration.so"}}' > dp/etc/vulkan/implicit_layer.d/VkLayer_window_system_integration.json; echo x > dp/etc/eternalos/licences/Vulkan-WSI-layer-MIT.txt
 fi
 echo rgds > dp/etc/eternalos/device; for f in README.txt Arm-Mali-EULA-LES-PRE-20769.txt Rockchip-DDR-blob.txt U-Boot-GPL-2.0.txt TF-A-BSD-3-Clause.rst Linux-COPYING.txt Realtek-firmware-LICENCE.rtlwifi-firmware.txt; do echo x > dp/etc/eternalos/licences/$f; done

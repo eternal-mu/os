@@ -1,0 +1,6 @@
+[Unit]
+Description=Reopen the hardware watchdog if a resume left it closed (backstop of the system-sleep hook)
+
+[Service]
+Type=oneshot
+ExecStart=/etc/systemd/system-sleep/eternalos-watchdog ensure

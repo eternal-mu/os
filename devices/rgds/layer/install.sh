@@ -15,6 +15,7 @@
 #   etc/modprobe.d/eternalos-gpu.conf, etc/modules-load.d/eternalos-gpu.conf   panfrost blacklisted, mali_kbase loaded
 #   etc/vulkan/icd.d/mali.json, usr/lib/eternalos-gpu/egl/{libEGL.so.1,libGLESv2.so.2,libgbm.so.1}   the libmali ICD and the sway-only links into libmali.so.1
 #   etc/systemd/system.conf.d/eternalos-watchdog.conf   systemd takes over the watchdog the initramfs armed (eternalos.wdt=1 on the command line): a hang or panic resets the card
+#   etc/systemd/system-sleep/eternalos-watchdog (+ eternalos-watchdog-ensure.{service,timer})   closes that watchdog before suspend and reopens it after resume (a sleep longer than 60 s must not reset the card)
 #   etc/eternalos/device; eternalos-splash.service masked
 # Not here, because each build brings its own: libmali + kernel modules + firmware (card: gpu.sh/kernel.sh/firmware.sh; bench: ROCKNIX's), the Vulkan WSI layer (.so + json; card: wsi.sh, built from
 # upstream ARM source; bench: ROCKNIX's copy, which must never ship), etc/eternalos/ota.json (card: A/B block; bench: the test host).
