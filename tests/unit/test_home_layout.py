@@ -1,7 +1,7 @@
 """tools/home_layout.py: put our own title first in HOME's icon grid. HOME's two layout files each hold 360 title-id slots and, per slot, a grid
 position (0xFFFF = none): SaveData.dat (SD extdata, the titles on the card) and Launcher.dat (NAND sysdata, the system apps). The files here are
 synthetic (all-0xFF slot tables, our own byte layout), never a captured HOME file."""
-import json, os, shutil, struct, sys, tempfile, unittest
+import json, os, shutil, struct, sys, tempfile, time, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 import home_layout as hl  # noqa: E402
 
@@ -249,6 +249,12 @@ class FoldersOnDisk(DiskBase):
         s, l = hl.find(self.u)
         return open(s, "rb").read(), open(l, "rb").read()
 
+    def write_cache(self, listed=(GAME, F1, F2), cached=True):
+        """HOME's Cache.dat (and CacheD.dat, one 0x36C0 SMDH per entry, filled with 0xAA) beside SaveData.dat."""
+        open(os.path.join(self.sp, "Cache.dat"), "wb").write(cache(listed))
+        if cached:
+            open(os.path.join(self.sp, "CacheD.dat"), "wb").write(b"\xaa" * hl.CACHEDAT_SIZE)
+
     def test_applies_once_and_stamps(self):
         self.write()
         self.assertEqual(hl.apply_folders(self.u, {F1: "DS", F2: "DS"}), "placed")
@@ -263,7 +269,7 @@ class FoldersOnDisk(DiskBase):
     def test_waiting_unknown_and_missing_files(self):
         self.assertEqual(hl.apply_folders(self.u, {F1: "DS"}), "waiting")
         self.write()
-        self.assertEqual(hl.apply_folders(self.u, {OTHER: "DS"}), "waiting")        # HOME has not listed it: nothing written, nothing stamped
+        self.assertEqual(hl.apply_folders(self.u, {OTHER: "DS"}), "waiting")        # HOME has not listed it and wrote no Cache.dat to list it in: nothing written, nothing stamped
         self.assertFalse(os.path.exists(os.path.join(self.u, hl.FOLDER_STAMP)))
         s, l = hl.find(self.u); open(l, "ab").write(b"\0"); before = open(s, "rb").read()
         self.assertEqual(hl.apply_folders(self.u, {F1: "DS"}), "unknown format"); self.assertEqual(open(s, "rb").read(), before)
@@ -296,11 +302,17 @@ class FolderWatch(FoldersOnDisk):
         self.assertEqual(self.run_watch({}), [])
         self.run_watch({F1: "DS"}); self.assertEqual(self.run_watch({F1: "DS"}), [])
 
-    def test_waits_for_a_title_home_has_not_listed_then_files_what_there_is_at_the_timeout(self):
-        self.write()
-        calls = self.run_watch({F1: "DS", OTHER: "DS"})
-        self.assertEqual(len(calls), 2)
-        t, f = info(*self.read()); self.assertNotEqual(t[F1][0], -1)
+    def test_a_title_home_has_not_listed_is_listed_and_filed_without_waiting_for_home(self):
+        self.write(); self.write_cache()
+        started = time.time()
+        calls = self.run_watch({F1: "DS", OTHER: "DS"}, timeout=30)
+        self.assertLess(time.time() - started, 10)              # HOME does not write new titles by itself: nothing to wait for
+        self.assertEqual([c[-2:] for c in calls], [("stop", "kiosk"), ("start", "kiosk")])
+        t, f = info(*self.read()); self.assertNotEqual(t[F1][0], -1); self.assertEqual(t[OTHER][0], t[F1][0])
+
+    def test_files_that_are_not_there_are_waited_for_and_never_restart_home(self):
+        self.write()                                           # no Cache.dat: HOME has not finished writing its files
+        self.assertEqual(self.run_watch({OTHER: "DS"}), [])
 
     def test_no_files_no_restart(self):
         self.assertEqual(self.run_watch({F1: "DS"}), [])
@@ -308,6 +320,137 @@ class FolderWatch(FoldersOnDisk):
     def test_unknown_format_is_not_touched_and_home_not_restarted(self):
         self.write(); s, l = hl.find(self.u); open(l, "ab").write(b"\0")
         self.assertEqual(self.run_watch({F1: "DS"}), [])
+
+
+# ---- listing: HOME writes a new title into SaveData.dat/Cache.dat only when a tile is launched (VM, 2026-12-17), so we write the entry ----
+def cache(listed, flags=0x100000000):
+    c = bytearray(hl.CACHE_SIZE); struct.pack_into("<II", c, 0, 1, 0)
+    for i in range(hl.SLOTS):
+        struct.pack_into("<QQ", c, 8 + 16 * i, 2 ** 64 - 1, 0)
+    for i, t in enumerate(listed):
+        struct.pack_into("<QQ", c, 8 + 16 * i, t, flags)
+    return bytes(c)
+
+
+def diff(a, b): return [i for i in range(len(a)) if a[i] != b[i]]
+
+
+def cache_ids(c): return [struct.unpack_from("<Q", c, 8 + 16 * k)[0] for k in range(hl.SLOTS)]
+
+
+class ListTitles(unittest.TestCase):
+    def setUp(self):
+        self.l = flauncher(SYS, [0, 2, 3, 4, 5]); self.s = fsave([GAME, OURS], [6, 7]); self.c = cache(SYS + [GAME, OURS])
+
+    def go(self, tids, s=None, l=None, c=None):
+        return hl.list_titles(self.s if s is None else s, self.l if l is None else l, self.c if c is None else c, tids)
+
+    def test_a_new_title_takes_the_first_free_slot_and_the_next_position(self):
+        s, c, added = self.go([F1])
+        self.assertEqual(added, [F1])
+        i = hl._slots(s).index(F1); self.assertEqual(i, 2)
+        self.assertEqual(struct.unpack_from("<H", s, hl.SAVE_POS + 2 * i)[0], 8)                  # after every position in either file
+        self.assertEqual(struct.unpack_from("<b", s, hl.SAVE_FOLDER_ID + i)[0], -1)
+        j = cache_ids(c).index(F1); self.assertEqual(j, len(SYS) + 2)
+        self.assertEqual(struct.unpack_from("<Q", c, 16 + 16 * j)[0], 0x100000000)                # as HOME writes a title it knows
+
+    def test_only_the_new_titles_bytes_change(self):
+        s, c, _ = self.go([F1])
+        i, j = 2, len(SYS) + 2
+        allowed = set(range(hl.SLOT0 + 8 * i, hl.SLOT0 + 8 * i + 8)) | {hl.SAVE_POS + 2 * i, hl.SAVE_POS + 2 * i + 1, hl.SAVE_FOLDER_ID + i, 0xB48 + j}
+        self.assertLessEqual(set(diff(self.s, s)), allowed)
+        self.assertLessEqual(set(diff(self.c, c)), set(range(8 + 16 * j, 8 + 16 * j + 16)))
+
+    def test_the_cache_slot_is_marked_used_as_home_marks_its_own(self):
+        s, _, _ = self.go([F1]); self.assertEqual(s[0xB48 + len(SYS) + 2], 1)
+
+    def test_titles_already_listed_change_nothing(self):
+        s, c, added = self.go([GAME, OURS])
+        self.assertEqual((s, c, added), (self.s, self.c, []))
+
+    def test_a_title_in_the_layout_but_not_in_the_cache_gets_its_cache_entry_only(self):
+        c0 = cache(SYS + [OURS])
+        s, c, added = self.go([GAME], c=c0)
+        self.assertEqual(added, [GAME]); self.assertEqual(diff(self.s, s), [0xB48 + len(SYS) + 1])      # the slot table is not touched, the entry is marked used
+        self.assertIn(GAME, cache_ids(c))
+
+    def test_idempotent_and_several_titles_get_distinct_slots(self):
+        s, c, added = self.go([F1, F2, F1])
+        self.assertEqual(added, [F1, F2])
+        self.assertEqual(self.go([F1, F2], s=s, c=c), (s, c, []))
+        pos = [struct.unpack_from("<H", s, hl.SAVE_POS + 2 * hl._slots(s).index(t))[0] for t in (F1, F2)]
+        self.assertEqual(pos, [8, 9])
+
+    def test_the_empty_id_and_no_titles_change_nothing(self):
+        for tids in ([], [hl.EMPTY]):
+            self.assertEqual(self.go(tids), (self.s, self.c, []))
+
+    def test_unknown_shapes_are_refused(self):
+        for kw in ({"s": self.s + b"\0"}, {"l": self.l[:-1]}, {"c": self.c + b"\0"}):
+            with self.assertRaises(hl.Unknown):
+                self.go([F1], **kw)
+
+    def test_a_full_layout_lists_nothing(self):
+        full = fsave(list(range(1, hl.SLOTS + 1)), list(range(hl.SLOTS)))
+        self.assertEqual(self.go([F1], s=full), (full, self.c, []))
+
+    def test_no_free_cache_entry_lists_nothing(self):
+        c = cache(list(range(1, hl.SLOTS + 1)))
+        self.assertEqual(self.go([F1], c=c), (self.s, c, []))
+
+
+class ListOnDisk(FoldersOnDisk):
+    """apply_folders lists a title HOME has not (it never does by itself) and files it, in one pass."""
+    def test_lists_then_files_and_writes_only_the_new_titles_cache_slot(self):
+        self.write(); self.write_cache([GAME])
+        before = open(os.path.join(self.sp, "CacheD.dat"), "rb").read()
+        self.assertEqual(hl.apply_folders(self.u, {F1: "DS", OTHER: "Homebrew"}), "placed")
+        t, f = info(*self.read())
+        self.assertNotEqual(t[F1][0], -1); self.assertNotEqual(t[OTHER][0], -1); self.assertEqual(len(f), 2)
+        c = open(os.path.join(self.sp, "Cache.dat"), "rb").read(); d = open(os.path.join(self.sp, "CacheD.dat"), "rb").read()
+        self.assertEqual(cache_ids(c)[:3], [GAME, F1, OTHER] if F1 < OTHER else [GAME, OTHER, F1])
+        self.assertEqual(d[:hl.SMDH_SIZE], before[:hl.SMDH_SIZE])                                  # the user's own title keeps its icon
+        self.assertEqual(d[hl.SMDH_SIZE:3 * hl.SMDH_SIZE], bytes(2 * hl.SMDH_SIZE))                # the new ones start empty: HOME fills them from the title
+        self.assertEqual(d[3 * hl.SMDH_SIZE:], before[3 * hl.SMDH_SIZE:])
+
+    def test_second_run_writes_nothing(self):
+        self.write(); self.write_cache([GAME]); hl.apply_folders(self.u, {F1: "DS"})
+        files = [os.path.join(self.sp, n) for n in ("SaveData.dat", "Cache.dat", "CacheD.dat")] + [hl.find(self.u)[1]]
+        before = [open(f, "rb").read() for f in files]; mt = [os.stat(f).st_mtime_ns for f in files]
+        self.assertEqual(hl.apply_folders(self.u, {F1: "DS"}), "nothing")
+        self.assertEqual([open(f, "rb").read() for f in files], before); self.assertEqual([os.stat(f).st_mtime_ns for f in files], mt)
+
+    def test_a_title_that_left_and_came_back_is_listed_and_filed_again(self):
+        self.write(); self.write_cache([GAME]); hl.apply_folders(self.u, {F1: "DS"})
+        s, _ = hl.find(self.u); d = bytearray(open(s, "rb").read()); i = hl._slots(bytes(d)).index(F1)      # HOME dropped it (uninstalled meanwhile)
+        struct.pack_into("<Q", d, hl.SLOT0 + 8 * i, hl.EMPTY); open(s, "wb").write(bytes(d))
+        self.assertEqual(hl.apply_folders(self.u, {F1: "DS"}), "placed")
+        self.assertNotEqual(info(*self.read())[0][F1][0], -1)
+
+    def test_no_cache_file_waits_and_writes_nothing(self):
+        self.write(); before = self.read()
+        self.assertEqual(hl.apply_folders(self.u, {OTHER: "DS"}), "waiting"); self.assertEqual(self.read(), before)
+
+    def test_a_cache_of_an_unknown_size_is_refused_and_nothing_is_written(self):
+        self.write(); self.write_cache([GAME]); before = self.read()
+        open(os.path.join(self.sp, "Cache.dat"), "ab").write(b"\0")
+        self.assertEqual(hl.apply_folders(self.u, {OTHER: "DS"}), "unknown format"); self.assertEqual(self.read(), before)
+        self.assertFalse(os.path.exists(os.path.join(self.u, hl.FOLDER_STAMP)))
+
+    def test_an_icon_cache_of_an_unknown_size_is_refused_and_nothing_is_written(self):
+        self.write(); self.write_cache([GAME]); before = self.read()
+        open(os.path.join(self.sp, "CacheD.dat"), "ab").write(b"\0")
+        self.assertEqual(hl.apply_folders(self.u, {OTHER: "DS"}), "unknown format"); self.assertEqual(self.read(), before)
+
+    def test_a_missing_icon_cache_is_not_needed(self):
+        self.write(); self.write_cache([GAME], cached=False)
+        self.assertEqual(hl.apply_folders(self.u, {OTHER: "DS"}), "placed")
+        self.assertFalse(os.path.exists(os.path.join(self.sp, "CacheD.dat")))
+
+    def test_the_other_titles_and_the_system_apps_keep_their_positions(self):
+        self.write(); self.write_cache([GAME]); s0, l0 = self.read(); t0, _ = info(s0, l0)
+        hl.apply_folders(self.u, {F1: "DS"}); s1, l1 = self.read(); t1, _ = info(s1, l1)
+        self.assertEqual(t1[GAME], t0[GAME]); self.assertEqual(hl._positions(l1, hl.LAUNCHER_POS), hl._positions(l0, hl.LAUNCHER_POS))
 
 
 class IconCache(DiskBase):
