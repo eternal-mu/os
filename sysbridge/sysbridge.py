@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sysbridge: owns the Linux system for the 3DS HLE services. One JSON object per line over a Unix socket.
   -> {"id":1,"cmd":"wifi.scan"}      <- {"id":1,"ok":true,"result":{...}}   (or {"ok":false,"error":"code"})
-Commands: ping, wifi.join{ssid,security,passphrase}, homes.sync{home?,phase?}, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
+Commands: ping, wifi.join{ssid,security,passphrase}, homes.sync{home?,phase?}, homes.apply{home,values,mtime?}, wifi.scan, wifi.status, wifi.slot_set{slot,ssid,security,passphrase}, wifi.slot_get{slot},
 wifi.slot_delete{slot}, wifi.connect{slot}, wifi.disconnect, wifi.enable{enabled}; hello, settings.all/get/set,
 power.status, power.off/reboot/sleep (hybrid: sleep.*, app.poll/ack, docs/sleep.md), app.beat, time.get/set, screenshot.take, overlay.toggle/state, ota.* (ota/). Full reference: docs/sysbridge-api.md."""
 import argparse
@@ -76,6 +76,10 @@ def hardcore_running(info, signed_in, classic=False):
     return bool(classic) or (info.get("engine") == "retroarch" and info.get("hardcore") is True)
 
 
+def _running_mode():
+    return report.read_mode()   # module-level: Bridge.__init__ has a parameter named report
+
+
 class Bridge:
     """Dispatches commands. wifi.scan answers from a cache refreshed in the background (a live nmcli rescan takes seconds
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
@@ -124,7 +128,8 @@ class Bridge:
         self.homesync = None   # what the user changes inside a home reaches the host (docs/home-settings.md)
         if self.fb is not None:
             self.homesync = homesync_mod.HomeSync(self.fb, self.store, os.path.join(os.path.dirname(os.path.abspath(self.fb.path)), "homesync.json"),
-                                                  join=self._join_saved, log=self.fb.log)
+                                                  join=self._join_saved, log=self.fb.log, wifi=self.wifi, clock=self.clock, on_apply=self._apply,
+                                                  running=_running_mode)
         self.audio = audio or Audio(self.store, self.mixer, self.profile)
         self.dev = dev or Dev(self.store, self.profile)  # no dev_dir: in-memory, touches nothing (docs/sysbridge-api.md, Developer)
         self.connect = connect or Connect(self.store, self.profile)  # no state_dir: in-memory, no systemd (docs/connect-wifi.md)
@@ -550,6 +555,10 @@ class Bridge:
                 if req.get("phase", "stop") not in ("stop", "start", "poll"):
                     raise ValueError("bad_value")
                 return self.homesync.sync(req.get("home") or report.read_mode(), phase=req.get("phase", "stop"))
+            if cmd == "homes.apply":  # {home, values: {nickname, birthday, language, colour, zone, time_format, date_format, epoch}, mtime?}: a home that keeps its settings elsewhere (the PSP home)
+                if self.homesync is None:
+                    raise WifiError("firstboot_unavailable")
+                return self.homesync.apply(req.get("home"), req.get("values"), mtime=req.get("mtime"))
             if cmd == "homes.status":
                 if self.fb is None:
                     raise WifiError("firstboot_unavailable")
@@ -564,7 +573,7 @@ class Bridge:
                 return self._themes(cmd, req)
             if cmd == "settings.all":
                 with self.store.lock:
-                    return {"values": dict(self.store.values), "rev": self.store.rev}
+                    return {"values": dict(self.store.values), "rev": self.store.rev, "user_set": self.store.user_set()}
             if cmd == "settings.rev":  # an in-memory counter, bumped by every accepted settings.set: Azahar fetches settings.all only when it moved
                 return {"rev": self.store.rev}
             if cmd == "settings.get":
@@ -714,6 +723,8 @@ class Bridge:
                 return {"epoch": self.clock.get(), "zone": self.store.get("time.zone")}
             if cmd == "time.set":
                 self.clock.set(int(req["epoch"]))
+                if self.homesync is not None:
+                    self.homesync.note_clock()   # a home's older clock change no longer counts (docs/home-settings.md)
                 return {}
             if cmd == "wifi.scan":
                 idle = self.scan_delay(1.0) >= self.SCAN_IDLE_S

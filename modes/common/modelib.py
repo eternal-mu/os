@@ -133,6 +133,8 @@ def first_enabled(modes, storage):
 def _user_overrides(settings):
     """Optional settings keys (not in the schema yet: additive later). Bad values are ignored, never fatal."""
     o = {}
+    mine = settings.get("_user_set")      # sysbridge says which values the user set; an EternalOS default never goes into a home (absent: older sysbridge, all)
+    if isinstance(mine, list): settings = {k: v for k, v in settings.items() if not k.startswith("user.") or k in mine}
     n = settings.get("user.nickname", settings.get("user.name"))
     if isinstance(n, str) and n.strip(): o["Username"] = n.strip()[:10]
     l = settings.get("user.language")

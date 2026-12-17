@@ -51,6 +51,8 @@ KEYS = {
     "dev.adb.usb": (bool, None, None, False),   # adb over the USB cable (ewdbd; no adb AUTH, so off until the user turns it on)
     "connect.wifi": (bool, None, None, False),  # Connect over Wi-Fi (sysbridge/connectwifi.py): a web page served by the device, password-protected; off until the user turns it on
     "time.zone": (str, None, None, "UTC"),
+    "time.format": (str, None, None, "12h"),         # 12 or 24 hour clock: no 3DS, DS or DSi screen has it; the PSP home does (docs/home-settings.md)
+    "time.dateformat": (str, None, None, "mdy"),     # month-day-year, day-month-year or year-month-day: same
     # overlay (read by the quick overlay, written by the settings app)
     "overlay.enabled": (bool, None, None, True),
     "overlay.hotkey": (str, None, None, "default"),  # "default" = the device profile's first reserved key
@@ -111,6 +113,8 @@ META = {
     "audio.mute": {"label": "Mute", "page": None, "quick": True},
     "audio.mic": {"label": "Microphone", "page": None, "help": "Let 3DS games use the microphone."},
     "time.zone": {"label": "Time zone", "page": None},
+    "time.format": {"label": "Clock", "page": None, "choices": ["12h", "24h"]},
+    "time.dateformat": {"label": "Date order", "page": None, "choices": ["mdy", "dmy", "ymd"]},
     "dev.ssh.usb": {"label": "SSH over USB", "page": "developer", "help": "Listens only on the USB cable's network. On by default."},
     "dev.ssh.wifi": {"label": "SSH over Wi-Fi", "page": "developer", "help": "Also listens on the Wi-Fi address. Off by default."},
     "dev.adb.usb": {"label": "USB debugging (adb)", "page": "developer", "help": "Lets adb on a computer use this device over the cable. No sign-in: only for a computer you trust. Off by default."},

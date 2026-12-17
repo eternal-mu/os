@@ -43,6 +43,8 @@ override would write a valid user block or TWLCFG hash back and skip the first-r
 
 ## What is synced, and where it goes
 
+The user is asked once: what the start home's first-run answered is stored as the user's own and given to every other home at its next start (`docs/home-settings.md`); a default is never given. Date and time set later in any home move the handheld's clock.
+
 | Answer | 3DS | DS | DSi | Goes to |
 |---|---|---|---|---|
 | Language | yes | yes | yes | `user.language` when it is one the DS/DSi can show (ja en fr de it es); a DS/DSi start hands it to the 3DS home once (`language_pending`, patch 0005) |

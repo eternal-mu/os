@@ -177,6 +177,14 @@ class Clock:
         self.run(["timedatectl", "set-ntp", "false"], capture_output=True)
         self.run(["timedatectl", "set-time", "@%d" % int(epoch)], capture_output=True)
 
+    def ntp_on(self):
+        """Is automatic network time on? (`time.set` turns it off; a home that sets the clock reports that.)"""
+        try:
+            r = self.run(["timedatectl", "show", "-p", "NTP", "--value"], capture_output=True, text=True)
+            return "yes" in (r.stdout or "")
+        except (OSError, AttributeError, TypeError):
+            return False
+
     def set_zone(self, zone):
         self.reset_tz()
         self.run(["timedatectl", "set-timezone", zone], capture_output=True)

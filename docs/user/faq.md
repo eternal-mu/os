@@ -62,3 +62,7 @@ Open **Settings → Report a Problem**.
 ## How do I go back to the stock system?
 
 Power off and remove the EternalOS card. See [Recovery](recovery.md).
+
+## Do my settings carry over between systems?
+
+Yes. Settings you change in any home carry over to the handheld and the other homes: your name, birthday, language, the time and your saved Wi-Fi networks. Change one in the DS menu, the DSi Menu or the 3DS HOME Menu, or in EternalOS Settings, and the others show it the next time you switch.

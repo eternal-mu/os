@@ -17,7 +17,11 @@ def call(cmd, sock=SOCK, timeout=5, **args):
 
 def settings(sock=SOCK):
     r = call("settings.all", sock)
-    return (r or {}).get("result", {}).get("values", {}) if r and r.get("ok") else {}
+    res = (r or {}).get("result", {}) if r and r.get("ok") else {}
+    v = dict(res.get("values", {}))
+    if isinstance(res.get("user_set"), list):
+        v["_user_set"] = res["user_set"]   # which user.* values the user set (the rest are defaults a home must not be given)
+    return v
 
 
 def seed_start_home(sock=SOCK):

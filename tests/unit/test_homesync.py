@@ -229,7 +229,7 @@ class WifiFromTheMenus(Base):
         h = self.make(); h.sync("dsi")
         self.put(self.dsi_fw_path(), firmware(None, ext_aps=[g.ap_ext_make("Home", "wpa2", PSK), g.ap_ext_make("Work", "wpa", "another-pw-1")]), 200)
         h.sync("dsi", phase="poll")
-        self.assertEqual(self.joined, [("Work", "wpa", "another-pw-1")])
+        self.assertEqual(self.joined, [("Home", "wpa2", PSK), ("Work", "wpa", "another-pw-1")])   # "Home" was there before the first look: joined then, once
 
     def test_a_changed_password_for_the_same_name_is_joined_again(self):
         self.ds_fw(200, aps=[g.ap_make("Cafe", "wep", "0123456789")]); self.h.sync("ds")
@@ -253,7 +253,7 @@ class WifiFromTheMenus(Base):
         h = self.make(); h.sync("dsi")
         self.put(self.dsi_fw_path(), firmware(None, ext_aps=[g.ap_ext_make("Home", "wpa2", "Other-" + PSK)]), 200)
         h.sync("dsi", phase="poll")
-        self.assertEqual(self.joined, [("Home", "wpa2", "Other-" + PSK)])
+        self.assertEqual(self.joined, [("Home", "wpa2", PSK), ("Home", "wpa2", "Other-" + PSK)])
         for text in (self.read_state_text(), "\n".join(self.logs), repr(h.sync("dsi", phase="poll"))):
             self.assertNotIn(PSK, text)
         for n in os.listdir(self.tmp):                                    # and no file of ours holds it
