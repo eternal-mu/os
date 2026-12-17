@@ -74,7 +74,7 @@ def moving():
 
 rc = mode(["other", "--storage", STORE]); check("mode_start_exit_0", rc == 0, rc=rc)
 st = wait(lambda: other_status()); check("control_socket_answers_status", st and st["ok"] and st["v"] == 1, caps=(st or {}).get("caps"))
-check("status_reports_only_supported_caps", st and st["caps"] == ["status", "ping", "quit"])
+check("status_reports_only_supported_caps", st and st["caps"] == ["status", "ping", "quit", "refresh"])
 mv = wait(moving, 120)
 check("menu_title_running_and_flipping", mv and mv["title_id"] == "0005001010040100", title_id=(mv or {}).get("title_id"), flips=(mv or {}).get("flips"))
 check("ping", otherhome.ctl(SOCK, "ping") == {"ok": True}); check("bad_verb_refused", otherhome.ctl(SOCK, "lid closed") == {"ok": False, "error": "bad_command"})
