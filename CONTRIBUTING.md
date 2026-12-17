@@ -12,7 +12,7 @@ For anything bigger than a small fix, open an issue first so we can agree on the
 - Game names, in code, tests, docs, screenshots or commit messages. Use "a 3DS game", "a DS game", or a test fixture.
 - Keys, tokens or personal data.
 
-`python3 tools/public-repo-check.py <repo>` flags most of this (`docs/history-audit.md`).
+`python3 tools/public-repo-check.py <repo>` flags most of this.
 
 ## Build
 

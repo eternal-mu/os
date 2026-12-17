@@ -1,7 +1,7 @@
 #!/bin/bash
 # Install the Connect manage app (the page the device serves at http://eternalos.local:8731/, docs/connect-wifi.md) into an image root:
 #   image/install-connect.sh <bundle dir> <image root>   ->   <image root>/usr/share/eternalos/connect/
-# The bundle is built from the eternal.mu Connect sources (site/upstream/web `node scripts/build-device-app.mjs --out <repo>/connect`).
+# The bundle is built from the eternal.mu Connect sources (site repo web sources, `node scripts/build-device-app.mjs --out <repo>/connect`).
 # usbbridge/wifi.py serves that directory read-only: plain files only (it refuses symlinks), `index.html` at `/`.
 set -euo pipefail
 SRC=${1:?usage: install-connect.sh <bundle dir> <image root>}

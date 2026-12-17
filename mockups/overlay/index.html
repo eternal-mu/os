@@ -198,9 +198,9 @@ addEventListener("keydown", e => { if (e.key === "o" || e.key === "O") { e.preve
 document.getElementById("top").addEventListener("pointerdown", () => { if (!S.open) toggle(); });
 document.getElementById("bot").addEventListener("pointerdown", () => { if (!S.open) toggle(); });
 addEventListener("storage",e=>{
-  if(e.key==="upstream.preview.hotkey") { HOTKEY=readPreview("hotkey","Select + R"); render(); }
-  if(e.key==="upstream.preview.slots") { saves.splice(0,saves.length,...readPreview("slots",saves)); render(); }
-  if(e.key==="upstream.preview.hidden") { PAGES=pages(); pg=sel=0; sub=modal=null; render(); }
+  if(e.key==="preview.hotkey") { HOTKEY=readPreview("hotkey","Select + R"); render(); }
+  if(e.key==="preview.slots") { saves.splice(0,saves.length,...readPreview("slots",saves)); render(); }
+  if(e.key==="preview.hidden") { PAGES=pages(); pg=sel=0; sub=modal=null; render(); }
 });
 const q = new URLSearchParams(location.search).get("go");
 if (q) { const [p, s, a] = q.split(","); if (p === "closed") S.open = false; else { pg = Math.min(+p || 0,PAGES.length-1); sel = Math.min(+s || 0,items().length-1); if (a) A(); } }

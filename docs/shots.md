@@ -19,7 +19,7 @@ The VM needs no device. The optional `--device` flag reads the nickname from the
 Review the panels for correct focus, notices and unintended details. From the site checkout, run
 
 ```sh
-cd site/upstream/web
+cd <site repo>/web
 node scripts/sync-eternalos-shots.mjs /mnt/build/eternalos-shots
 npm run build
 ```

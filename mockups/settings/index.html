@@ -245,7 +245,7 @@ function render(press) {
     let d;
     if (modal && modal.top) d = `<div class="panel list">${br(modal.text)}</div>`;
     else if (p.kind === "home") d = `<div class="panel">Close Settings?</div>`;
-    else if (p.icon === "about" && !modal) d = `<div class="panel credit">${UPSTREAM}<b>Made by upstream</b><small>eternal.mu</small><span>${br(ev(p.items[f.sel].d))}</span></div>`;
+    else if (p.icon === "about" && !modal) d = `<div class="panel credit">${PARENT}<b>EternalOS</b><small>eternal.mu</small><span>${br(ev(p.items[f.sel].d))}</span></div>`;
     else if (p.kind === "choice") { const o = p.opts[f.sel] || {}; d = `<div class="panel"><span>${br(o.d || p.desc || "")}</span>
         <span class="cv">Current setting: <b>${esc(S[p.key])}</b></span></div>`; }
     else { const it = p.items[f.sel]; d = `<div class="panel">${br(ev(it.d))}</div>`; }

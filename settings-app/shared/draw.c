@@ -162,8 +162,8 @@ static void upper(const Applet *a, const char *clock, int battery, int signal)
     else if (a->page==HOME && a->message) d=a->offline ? a->message : "Close Settings?";
     if (detail) paragraph(a->message,145,330,6,1,1);
     else if (a->page==ABOUT && !a->message) {
-        blit(icons[IC_UPSTREAM],(Box){168,70,64,64},0);
-        center(BODY,"Made by upstream",17,139,366,p.ink);
+        blit(icons[IC_PARENT],(Box){168,70,64,64},0);
+        center(BODY,"EternalOS",17,139,366,p.ink);
         center(SMALL,"eternal.mu",17,157,366,p.soft);
         paragraph(d,192,330,3,1,0);
     }

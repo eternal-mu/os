@@ -217,14 +217,14 @@ class Bios(unittest.TestCase):
             self.assertTrue(C.bios_present(self.d, system))
 
     def test_dreamcast_and_gba_take_a_bios_but_run_without(self):
-        # our catalog (rust/upstream-bios catalog.rs): Flycast boots on its own HLE BIOS, mGBA on its built-in one; a real dump is read when it is there
+        # The upstream catalog: Flycast boots on its own HLE BIOS, mGBA on its built-in one; a real dump is read when it is there
         for s in ("dc", "gba"):
             self.assertTrue(C.BIOS[s].get("optional"), s)
             self.assertFalse(C.needs_bios(s), s)
             self.assertTrue(C.bios_present(self.d, s), s)
         self.assertEqual(C.bios_names("gba"), ["gba_bios.bin"])
 
-    def test_the_ps1_and_saturn_names_are_the_ones_upstream_lists(self):
+    def test_the_ps1_and_saturn_names_are_the_ones_the_catalog_lists(self):
         self.assertEqual(C.bios_names("ps1"), ["scph5500.bin", "scph5501.bin", "scph5502.bin", "scph1001.bin", "scph7001.bin", "scph101.bin"])
         self.assertEqual(C.bios_names("saturn"), ["saturn_bios.bin", "sega_101.bin", "mpr-17933.bin"])
 

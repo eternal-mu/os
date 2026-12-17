@@ -43,15 +43,15 @@ const { png, header } = await page.evaluate(async () => {
     header += ' },\n';
   }
   header += '};\n/* icons[]: page icons (22px, home tiles), status, mark, page icons (20px, title), page icons (18px, rows) */\n';
-  header += 'enum { IC_SETTINGS = 7, IC_SIGNAL = 8, IC_MARK = 14, IC_HEAD = 15, IC_ROW = 23, IC_UPSTREAM = 31 };\nstatic const Sprite icons[] = {\n';
+  header += 'enum { IC_SETTINGS = 7, IC_SIGNAL = 8, IC_MARK = 14, IC_HEAD = 15, IC_ROW = 23, IC_PARENT = 31 };\nstatic const Sprite icons[] = {\n';
   const pages = ["updates","overlay","screen","res","report","developer","about","settings"];
   const status = ["signal","offline","empty","low","medium","full"];
-  for (const [i,name] of [...pages,...status,"mark",...pages,...pages,"upstream"].entries()) {
-    const svg = name==="mark" ? MARK : name==="upstream" ? UPSTREAM : IC[name]("white");
+  for (const [i,name] of [...pages,...status,"mark",...pages,...pages,"parent"].entries()) {
+    const svg = name==="mark" ? MARK : name==="parent" ? PARENT : IC[name]("white");
     const img = new Image();
     img.src = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
     await img.decode();
-    const size = name==="mark" ? 100 : name==="upstream" ? 64 : i>=23 ? 18 : i>=8 ? 20 : 22;
+    const size = name==="mark" ? 100 : name==="parent" ? 64 : i>=23 ? 18 : i>=8 ? 20 : 22;
     const r = pack(size,size);
     c.drawImage(img,...r);
     header += ' {'+r+'},\n';

@@ -1,6 +1,6 @@
 # Naming
 
-The product is **EternalOS**, part of (eternal.mu). Users never see `ds-os`, `eternalos`, `eternalos` or `duo 3ds`.
+The product is **EternalOS**, part of eternal.mu. Users never see `ds-os`, `eternalos`, `eternalos` or `duo 3ds`.
 
 **Guard:** `tools/check_user_strings.py` lists the user-visible sources (screens, SMDH/banner titles, USB descriptors, logs,
 bug-report names, installer page, labels, hostname, os-release, release asset names) and fails on the old names; it runs in
