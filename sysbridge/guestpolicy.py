@@ -20,7 +20,7 @@ def refused(req, gated=False):
     cmd = req.get("cmd")
     if not isinstance(cmd, str):
         return False  # the dispatcher rejects it
-    if cmd == "homes.apply":
+    if cmd in ("homes.apply", "homes.cfg_put"):
         return True   # sets the name, zone and clock on behalf of a home sysbridge cannot read: only the PSP home (native) calls it
     if gated:
         return cmd == "settings.set" and not isinstance(req.get("key"), str)

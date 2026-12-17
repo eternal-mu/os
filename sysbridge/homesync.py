@@ -254,9 +254,10 @@ class HomeSync:
             return zone_ok(v)
         return True                                          # the store checks the rest (language list, colour range, format choices)
 
-    def _set(self, home, key, val, ts):
-        """One key from a home, last write wins by stamp. -> True when the store changed."""
-        if not self._valid(key, val) or val == self.store.get(key) or ts <= self.store.stamp(key):
+    def _set(self, home, key, val, ts, touch=False):
+        """One key from a home, last write wins by stamp. -> True when the store changed. `touch`: the user chose this value just now, so one equal to the
+        EternalOS default still counts (it is stamped, and so "set": a user who picks English in System Settings has set the language)."""
+        if not self._valid(key, val) or ts <= self.store.stamp(key) or (val == self.store.get(key) and not (touch and not self.store.stamp(key))):
             return False
         try:
             self.store.set_many({key: val}, ts=ts)
@@ -282,7 +283,7 @@ class HomeSync:
         self.log("homesync: %s set the clock%s" % (home, "; automatic time turned off" if ntp else ""))
         return {"ntp_off": ntp}
 
-    def apply(self, home, values, mtime=None):
+    def apply(self, home, values, mtime=None, touch=False):
         """The entry for a home that keeps its settings somewhere sysbridge cannot read (the PSP home): `values` takes nickname, birthday, language,
         colour, zone, time_format ("12h"|"24h"), date_format ("mdy"|"dmy"|"ymd") and epoch (the clock). Last write wins by `mtime` (default now), like
         a read-back. Networks use `wifi.join`. -> {"changed": [store keys], "clock": bool, "ntp_off": bool}; a refused value is dropped alone."""
@@ -292,7 +293,7 @@ class HomeSync:
         res = {"changed": [], "clock": False, "ntp_off": False}
         with self._lock:
             for name, key in SHARED.items():
-                if name in values and self._set(home, key, values[name], ts):
+                if name in values and self._set(home, key, values[name], ts, touch):
                     res["changed"].append(key)
             if "epoch" in values:
                 c = self._set_clock(home, values["epoch"], ts)
@@ -455,12 +456,49 @@ class HomeSync:
         except (OSError, ValueError, guestcfg.FormatError) as e:
             self.log("homesync: %s settings not written (%s)" % (home, type(e).__name__))
 
-    def _push_3ds(self, b):
-        s, mine = self.store, self.store.user_set()          # only what the user set: an EternalOS default never goes into a home
-        lid = LANG_ID.get(s.get("user.language")) if "user.language" in mine else None
+    def _shared_3ds(self):
+        """What the user set, in the 3DS config's own terms: {"nickname": str (at most 10 UTF-16 units), "birthday": (month, day), "lang_id": int}.
+        Only user-set values (an EternalOS default is never in it) and only what the 3DS can hold. The one source for the pre-start rewrite
+        and the live answer (`live_cfg`), so the two can never disagree."""
+        s, mine = self.store, self.store.user_set()
+        out = {}
+        if "user.nickname" in mine:
+            try:
+                out["nickname"] = guestcfg._name16(s.get("user.nickname") or "").decode("utf-16-le")
+            except ValueError:
+                pass
         m = re.fullmatch(r"(\d{1,2})-(\d{1,2})", s.get("user.birthday") or "") if "user.birthday" in mine else None
-        for kw in ({"nickname": s.get("user.nickname") if "user.nickname" in mine else None}, {"birthday": (int(m[1]), int(m[2])) if m else None}, {"lang_id": lid}):
-            if all(v is not None for v in kw.values()):
+        if m and 1 <= int(m[1]) <= 12 and 1 <= int(m[2]) <= 31:
+            out["birthday"] = (int(m[1]), int(m[2]))
+        if "user.language" in mine and s.get("user.language") in LANG_ID:
+            out["lang_id"] = LANG_ID[s.get("user.language")]
+        return out
+
+    def live_cfg(self):
+        """`homes.cfg`: what Azahar's CFG service answers live instead of its own config file: {"nickname", "birthday": "M-D", "lang_id"}, only the
+        fields the user set (docs/home-settings.md). {} when the user set none, so CFG falls back to the config file."""
+        v = self._shared_3ds()
+        if "birthday" in v:
+            v["birthday"] = "%d-%d" % v["birthday"]
+        return v
+
+    def cfg_put(self, req, mtime=None):
+        """`homes.cfg_put`: a change the user made in 3DS System Settings, sent as it happens (Azahar's CFG SetConfigInfoBlk4) instead of waiting for the
+        config file to be read back. Takes nickname, birthday ("M-D") and lang_id (the 3DS id; one the store has no name for is dropped); the 3DS
+        config file is not touched (Azahar saved it itself). Same last-write-wins and validation as `apply`. -> {"changed": [store keys]}"""
+        if not isinstance(req, dict):
+            raise ValueError("bad_value")
+        vals = {}
+        if isinstance(req.get("nickname"), str): vals["nickname"] = req["nickname"]
+        if isinstance(req.get("birthday"), str): vals["birthday"] = req["birthday"]
+        lid = req.get("lang_id")
+        if isinstance(lid, int) and not isinstance(lid, bool) and lid in guestcfg.LANG: vals["language"] = guestcfg.LANG[lid]
+        return {"changed": self.apply("3ds", vals, mtime=mtime, touch=True)["changed"]}
+
+    def _push_3ds(self, b):
+        v = self._shared_3ds()
+        for kw in ({"nickname": v.get("nickname")}, {"birthday": v.get("birthday")}, {"lang_id": v.get("lang_id")}):
+            if all(x is not None for x in kw.values()):
                 try:
                     b = guestcfg.cfg_set_user(b, **kw)
                 except ValueError:
