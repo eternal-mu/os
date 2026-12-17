@@ -29,6 +29,14 @@ inline bool ValidKey(const std::string &k) {
 	return false;
 }
 
+/// Over a popup screen PPSSPP takes only Enter and Space to confirm and Escape to cancel (it drops the letter keys from its dialog bindings), so the
+/// lower screen's OK and BACK become Enter and Escape there; everywhere else (the XMB, a game) a button is a button.
+inline std::string UiKeyName(const std::string &k, bool popupOpen) {
+	if (popupOpen && k == "cross") return "enter";
+	if (popupOpen && k == "circle") return "escape";
+	return k;
+}
+
 inline CtlCmd ParseCtl(const std::string &line) {
 	std::istringstream in(line);
 	std::string verb, a, extra;

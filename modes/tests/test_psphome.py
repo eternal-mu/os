@@ -371,6 +371,12 @@ class UserSettings(unittest.TestCase):
 
 
 class ModeEntry(unittest.TestCase):
+    def test_the_window_id_the_compositor_matches_is_the_binary_name(self):
+        """SDL3 names a Wayland window after the executable (seen on the Deck under a nested Wayland compositor: xdg_toplevel.set_app_id("PPSSPPSDL")),
+        and every `[app_id=...]` sway command, the keeper and the arrange step use modes.json's app_id: it must stay the binary's name."""
+        pp = MODES["ppsspp"]
+        self.assertEqual(pp["app_id"], os.path.basename(pp["binary"])); self.assertEqual(pp["app_id"], pp["process"])
+
     def test_the_psp_home_is_defined(self):
         m = MODES["modes"]["psp"]
         self.assertEqual(m["emulator"], "ppsspp"); self.assertEqual(m["label"], "PSP"); self.assertTrue(m.get("optional"))

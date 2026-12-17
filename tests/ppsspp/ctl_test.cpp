@@ -21,6 +21,9 @@ int main() {
 	}
 	for (const char *bad : {"key", "key x", "key CROSS", "key cross now", "key ../cross", "key home", "keys cross"}) CHECK(ParseCtl(bad).t == CtlCmd::T::Bad);
 	CHECK(!ValidKey("") && !ValidKey("analog"));
+	// over a PPSSPP popup (the overlay, its confirm) the letter keys are not confirm and cancel: cross and circle become Enter and Escape there
+	CHECK(UiKeyName("cross", true) == "enter" && UiKeyName("circle", true) == "escape");
+	CHECK(UiKeyName("cross", false) == "cross" && UiKeyName("circle", false) == "circle" && UiKeyName("up", true) == "up" && UiKeyName("start", true) == "start");
 	CHECK(ParseCtl("net.take").t == CtlCmd::T::NetTake);
 	CHECK(ParseCtl("wlan on").t == CtlCmd::T::Wlan && ParseCtl("wlan on").wlan);
 	CHECK(ParseCtl("wlan off").t == CtlCmd::T::Wlan && !ParseCtl("wlan off").wlan);

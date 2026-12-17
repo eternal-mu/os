@@ -261,7 +261,7 @@ protected:
 // map: Z cross, X circle, A square, S triangle, Q/W the shoulders, Space start, Enter select, arrows), 100 ms down, on the main thread.
 int KeyCodeOf(const std::string &k) {
 	static const struct { const char *n; int c; } t[] = {{"cross", NKCODE_Z}, {"circle", NKCODE_X}, {"square", NKCODE_A}, {"triangle", NKCODE_S}, {"l", NKCODE_Q}, {"r", NKCODE_W},
-		{"select", NKCODE_ENTER}, {"start", NKCODE_SPACE}, {"up", NKCODE_DPAD_UP}, {"down", NKCODE_DPAD_DOWN}, {"left", NKCODE_DPAD_LEFT}, {"right", NKCODE_DPAD_RIGHT}};
+		{"enter", NKCODE_ENTER}, {"escape", NKCODE_ESCAPE}, {"select", NKCODE_ENTER}, {"start", NKCODE_SPACE}, {"up", NKCODE_DPAD_UP}, {"down", NKCODE_DPAD_DOWN}, {"left", NKCODE_DPAD_LEFT}, {"right", NKCODE_DPAD_RIGHT}};
 	for (const auto &e : t) if (k == e.n) return e.c;
 	return 0;
 }
@@ -275,8 +275,8 @@ void TickKeys() {
 	}
 	std::deque<std::string> keys;
 	{ std::lock_guard<std::mutex> l(g_mu); keys.swap(g_keys); }
-	for (const std::string &k : keys)
-		if (const int c = KeyCodeOf(k)) { NativeKey(KeyInput(DEVICE_ID_KEYBOARD, (InputKeyCode)c, KeyInputFlags::DOWN)); g_release.push_back({c, f + 6}); }
+	for (const std::string &name : keys)
+		if (const int c = KeyCodeOf(UiKeyName(name, g_overlayOpen))) { NativeKey(KeyInput(DEVICE_ID_KEYBOARD, (InputKeyCode)c, KeyInputFlags::DOWN)); g_release.push_back({c, f + 6}); }
 }
 
 } // namespace
