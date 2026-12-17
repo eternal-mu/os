@@ -8,6 +8,7 @@ left (`HOME_SHIFT`) and a static plane right of it carries `assets/banner/title.
 (the wordmark, Outfit 585) over "Settings" (Outfit 450), 256 x 128 texels shown one to one on the
 400 x 240 top screen (`TITLE_PX`). Rewrite the texture with
 `python3 tools/banner/title.py /path/to/Outfit[wght].ttf`.
+The title bone is billboarded (`TITLE_FIX=billboard`, the default; `convert.py`): it faces HOME's camera, so the text stays still while the Fold turns (proven on the RG DS, 2026-12-17; `none`, `constant` and `detached` rotate it mirrored mid-loop or are untried). `tests/unit/test_banner_title.py` parses the committed CGFX for it.
 A short silent PCM track satisfies bannertool's required audio argument.
 
 Regenerate with Blender 5.2.2, Python 3.12 with gltflib and Pillow,
