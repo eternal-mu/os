@@ -330,14 +330,14 @@ int DsiNandCli(int argc, char** argv)
         printf("removed %08x\n", lo);
         return 0;
     }
-    // import <nds>: the .nds header must already carry a EternalOS-range title ID (tools/dsi-import writes that copy)
+    // import <nds>: the .nds header must already carry an EternalOS-range title ID (tools/dsi-import writes that copy)
     u8 hdr[0x1000];
     long size = 0;
     if (!ReadHeader(arg, hdr, size)) return CliFail("cannot read a DSi header from ", arg);
     u32 lo = (hdr[0x0C] << 24) | (hdr[0x0D] << 16) | (hdr[0x0E] << 8) | hdr[0x0F];
     u32 cat = hdr[0x234] | (hdr[0x235] << 8) | (hdr[0x236] << 16) | (hdr[0x237] << 24);
     if (!(hdr[0x12] & 2) || cat != kEternalosCategory || !InEternalosRange(cat, lo) || hdr[0x230] != hdr[0x0F] || hdr[0x231] != hdr[0x0E] || hdr[0x232] != hdr[0x0D] || hdr[0x233] != hdr[0x0C])
-        return CliFail("not a DSi-mode .nds with a EternalOS title ID: ", arg);
+        return CliFail("not a DSi-mode .nds with an EternalOS title ID: ", arg);
     std::string sha = Sha1File(arg);
     if (m.TitleExists(kEternalosCategory, lo)) {
         DSi_TMD::TitleMetadata old {};

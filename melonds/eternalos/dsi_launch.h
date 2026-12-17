@@ -48,7 +48,7 @@ public:
     explicit DsiLaunch(EmuInstance* ei);
     ~DsiLaunch();
     void Tick(); ///< emu thread, every pass: (re)arm on a new console, act on a pending launch
-    /// True while `nds` is the console whose ROM Tick() booted from the map (a EternalOS applet launched from the DSi Menu; launch.json does not name it).
+    /// True while `nds` is the console whose ROM Tick() booted from the map (an EternalOS applet launched from the DSi Menu; launch.json does not name it).
     bool BootedOwnTitle(const void* nds) const;
 private:
     struct Impl;

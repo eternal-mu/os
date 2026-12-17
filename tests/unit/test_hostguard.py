@@ -1,4 +1,4 @@
-"""sysbridge/hw.py host_run: a host-changing command (time, zone, NTP, power, mixer, rfkill, systemctl) runs only on a EternalOS image
+"""sysbridge/hw.py host_run: a host-changing command (time, zone, NTP, power, mixer, rfkill, systemctl) runs only on an EternalOS image
 (/etc/eternalos-release). Anywhere else (a dev machine, CI, a test that forgot its fake) it is refused and nothing is executed."""
 import os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge"))
@@ -42,14 +42,14 @@ class Guard(unittest.TestCase):
     def test_the_default_runners_are_guarded(self):
         # a Clock/PowerCtl/Mixer built without a runner must not reach the host off the image (this machine has no marker)
         if os.path.exists(hw.RELEASE_MARKER):
-            self.skipTest("running on a EternalOS image")
+            self.skipTest("running on an EternalOS image")
         self.assertIs(hw.Clock().run, hw.host_run); self.assertIs(hw.PowerCtl().run, hw.host_run)
         self.assertIs(hw.Mixer("alsa").run, hw.host_run)
         hw.Clock(reset_tz=lambda: None).set_zone("UTC"); hw.PowerCtl().act("reboot"); hw.Mixer("alsa").set(5)   # refused, never executed
 
     def test_kernel_tz_reset_is_refused_off_the_image(self):
         if os.path.exists(hw.RELEASE_MARKER):
-            self.skipTest("running on a EternalOS image")
+            self.skipTest("running on an EternalOS image")
         self.assertFalse(hw.Clock._reset_kernel_tz())
 
 
