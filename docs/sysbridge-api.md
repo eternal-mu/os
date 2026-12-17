@@ -106,7 +106,7 @@ EternalOS Settings uses these commands for release information, configuration, a
 `last_result.kind`: `updated` · `rolled_back` (the new slot failed to boot; `build`, `version`, `reason`) · `rolled_back_by_user`.
 `progress.piece`: `system` or `boot`.
 
-OTA errors: `network`, `clock` (TLS certificate date check), `empty_manifest`, `unsigned`, `bad_signature`, `bad_manifest`, `unsupported_format`, `wrong_channel`,
+OTA errors: `network`, `clock` (TLS certificate date check), `empty_manifest`, `unsigned`, `bad_signature`, `bad_manifest`, `unsupported_format`, `wrong_channel`, `expired`,
 `no_boot_for_device`, `nothing_to_apply`, `too_old`, `busy`, `hash_mismatch`, `too_big`, `bad_blob`, `slot_unavailable`,
 `nothing_staged`, `no_previous`, `cancelled`, `bootctl_failed`, `bad_config`, `bad_keyfile`, `bad_value`, `ota_unavailable`.
 

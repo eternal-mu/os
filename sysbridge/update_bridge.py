@@ -37,6 +37,7 @@ ERRORS = {
     "bad_manifest":        (912, SUMMARY_INVALID_STATE, "The update description is damaged."),
     "unsupported_format":  (913, SUMMARY_INVALID_STATE, "This update needs a newer system."),
     "wrong_channel":       (914, SUMMARY_INVALID_STATE, "The update is for a different channel."),
+    "expired":             (917, SUMMARY_INVALID_STATE, "The update information is out of date. Check again later."),
     "bad_host":            (915, SUMMARY_INVALID_STATE, "The update is hosted on a server this system does not trust."),
     "insecure_url":        (916, SUMMARY_INVALID_STATE, "The update is offered over an insecure connection."),
     "hash_mismatch":       (920, SUMMARY_INVALID_STATE, "The downloaded update is damaged."),

@@ -217,7 +217,11 @@ class Engine:
         return url
 
     def _load_manifest(self, raw, sig):
-        return mf.parse(raw, sig, self.cfg.pubkeys, self.st["channel"], self.cfg.device)
+        m = mf.parse(raw, sig, self.cfg.pubkeys, self.st["channel"], self.cfg.device, now=self.clock())
+        if m["expires"] is None and self.st.get("expires_seen"):
+            # SR-13: once this device has seen a manifest with a signed expiry, one without is a replay of a pre-expiry manifest
+            raise OtaError("expired", "manifest has no expiry")
+        return m
 
     def check(self):
         ch = self.st["channel"]
@@ -244,9 +248,23 @@ class Engine:
             self.st["last_error"] = e.code
             self._save()
             raise
-        self.st["components"] = m["components"]  # the verified manifest's side files (hbmenu): known even when there is no OS update
+        if m["expires"] is not None:
+            self.st["expires_seen"] = True
+        # SR-13: a component never goes below the highest version a verified manifest has offered; an older entry is dropped (the OS update is unaffected)
+        floor, refused, comps = self.st.setdefault("component_floor", {}), [], {}
+        for name, c in m["components"].items():
+            k, f = mf.version_key(c["version"]), mf.version_key(floor.get(name))
+            if k is not None and f is not None and k < f:
+                refused.append(name)
+                continue
+            comps[name] = c
+            if k is not None and (f is None or k > f):
+                floor[name] = c["version"]
+        self.st["components"] = comps  # the verified manifest's side files (hbmenu): known even when there is no OS update
         cur = self.current()["build"]
         info = {"available": False, "checked_at": self.clock(), "channel": ch}
+        if refused:
+            info["components_refused"] = refused
         if self._new_release(m["build"]):
             if m["min_build"] > cur:
                 info.update(blocked="too_old", min_build=m["min_build"])

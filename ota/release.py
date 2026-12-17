@@ -9,6 +9,7 @@ import re
 import shutil
 import socketserver
 import threading
+import time
 
 from . import ed25519
 from .errors import OtaError
@@ -33,7 +34,10 @@ def _blob(src, out_dir, ext, url_prefix=None):
     return {"url": (url_prefix + rel) if url_prefix else rel, "size": os.path.getsize(src), "sha256": sha}
 
 
-def build_release(out, channel, version, build, system, boots, seed=TEST_SEED, min_build=0, notes="", released="", url_prefix=None, components=None):
+EXPIRES_DAYS = 90  # a quiet channel needs a re-publish (same release, fresh manifest) inside this window
+
+
+def build_release(out, channel, version, build, system, boots, seed=TEST_SEED, min_build=0, notes="", released="", url_prefix=None, components=None, expires=None):
     """boots: {device: (path, kind, rev)}. Writes <out>/<channel>/{manifest.json,manifest.json.sig,blobs/}; returns the manifest.
     url_prefix: blob urls become url_prefix + 'blobs/<sha256>.<ext>' (absolute, e.g. a release host) instead of relative paths."""
     d = os.path.join(out, channel)
@@ -46,6 +50,10 @@ def build_release(out, channel, version, build, system, boots, seed=TEST_SEED, m
         if os.path.getsize(path) == 0:
             raise OtaError("empty_image", path)
         m["boot"][dev] = dict(_blob(path, d, "boot", url_prefix), kind=kind, rev=rev)
+    if expires is None:  # signed freshness limit (SR-13): the device refuses this manifest after it; re-publish before then
+        expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + EXPIRES_DAYS * 86400))
+    if expires:          # "" builds the old format without the key (tests)
+        m["expires"] = expires
     if components:
         m["components"] = components  # {name: {version, url, size, sha256}}: side files such as the Homebrew Launcher (tests/homebrew/verify-hbmenu.sh prints the entry)
     raw = json.dumps(m, indent=1, sort_keys=True).encode()
