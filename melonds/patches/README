@@ -12,5 +12,7 @@ pin rebases by fixing a few lines.
   0006-eternalos-matched-scale  Matched screen mode: Window<N>.MatchedW/H (the picture's size as a fraction of the window, 0 = off) lays the screen out in a smaller
                           centred area; ScreenLayout::Inset shifts the layout and the touch matrices together
   0007-eternalos-hide-menubar  kiosk: the Qt menu bar takes no room (setFixedHeight(0), also after leaving fullscreen) unless EternalOS.HideMenuBar=false (default true)
+  0008-eternalos-wifi-gate    the emulated access point (DS WifiAP, DSi DSi_NWifi) answers only while the host's Wi-Fi link is up: Platform::EternalOS_WifiLinked reads melonds/eternalos/wifi_gate.h
+                          (fed by the sysbridge poll thread, fail open) so the guest's connection test fails at its first stage when the handheld is offline
 Local play (`lan host|join|leave|status` on the control line) needed no patch: LAN/MPInterface are public API and the code is in eternalos/ (docs/local-play.md 3b).
 Design, wire formats and the test: docs/melonds-patch.md.
