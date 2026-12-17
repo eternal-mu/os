@@ -36,9 +36,9 @@ DS and DSi each have their own Settings app and EternalOS Games list. DSi can st
 <!-- home:psp -->
 ## How do I use the PSP menu?
 
-Switch to it from the DS menu, DSi Menu or 3DS HOME Menu: open **EternalOS Settings** (in the 3DS HOME Menu, **Settings → About → Switch System**) and pick **PSP**. It is greyed out until your PSP system update file is on the card. PSP games from `games/` (`.iso`, `.cso`, `.pbp`) show under **Game → Memory Stick**, a few seconds after you add or remove one. Pick one and it starts.
+Switch to it from the DS menu, DSi Menu or 3DS HOME Menu: open **EternalOS Settings** (in the 3DS HOME Menu, **Settings → About → Switch System**) and pick **PSP**. It is grayed out until your PSP system update file is on the card. PSP games from `games/` (`.iso`, `.cso`, `.pbp`) show under **Game → Memory Stick**, a few seconds after you add or remove one. Pick one and it starts.
 
-The PSP menu uses both screens. The menu is on the top screen. The lower screen is a panel of nine touch zones: L, HOME, R, Square, Menu (triangle), Back (circle), OK (cross), Select and Start. The RG DS buttons work as well. Tap **HOME**, or hold HOME for 1 second, for the overlay: **Resume**, **Close** or a switch to the DS menu, DSi Menu or 3DS HOME Menu. A menu whose files are missing is greyed out.
+The PSP menu uses both screens. The menu is on the top screen. The lower screen is a panel of nine touch zones: L, HOME, R, Square, Menu (triangle), Back (circle), OK (cross), Select and Start. The RG DS buttons work as well. Tap **HOME**, or hold HOME for 1 second, for the overlay: **Resume**, **Close** or a switch to the DS menu, DSi Menu or 3DS HOME Menu. A menu whose files are missing is grayed out.
 
 PSP games keep their saves in the PSP menu's own memory stick folder on the card. Switching menus or updating EternalOS does not touch them. Wi-Fi networks you add in the PSP menu are shared with the other menus, and so are your name, language and time zone.
 <!-- /home:psp -->
