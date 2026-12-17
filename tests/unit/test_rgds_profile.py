@@ -117,6 +117,19 @@ class BacklightPair(unittest.TestCase):
             bl.panel(True)
             self.assertEqual([open(x + "/bl_power").read() for x in (a, b)], ["0", "0"])
 
+    def test_missing_panel_node_never_raises(self):
+        """qemu preflight R1/R2 2026-12-16: the profile names backlight nodes the guest lacks (or a panel not probed yet at boot);
+        sysbridge's start-up set() raised FileNotFoundError and crash-looped. A missing node is remembered, like no backlight."""
+        with tempfile.TemporaryDirectory() as t:
+            gone = t + "/gone"
+            bl = SysfsBacklight([gone])
+            bl.set(40)
+            self.assertEqual(bl.get(), 40)
+            bl.panel(False)
+            a = self.mk(t + "/a")
+            half = SysfsBacklight([gone, a]); half.set(25)
+            self.assertEqual(open(a + "/brightness").read(), str(round(1666 * 25 / 100)))  # the present panel still follows
+
     def test_one_path_and_none_still_work(self):
         with tempfile.TemporaryDirectory() as t:
             a = self.mk(t + "/a")

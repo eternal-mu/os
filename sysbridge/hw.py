@@ -87,17 +87,21 @@ class SysfsBacklight:
     def get(self):
         if not self.path:
             return self.mem
-        mx = int(open(os.path.join(self.path, "max_brightness")).read())
-        return round(100 * int(open(os.path.join(self.path, "brightness")).read()) / mx)
+        try:
+            mx = int(open(os.path.join(self.path, "max_brightness")).read())
+            return round(100 * int(open(os.path.join(self.path, "brightness")).read()) / mx)
+        except (OSError, ValueError, ZeroDivisionError):
+            return self.mem  # node missing or not probed yet: the remembered level, never a crash
 
     def set(self, percent):
         percent = max(1, min(100, int(percent)))  # never fully dark: the screen would look dead
-        if not self.paths:
-            self.mem = percent
-            return
+        self.mem = percent
         for p in self.paths:
-            mx = int(open(os.path.join(p, "max_brightness")).read())
-            open(os.path.join(p, "brightness"), "w").write(str(max(1, round(mx * percent / 100))))
+            try:
+                mx = int(open(os.path.join(p, "max_brightness")).read())
+                open(os.path.join(p, "brightness"), "w").write(str(max(1, round(mx * percent / 100))))
+            except (OSError, ValueError):
+                pass  # a panel whose node is missing or not probed yet must not take sysbridge down (preflight R1/R2 crash loop)
 
     def panel(self, on):
         """Panel power through bl_power (FB_BLANK: 0 on, 4 off) so a quiet wake keeps the screen dark. No-op without the file."""
