@@ -287,7 +287,7 @@ def end_session(run):
     p = os.path.join(run, "launch.json")
     try:
         with open(p) as f: d = json.load(f)
-        if not isinstance(d, dict) or d.get("engine") != "retroarch": return
+        if not isinstance(d, dict) or d.get("engine") not in ("retroarch", "ppsspp"): return   # the PSP home (PPSSPP) marks its hardcore session the same way
         d.pop("engine", None); d.pop("hardcore", None)
         tmp = p + ".tmp"
         with open(tmp, "w") as f: json.dump(d, f)
