@@ -1,0 +1,10 @@
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
+upstream=neopop
+submodules=0
+build=make
+dir=.
+args="platform=unix"
+out=mednafen_ngp_libretro.so
+repo=https://github.com/libretro/beetle-ngp-libretro
+commit=a50d5ac288a81f2104ddf43195a4efdd15c72227
+licence=GPL-2.0-or-later

@@ -1,0 +1,10 @@
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). repo, commit and licence come from our pin-list.json: run tools/sync-core-pins.py, never edit them by hand.
+upstream=gearcoleco
+submodules=0
+build=make
+dir=platforms/libretro
+args="platform=unix"
+out=gearcoleco_libretro.so
+repo=https://github.com/drhelius/Gearcoleco
+commit=e8d9ed7ab1fc7f8003b3c9ae0e5bfe7c782cf761
+licence=GPL-3.0-or-later

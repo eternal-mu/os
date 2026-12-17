@@ -8,7 +8,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=${RA_WORK:-}; [ -n "$W" ] || { [ -w /mnt/build ] && W=/mnt/build/eternalos-retroarch || W=$HOME/.cache/eternalos/retroarch; }
-JOBS=$(nproc); CORES=""; FRONTEND=1; CLEAN=0
+JOBS=$(nproc 2>/dev/null || sysctl -n hw.ncpu); CORES=""; FRONTEND=1; CLEAN=0
 while [ $# -gt 0 ]; do case $1 in --jobs) JOBS=$2; shift;; --cores) CORES=$2; shift;; --no-frontend) FRONTEND=0;; --clean) CLEAN=1;; esac; shift; done
 IMG=eternalos-retroarch-builder
 if [ $CLEAN = 1 ]; then
