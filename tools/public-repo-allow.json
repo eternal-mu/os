@@ -20,5 +20,7 @@
  {"rule": "jwt", "path": "stage/overlay/etc/eternalos/report.json"},
  {"rule": "home-path", "path": "docs/history-audit.md"},
  {"rule": "name", "path": "docs/history-audit.md"},
- {"rule": "email", "path": "docs/history-audit.md"}
+ {"rule": "email", "path": "docs/history-audit.md"},
+ {"rule": "private-key", "path": "docs/history-audit.md"},
+ {"rule": "lan-ip", "path": "docs/history-audit.md"}
 ]
