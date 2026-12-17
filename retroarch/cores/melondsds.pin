@@ -1,0 +1,14 @@
+# libretro core pin (retroarch/build.sh sources this file; tools/source-release.py reads repo and commit). NOT from our lock: this is the RetroAchievements-approved
+# DS/DSi core for hardcore play (docs/ra-hardcore.md option a), pinned by hand to the upstream release tag below. Built unmodified: no patches (approval is per upstream core).
+not_upstream="RA-approved DS and DSi hardcore core, not in the lock; pinned to upstream release v1.4.0 (2026-09-27)"
+tag=v1.4.0
+repo=https://github.com/JesseTG/melonds-ds
+commit=f394adbacb5722ee97c1b37c8064da9a25818310
+licence=GPL-3.0-or-later
+submodules=0
+deps=melondsds
+build=cmake
+dir=.
+args="-DENABLE_OPENGL=OFF -DENABLE_TESTING=OFF -DBUILD_TESTING=OFF -DENABLE_SCCACHE=OFF -DTRACY_ENABLE=OFF"
+out=melondsds_libretro.so
+target=melondsds_libretro

@@ -185,6 +185,29 @@ class CycleTest(Base):
         self.assertEqual(order, ["suspend", "marker", "poweroff"])
 
 
+class HardcoreTest(Base):
+    """A hardcore RetroArch session (launch.json engine+hardcore) keeps no sleep state: loading one would drop hardcore, and nothing may save over the run."""
+    def sleeper_hc(self, hc):
+        s = self.sleeper()
+        s.hardcore = lambda: hc
+        return s
+
+    def test_low_battery_off_asks_no_state_and_writes_no_resume_marker_in_hardcore(self):
+        e = self.emu(); s = self.sleeper_hc(True); self.bat.percent = 3
+        self.assertTrue(s.deep_off("battery"))
+        self.assertEqual(e.seen, []); self.assertIsNone(self.marker.read()); self.assertEqual(self.world.acts[-1], "poweroff")
+
+    def test_a_timer_deep_sleep_stays_up_in_hardcore_instead_of_losing_the_run(self):
+        e = self.emu(); s = self.sleeper_hc(True)
+        self.assertFalse(s.deep_off("timer"))
+        self.assertEqual(e.seen, []); self.assertNotIn("poweroff", self.world.acts)
+
+    def test_softcore_still_saves_a_state(self):
+        e = self.emu(); s = self.sleeper_hc(False)
+        self.assertTrue(s.deep_off("battery"))
+        self.assertEqual([w["op"] for w in e.seen], ["save"]); self.assertEqual(self.marker.read()["reason"], "battery")
+
+
 class CriticalTest(Base):
     def test_grace_then_save_and_off(self):
         self.emu(); s = self.sleeper(); self.bat.percent = 3

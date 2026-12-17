@@ -70,6 +70,8 @@
     "binary": "/opt/retroarch/retroarch", "cores_dir": "/opt/retroarch/cores", "process": "retroarch", "app_id": "retroarch",
     "shader": "/opt/retroarch/shaders/eternalos-lcd.glslp", "audio_driver": "sdl2",
     "aspect": {"fit": 21, "fill": 23},
+    "ds_core": "melondsds_libretro.so", "ds_core_name": "melonDS DS",
+    "_ds_note": "DS and DSi games with hardcore on run on the RetroAchievements-approved libretro melonDS DS core, unmodified (docs/ra-hardcore.md option a, modes/common/dshardcore.py); the pin is retroarch/cores/melondsds.pin.",
     "cores": {"nes": "arqnes_libretro.so", "snes": "mednafen_supafaust_libretro.so", "gb": "mgba_libretro.so", "gbc": "mgba_libretro.so",
               "gba": "mgba_libretro.so", "md": "clownmdemu_libretro.so", "pce": "mednafen_pce_fast_libretro.so",
               "ps1": "pcsx_rearmed_libretro.so", "psp": "ppsspp_libretro.so", "saturn": "yabasanshiro_libretro.so", "dc": "flycast_libretro.so"},

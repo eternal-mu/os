@@ -65,6 +65,14 @@ class _NoSource:
     def fetch(self, entry, limit): raise hbmenu_mod.OtaError("ota_unavailable")
 
 
+def hardcore_running(info, signed_in, classic=False):
+    """True while a hardcore RetroAchievements session runs and the user is signed in: a classic console game with its Hardcore row on (`classic`, as the
+    overlay asked), or a DS / DSi game that eternalos-mode started on RetroArch's melonDS DS core as hardcore (launch.json `engine` and `hardcore`;
+    modes/common/dshardcore.py). RetroArch enforces the rules; this only keeps our rows and badge honest."""
+    if not signed_in: return False
+    return bool(classic) or (info.get("engine") == "retroarch" and info.get("hardcore") is True)
+
+
 class Bridge:
     """Dispatches commands. wifi.scan answers from a cache refreshed in the background (a live nmcli rescan takes seconds
     and the 3DS HLE calls it from the emulation thread); {"fresh":true} forces a rescan."""
@@ -211,6 +219,13 @@ class Bridge:
             g = self.profile.get("games") or {}
             self.games_view = gameslist.GamesView(g.get("storage") or "/storage/eternalos", g.get("azahar") or "/home/kiosk/.local/share/azahar-emu")
         return self.games_view
+
+    def launch_info(self):
+        """<run dir>/launch.json, written by eternalos-mode for the game that runs now ({} when absent or unreadable)."""
+        try:
+            with open(os.path.join(os.path.dirname(self.mode_file), "launch.json")) as f: d = json.load(f)
+        except (OSError, ValueError): return {}
+        return d if isinstance(d, dict) else {}
 
     def _running_mode(self):
         try:
@@ -473,9 +488,9 @@ class Bridge:
             if cmd == "settings.schema":
                 return self.schema()
             if cmd == "overlay.rows":  # the quick overlay's rows, built from the schema (sysbridge/overlay.py)
-                hc = req.get("system") == "retro" and self.store.get("ra.classic.hardcore") is True and self.store.get("ra.enabled") is not False \
-                    and self.ra.status().get("state") == "signed_in"   # classic games only: hardcore needs the shared RA sign-in
-                return {"rows": overlay.rows(self.schema(), hardcore=hc), "reserved_keys": self.reserved_keys()}
+                hc = hardcore_running(self.launch_info(), self.store.get("ra.enabled") is not False and self.ra.status().get("state") == "signed_in",
+                                      classic=req.get("system") == "retro" and self.store.get("ra.classic.hardcore") is True)   # hardcore needs the shared RA sign-in
+                return {"rows": overlay.rows(self.schema(), hardcore=hc), "reserved_keys": self.reserved_keys(), **({"badge": overlay.badge(hc)} if hc else {})}   # "badge" only while hardcore: the reply is unchanged otherwise
             if cmd.startswith("crashes.") or cmd == "logs.bundle":
                 return self.crashes_cmd(cmd, req)
             if cmd.startswith("report.") and cmd not in ("report.collect", "report.last"):
@@ -732,7 +747,12 @@ def main():
             print("motion: no DSU server:", e, file=sys.stderr)
     threading.Thread(target=sup.loop, daemon=True).start()
     battery, backlight, ota = SysfsBattery(bat.get("path")), SysfsBacklight(bl.get("path")), ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA)
-    sleeper = Sleeper(store, battery, PowerCtl(), EmuLink(), Marker(a.resume_marker), backlight=backlight)
+    def hardcore_now():   # the running game's launch.json (eternalos-mode): a hardcore RetroArch session saves no sleep state
+        try:
+            with open("/run/eternalos/launch.json") as f: d = json.load(f)
+        except (OSError, ValueError): return False
+        return isinstance(d, dict) and d.get("engine") == "retroarch" and d.get("hardcore") is True
+    sleeper = Sleeper(store, battery, PowerCtl(), EmuLink(), Marker(a.resume_marker), backlight=backlight, hardcore=hardcore_now)
     if ota is not None:
         ota.on_failure = lambda step, code: crashes.note_failure("ota", step, code)
         ota.e.guard = sleeper.ota_guard  # no switch/rollback while a saved game is waiting to resume

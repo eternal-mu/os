@@ -1,0 +1,4 @@
+# dependency of the melonDS DS core (retroarch/cores/melondsds.pin): what its cmake/FetchDependencies.cmake fetches at v1.4.0 (ref `e61dbd4`), pinned to the full commit so a build never fetches anything else. FetchContent name = this file's name.
+repo=https://github.com/JesseTG/libslirp-mirror
+commit=e61dbd459c8c06607b3a84694489427e8ec60f17
+licence=BSD-3-Clause

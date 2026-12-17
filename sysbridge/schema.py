@@ -95,11 +95,11 @@ KEYS = {
     "classic.resume": (bool, None, None, True),
 }
 
-# RetroAchievements hardcore is off and hidden in this release (Kyle 2026-12-16: "Softcore only in beta"). `ra.hardcore_allowed` (this constant): while
-# False there is no hardcore row in any UI, modelib never sets ETERNALOS_RA_HARDCORE, and the melonDS client ignores a hardcore request even from a
-# stored `ra.hardcore` value. Save states, rewind and fast forward stay available. Flip it (and add the row back) only with RetroAchievements'
-# approval of EternalOS (docs/retroachievements.md).
-RA_HARDCORE_ALLOWED = False
+# RetroAchievements hardcore for DS and DSi (Kyle 2026-12-16, option a of docs/ra-hardcore.md): a DS or DSi game started with `ra.hardcore` on and a signed-in
+# account runs in RetroArch with the RA-approved libretro melonDS DS core (modes/common/dshardcore.py); our patched melonDS stays softcore. `ra.hardcore_allowed`
+# (this constant, mirrored in modes/common/modelib.py; a test keeps them equal): False removes the row and makes eternalos-mode ignore a stored `ra.hardcore`.
+# 3DS has no RetroAchievements hardcore (the console is unsupported), so the 3DS applet only carries the setting for the DS and DSi games it can launch.
+RA_HARDCORE_ALLOWED = True
 
 REPORT_AUTO = ["automatic", "ask", "never"]
 
@@ -156,10 +156,10 @@ META = {
                   "help": "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk."},
     "localplay.enabled": {"label": "Local wireless", "page": None,
                           "help": "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs."},
-    "ra.classic.hardcore": {"label": "Hardcore", "page": None,
+    "ra.classic.hardcore": {"label": "Hardcore (classic)", "page": None,
                             "help": "For classic console games: no loading saved states, cheats, rewind or slow motion while you play. Turning it on restarts the game. Off by default."},
-    "ra.hardcore": {"label": "Hardcore mode", "page": None,
-                    "help": "No save-state loading, rewind, slow motion or cheats. Points count as hardcore only once RetroAchievements has approved EternalOS; until then they count as softcore. Turning it on restarts the game."},
+    "ra.hardcore": {"label": "Hardcore (DS, DSi)", "page": None,
+                    "help": "DS and DSi games you start from the Games list play in the RetroArch core: loading states, cheats, rewind and slow motion are off, and your points count as hardcore. Games started from a DS or DSi menu stay normal. Off by default."},
 }
 CHOICE_LABELS = {"bug": "Bug", "display": "Screens or picture", "controller": "Controller", "wont_start": "Game won't start",
                  "crash": "Crash", "other": "Something else",
@@ -177,8 +177,15 @@ RA_ROWS = [
          "help": "Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password."},
         {"kind": "action", "cmd": "ra.logout", "label": "Sign out", "confirm": True, "help": "Forget this account on this card."},
         {"kind": "setting", "key": "ra.enabled"},
+        {"kind": "setting", "key": "ra.hardcore"},
         {"kind": "setting", "key": "ra.classic.hardcore"},
 ]
+
+
+def ra_rows(allowed=None):
+    """RA_ROWS with the DS/DSi Hardcore row only while hardcore is allowed (`ra.hardcore_allowed`)."""
+    on = RA_HARDCORE_ALLOWED if allowed is None else allowed
+    return [r for r in RA_ROWS if on or r.get("key") != "ra.hardcore"]
 
 # row kinds: setting (a KEYS key; its type and range come from KEYS/META) | info (a read-only field of a command's reply; `lazy` =
 # only filled by an action's reply, never fetched on its own) | choice / toggle (a command that sets `arg`, current value read from
@@ -200,7 +207,7 @@ PAGES = [
     {"id": "overlay", "title": "Overlay", "rows": [
         {"kind": "setting", "key": "overlay.enabled"},
         {"kind": "setting", "key": "overlay.hotkey"},
-        *RA_ROWS,
+        *ra_rows(),
         # Microphone for 3DS games (the DS applets list the same key on their Audio page) and motion controls (no effect on a device without an IMU: the page
         # model is compiled into the applet, so a row cannot be hidden per device yet).
         # The 3DS home stays at seven tiles, so these live on the Overlay page (the only controls-like page) instead of a page of their own.
@@ -306,7 +313,7 @@ DS_PAGES = [
         {"kind": "setting", "key": "overlay.hotkey", "label": "Overlay Hotkey", "help": "Press these together to open the overlay."},
         {"kind": "setting", "key": "ff.key"},
         {"kind": "setting", "key": "ff.speed"},
-        *RA_ROWS,
+        *ra_rows(),
         {"kind": "action", "cmd": "@page", "arg": "classic", "label": "Classic consoles", "help": "Settings for NES, SNES, Game Boy, GBA, Genesis, PlayStation and other older consoles."},
     ]},
     {"id": "updates", "title": "Updates", "rows": [

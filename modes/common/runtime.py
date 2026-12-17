@@ -2,7 +2,7 @@
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
 import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import modelib, retro, sbclient, twilight, wfc, workcopy
+import dshardcore, modelib, retro, sbclient, twilight, wfc, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -163,7 +163,7 @@ class Real(modelib.Controller):
                     try: os.kill(p, sig)
                     except OSError: pass
         gone = gone or not any(alive(p) for p in pids_of())
-        if gone and kind == "retroarch": self._panel_off()
+        if gone and kind == "retroarch": self._panel_off(); self._finish_ds_hardcore()
         if gone and kind == "melonds" and "twilight" in self.modes["modes"] and os.path.isdir(twilight.work_dir(self.modes)):
             twilight.finish(self.storage, self.modes, log=self.log)     # melonDS wrote its SD back into the folder: the saves go home
         return gone
@@ -242,6 +242,55 @@ class Real(modelib.Controller):
                            env={**os.environ, "PYTHONPATH": "/opt/eternalos"})
         except (OSError, subprocess.SubprocessError): pass
 
+    def engine(self, mode, game):
+        """The emulator for this launch (dshardcore.engine_for): a hardcore DS or DSi game runs on RetroArch's approved melonDS DS core. Remembered for start()."""
+        try: settings = sbclient.settings()
+        except Exception: settings = {}
+        self.chosen = dshardcore.engine_for(mode, game, self.modes, settings, f"{self.storage}/eternalos/ra")
+        return self.chosen
+
+    def _ds_hardcore(self, mode):
+        return getattr(self, "chosen", None) == "retroarch" and self.modes["modes"][mode]["emulator"] == "melonds"
+
+    def _own_tree(self, root):
+        for r, dirs, files in os.walk(root):
+            for n in dirs + files:
+                p = os.path.join(r, n)
+                if not os.path.islink(p): self._own(p)
+        self._own(root)
+
+    def _write_ds_hardcore(self, mode, game):
+        """A hardcore DS or DSi game on RetroArch: the staged BIOS/firmware/NAND-work-copy folder, the core options, the one-save-per-game bridge, retroarch.cfg
+        (0600, holds the RA token), and the command. Logs no game, path, user or token."""
+        run = f"{RUN}/retro"
+        self._mkdir_run(run)
+        settings = sbclient.settings()
+        sysdir = dshardcore.stage_system(mode, self.modes, self.storage, run)
+        os.makedirs(f"{run}/retro-cache", exist_ok=True); os.makedirs(f"{run}/ra-states", exist_ok=True)
+        canon, stage, _ = dshardcore.save_paths(self.storage, mode, game)
+        self._mkdir(os.path.dirname(canon)); self._mkdir(stage)
+        dshardcore.save_in(self.storage, mode, game, own=self._own)
+        xdg = f"{run}/xdg"
+        cfg = dshardcore.build_cfg(settings, mode, self.storage, game, self.modes, profile=modelib.load_profile(), ra_dir=f"{self.storage}/eternalos/ra",
+                                   system_dir=sysdir, stage_dir=stage, run=run, xdg_config_home=xdg)
+        dshardcore.write_opts(xdg, dshardcore.core_options(mode, self.modes, settings))
+        path = f"{run}/retroarch.cfg"
+        retro.write_cfg(path, cfg, log=self.log)
+        self._own_tree(run)
+        ra = self.modes["retroarch"]
+        self.retro = {"system": "nds", "ds": True, "argv": [ra["binary"], "-L", f"{ra['cores_dir']}/{ra['ds_core']}", "--config", path, game]}
+
+    def _finish_ds_hardcore(self):
+        """RetroArch stopped (or a crash left its run behind): bring its save home and clear the hardcore mark. Best effort, never raises."""
+        try:
+            if not dshardcore.hardcore_session(RUN): return
+            with open(f"{RUN}/launch.json") as f: info = json.load(f)
+            if info.get("game") and info.get("mode") in dshardcore.DS_MODES:
+                r = dshardcore.save_out(self.storage, info["mode"], info["game"], own=self._own)
+                if r == "conflict": self.log("retro: the game's save changed while RetroArch ran; yours is kept, RetroArch's copy is beside it as .sav.ra")
+        except (OSError, ValueError, modelib.SwitchError) as e: self.log(f"retro: save not brought home: {e}")
+        dshardcore.end_session(RUN)
+
     def _write_retro(self, mode, game):
         """retroarch.cfg for this game (modes/common/retro.py), 0600 in the run dir; the BIOS folder staged; save and state folders made. Logs no game, path or token."""
         gid, system = modelib.game_entry_of(f"{self.storage}/eternalos", game)
@@ -288,6 +337,11 @@ class Real(modelib.Controller):
         name = getattr(self, "panel_output", None)
         if name: swaymsg("output", name, "bg", "#000000", "solid_color"); self.panel_output = None
 
+    def _ds_window(self):
+        r = swaymsg("-t", "get_outputs", "-r")
+        try: return dshardcore.window_rect([o for o in json.loads(r.stdout) if o.get("active")])
+        except ValueError: return None
+
     def arrange_retro(self, wait=20):
         """Put RetroArch's window on the upper panel and fullscreen it (sway's own fullscreen: nothing of RetroArch's UI is drawn)."""
         app = self.modes["retroarch"]["app_id"]
@@ -303,7 +357,10 @@ class Real(modelib.Controller):
             walk(tree)
             if found:
                 swaymsg(f'[app_id="{app}"]', "move", "container", "to", "workspace", "1")
-                swaymsg(f'[app_id="{app}"]', "fullscreen", "enable")
+                rect = self._ds_window() if getattr(self, "retro", {}).get("ds") else None
+                if rect:    # a DS game: one floating window across both panels (top screen on the upper one), not fullscreen on one
+                    for c in dshardcore.window_cmds(app, rect): swaymsg(c)
+                else: swaymsg(f'[app_id="{app}"]', "fullscreen", "enable")
                 swaymsg(f'[app_id="{app}"]', "focus")
                 return len(found)
             time.sleep(0.5)
@@ -311,6 +368,8 @@ class Real(modelib.Controller):
 
     def write_config(self, mode, game):
         if self.modes["modes"][mode]["emulator"] == "retroarch": return self._write_retro(mode, game)
+        if self._ds_hardcore(mode): return self._write_ds_hardcore(mode, game)
+        self._finish_ds_hardcore()      # a crashed hardcore run left RetroArch's save behind: home before melonDS opens the game
         settings = sbclient.settings()
         dual = outputs() >= 2
         text, env = modelib.build_config(mode, self.modes, settings, storage=self.storage, game=game, dual=dual,
@@ -333,13 +392,18 @@ class Real(modelib.Controller):
 
     def start(self, mode, game):
         m = self.modes["modes"][mode]
-        if m["emulator"] == "retroarch":
-            self._panel_on(self.retro["system"])
+        ds_hc = self._ds_hardcore(mode)
+        self.started_engine = "retroarch" if ds_hc else m["emulator"]
+        if m["emulator"] == "retroarch" or ds_hc:
+            if not ds_hc: self._panel_on(self.retro["system"])     # a DS game spans both panels: no console panel
             run = " ".join(shlex.quote(x) for x in watched("retroarch", self.retro["argv"]))
             cmd = f"{run} >/dev/null 2>&1"          # RetroArch logs the content's path: nothing of it is kept
             os.makedirs(RUN, exist_ok=True)
-            with open(f"{RUN}/launch.json", "w") as f: json.dump({"mode": mode, "game": game, "title_id": "retro", "game_id": modelib.game_id_of(f"{self.storage}/eternalos", game)}, f)
+            gid = modelib.game_id_of(f"{self.storage}/eternalos", game)
+            info = dshardcore.launch_info(mode, game, gid) if ds_hc else {"mode": mode, "game": game, "title_id": "retro", "game_id": gid}
+            with open(f"{RUN}/launch.json", "w") as f: json.dump(info, f)
         elif m["emulator"] == "azahar":
+            dshardcore.end_session(RUN)
             cmd = " ".join(shlex.quote(x) for x in m["launch"] + ([game] if game else []))   # a .3dsx homebrew file: eternalos-azahar boots it instead of HOME
         else:
             self._rules()

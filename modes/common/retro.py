@@ -65,6 +65,25 @@ def _keys(modes, settings, profile, sysfs="/sys/class/input"):
     return c
 
 
+def base_cfg(settings, modes, storage, run=None, system_dir=None, profile=None, sysfs="/sys/class/input"):
+    """The settings every RetroArch launch shares, classic or DS hardcore: full-screen output, no RetroArch menu or hotkeys, no remote control, the
+    libretro folders, fast forward and the input mapping. The caller adds the screen, save and RetroAchievements keys."""
+    ra = modes["retroarch"]
+    run = run or "/run/eternalos"
+    c = {
+        "video_fullscreen": "true", "video_windowed_fullscreen": "true", "video_vsync": "true", "video_font_enable": "false",
+        "audio_driver": ra.get("audio_driver", "sdl2"),
+        "menu_driver": "null", "menu_enable_widgets": "false", "input_menu_toggle": "nul", "input_exit_emulator": "nul", "quit_press_twice": "false",
+        "pause_nonactive": "false", "config_save_on_exit": "false", "log_verbosity": "false", "rewind_enable": "false", "video_message_pos_x": "0.05",
+        "screenshot_directory": f"{storage}/eternalos/screenshots", "libretro_directory": ra["cores_dir"],
+        "cache_directory": f"{run}/retro-cache", "system_directory": system_dir or f"{run}/retro-system",
+        "network_cmd_enable": "false", "stdin_cmd_enable": "false",
+        "fastforward_ratio": "%.6f" % (0.0 if modelib.ff_speed(settings) == "unlimited" else float(modelib.FF_MULT[modelib.ff_speed(settings)])),
+    }
+    c.update(_keys(modes, settings, profile, sysfs))
+    return c
+
+
 def build_cfg(settings, system, storage, gid, modes, profile=None, ra_dir=None, system_dir=None, run=None, sysfs="/sys/class/input"):
     """The retroarch.cfg values for one launch. `storage` is the card root (/storage); `gid` the games-index id ("" = shared folder)."""
     ra = modes["retroarch"]
@@ -76,24 +95,16 @@ def build_cfg(settings, system, storage, gid, modes, profile=None, ra_dir=None, 
     acct = ra_account(ra_dir or f"{eternalos}/ra") if settings.get("ra.enabled", True) is not False else None
     hardcore = bool(acct) and settings.get("ra.classic.hardcore", False) is True
     lcd = settings.get("classic.lcd", False) is True and consoles.has_lcd(system)
-    c = {
-        "video_fullscreen": "true", "video_windowed_fullscreen": "true", "video_vsync": "true", "video_font_enable": "false",
+    c = base_cfg(settings, modes, storage, run, system_dir, profile, sysfs)
+    c.update({
         "video_scale_integer": _b(integer), "aspect_ratio_index": str(ra["aspect"]["fill" if fill else "fit"]),
         "video_smooth": _b(settings.get("classic.smooth", False) is True),
         "video_shader_enable": _b(lcd), **({"video_shader": ra["shader"]} if lcd else {}),
-        "audio_driver": ra.get("audio_driver", "sdl2"),
-        "menu_driver": "null", "menu_enable_widgets": "false", "input_menu_toggle": "nul", "input_exit_emulator": "nul", "quit_press_twice": "false",
-        "pause_nonactive": "false", "config_save_on_exit": "false", "log_verbosity": "false", "rewind_enable": "false", "video_message_pos_x": "0.05",
         "savestate_auto_save": _b(resume), "savestate_auto_load": _b(resume and not hardcore),   # RetroArch refuses state loads in hardcore
         "savefile_directory": f"{eternalos}/saves/retro/{g}", "savestate_directory": f"{eternalos}/states/retro/{g}",
-        "screenshot_directory": f"{eternalos}/screenshots", "libretro_directory": ra["cores_dir"],
-        "cache_directory": f"{run or '/run/eternalos'}/retro-cache", "system_directory": system_dir or f"{run or '/run/eternalos'}/retro-system",
-        "network_cmd_enable": "false", "stdin_cmd_enable": "false",
         "cheevos_enable": _b(bool(acct)), "cheevos_hardcore_mode_enable": _b(hardcore),
-        "fastforward_ratio": "%.6f" % (0.0 if modelib.ff_speed(settings) == "unlimited" else float(modelib.FF_MULT[modelib.ff_speed(settings)])),
-    }
+    })
     if acct: c["cheevos_username"], c["cheevos_token"] = acct
-    c.update(_keys(modes, settings, profile, sysfs))
     return c
 
 

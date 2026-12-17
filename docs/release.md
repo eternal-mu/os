@@ -76,3 +76,4 @@ between the sig and manifest uploads gets `bad_signature` and simply retries lat
 3. Build number above the channel's; changelog read once; beta before stable.
 4. `git grep -nE 'BEGIN .*PRIVATE|release.seed' -- .` finds nothing in the repo.
 5. Dry run output lists only `channels/<channel>/...` files with the sizes you expect.
+6. DS and DSi hardcore on the RG DS (it runs in RetroArch's melonDS DS core; the list is in `docs/retroachievements.md`, "DS and DSi hardcore in RetroArch"): both panels, touch, pad and HOME, a real-cartridge save round trip, a DSi game, no states or cheats reachable. Until it is done the row stays off by default and nothing counts toward RA.

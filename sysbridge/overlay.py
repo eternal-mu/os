@@ -47,6 +47,14 @@ HARDCORE_BLOCKED = {"state.load", "cheats", "rewind", "slow.motion", "frame.adva
 HARDCORE_TEXT = "Off in hardcore"
 
 
+HARDCORE_BADGE = "Hardcore"   # shown while a hardcore session runs (RA: the state must be visible in play)
+
+
+def badge(hardcore):
+    """The overlay's hardcore indicator text, or None."""
+    return HARDCORE_BADGE if hardcore else None
+
+
 def blocked(row_id, hardcore):
     """HARDCORE_TEXT when `row_id` is forbidden while hardcore is on, else None."""
     return HARDCORE_TEXT if hardcore and row_id in HARDCORE_BLOCKED else None

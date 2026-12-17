@@ -31,9 +31,11 @@ NAMES=()
 for p in "$HERE"/cores/*.pin; do
   n=$(basename "$p" .pin)
   [ -z "$CORES" ] || case ",$CORES," in *",$n,"*) ;; *) continue;; esac
-  ( . "$p"; fetch "$n" "$repo" "$commit" "${submodules:-0}" ); NAMES+=("$n")
+  ( . "$p"; fetch "$n" "$repo" "$commit" "${submodules:-0}"
+    # a core whose cmake fetches its own dependencies (melonDS DS): each one pinned in deps/<deps>/<name>.pin and checked out beside it, so the build fetches nothing
+    [ -z "${deps:-}" ] || for dp in "$HERE/deps/$deps"/*.pin; do ( . "$dp"; fetch "$n-deps-$(basename "$dp" .pin)" "$repo" "$commit" 0 ); done ); NAMES+=("$n")
 done
-cp "$HERE/container-build.sh" "$HERE/ppsspp-assets.txt" "$W/ctx/"; mkdir -p "$W/ctx/pins"; cp "$HERE"/cores/*.pin "$W/ctx/pins/"
+cp "$HERE/container-build.sh" "$HERE/ppsspp-assets.txt" "$W/ctx/"; mkdir -p "$W/ctx/pins"; cp "$HERE"/cores/*.pin "$W/ctx/pins/"; mkdir -p "$W/ctx/deps"; cp -r "$HERE"/deps/. "$W/ctx/deps/"
 docker build -q -t $IMG -f "$HERE/Dockerfile" "$HERE" >/dev/null
 docker volume create eternalos-retroarch-ccache >/dev/null
 docker run --rm -e CCACHE_DIR=/ccache -e FRONTEND=$FRONTEND -e CORES="$(IFS=,; echo "${NAMES[*]}")" -v "$W/src:/src" -v "$W/out:/out" -v eternalos-retroarch-ccache:/ccache \

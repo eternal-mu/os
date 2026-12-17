@@ -16,8 +16,8 @@ static const sb_row rows_0[] = {
     {SB_ROW_ACTION, "Update Homebrew Launcher", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "hbmenu.update", NULL, "message", NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL}
 };
 
-static const char *const ch_1_7[] = {"device", "blow", "off"};
-static const char *const cl_1_7[] = {"Device mic", "Blow", "Off"};
+static const char *const ch_1_8[] = {"device", "blow", "off"};
+static const char *const cl_1_8[] = {"Device mic", "Blow", "Off"};
 static const sb_row rows_1[] = {
     {SB_ROW_SETTING, "Quick overlay", "overlay.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_SETTING, "Hotkey", "overlay.hotkey", SB_V_STR, 0, 0, 1, NULL, NULL, 0, 1, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
@@ -25,8 +25,9 @@ static const sb_row rows_1[] = {
     {SB_ROW_ACTION, "Sign in", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.login", NULL, NULL, NULL, NULL, 0, 0, {"user", "password"}, 2, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_ACTION, "Sign out", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.logout", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_SETTING, "Achievements", "ra.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
-    {SB_ROW_SETTING, "Hardcore", "ra.classic.hardcore", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
-    {SB_ROW_SETTING, "Microphone", "audio.mic.input", SB_V_STR, 0, 0, 1, ch_1_7, cl_1_7, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_SETTING, "Hardcore (DS, DSi)", "ra.hardcore", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_SETTING, "Hardcore (classic)", "ra.classic.hardcore", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_SETTING, "Microphone", "audio.mic.input", SB_V_STR, 0, 0, 1, ch_1_8, cl_1_8, 3, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_SETTING, "Motion controls", "input.motion", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_ACTION, "Classic consoles", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "@page", "classic", NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL}
 };
@@ -128,7 +129,7 @@ static const sb_row rows_10[] = {
 
 const sb_page sb_pages[] = {
     {"updates", "Updates", rows_0, 10, NULL},
-    {"overlay", "Overlay", rows_1, 10, NULL},
+    {"overlay", "Overlay", rows_1, 11, NULL},
     {"screen", "Screen", rows_2, 4, NULL},
     {"resolution", "Internal resolution", rows_3, 1, NULL},
     {"report", "Report a problem", rows_4, 4, "report.begin"},
