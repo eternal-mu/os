@@ -89,7 +89,7 @@ LBA 32768; sfdisk `first-lba: 34` and an explicit `start=32768` for `esp` keeps 
 - **Audio:** the RG DS uses the **rk817 codec** (`rockchip,rk817`, `simple-audio-card` name `rk817_ext`): no firmware blob. (The aw88166
   amp is the *RG DS Plus* only; the UCM files in ROCKNIX's tree under `RG-DS-Plus/` are not ours.) ALSA UCM from
   `devices/RK3566/filesystem/usr/share/alsa/ucm2/conf.d/simple-card/rk817_hp.conf` (GPL-2.0, ours to copy; check the RG DS has its own file, only DS-Plus is listed).
-- **Kernel command line** (read from `extlinux.conf` upstream and ours): `console=ttyS2,1500000 console=tty0 quiet`, our `eternalos.slot=` added by `boot.scr`.
+- **Kernel command line** (read from `extlinux.conf` upstream and ours): `console=ttyS2,1500000 console=tty0 quiet`, our `eternalos.slot=` added by `boot.scr`. The shipped card's own line (`boot.cmd`, `extlinux.conf`) also has `eternalos.wdt=1 watchdog.handle_boot_enabled=0 panic=5`: a hang or panic resets the card (devices/rgds.md, docs/ota.md).
 - Firmware that mali needs: `arm/mali/*` (`mali_csffw.bin`, Valhall only; Bifrost G52 needs none: check the `firmware` dir in `devpack`; the
   existing devpack copies `arm/mali/*`, which is fine to omit if the dir is empty).
 
