@@ -61,6 +61,31 @@ inline bool IsNoDiscAtXmbStart(std::string_view reason, std::string_view loaderF
 	return xmbBooted && reason == "Volume descriptor read failed" && (loaderFilename.empty() || loaderFilename == "nul" || loaderFilename == "vshmain.prx");
 }
 
+/// True for a plain file inside $ETERNALOS_GAMES (the EternalOS home only): an absolute path with no ".", ".." or empty part, below the games folder
+/// itself (not a sibling that shares its prefix), no link on the way and no link as the file. The one test for "a title we may boot": tiles and deep-sleep resume.
+inline bool InsideGames(const std::string &abs) {
+	namespace fs = std::filesystem;
+	const char *games = std::getenv("ETERNALOS_GAMES");
+	if (!games || !*games || abs.empty() || abs[0] != '/') return false;
+	std::error_code ec;
+	const fs::path root = fs::path(games).lexically_normal(), p(abs);
+	if (p.lexically_normal() != p) return false;
+	auto r = root.begin(), pi = p.begin();
+	for (; r != root.end(); ++r, ++pi) {
+		if (r->empty()) continue;   // the trailing slash of the folder
+		if (pi == p.end() || *pi != *r) return false;
+	}
+	fs::path walk = root;
+	size_t below = 0;
+	for (; pi != p.end(); ++pi) {
+		if (pi->empty() || *pi == "." || *pi == "..") return false;
+		walk /= *pi;
+		if (fs::is_symlink(walk, ec)) return false;
+		++below;
+	}
+	return below > 0 && fs::is_regular_file(walk, ec);
+}
+
 /// The game a tile names: the absolute path under $ETERNALOS_GAMES from the marker in `tileDir` (PSP/GAME/EOS<id>), "" when this is not the EternalOS home ($ETERNALOS_RUN
 /// unset), `tileDir` is not a tile of ours, the marker is off, or what it names is not a plain file inside the games folder with no link on the way.
 inline std::string TileTarget(const std::string &tileDir) {
@@ -76,13 +101,8 @@ inline std::string TileTarget(const std::string &tileDir) {
 	const std::string name = dir.filename().empty() ? dir.parent_path().filename().string() : dir.filename().string();
 	const std::string rel = TileGameRel(json, name);
 	if (rel.empty()) return {};
-	fs::path p(games);
-	for (const auto &part : fs::path(rel)) {
-		p /= part;
-		if (fs::is_symlink(p, ec)) return {};
-	}
-	if (!fs::is_regular_file(p, ec)) return {};
-	return p.string();
+	const std::string target = (fs::path(games) / rel).string();
+	return InsideGames(target) ? target : std::string();
 }
 
 } // namespace EternalOS

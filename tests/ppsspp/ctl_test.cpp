@@ -40,6 +40,7 @@ int main() {
 	const std::string j = StatusJson(s);
 	CHECK(j.find(R"("pid":42)") != std::string::npos && j.find(R"("overlay_open":true)") != std::string::npos && j.find(R"("in_xmb":true)") != std::string::npos);
 	{ Status g; CHECK(StatusJson(g).find(R"("in_xmb":false)") != std::string::npos); }
+	{ Status g; CHECK(StatusJson(g).find(R"("resumed_from_state":false)") != std::string::npos); g.resumed_from_state = true; CHECK(StatusJson(g).find(R"("resumed_from_state":true)") != std::string::npos); }   // deep-sleep resume loaded a state
 	CHECK(j.find(R"("caps":["status","ping","quit","overlay","net.take","wlan","key","rescan","closegame"])") != std::string::npos);
 	CHECK(j.front() == '{' && j.back() == '}' && j.find('\n') == std::string::npos);
 	CHECK(ValidMode("ds") && ValidMode("psp") && ValidMode("twilight"));

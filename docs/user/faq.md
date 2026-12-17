@@ -49,7 +49,7 @@ PSP games keep their saves in the PSP menu's own memory stick folder on the card
 - Hold HOME for 1 second to open the in-game overlay. Press **HOME + R** to take a screenshot.
 - Tap Power or close the lid to sleep. After about 3 hours asleep or at low battery, EternalOS can save your place and power off. Power on to resume if EternalOS saved your place. See [Known issues](known-issues.md) for sleep limits.
 <!-- home:psp -->
-- The PSP menu does not save your place when the device sleeps. Save in the game first.
+- In the PSP menu, a game that is running when EternalOS powers off from sleep resumes too. Resuming this way turns hardcore off for that session.
 <!-- /home:psp -->
 
 ## Does it have achievements?
