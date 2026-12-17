@@ -40,6 +40,11 @@
                    "pack": "/usr/share/eternalos/twilight", "work": "/home/kiosk/.local/share/eternalos/twilight",
                    "games": {"ds": "eternalos/games/ds", "dsi": "eternalos/games/dsi"}, "saves": {"ds": "eternalos/saves/ds", "dsi": "eternalos/saves/dsi"}}
     },
+    "psp": {
+      "label": "PSP", "emulator": "ppsspp", "process": "PPSSPPSDL", "app_id": "PPSSPPSDL", "menu": "XMB",
+      "optional": true, "games": [], "files": {"updater": "psp/EBOOT.PBP"}, "nand": "/home/kiosk/.local/share/eternalos/psp/nand",
+      "_note": "The PSP's own menu (the XMB) on PPSSPP (ppsspp/, modes/common/psphome.py, docs/spikes/psp-home.md). Built in only with ETERNALOS_PSP=1 (tools/psp_gate.py takes it out of every other image). The firmware is the user's own updater at eternalos/system/psp/EBOOT.PBP; PPSSPP's installer unpacks it into a private flash0/flash1 on the data partition (nand), never into the image or the repo. It never makes setup ready (optional)."
+    },
     "retro": {
       "label": "Classic consoles", "emulator": "retroarch", "game_only": true, "games": [".a26", ".a78", ".bin", ".cdi", ".col", ".cso", ".cue", ".gb", ".gba", ".gbc", ".gdi", ".gen", ".gg", ".img", ".int", ".iso", ".lnx", ".md", ".min", ".mx1", ".n64", ".nes", ".ngc", ".ngp", ".ngpc", ".pbp", ".pce", ".sfc", ".sg", ".smc", ".sms", ".v64", ".ws", ".wsc", ".z64", ".zip"],
       "_note": "Older consoles: one RetroArch run per game, started by a forwarder tile (mode.switch {mode: retro, game}). Not a home: homes.status skips it, it is never the stored last system, and HOME goes to the origin (docs/classic-consoles.md)."
@@ -52,12 +57,17 @@
     "dscart": {"mode": "ds", "label": "Return to Games", "cart": "eternalos-games-ds.nds"},
     "dsicart": {"mode": "dsi", "label": "Return to Games", "cart": "eternalos-games-dsi.nds"},
     "hb": {"mode": "hb", "label": "Return to 3DS apps"},
-    "twilight": {"mode": "twilight", "label": "Return to TWiLight Menu++"}
+    "twilight": {"mode": "twilight", "label": "Return to TWiLight Menu++"},
+    "psp": {"mode": "psp", "label": "Return to the PSP menu"}
   },
   "transition": {
     "_note": "eternalos-mode's switch overlay (modes/common/transition.py): fade out, the Fold logo while the next system starts (at least min_hold_ms), fade into it once it drew a real frame; timeout_s then falls back to 3DS under the logo.",
     "fade_out_ms": 250, "fade_in_ms": 300, "min_hold_ms": 600, "timeout_s": 60,
     "bin": "/usr/local/bin/eternalos-transition", "azahar_log": "/home/kiosk/.local/share/azahar-emu/log/azahar_log.txt"
+  },
+  "ppsspp": {
+    "binary": "/opt/ppsspp/PPSSPPSDL", "headless": "/opt/ppsspp/PPSSPPHeadless", "process": "PPSSPPSDL", "app_id": "PPSSPPSDL",
+    "_note": "Pinned PPSSPP plus ppsspp/patches (ppsspp/build.sh), installed under /opt/ppsspp (PPSSPPSDL runs the home, PPSSPPHeadless is the firmware installer). Its control line and status file are $ETERNALOS_RUN/ppsspp.sock and ppsspp-status.json (ppsspp/eternalos/)."
   },
   "melonds": {
     "binary": "/opt/melonds/melonDS", "app_id": "net.kuribo64.melonDS", "process": "melonDS",

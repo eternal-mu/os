@@ -529,9 +529,12 @@ def switch(mode, modes, ctl, game=None, missing=None):
         if mode == "dsi": getattr(ctl, "music_sync", lambda: None)()  # melonDS is stopped: the only moment the DSi SD folder may change
         if m.get("twilight") and game is None: game = getattr(ctl, "boot_game", lambda m: None)(mode)   # TWiLight's own BOOT.NDS from its SD folder
         ctl.write_config(mode, game)
+    elif eng == "ppsspp":
+        getattr(ctl, "prepare", lambda m: None)(mode)     # the private NAND, installed from the user's updater when there is none yet (modes/common/psphome.py)
+        ctl.write_config(mode, game)
     elif eng == "retroarch":
         if m["emulator"] == "melonds": getattr(ctl, "prepare", lambda m: None)(mode)   # a DS or DSi game on RetroArch: the core runs on the same firmware and NAND work copies
         ctl.write_config(mode, game)
     ctl.start(mode, game)
     ctl.set_mode(mode)
-    if eng in ("melonds", "retroarch"): ctl.agent(True)
+    if eng in ("melonds", "retroarch", "ppsspp"): ctl.agent(True)

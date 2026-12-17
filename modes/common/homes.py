@@ -10,7 +10,7 @@ MIB = 1024 * 1024
 # Size rules per file role (a plausibility check, not a hash). (home, role) first, then role.
 SIZES = {("ds", "firmware"): [131072, 262144, 524288], ("dsi", "firmware"): [131072, 262144], ("twilight", "firmware"): [131072, 262144],
          "bios9": [4096], "bios7": [16384], "bios9i": [65536], "bios7i": [65536]}
-RANGES = {"nand": (128 * MIB, 512 * MIB), "launcher": (64 * 1024, 8 * MIB)}
+RANGES = {"nand": (128 * MIB, 512 * MIB), "launcher": (64 * 1024, 8 * MIB), "updater": (1 * MIB, 256 * MIB)}
 MODES_JSON = ("/opt/eternalos/modes/modes.json", os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modes.json"))
 
 
@@ -99,8 +99,8 @@ def status(modes, roots, three_ds_missing=None):
 
 
 def ready(hs, modes):
-    """At least one home that needs the user's own files is enabled. A `standalone` home (3DS apps: its launcher ships in the image) never counts: setup still asks for a real home."""
-    standalone = {h for h, m in ((modes or {}).get("modes") or {}).items() if m.get("standalone")}
+    """At least one home that needs the user's own files is enabled. A `standalone` home (3DS apps: its launcher ships in the image) or an `optional` one (PSP) never counts: setup still asks for a real home."""
+    standalone = {h for h, m in ((modes or {}).get("modes") or {}).items() if m.get("standalone") or m.get("optional")}   # an optional home (PSP) never makes setup ready either
     return any(h["enabled"] and h["id"] not in standalone for h in hs)
 
 

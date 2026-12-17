@@ -1,0 +1,5 @@
+# PPSSPP pin: repo, release tag and the commit it points at (the build refuses a checkout at any other commit). Same scheme as azahar/PIN.
+# Bumping: change tag and commit together. The submodules are whatever that commit pins.
+repo=https://github.com/hrydgard/ppsspp
+tag=v2.0.1
+commit=267700baf996270cbc17dc8df31d6f817f6a25b2

@@ -1,0 +1,22 @@
+#!/bin/bash
+# Build the pinned PPSSPP (ppsspp/PIN) + our hooks for the host's own arch (arm64 on the arm64 builder, amd64 on x86).
+#   ppsspp/build.sh [--jobs N]     output: $PSP_WORK/out/{PPSSPPSDL,PPSSPPHeadless,assets/,runtime-packages.txt}   (PSP_WORK default: <repo>/build/ppsspp)
+# Opt-in: a default image has no PSP home (docs/spikes/psp-home.md, tools/psp_gate.py); only ETERNALOS_PSP=1 image builds install this output.
+# Our own files (ppsspp/eternalos/) are copied into UI/eternalos/ and ppsspp/patches/*.patch hook them in, strict and in order (tools/apply-patches.sh, from the clean pinned tree).
+# No Sony file is fetched or shipped: the firmware is the user's own updater (modes/common/psphome.py).
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); . "$HERE/PIN"
+W=${PSP_WORK:-$HERE/../build/ppsspp}; JOBS=$(nproc)
+while [ $# -gt 0 ]; do case $1 in --jobs) JOBS=$2; shift;; esac; shift; done
+CT=${CONTAINER:-$(command -v docker || command -v podman)}
+mkdir -p "$W/out" "$W/build" "$W/ccache"; W=$(cd "$W" && pwd)
+exec 9>"$W/build.lock"; flock 9
+if [ ! -d "$W/src/.git" ]; then
+  git clone -q --depth 1 --branch "$tag" --recurse-submodules --shallow-submodules -j"$JOBS" "$repo" "$W/src"
+fi
+[ "$(git -C "$W/src" rev-parse HEAD)" = "$commit" ] || { echo "ppsspp: $W/src is not at the pinned commit $commit" >&2; exit 1; }
+APPLY_PATCHES_BEFORE='mkdir -p UI/eternalos && cp -R '"$HERE"'/eternalos/. UI/eternalos/' "$HERE/../tools/apply-patches.sh" "$W/src" "$HERE/patches" "$commit"
+UNS=(); case "$CT" in */podman) UNS=(--userns=keep-id);; esac   # rootless podman: keep our uid inside, so the bind mounts stay ours
+img=$("$CT" build -q -f "$HERE/Dockerfile" "$HERE")
+"$CT" run --rm "${UNS[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp -e CCACHE_DIR=/ccache -v "$W/src":/src -v "$W/build":/build -v "$W/out":/out -v "$W/ccache":/ccache \
+  -v "$HERE/container-build.sh":/container-build.sh:ro -w /build "$img" /container-build.sh "$JOBS"
