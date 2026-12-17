@@ -6,7 +6,7 @@ landing URL can list, copy on and off, and delete the user's own files in named 
 the easy path there. No game, BIOS, firmware or key ships or is hosted by any of this: the page only moves what the user picks.
 
 ## Parts
-- `usbbridge/files.py` file service (roots, path refusal, `.part` uploads, delete). Tests: `tests/unit/test_usbbridge_files.py` (written before the code).
+- `usbbridge/files.py` file service (roots, path refusal, staged uploads, delete). Tests: `tests/unit/test_usbbridge_files.py` (written before the code).
 - `HOMES` verb (0x1A, read-only, request `{}`): `{ready, homes:[{id, label, enabled, missing:[role...]}]}`, the same JSON as sysbridge `homes.status` (docs/sysbridge-api.md), recomputed on every request. Copy a missing file with PUT into the `system` root (`/storage/eternalos/system`, paths from `modes/modes.json` `files`, e.g. `ds/bios9.bin`), then ask again: a home whose files are complete is on with no reboot. Tested in `tests/unit/test_homes.py`.
 - `CLASSIC` verb (0x23, read-only, request `{}`): `{consoles:[{system, name, dir, games, files, all_needed, present}], missing:[...]}`, sysbridge's `classic.bios` for older consoles whose games need a BIOS file on the card (`system/bios/<dir>/`); INFO has `classic: true`, else `UNSUPPORTED`. Connect uses `missing` to ask for the files when the user has such games (docs/classic-consoles.md, BIOS).
 - `MUSIC` verb (0x1B, read-only, request `{"cmd":"music.status"}`): `{tracks, bytes, free_bytes, per_app:{"3ds":{visible, skipped}, "dsi":{visible, pending, skipped}}}`; INFO has `music: true`, else `UNSUPPORTED`. Copy tracks with PUT into the `music` root (`.mp3 .m4a .mp4 .3gp`, refused with a `GAME_REFUSED` reason otherwise). Design in `docs/music.md`; tested in `tests/unit/test_music.py`.
@@ -23,6 +23,10 @@ the easy path there. No game, BIOS, firmware or key ships or is hosted by any of
   Version and channel in `INFO` come from the OTA release file and state (`/etc/eternalos/ota.json`).
 
 - **Over Wi-Fi** the same service answers a WebSocket (`usbbridge/wifi.py`, `docs/connect-wifi.md`): `Bridge(transport="wifi")` adds HELLO caps bit 2 and refuses install verbs with `USB_ONLY`.
+
+Uploads stay under a reserved staging name until verification succeeds. Connect keeps progress when the host reconnects
+to the same running bridge. A restarted bridge begins at zero and leaves staging files whose ownership it can no longer
+verify in place. Existing user files ending in `.part` stay available through Connect.
 
 ## Descriptors, with sources
 - **Composite, NCM first.** `gadget.py` creates `ncm.usb0` (the SSH link) before `ffs.eternalos` in the one configuration, so NCM keeps interfaces 0/1 and
@@ -50,8 +54,8 @@ the easy path there. No game, BIOS, firmware or key ships or is hosted by any of
 A QEMU/KVM guest with a Debian kernel and a virtual USB device controller (`dummy_hcd`); the real `usbd.py` brings up the NCM + FunctionFS gadget, the host side of
 dummy_hcd enumerates it, and the site's `BridgeClient` over `WebUsbTransport` (the `usb` npm package's WebUSB API, same transport code the page uses) drives it. 22 checks:
 descriptors (bcdUSB, product, interface order, WebUSB URL, MSFT100 + compat ID on the vendor interface only, no OS 2.0 capability, `usb0` exists), `INFO`, a 3 MB put
-(byte-exact, no `.part` left, second put refused `EXISTS`), a save copied off, delete refused for `..`, absolute, nested-`..` and symlink-escape paths with the outside file intact,
-delete inside the root, a client killed mid-put and a second one resuming from the `.part`, gadget removed on stop. Not run in a real browser (no Chrome with a USB
+(byte-exact, no staging file left, second put refused `EXISTS`), a save copied off, delete refused for `..`, absolute, nested-`..` and symlink-escape paths with the outside file intact,
+delete inside the root, a client killed mid-put and a second one resuming from the staging file, gadget removed on stop. Not run in a real browser (no Chrome with a USB
 controller in the VM); the same transport code runs from Node's `usb` package, which is the WebUSB API surface Chrome exposes.
 
 ## Not covered (needs the device or a Windows PC)

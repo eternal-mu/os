@@ -122,7 +122,7 @@ class Session:
         return encode(CMD["AUTH"] | REPLY_OK, seq, b"")
 
     def retire(self):
-        """Logged out (taken over, or the connection ended): open uploads are dropped, their .part files stay for resume."""
+        """Logged out (taken over, or the connection ended): open uploads are dropped, their staging files stay for resume."""
         if not self.authed:
             return
         self.authed = False

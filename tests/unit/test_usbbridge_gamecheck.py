@@ -81,7 +81,7 @@ class Base(unittest.TestCase):
         self.tmp.cleanup()
 
     def put(self, name, data, chunk=0x300, free=None, **kw):
-        """-> None when stored, else the (reason, message) of the refusal; always leaves no .part behind."""
+        """-> None when stored, else the (reason, message) of the refusal; always leaves no staging file behind."""
         if free is not None:
             self.svc.free_fn = lambda p: (free, free)
         try:
@@ -93,7 +93,7 @@ class Base(unittest.TestCase):
             return None
         except ProtocolError as e:
             self.assertEqual(e.code, ERR["GAME_REFUSED"], e.message)
-            self.assertEqual([n for n in os.listdir(self.games) if n.endswith(".part")], [])
+            self.assertEqual([n for n in os.listdir(self.games) if n.startswith(".eternalos-upload-")], [])
             o = json.loads(e.message)
             return o["reason"], o["message"]
 
@@ -224,12 +224,12 @@ class Other(Base):
         h, _ = self.svc.put_begin("games", "a.3ds", len(good), crc32(good))
         self.svc.put_chunk(h, 0, good[:0x800])
         self.svc.abandon_all()
-        part = os.path.join(self.games, "a.3ds.part")
-        with open(part, "r+b") as f:  # the leftover is swapped for an encrypted image of the same size
+        h, c = self.svc.put_begin("games", "a.3ds", len(bad), crc32(bad), resume=True)
+        self.assertEqual(c, 0x800)
+        self.svc.put_chunk(h, c, bad[c:])
+        with open(self.svc.uploads[h].fd, "r+b", closefd=False) as f:  # modify the staged header after it passed the first check
             f.write(bad[:0x800])
         with self.assertRaises(ProtocolError) as cm:
-            h, c = self.svc.put_begin("games", "a.3ds", len(bad), crc32(bad), resume=True)
-            self.svc.put_chunk(h, c, bad[c:])
             self.svc.put_end(h)
         self.assertEqual(json.loads(cm.exception.message)["reason"], "encrypted")
         self.assertFalse(self.stored("a.3ds"))

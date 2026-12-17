@@ -1,17 +1,19 @@
 """Root-scoped file service of the USB bridge. Every path is relative to a named root; nothing outside a root is
 reachable: components are validated, then walked one by one with openat-style dir fds and O_NOFOLLOW, so a symlink
-anywhere under a root (even one swapped in mid-request) cannot lead out of it. Writes go to `<name>.part` and are
-renamed on completion, never over an existing file unless the caller says so.
+anywhere under a root (even one swapped in mid-request) cannot lead out of it. Writes use private staging names
+and are renamed on completion, never over an existing file unless the caller says so.
 
 Destructive paths (delete, overwrite) are covered by tests/unit/test_usbbridge_files.py, which was written first."""
 import errno
 import os
 import stat
+import uuid
 import zlib
 
 from .wire import ERR, ProtocolError
 
-PART = ".part"
+UPLOAD_PREFIX = ".eternalos-upload-"
+PRIVATE_PREFIXES = (UPLOAD_PREFIX, ".eternalos-install-")
 MAX_NAME, MAX_PATH = 255, 1024
 MAX_OPEN_UPLOADS = 4
 LIST_PAGE = 128
@@ -35,6 +37,8 @@ def split_path(path, allow_empty=False):
     for c in comps:
         if c in ("", ".", "..") or "\0" in c or "\\" in c or any(ord(ch) < 32 for ch in c):
             raise _err("BAD_PATH", "bad path component")
+        if c.casefold().startswith(PRIVATE_PREFIXES):
+            raise _err("BAD_PATH", "reserved path component")
         if len(c.encode("utf-8", "surrogatepass")) > MAX_NAME:
             raise _err("BAD_PATH", "name too long")
     return comps
@@ -45,9 +49,15 @@ def _free(path):
     return s.f_blocks * s.f_frsize, s.f_bavail * s.f_frsize
 
 
+def _identity(st):
+    if st is not None and stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
+        return st.st_dev, st.st_ino, st.st_size, st.st_ctime_ns
+    return None
+
+
 class Upload:
-    def __init__(self, fd, dirfd, root, comps, size, crc, overwrite, committed, check=None):
-        self.fd, self.dirfd, self.root, self.comps = fd, dirfd, root, comps
+    def __init__(self, fd, dirfd, staged, root, comps, size, crc, overwrite, committed, check=None):
+        self.fd, self.dirfd, self.staged, self.root, self.comps = fd, dirfd, staged, root, comps
         self.check, self.checked = check, check is None  # checked: the header rules have passed
         self.size, self.crc, self.overwrite, self.committed = size, crc, overwrite, committed
 
@@ -67,6 +77,7 @@ class FileService:
             self.roots[n] = {"path": os.path.realpath(r["path"]), "readonly": bool(r.get("readonly"))}
         self.free_fn = free_fn or _free
         self.uploads, self.next_handle = {}, 1
+        self.pending = {}  # (root, path) -> (exclusive staging name, file identity at disconnect)
 
     # ---- plumbing ----
     def _root(self, root, write=False):
@@ -134,7 +145,7 @@ class FileService:
                 return {"entries": [], "next": None}
             raise
         try:
-            names = sorted(os.listdir(fd))
+            names = sorted(n for n in os.listdir(fd) if not n.casefold().startswith(PRIVATE_PREFIXES))
             out, i = [], int(offset)
             limit = max(1, min(int(limit), LIST_PAGE))
             while i < len(names) and len(out) < limit:
@@ -229,22 +240,22 @@ class FileService:
 
     # ---- put ----
     def put_begin(self, root, path, size, crc, overwrite=False, resume=False):
-        """-> (handle, committed). Opens `<name>.part`; with resume, keeps what an earlier session left there."""
+        """-> (handle, committed). Reopen only a staging file this service created and still recognizes."""
         r = self._root(root, write=True)
         comps = split_path(path)
-        if len(comps[-1].encode("utf-8", "surrogatepass")) + len(PART) > MAX_NAME:
-            raise _err("BAD_PATH", "name too long")
         if not (isinstance(size, int) and size >= 0):
             raise _err("BAD_REQUEST", "bad size")
         chk = self.checks.get(root)
         if chk:
             chk.name(comps, size)
+        key = (root, path)
         for old, u in list(self.uploads.items()):  # a client that died without a disconnect: its handle is stale
             if u.root == root and u.comps == comps:
-                self._drop(old)
+                self._park(old, u)
         if len(self.uploads) >= MAX_OPEN_UPLOADS:
             raise _err("BAD_STATE", "too many uploads in flight")
         dfd = self._open_dir(r, comps[:-1], create=True)
+        fd = None
         try:
             st = self._lstat(dfd, comps[-1])
             if st is not None:
@@ -254,11 +265,24 @@ class FileService:
                     raise _err("BAD_PATH", "not a regular file")
                 if not overwrite:
                     raise _err("EXISTS", "file exists")
-            pname = comps[-1] + PART
-            pst = self._lstat(dfd, pname)
-            if pst is not None and not stat.S_ISREG(pst.st_mode):
-                raise _err("BAD_PATH", "part name is not a regular file")
-            have = pst.st_size if pst is not None and resume and pst.st_size <= size else 0
+            pending = self.pending.get(key)
+            have = 0
+            flags = os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+            if pending:
+                staged, identity = pending
+                if _identity(self._lstat(dfd, staged)) == identity:
+                    try:
+                        fd = os.open(staged, flags, dir_fd=dfd)
+                    except OSError as e:
+                        if e.errno not in (errno.ENOENT, errno.ELOOP, errno.EISDIR):
+                            raise _err("IO", e.strerror or "open staging file")
+                    if fd is not None and _identity(os.fstat(fd)) != identity:
+                        os.close(fd)
+                        fd = None
+                if fd is None:
+                    self.pending.pop(key)
+                elif resume and identity[2] <= size:
+                    have = identity[2]
             try:
                 _total, free = self.free_fn(r["path"])
             except OSError:
@@ -266,25 +290,28 @@ class FileService:
             if free is not None and size - have > free:
                 raise chk.no_space() if chk else _err("NO_SPACE", "not enough free space")
             try:
-                fd = os.open(pname, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644, dir_fd=dfd)
-                if have == 0:
+                if fd is None:
+                    staged = UPLOAD_PREFIX + uuid.uuid4().hex
+                    fd = os.open(staged, flags | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=dfd)
+                elif not have:
                     os.ftruncate(fd, 0)
-                else:
-                    os.ftruncate(fd, have)
             except OSError as e:
-                raise _err("IO", e.strerror or "open part")
+                raise _err("NO_SPACE" if e.errno == errno.ENOSPC else "IO", e.strerror or "open staging file")
         except BaseException:
+            if fd is not None:
+                os.close(fd)
             os.close(dfd)
             raise
+        self.pending.pop(key, None)
         h = self.next_handle
         self.next_handle += 1
-        u = self.uploads[h] = Upload(fd, dfd, root, comps, size, crc & 0xFFFFFFFF, bool(overwrite), have, chk)
+        u = self.uploads[h] = Upload(fd, dfd, staged, root, comps, size, crc & 0xFFFFFFFF, bool(overwrite), have, chk)
         if chk:
             self._gate(h, u, final=False)
         return h, have
 
     def _gate(self, h, u, final):
-        """Run the content rules on the leading bytes held so far; a refusal drops the upload and its .part."""
+        """Run the content rules on the leading bytes held so far; a refusal discards the upload."""
         if u.checked and not final:
             return
         try:
@@ -295,11 +322,7 @@ class FileService:
                 from .gamecheck import Refusal
                 raise Refusal("mismatch")
         except ProtocolError:
-            try:
-                os.unlink(u.name + PART, dir_fd=u.dirfd)
-            except OSError:
-                pass
-            self._drop(h)
+            self._discard(h, u)
             raise
 
     def _up(self, h):
@@ -344,19 +367,17 @@ class FileService:
             if not b:
                 break
             crc, off = zlib.crc32(b, crc), off + len(b)
-        pname = u.name + PART
-        if crc & 0xFFFFFFFF != u.crc or off != u.size:
-            try:
-                os.unlink(pname, dir_fd=u.dirfd)
-            except OSError:
-                pass
-            self._drop(h)
+        if crc & 0xFFFFFFFF != u.crc or off != u.size or os.fstat(u.fd).st_size != u.size:
+            self._discard(h, u)
             raise _err("VERIFY", "checksum mismatch; upload discarded")
         try:
             st = self._lstat(u.dirfd, u.name)
             if st is not None and (not u.overwrite or not stat.S_ISREG(st.st_mode)):
                 raise _err("EXISTS", "file exists")
-            os.rename(pname, u.name, src_dir_fd=u.dirfd, dst_dir_fd=u.dirfd)
+            if self._owned(u) is None:
+                self._drop(h)
+                raise _err("BAD_STATE", "staging file changed")
+            os.rename(u.staged, u.name, src_dir_fd=u.dirfd, dst_dir_fd=u.dirfd)
             try:
                 os.fsync(u.dirfd)
             except OSError:
@@ -366,6 +387,29 @@ class FileService:
         self._drop(h)
         self._changed(u.root, "/".join(u.comps), "put")
         return {"size": u.size}
+
+    def _owned(self, u):
+        identity = _identity(os.fstat(u.fd))
+        return identity if identity and _identity(self._lstat(u.dirfd, u.staged)) == identity else None
+
+    def _discard(self, h, u):
+        try:
+            if self._owned(u) is not None:
+                os.unlink(u.staged, dir_fd=u.dirfd)
+        except (OSError, ProtocolError):
+            pass
+        finally:
+            self._drop(h)
+
+    def _park(self, h, u):
+        try:
+            identity = self._owned(u)
+            if identity is not None:
+                self.pending[(u.root, "/".join(u.comps))] = (u.staged, identity)
+        except (OSError, ProtocolError):
+            pass
+        finally:
+            self._drop(h)
 
     def _drop(self, h):
         u = self.uploads.pop(h, None)
@@ -377,6 +421,6 @@ class FileService:
                     pass
 
     def abandon_all(self):
-        """The host went away: close every upload, keep the .part files so a later put_begin(resume) can continue."""
-        for h in list(self.uploads):
-            self._drop(h)
+        """The host went away: close every upload and remember the staging files it can resume."""
+        for h, u in list(self.uploads.items()):
+            self._park(h, u)

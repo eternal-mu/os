@@ -650,9 +650,7 @@ class Failures(unittest.TestCase):
         self.addCleanup(lambda: [os.unlink(os.path.join(sp, n)) for n in os.listdir(sp)] and os.rmdir(sp))
         old, W.SPOOL = W.SPOOL, sp
         self.addCleanup(setattr, W, "SPOOL", old)
-        fb = firstboot.FirstBoot.__new__(firstboot.FirstBoot)
-        import threading
-        fb._lock, fb.progress, fb.result, fb.roots, fb.nand = threading.Lock(), None, None, [], "/nonexistent/nand"
+        fb = firstboot.FirstBoot(os.path.join(sp, "state.json"), roots=[sp], nand=os.path.join(sp, "nand"))
         orig = firstboot.install
         firstboot.install = lambda *a, **k: {"state": "failed", "error": "step_failed"}
         self.addCleanup(setattr, firstboot, "install", orig)

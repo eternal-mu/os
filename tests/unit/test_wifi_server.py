@@ -231,13 +231,23 @@ class Session(unittest.TestCase):
 
     def test_second_login_takes_over_and_retires_the_first(self):
         a = self.r.client()
-        h = a.call(CMD["PUT_BEGIN"], {"root": "games", "path": "x.bin", "size": 4, "crc": 0}, raw=True)
+        data = b"abcd"
+        begin = {"root": "games", "path": "x.bin", "size": len(data), "crc": crc32(data)}
+        h = a.call(CMD["PUT_BEGIN"], begin, raw=True)
+        handle, _ = struct.unpack("<IQ", h)
+        a.request(CMD["PUT_CHUNK"], struct.pack("<IQ", handle, 0) + data[:2], ok=True)
         b = self.r.client()
         with self.assertRaises(BridgeError) as e:                       # the first session is no longer logged in
             a.call(CMD["LIST"], {"root": "games"})
         self.assertEqual(e.exception.code, ERR["AUTH_REQUIRED"])
-        self.assertEqual([e["name"] for e in b.call(CMD["LIST"], {"root": "games"})["entries"]], ["x.bin.part"])   # the .part stays for resume
-        self.assertEqual(len(self.r.bridge.files.uploads), 0)         # its open upload was dropped (the .part stays for resume)
+        self.assertEqual(b.call(CMD["LIST"], {"root": "games"})["entries"], [])
+        self.assertEqual(len(self.r.bridge.files.uploads), 0)
+        h = b.call(CMD["PUT_BEGIN"], dict(begin, resume=True), raw=True)
+        handle, committed = struct.unpack("<IQ", h)
+        self.assertEqual(committed, 2)
+        b.request(CMD["PUT_CHUNK"], struct.pack("<IQ", handle, committed) + data[committed:], ok=True)
+        b.request(CMD["PUT_END"], struct.pack("<I", handle), ok=True)
+        self.assertEqual([e["name"] for e in b.call(CMD["LIST"], {"root": "games"})["entries"]], ["x.bin"])
 
     def test_dropping_the_connection_abandons_open_uploads(self):
         c = self.r.client()
@@ -308,7 +318,7 @@ class Verbs(unittest.TestCase):
         self.put("f.bin", b"new", overwrite=True)
         self.assertEqual(open(self.games + "/f.bin", "rb").read(), b"new")
 
-    def test_a_bad_crc_deletes_the_part_and_keeps_the_old_file(self):
+    def test_a_bad_crc_discards_staging_and_keeps_the_old_file(self):
         self.put("g.bin", b"old")
         h = self.c.call(CMD["PUT_BEGIN"], {"root": "games", "path": "g.bin", "size": 3, "crc": 1, "overwrite": True}, raw=True)
         handle = struct.unpack_from("<I", h)[0]
@@ -317,7 +327,7 @@ class Verbs(unittest.TestCase):
             self.c.request(CMD["PUT_END"], struct.pack("<I", handle), ok=True)
         self.assertEqual(e.exception.code, ERR["VERIFY"])
         self.assertEqual(open(self.games + "/g.bin", "rb").read(), b"old")
-        self.assertFalse(os.path.exists(self.games + "/g.bin.part"))
+        self.assertEqual(os.listdir(self.games), ["g.bin"])
 
 
 class Framing(unittest.TestCase):

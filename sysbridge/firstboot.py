@@ -9,10 +9,13 @@ User files live in a folder tree ("roots", default /data/eternalos/system, the c
   ds/bios7.bin bios9.bin firmware.bin                         DS mode (optional)
   dsi/bios7.bin bios9.bin firmware.bin nand.bin               DSi mode (optional)
 CLI (for the session script): `firstboot.py phase|home-app|region-value|prepare|install`."""
+import ctypes
+import fcntl
 import json
 import os
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -31,9 +34,12 @@ import homes  # noqa: E402  (modes/common/homes.py: the one list of which home n
 STATE_SCHEMA = 1
 STORAGE = "/storage/eternalos"  # the exFAT games partition (label ETERNALOS): the folders below are the contract with the Connect site
 DEFAULT_ROOTS = [STORAGE + "/system"]  # <root>/3ds, <root>/ds, <root>/dsi
-DEFAULT_NAND = "/home/kiosk/.local/share/azahar-emu/nand"
 DEFAULT_DEST = "/home/kiosk/.local/share/azahar-emu"
+DEFAULT_NAND = DEFAULT_DEST + "/nand"
 DEFAULT_STATE = "/var/lib/eternalos/firstboot.json"
+INSTALL_MARKER = ".firstboot-installed"
+SCRATCH_PREFIX = ".firstboot-tmp-"
+TRANSFER_PREFIXES = (".eternalos-install-", ".eternalos-upload-")
 MELONDS = "/opt/melonds/melonDS"
 ONBOARD_HOMES = ("3ds", "ds", "dsi")  # homes with a native first-run; 3DS apps and TWiLight Menu++ have none
 TOOLS = "/opt/eternalos/tools"
@@ -308,10 +314,12 @@ def _walk_copy(src, dst):
     """Copy regular files only (no symlinks, no special files); merges into dst."""
     n = 0
     for base, dirs, files in os.walk(src, followlinks=False):
-        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(base, d))]
+        dirs[:] = [d for d in dirs if not d.casefold().startswith(TRANSFER_PREFIXES) and not os.path.islink(os.path.join(base, d))]
         target_dir = os.path.join(dst, os.path.relpath(base, src))
         os.makedirs(target_dir, exist_ok=True)
         for f in files:
+            if f.casefold().startswith(TRANSFER_PREFIXES):
+                continue
             p = os.path.join(base, f)
             if os.path.isfile(p) and not os.path.islink(p):
                 fd, tmp = tempfile.mkstemp(prefix=".firstboot-copy-", dir=target_dir)
@@ -343,21 +351,49 @@ def _give(dest, owner, chown):
     owner = owner or _parent_owner(dest)
     for base, dirs, files in os.walk(dest, followlinks=False):
         for n in [""] + dirs + files:
-            try:
-                chown(os.path.join(base, n) if n else base, owner[0], owner[1])
-            except OSError:
-                pass
+            chown(os.path.join(base, n) if n else base, owner[0], owner[1])
+
+
+def _install_marked(dest):
+    try:
+        st = os.stat(os.path.join(dest, INSTALL_MARKER), follow_symlinks=False)
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and st.st_size == 0
+
+
+def _sync_install(dirfd):
+    # The copy and CIA tools have closed their files. Check writeback on the destination filesystem before marking done.
+    if ctypes.CDLL(None, use_errno=True).syncfs(dirfd) != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
 
 
 def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3", owner=None, chown=os.lchown):
-    """Put the user's 3DS files where Azahar looks: copy sysdata/ nand/ sdmc/, decrypt and install each firmware package.
-    Refuses (touching nothing) unless the required files are all there. Never modifies or deletes the user's source files."""
+    """Copy the 3DS files and install the firmware packages. The marker commits the install after all writes succeed."""
     P = progress or (lambda pct, label: None)
     if not scan(roots)["modes"]["3ds"]["ok"]:
         return {"state": "failed", "error": "files_missing"}
     roots = [r for r in roots if isinstance(r, str) and r]
     owner = owner or _parent_owner(dest)
     os.makedirs(dest, exist_ok=True)
+    dirfd = os.open(dest, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        # Serialize the CLI and sysbridge installers, including scratch cleanup.
+        fcntl.flock(dirfd, fcntl.LOCK_EX)
+        if _install_marked(dest):
+            os.unlink(INSTALL_MARKER, dir_fd=dirfd)
+            os.fsync(dirfd)
+        with os.scandir(dirfd) as entries:
+            for entry in entries:
+                if entry.name.startswith(SCRATCH_PREFIX) and entry.is_dir(follow_symlinks=False):
+                    shutil.rmtree(entry.name, dir_fd=dirfd)
+        return _install_files(roots, dest, dirfd, run, tools, P, python, owner, chown)
+    finally:
+        os.close(dirfd)
+
+
+def _install_files(roots, dest, dirfd, run, tools, P, python, owner, chown):
     P(2, "Copying")
     for r in roots:
         for d in ("sysdata", "nand", "sdmc"):
@@ -369,7 +405,7 @@ def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3",
         return {"state": "failed", "error": "files_missing"}
     os.makedirs(nand, exist_ok=True)
     cias, done = valid_cias(roots), []
-    with tempfile.TemporaryDirectory(prefix=".firstboot-tmp-", dir=dest) as tmp:
+    with tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX, dir=dest) as tmp:
         for k, c in enumerate(cias):
             out = os.path.join(tmp, "%03d.cia" % k)
             P(10 + 70 * k // len(cias), "Preparing %d of %d" % (k + 1, len(cias)))
@@ -380,15 +416,26 @@ def install(roots, dest, run=_run, tools=TOOLS, progress=None, python="python3",
         if run([python, os.path.join(tools, "install_cias.py"), nand] + done) != 0:
             return {"state": "failed", "error": "step_failed"}
     _give(dest, owner, chown)
+    _sync_install(dirfd)
+    marker = os.open(INSTALL_MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=dirfd)
+    try:
+        os.fsync(marker)
+        os.fsync(dirfd)
+    except OSError:
+        os.unlink(INSTALL_MARKER, dir_fd=dirfd)
+        raise
+    finally:
+        os.close(marker)
     P(100, "Done")
     return {"state": "done"}
 
 
 # ---- state ----
 class FirstBoot:
-    def __init__(self, state_path, store=None, roots=None, nand=DEFAULT_NAND, on_zone=None, storage=STORAGE, need_mount=True):
+    def __init__(self, state_path, store=None, roots=None, nand=DEFAULT_NAND, on_zone=None, storage=STORAGE, need_mount=True, dest=None):
         self.path, self.store, self.roots, self.nand, self.on_zone = state_path, store, list(roots or DEFAULT_ROOTS), nand, on_zone
         self.storage, self.need_mount = storage, need_mount
+        self.dest = dest or (os.path.dirname(os.path.abspath(nand)) if nand else DEFAULT_DEST)
         self.progress, self.result = None, None  # install(): {"pct","label"} while running, then its result, for firstboot.status
         self._lock = threading.Lock()
         # native onboarding (docs/native-onboarding.md): hooks sysbridge fills in (the clock, Wi-Fi) and the DSi NAND tool
@@ -638,7 +685,7 @@ class FirstBoot:
 
     def status(self):
         d, sc = self._load(), self.files()
-        app = home_app(self.nand)
+        app = home_app(self.nand) if _install_marked(self.dest) else None
         return {"phase": phase(bool(d.get("done")), app is not None, sc["ready"], sc["modes"]["3ds"]["ok"]), "done": bool(d.get("done")), "installed": app is not None,
                 "home_app": app, "ready": sc["ready"], "storage": sc["storage"], "language_pending": d.get("language_pending") is not None, "progress": self.progress, "install": self.result}
 
@@ -684,7 +731,7 @@ class FirstBoot:
 
         def work():
             try:
-                r = install(self.roots, os.path.dirname(self.nand.rstrip("/")) or DEFAULT_DEST, run=run,
+                r = install(self.roots, self.dest, run=run,
                             progress=lambda pct, label: setattr(self, "progress", {"pct": pct, "label": label}))
             except Exception as e:  # noqa: BLE001  (a thread that dies silently leaves the wizard on "Setting Up" for ever)
                 r = {"state": "failed", "error": "step_failed"}
@@ -757,11 +804,11 @@ def default(store=None, on_zone=None, config="/etc/eternalos/firstboot.json"):
     st = c.get("storage") if isinstance(c.get("storage"), dict) else {}
     path = st.get("path", STORAGE)
     return FirstBoot(c.get("state", DEFAULT_STATE), store, c.get("roots") or [path + "/system"], c.get("nand", DEFAULT_NAND), on_zone,
-                     storage=path, need_mount=bool(st.get("need_mount", True))), c
+                     storage=path, need_mount=bool(st.get("need_mount", True)), dest=c.get("dest")), c
 
 
 def main(argv):
-    fb, cfg = default(config=os.environ.get("ETERNALOS_FIRSTBOOT_CONFIG", "/etc/eternalos/firstboot.json"))
+    fb, _ = default(config=os.environ.get("ETERNALOS_FIRSTBOOT_CONFIG", "/etc/eternalos/firstboot.json"))
     cmd = argv[1] if len(argv) > 1 else "phase"
     if cmd == "phase":
         print(fb.status()["phase"])
@@ -772,7 +819,7 @@ def main(argv):
     elif cmd == "home-app":
         print(fb.status()["home_app"] or "")
     elif cmd == "install":
-        r = install(fb.roots, cfg.get("dest", DEFAULT_DEST), progress=lambda p, l: print("%d %s" % (p, l), flush=True))
+        r = install(fb.roots, fb.dest, progress=lambda p, l: print("%d %s" % (p, l), flush=True))
         print(r["state"] + (" " + r["error"] if r.get("error") else ""))
         return 0 if r["state"] == "done" else 1
     else:

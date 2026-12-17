@@ -145,6 +145,10 @@ Allwinner-style devices that boot a microSD reuse the RG DS path. Only the stage
 
 ## System files: read locally, send over the same pipe
 
+The loader stages each file beside its destination and publishes it by rename after checking its exact size and plan CRC32.
+If the cable is pulled, the destination stays absent or keeps its previous contents until the transfer finishes. A
+reconnect to the same running loader can continue the staged transfer.
+
 The page reads the user's files with `<input type=file>` or drag and drop (no upload; verify the network tab is
 quiet), validates them in WASM/JS, then sends them as extra chunks over the same USB channel to a directory on the
 OS partition. Nothing touches our server, and the manifest the site fetches contains only our own files.

@@ -154,6 +154,7 @@ class DaemonLoop(unittest.TestCase):
         a, b = socket.socketpair()
         bridge, lock, stop = usbd.make_bridge(self.profile, self.ota), threading.Lock(), threading.Event()
         h, _ = bridge.files.put_begin("games", "g.3dsx", 10, 0, False)
+        self.assertEqual(bridge.files.put_chunk(h, 0, b"3DSX"), 4)
         self.assertEqual(len(bridge.files.uploads), 1)
         th = threading.Thread(target=usbd.ep0_events, args=(b.fileno(), bridge, lock, stop), daemon=True); th.start()
         a.send(struct.pack("<8sB3x", b"", G.EV_DISABLE))
@@ -162,7 +163,10 @@ class DaemonLoop(unittest.TestCase):
                 break
             threading.Event().wait(0.02)
         self.assertEqual(len(bridge.files.uploads), 0)
-        self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "games", "g.3dsx.part")))  # kept for resume
+        self.assertEqual(bridge.files.list("games")["entries"], [])
+        _, committed = bridge.files.put_begin("games", "g.3dsx", 10, 0, resume=True)
+        self.assertEqual(committed, 4)
+        bridge.disconnect()
         stop.set(); a.close(); th.join(2); b.close()
 
 

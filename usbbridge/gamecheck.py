@@ -2,7 +2,7 @@
 The emulator (Azahar) runs decrypted content only, so an encrypted image is refused at copy time, with a reason.
 
 A check is `Check.name(path_comps, size)` (before any data: extension, DS files) and `Check.header(ext, read, size)`
-(from the leading bytes; re-run on the finished `.part`). `read(off, n)` returns up to n bytes at off. `header` returns
+(from the leading bytes; re-run on the finished staging file). `read(off, n)` returns up to n bytes at off. `header` returns
 None (fine), an int (needs that many leading bytes, call again) or raises Refusal.
 
 Sources (public format docs):

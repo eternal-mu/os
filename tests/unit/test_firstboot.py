@@ -364,6 +364,7 @@ class State(T):
         self.assertEqual(f.status()["phase"], "install")
         os.makedirs(self.tmp + "/nand/0/title/00040030/00008F02/content")
         open(self.tmp + "/nand/0/title/00040030/00008F02/content/a.app", "wb").write(b"x")
+        (Path(self.tmp) / fb.INSTALL_MARKER).touch()
         self.assertEqual(f.status()["phase"], "home")
         self.assertTrue(f.status()["installed"])
 
@@ -561,11 +562,84 @@ class Install(T):
         self.assertEqual((r["state"], r["error"]), ("failed", "step_failed"))
         self.assertEqual(len(n), 2)
 
+    def test_partial_firmware_install_is_retried_after_restart(self):
+        put_3ds(self.root)
+        dest = Path(self.dest)
+        nand = dest / "nand"
+        home = nand / "0/title/00040030/00008F02/content/a.app"
+        state = dest / "firstboot.json"
+
+        def boot():
+            return fb.FirstBoot(str(state), roots=[self.root], nand=str(nand)).status()
+
+        def interrupted(cmd, **kw):
+            if "install_cias.py" in cmd[1]:
+                home.parent.mkdir(parents=True)
+                home.write_bytes(b"short")
+                return 1
+            return self.run_ok(cmd, **kw)
+
+        self.assertEqual(fb.install([self.root], self.dest, run=interrupted)["state"], "failed")
+        self.assertFalse(boot()["installed"])
+        self.assertIsNone(boot()["home_app"])
+        self.assertEqual(boot()["phase"], "install")
+
+        def retry(cmd, **kw):
+            if "install_cias.py" in cmd[1]:
+                self.assertFalse(boot()["installed"])
+                home.write_bytes(b"complete")
+            return self.run_ok(cmd, **kw)
+
+        self.assertEqual(fb.install([self.root], self.dest, run=retry)["state"], "done")
+        self.assertTrue(boot()["installed"])
+        self.assertEqual(boot()["phase"], "home")
+        self.assertEqual(home.read_bytes(), b"complete")
+
+    def test_retry_only_removes_immediate_scratch_directories(self):
+        put_3ds(self.root)
+        dest = Path(self.dest)
+        (dest / ".firstboot-tmp-stale").mkdir(parents=True)
+        (dest / ".firstboot-tmp-stale" / "left.cia").touch()
+        (dest / ".firstboot-tmp").mkdir()
+        (dest / ".firstboot-tmp" / ".firstboot-tmp-nested").mkdir()
+        (dest / ".firstboot-tmp-file").write_text("keep")
+        (dest / ".firstboot-tmp-link").symlink_to(dest / ".firstboot-tmp", target_is_directory=True)
+        self.assertEqual(fb.install([self.root], self.dest, run=self.run_ok)["state"], "done")
+        self.assertFalse((dest / ".firstboot-tmp-stale").exists())
+        self.assertTrue((dest / ".firstboot-tmp" / ".firstboot-tmp-nested").is_dir())
+        self.assertEqual((dest / ".firstboot-tmp-file").read_text(), "keep")
+        self.assertTrue((dest / ".firstboot-tmp-link").is_symlink())
+
     def test_temp_files_are_removed_but_only_ours(self):
         put_3ds(self.root)
         fb.install([self.root], self.dest, run=self.run_ok, tools="/t")
         self.assertFalse(os.path.exists(self.dest + "/.firstboot-tmp"))
         self.assertTrue(os.path.exists(self.root + "/3ds/firmware"))
+
+
+class Launcher(T):
+    def test_launcher_only_boots_home_when_firstboot_reports_it(self):
+        src = Path(__file__).resolve().parents[2] / "stage/overlay/usr/local/bin/eternalos-azahar"
+        script = src.read_text()
+        for prefix in ("/opt/", "/run/", "/home/", "/etc/", "/var/"):
+            script = script.replace(prefix, self.tmp + prefix)
+        launch = Path(self.tmp) / "launch"
+        launch.write_text(script)
+        run = Path(self.tmp) / "run/eternalos"
+        run.mkdir(parents=True)
+        (run / "splash-done").touch()
+        azahar = Path(self.tmp) / "opt/azahar/usr/bin/azahar"
+        azahar.parent.mkdir(parents=True)
+        azahar.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        azahar.chmod(0o755)
+        python = Path(self.tmp) / "python3"
+        python.write_text('#!/bin/sh\nif [ "$2" = home-app ]; then printf "%s\\n" "$HOME_APP"; fi\n')
+        python.chmod(0o755)
+        for app in ("", "/installed/home.app"):
+            with self.subTest(app=app):
+                env = {**os.environ, "PATH": self.tmp + ":" + os.environ["PATH"], "HOME_APP": app}
+                process = subprocess.run(["bash", str(launch)], env=env, text=True, capture_output=True, check=True)
+                self.assertEqual(process.stdout.splitlines(), ["-f"] + ([app] if app else []))
 
 
 class Health(unittest.TestCase):

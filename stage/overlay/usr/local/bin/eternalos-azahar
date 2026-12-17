@@ -27,7 +27,6 @@ import sbclient
 sbclient.call("firstboot.onboard_sync", home="3ds", timeout=30)
 if not (sys.argv[1:] and sys.argv[1] == "hb"): sbclient.call("firstboot.onboard_arm", home="3ds", timeout=30)
 PY
-[ -n "$APP" ] || APP=/home/kiosk/.local/share/azahar-emu/nand/00000000000000000000000000000000/title/00040030/00008f02/content/0000008a.app
 # 3DS apps home (modes.json "hb", `eternalos-azahar dual hb`): boot the Homebrew Launcher itself, an updated copy on the card first (sysbridge hbmenu.update), else the
 # image's. Its app list is sdmc:/3ds/, which is the card's games/3ds folder (docs/homebrew.md); a real sdmc/3ds directory (a test fixture) is left alone.
 if [ "$2" = hb ]; then
@@ -63,6 +62,8 @@ fi
 case "$2" in *.3dsx|*.3DSX) [ -r "$2" ] && APP=$2;; esac
 # test-only (tests/system-update.sh): boot this file instead of HOME. /run is tmpfs, so it is never there on a real device and is gone after a reboot.
 [ -r /run/eternalos-test/boot-file ] && APP=$(cat /run/eternalos-test/boot-file)
-# not exec: the watcher stays as the parent so a SIGSEGV or a non-zero exit becomes a crash record; with no watcher on the image it is the plain exec
-[ "$CW" = /dev/null ] && exec /opt/azahar/usr/bin/azahar -f "$APP"
-exec python3 "$CW" run --name azahar -- /opt/azahar/usr/bin/azahar -f "$APP"
+# With no completed HOME install, open Azahar without a title unless an explicit launch supplied one.
+args=(-f)
+[ -z "$APP" ] || args+=("$APP")
+[ "$CW" = /dev/null ] && exec /opt/azahar/usr/bin/azahar "${args[@]}"
+exec python3 "$CW" run --name azahar -- /opt/azahar/usr/bin/azahar "${args[@]}"

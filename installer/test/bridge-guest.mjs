@@ -51,7 +51,7 @@ check('info: v2, running OS, model/version/channel/roots', info.ok && info.hello
 
 // 3. copy a game file onto the device
 const put = client(['--op', 'put', '--root', 'games', '--path', 'lib/test game.3dsx', '--file', GAME]);
-check('put: game copied on, byte-exact, no .part left', put.ok && Buffer.compare(rd(R('games'), 'lib/test game.3dsx'), fs.readFileSync(GAME)) === 0 && fs.readdirSync(path.join(R('games'), 'lib')).length === 1, JSON.stringify(put));
+check('put: game copied on, byte-exact, no staging file left', put.ok && Buffer.compare(rd(R('games'), 'lib/test game.3dsx'), fs.readFileSync(GAME)) === 0 && fs.readdirSync(path.join(R('games'), 'lib')).length === 1, JSON.stringify(put));
 const ov = client(['--op', 'put', '--root', 'games', '--path', 'lib/test game.3dsx', '--file', GAME]);
 check('put: second put of the same name refused (EXISTS), original intact', ov.ok === false && ov.code === 11 && Buffer.compare(rd(R('games'), 'lib/test game.3dsx'), fs.readFileSync(GAME)) === 0, JSON.stringify(ov));
 
@@ -71,10 +71,11 @@ check('delete refused: the file outside the root is still there', rd(R('outside'
 const dd = client(['--op', 'delete', '--root', 'games', '--path', 'lib/test game.3dsx']);
 check('delete: a file inside the root goes', dd.ok && !fs.existsSync(path.join(R('games'), 'lib/test game.3dsx')), JSON.stringify(dd));
 
-// 6. a pulled cable: the client dies mid-put; a new client resumes from the .part
+// 6. a pulled cable: the client dies mid-put; a new client resumes from staging
 const cut = client(['--op', 'put', '--root', 'games', '--path', 'resume.3dsx', '--file', GAME, '--stop-after', '4']);
 check('resume: first put stops part-way', cut.ok === false && /stopped/.test(cut.error), JSON.stringify(cut));
-check('resume: a .part holds the first 4 chunks, no final file', fs.statSync(path.join(R('games'), 'resume.3dsx.part')).size === 4 * 262144 && !fs.existsSync(path.join(R('games'), 'resume.3dsx')), 'part state wrong');
+const staged = fs.readdirSync(R('games')).filter((name) => name.startsWith('.eternalos-upload-'));
+check('resume: staging holds the first 4 chunks, no final file', staged.length === 1 && fs.statSync(path.join(R('games'), staged[0])).size === 4 * 262144 && !fs.existsSync(path.join(R('games'), 'resume.3dsx')), 'staging state wrong');
 const res = client(['--op', 'put', '--root', 'games', '--path', 'resume.3dsx', '--file', GAME]);
 check('resume: second put continues from 4 chunks and completes byte-exact', res.ok && res.resumedFrom === 4 * 262144 && Buffer.compare(rd(R('games'), 'resume.3dsx'), fs.readFileSync(GAME)) === 0, JSON.stringify(res));
 

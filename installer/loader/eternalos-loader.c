@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
@@ -37,6 +38,7 @@ enum { C_HELLO = 1, C_BEGIN, C_CHUNK, C_END_ENTRY, C_DONE, C_ABORT };
 enum { E_MAGIC = 1, E_CRC, E_STATE, E_TOO_BIG, E_IO, E_PATH, E_GAP, E_VERIFY, E_UNSUPPORTED };
 enum { K_RAW = 1, K_FILE = 2 };
 #define MAX_ENTRIES 4096
+#define FILE_TMP_PREFIX ".eternalos-install-"
 
 static void logf_(const char *fmt, ...) {
   va_list ap; va_start(ap, fmt); fputs("eternalos-loader: ", stdout); vprintf(fmt, ap); fputc('\n', stdout); fflush(stdout); va_end(ap);
@@ -61,12 +63,30 @@ static uint64_t target_bytes = 0;
 static int target_fd = -1, target_is_blk = 0;
 
 // ---------- session state ----------
-struct entry { uint8_t kind; char *path; uint64_t size, offset, committed; uint32_t crc; int complete; int fd; };
+struct entry {
+  uint8_t kind;
+  char *path, *tmp;
+  uint64_t size, offset, committed;
+  uint32_t crc;
+  int complete, fd;
+};
 static struct entry *ents = NULL; static uint32_t nents = 0;
 static uint32_t plan_crc = 0; static int have_plan = 0, files_ready = 0, finished = 0;
 
+static void close_entry(struct entry *e) {
+  if (e->fd >= 0) { close(e->fd); e->fd = -1; }
+  if (e->tmp) {
+    unlink(e->tmp);
+    free(e->tmp);
+    e->tmp = NULL;
+  }
+}
+
 static void free_plan(void) {
-  for (uint32_t i = 0; i < nents; i++) { free(ents[i].path); if (ents[i].fd >= 0) close(ents[i].fd); }
+  for (uint32_t i = 0; i < nents; i++) {
+    close_entry(&ents[i]);
+    free(ents[i].path);
+  }
   free(ents); ents = NULL; nents = 0; have_plan = 0;
 }
 
@@ -129,7 +149,7 @@ static int path_ok(const char *p) {
   const char *s = p;
   while (*s) {
     const char *e = strchr(s, '/'); size_t l = e ? (size_t)(e - s) : strlen(s);
-    if (l == 0) return 0;
+    if (l == 0 || !strncasecmp(s, FILE_TMP_PREFIX, sizeof FILE_TMP_PREFIX - 1)) return 0;
     if ((l == 1 && s[0] == '.') || (l == 2 && s[0] == '.' && s[1] == '.')) return 0;
     if (!e) break;
     s = e + 1;
@@ -157,20 +177,53 @@ static int entry_fd(struct entry *e, uint16_t seq) {
   uint64_t need = 0; for (uint32_t i = 0; i < nents; i++) if (ents[i].kind == K_FILE) need += ents[i].size;
   if (ensure_files_root(seq, need) < 0) return -1;
   if (mkdirs(files_root, e->path) < 0) { send_err(seq, E_IO, 0, "mkdir for %s: %s", e->path, strerror(errno)); return -1; }
-  char full[4200]; snprintf(full, sizeof full, "%s/%s", files_root, e->path);
-  int fd = open(full, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-  if (fd < 0) { send_err(seq, E_IO, 0, "open %s: %s", e->path, strerror(errno)); return -1; }
-  if (ftruncate(fd, (off_t)e->size) < 0) { send_err(seq, E_IO, 0, "truncate %s: %s", e->path, strerror(errno)); close(fd); return -1; }
+  const char *slash = strrchr(e->path, '/');
+  int dirlen = slash ? (int)(slash - e->path + 1) : 0;
+  char *tmp;
+  if (asprintf(&tmp, "%s/%.*s" FILE_TMP_PREFIX "XXXXXX", files_root, dirlen, e->path) < 0) {
+    send_err(seq, E_IO, 0, "allocate temporary path"); return -1;
+  }
+  int fd = mkostemp(tmp, O_CLOEXEC);
+  if (fd < 0) {
+    send_err(seq, E_IO, 0, "open temporary file for %s: %s", e->path, strerror(errno));
+    free(tmp);
+    return -1;
+  }
+  // The loader's ext4 volume supports Unix modes. Other volumes can supply their own permissions.
+  fchmod(fd, 0644);
+  e->tmp = tmp;
   return e->fd = fd;
 }
+
+static int publish_file(struct entry *e) {
+  char full[4200];
+  int len = snprintf(full, sizeof full, "%s/%s", files_root, e->path);
+  if (len < 0 || (size_t)len >= sizeof full) { errno = ENAMETOOLONG; return -1; }
+  char *slash = strrchr(full, '/');
+  *slash = 0;
+  int dirfd = open(full, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  *slash = '/';
+  if (dirfd < 0) return -1;
+  int result = 0;
+  if (e->tmp) {
+    result = rename(e->tmp, full);
+    if (result == 0) { free(e->tmp); e->tmp = NULL; }
+  }
+  if (result == 0) result = fsync(dirfd);
+  int saved = errno;
+  close(dirfd);
+  errno = saved;
+  return result;
+}
 static int pwrite_all(int fd, const uint8_t *p, size_t n, uint64_t off) {
-  while (n) { ssize_t w = pwrite(fd, p, n, (off_t)off); if (w < 0) { if (errno == EINTR) continue; return -1; } p += w; n -= (size_t)w; off += (uint64_t)w; }
+  while (n) { ssize_t w = pwrite(fd, p, n, (off_t)off); if (w < 0) { if (errno == EINTR) continue; return -1; } if (w == 0) { errno = EIO; return -1; } p += w; n -= (size_t)w; off += (uint64_t)w; }
   return 0;
 }
 // CRC of [off, off+len) of fd, read back from the medium (drops the page cache first so it is the card, not RAM).
 static int crc_range(int fd, uint64_t off, uint64_t len, uint32_t *out) {
-  static uint8_t *rb = NULL; const size_t RB = 1 << 20; if (!rb) rb = malloc(RB);
-  fdatasync(fd); posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+  static uint8_t *rb = NULL; const size_t RB = 1 << 20; if (len && !rb && !(rb = malloc(RB))) return -1;
+  if (fdatasync(fd) < 0) return -1;
+  posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
   if (target_is_blk && fd == target_fd) ioctl(fd, BLKFLSBUF, 0);
   uint32_t c = 0;
   while (len) {
@@ -246,12 +299,24 @@ static void do_end_entry(uint16_t seq, const uint8_t *p, uint32_t len) {
     int fd = (e->size || e->kind == K_FILE) ? entry_fd(e, seq) : -1; // empty files are still created
     if (fd < 0 && (e->size || e->kind == K_FILE)) return;
     uint32_t c = 0;
-    if (e->size && crc_range(fd, e->kind == K_RAW ? e->offset : 0, e->size, &c) < 0) { send_err(seq, E_IO, 0, "readback: %s", strerror(errno)); return; }
+    if (e->kind == K_FILE) {
+      struct stat st;
+      if (fstat(fd, &st) < 0) { send_err(seq, E_IO, 0, "stat: %s", strerror(errno)); return; }
+      if ((uint64_t)st.st_size != e->size) {
+        close_entry(e);
+        e->committed = 0;
+        send_err(seq, E_VERIFY, 0, "entry %u size differs from plan", idx); return;
+      }
+    }
+    if (fd >= 0 && crc_range(fd, e->kind == K_RAW ? e->offset : 0, e->size, &c) < 0) { send_err(seq, E_IO, 0, "readback: %s", strerror(errno)); return; }
     if (c != e->crc) {
+      close_entry(e);
       e->committed = 0; // the host must send it all again
       send_err(seq, E_VERIFY, 0, "entry %u readback crc %08x, expected %08x", idx, c, e->crc); return;
     }
-    e->complete = 1; if (e->fd >= 0) { close(e->fd); e->fd = -1; }
+    if (e->kind == K_FILE && publish_file(e) < 0) { send_err(seq, E_IO, 0, "publish %s: %s", e->path, strerror(errno)); return; }
+    e->complete = 1;
+    close_entry(e);
     logf_("entry %u done (%s)", idx, e->path);
   }
   send_ok(C_END_ENTRY, seq, NULL, 0);
@@ -435,6 +500,7 @@ int main(int argc, char **argv) {
   if (open_target() < 0) return 1;
   if (bring_up_gadget() < 0) { teardown_gadget(); return 1; }
   serve();
+  free_plan();
   teardown_gadget();
   logf_("stopped");
   return 0;
