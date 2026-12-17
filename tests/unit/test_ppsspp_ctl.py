@@ -26,6 +26,16 @@ class Ctl(unittest.TestCase):
 
 
     @unittest.skipUnless(shutil.which("g++") or shutil.which("c++"), "no C++ compiler")
+    def test_sleep_host_test_passes(self):
+        cxx = shutil.which("g++") or shutil.which("c++")
+        with tempfile.TemporaryDirectory() as t:
+            exe = os.path.join(t, "sleep_test")
+            subprocess.run([cxx, "-std=c++17", "-Wall", "-Werror", "-I", os.path.join(ROOT, "ppsspp", "eternalos"), os.path.join(ROOT, "tests", "ppsspp", "sleep_test.cpp"), "-o", exe], check=True)
+            r = subprocess.run([exe], capture_output=True, text=True)
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, "ok"), r.stdout)
+
+
+    @unittest.skipUnless(shutil.which("g++") or shutil.which("c++"), "no C++ compiler")
     def test_net_host_test_passes(self):
         cxx = shutil.which("g++") or shutil.which("c++")
         with tempfile.TemporaryDirectory() as t:
