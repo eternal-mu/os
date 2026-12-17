@@ -233,7 +233,7 @@ class StateScriptOwnsTheStorageDirs(unittest.TestCase):
         r, calls, root = self.run_own(["saves", "games/dsi", "games/3ds", "data/azahar", "system/ds", "art/deep/er"])
         self.assertEqual(r.returncode, 0, r.stderr)
         got = sorted(c.split()[-1].replace(str(root), "") for c in calls)
-        self.assertEqual(got, ["/art", "/games", "/games/3ds", "/games/dsi", "/saves"])
+        self.assertEqual(got, ["/art", "/art/deep", "/games", "/games/3ds", "/games/dsi", "/saves"])
         for c in calls:
             self.assertTrue(c.startswith("4242:4242 "), c)
 
