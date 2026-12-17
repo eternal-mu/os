@@ -159,7 +159,7 @@ never sees bit 2.
 | 0x21 AUTH | `{nonce, proof}` (hex strings) | none; the session is logged in |
 
 `key = PBKDF2-HMAC-SHA256(password, salt, iterations, 32 bytes)`, `proof = HMAC-SHA256(key, tag || nonce)` with `tag` the ASCII bytes `eternalos-connect-wifi-v1` and
-`nonce` the 16 raw bytes. The password is what the user typed, `trim()` and lower-cased (the device's alphabet is lower-case letters and digits, 8 characters, no `0 o 1 l i`).
+`nonce` the 16 raw bytes. The password is what the user typed, `trim()` and lower-cased (the device's alphabet is lower-case letters and digits, 10 characters, no `0 o 1 l i`).
 **The password is never sent.** `crypto.subtle` does not exist on a plain-HTTP page (not a secure context), so the page needs its own SHA-256, HMAC and PBKDF2 in JavaScript;
 `usbbridge/wificlient.py` and `sysbridge/connectwifi.py` `client_proof` are the reference, and `tests/unit/test_wifi_auth.py` pins the bytes.
 
