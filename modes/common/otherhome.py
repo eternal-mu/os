@@ -24,7 +24,7 @@ def env(storage, run):
     """Other's config, data and cache folders in the user's store (XDG), and where the patched Other puts its control socket and status file."""
     base = state_root(storage)
     return {"XDG_CONFIG_HOME": f"{base}/config", "XDG_DATA_HOME": f"{base}/data", "XDG_CACHE_HOME": f"{base}/cache",
-            "ETERNALOS_RUN": run, "ETERNALOS_OTHER_CTL": f"{run}/other.sock"}
+            "ETERNALOS_RUN": run, "ETERNALOS_CTL": f"{run}/other.sock"}
 
 
 def argv(modes, mlc, found):

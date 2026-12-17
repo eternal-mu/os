@@ -1,7 +1,7 @@
 """The Other Menu (Other) home: capability gate, firmware detection and its actionable message, the launch line and settings, the switch wiring,
 the control-socket status reader. Run: python3 -m unittest discover -s modes/tests -p 'test_other_home.py'
 No Nintendo file is used: the fake MLC below is empty directories and one-byte placeholders."""
-import json, os, sys, tempfile, unittest
+import json, os, sys, tempfile, time, unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMON = os.path.join(HERE, "..", "common")
 sys.path.insert(0, COMMON)
@@ -200,7 +200,7 @@ class Launch(Tmp):
         base = os.path.join(self.storage, "eternalos", "states", "other")
         for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"): self.assertTrue(e[k].startswith(base), (k, e[k]))
         self.assertEqual(e["ETERNALOS_RUN"], "/run/eternalos")
-        self.assertEqual(e["ETERNALOS_OTHER_CTL"], "/run/eternalos/other.sock")
+        self.assertEqual(e["ETERNALOS_CTL"], "/run/eternalos/other.sock")
 
     def test_settings_written_offline_with_the_store_and_fullscreen(self):
         cfg = os.path.join(self.t, "cfg"); os.makedirs(cfg)
@@ -296,3 +296,76 @@ class Status(Tmp):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RealStart(Tmp):
+    """runtime.Real for the Other home with the session replaced by a recorder (no sway on the test host)."""
+    def setUp(self):
+        super().setUp()
+        import runtime
+        self.rt = runtime
+        self.run = os.path.join(self.t, "run"); self._old = runtime.RUN; runtime.RUN = self.run
+        self.addCleanup(lambda: setattr(runtime, "RUN", self._old))
+        self.sent = []
+        outer = self
+        class R(runtime.Real):
+            def _exec(self, cmd):
+                outer.sent.append(cmd)
+                return type("P", (), {"returncode": 0, "stderr": "", "stdout": ""})()
+            def _own(self, path): pass
+        self.real = R(MODES, self.storage, log=lambda *a: None)
+
+    def test_write_config_refuses_without_firmware_and_starts_nothing(self):
+        with self.assertRaises(modelib.SwitchError) as c: self.real.write_config("other", None)
+        self.assertIn("other/mlc01", str(c.exception)); self.assertEqual(self.sent, [])
+
+    def test_start_runs_other_with_the_store_the_menu_and_the_control_env(self):
+        fw(self.mlc, "JP")
+        self.real.write_config("other", None); self.real.start("other", None)
+        cmd = self.sent[0]
+        for want in ("--title-id 0005001010040000", f"--mlc {self.mlc}", "--return-to-menu", "XDG_CONFIG_HOME=", "ETERNALOS_CTL=" + self.run + "/other.sock", "other.log"):
+            self.assertIn(want, cmd)
+        self.assertTrue(os.path.isfile(os.path.join(self.storage, "eternalos/states/other/config/Other/settings.xml")))
+        with open(os.path.join(self.run, "launch.json")) as f: info = json.load(f)
+        self.assertEqual((info["mode"], info["title_id"]), ("other", "0005001010040000"))
+
+    def test_region_preference_from_the_environment(self):
+        fw(self.mlc, "US"); fw(self.mlc, "EU")
+        os.environ["ETERNALOS_OTHER_REGION"] = "EU"; self.addCleanup(os.environ.pop, "ETERNALOS_OTHER_REGION", None)
+        self.real.write_config("other", None); self.real.start("other", None)
+        self.assertIn("--title-id 0005001010040200", self.sent[0])
+
+    def test_a_failed_exec_is_a_switch_error(self):
+        fw(self.mlc)
+        self.real.write_config("other", None)
+        self.real._exec = lambda cmd: type("P", (), {"returncode": 1, "stderr": "no session", "stdout": ""})()
+        with self.assertRaises(modelib.SwitchError): self.real.start("other", None)
+
+
+class KeeperGate(Tmp):
+    """The mode keeper beats for a Other session only until the patched Other says it beats itself."""
+    def setUp(self):
+        super().setUp()
+        import runtime, agent
+        self.rt, self.agent = runtime, agent
+        self.run = os.path.join(self.t, "run"); os.makedirs(self.run)
+        self._old = runtime.RUN; runtime.RUN = self.run
+        self.addCleanup(lambda: setattr(runtime, "RUN", self._old))
+        self._pids = runtime.pids; runtime.pids = lambda name: [4242] if name == "Other" else []
+        self.addCleanup(lambda: setattr(runtime, "pids", self._pids))
+
+    def test_the_watched_process_is_other_in_the_other_home(self):
+        self.assertEqual(self.agent.emulator_process({"mode": "other"}), "Other")
+        self.assertEqual(self.agent.emulator_process({"mode": "3ds"}), MODES["melonds"]["process"])
+
+    def test_stock_other_gets_the_stand_in_beat_a_patched_one_beats_itself(self):
+        a = self.agent.Agent.__new__(self.agent.Agent)
+        self.assertFalse(a.self_beating({"mode": "other"}))
+        with open(os.path.join(self.run, "other-status.json"), "w") as f: json.dump({"pid": 4242, "ts": int(time.time() * 1000)}, f)
+        self.assertTrue(a.self_beating({"mode": "other"}))
+        with open(os.path.join(self.run, "other-status.json"), "w") as f: json.dump({"pid": 4242, "ts": int(time.time() * 1000) - 9000}, f)
+        self.assertFalse(a.self_beating({"mode": "other"}))      # a stale file (hung or gone) never counts
+
+    def test_melonds_gate_is_unchanged(self):
+        a = self.agent.Agent.__new__(self.agent.Agent)
+        self.assertFalse(a.self_beating({"mode": "ds"}))        # no melonds-status.json
