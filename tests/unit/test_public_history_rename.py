@@ -28,7 +28,7 @@ class Fixture:
         sec = os.path.join(self.home, ".config", "eternalos-secrets")
         os.makedirs(sec)
         with open(os.path.join(sec, "history-replace.txt"), "w") as f:
-            f.write("SYNTHETIC-DEVICE-SERIAL-416==>DEVICE-SERIAL\n")
+            f.write("SYNTHETIC-DEVICE-SERIAL-416==>DEVICE-SERIAL\n/srv/eternalos-private==>/srv/public\n")
         with open(os.path.join(sec, "history-drop-paths.txt"), "w") as f:
             f.write("dropdir\n")
         self.src = os.path.join(self.t, "src")
@@ -79,6 +79,7 @@ class Both(unittest.TestCase):
         f.commit({"docs/%s-notes.txt" % O1: "%s lives in /storage/%s\nWORK=%s_WORK\nSYNTHETIC-DEVICE-SERIAL-416\n" % (O1, O2, O4),
                   "keep.txt": "nothing here\n",
                   "dropdir/x.txt": "dropped\n"}, "%s: first" % O1)
+        f.commit({"mid.txt": "/srv/%s-private\n" % O2}, "mid /srv/%s-private" % O2)
         f.commit({"src/%s_core.c" % O3: "int %s_init(void);\n" % O3, "keep.txt": "still nothing\n"}, "%s-mode follow up" % O2)
         f.commit({}, "remove the note", remove=["docs/%s-notes.txt" % O1])
         return f
@@ -87,14 +88,16 @@ class Both(unittest.TestCase):
         f = self.old_history()
         p, out = f.build()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(git(out, "rev-list", "--count", "main").strip(), "3")
+        self.assertEqual(git(out, "rev-list", "--count", "main").strip(), "4")
         everything = git(out, "log", "--all", "-p", "--raw", "--format=%H%n%B")
         self.assertIsNone(OLD.search(everything), "an old name is still in history")
         first = git(out, "rev-list", "--max-parents=0", "main").strip()
         self.assertEqual(git(out, "show", "%s:docs/EternalOS-notes.txt" % first),
                          "EternalOS lives in /storage/eternalos\nWORK=ETERNALOS_WORK\nDEVICE-SERIAL\n")
         self.assertEqual(git(out, "log", "--format=%s", "main").splitlines(),
-                         ["remove the note", "eternalos-mode follow up", "EternalOS: first"])
+                         ["remove the note", "eternalos-mode follow up", "mid /srv/public", "EternalOS: first"])
+        # a literal rule whose text only exists after the rename still applies (blob and message)
+        self.assertEqual(git(out, "show", "main:mid.txt"), "/srv/public\n")
         self.assertEqual(git(out, "show", "main:src/eternalos_core.c"), "int eternalos_init(void);\n")
         self.assertIn("dropdir", git(f.src, "ls-tree", "-r", "--name-only", git(f.src, "rev-list", "--max-parents=0", "main").strip()))
         self.assertNotIn("dropdir", git(out, "ls-tree", "-r", "--name-only", first))

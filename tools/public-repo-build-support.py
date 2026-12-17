@@ -68,17 +68,24 @@ class Scrubber:
     def from_env(cls):
         return cls(read_rules(Path(os.environ["ETERNALOS_BUILD_RULES"])), load_rename())
 
-    def blob(self, data):
+    def text(self, data):
+        """Literal rules, the rename table, then the literal rules again: the rename can produce a string a literal rule names."""
         data = replace(data, self.rules)
+        data = self.rename.rename_text(data.decode("latin-1")).encode("latin-1")
+        return replace(data, self.rules)
+
+    def blob(self, data):
         if self.rename.is_binary(data):
-            return data                    # binaries are never rewritten; the summary lists the ones that still hold a name
-        return self.rename.rename_text(data.decode("latin-1")).encode("latin-1")
+            return replace(data, self.rules)   # binaries are never renamed; the summary lists the ones that still hold a name
+        return self.text(data)
 
     def path(self, name):
-        return self.rename.rename_name(replace(name, self.rules).decode("latin-1")).encode("latin-1")
+        name = replace(name, self.rules)
+        name = self.rename.rename_name(name.decode("latin-1")).encode("latin-1")
+        return replace(name, self.rules)
 
     def message(self, data):
-        return self.rename.rename_text(replace(data, self.rules).decode("latin-1")).encode("latin-1")
+        return self.text(data)
 
 
 def git(*args, data=None):
