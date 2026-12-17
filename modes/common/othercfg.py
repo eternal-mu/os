@@ -16,6 +16,7 @@ from guestcfg import FormatError
 
 MAGIC = b"AccountInstance_20120705"
 NAME_BYTES, NAME_UNITS = 22, 10
+REQUIRED = ("PersistentId", "MiiData", "MiiName", "BirthYear", "BirthMonth", "BirthDay", "Gender", "Country", "AccountPasswordCache")
 LANG_ID = {v: k for k, v in guestcfg.LANG.items()}
 _LANG_EL = re.compile(rb"<console_language>\s*([^<]*?)\s*</console_language>")
 _BDAY = re.compile(r"(\d{1,2})-(\d{1,2})")
@@ -23,7 +24,7 @@ _BDAY = re.compile(r"(\d{1,2})-(\d{1,2})")
 
 def _parse(data):
     """-> (header, [[key, value]...] in order) of an account file; FormatError for anything that is not exactly that."""
-    if not isinstance(data, (bytes, bytearray)) or not data.startswith(MAGIC + b"\n"):
+    if not isinstance(data, (bytes, bytearray)) or not data.startswith(MAGIC + b"\n") or not data.endswith(b"\n"):
         raise FormatError("not an account file")
     try:
         text = bytes(data).decode("utf-8")
@@ -38,6 +39,9 @@ def _parse(data):
             raise FormatError("account line")
         seen.add(k)
         rows.append([k, v])
+    d = dict(rows)                                      # Other writes all of these; a file missing one or cut short is not trusted
+    if not all(k in d for k in REQUIRED) or not re.fullmatch(r"[0-9a-f]{192}", d["MiiData"]) or not re.fullmatch(r"[0-9a-f]{64}", d["AccountPasswordCache"]):
+        raise FormatError("account file incomplete")
     return rows
 
 
@@ -60,24 +64,16 @@ def _name(v):
 def account_read(data):
     """-> {"nickname": str|None, "birthday": "M-D"|None}. FormatError when the file is not an account file (nothing is applied from it)."""
     d = dict(_parse(data))
-    if "MiiName" not in d:
-        raise FormatError("no account name")
-    out = {"nickname": _name(d["MiiName"]), "birthday": None}
-    if "BirthMonth" in d and "BirthDay" in d:
-        m, day = _hex(d["BirthMonth"]), _hex(d["BirthDay"])
-        out["birthday"] = "%d-%d" % (m, day) if 1 <= m <= 12 and 1 <= day <= 31 else None
-    elif "BirthMonth" in d or "BirthDay" in d:
-        raise FormatError("account birthday")
-    return out
+    m, day = _hex(d["BirthMonth"]), _hex(d["BirthDay"])
+    return {"nickname": _name(d["MiiName"]), "birthday": "%d-%d" % (m, day) if 1 <= m <= 12 and 1 <= day <= 31 else None}
 
 
 def account_put(data, nickname=None, birthday=None):
     """The account file with the name and/or birthday set; every other byte stays. ValueError for a value the account cannot hold (before anything is
     built); FormatError for a file that is not an account file."""
+    account_read(data)                                  # a file that does not read cleanly is not rewritten
     rows = _parse(data)
     d = dict(rows)
-    if "MiiName" not in d:
-        raise FormatError("no account name")
     new = {}
     if nickname is not None:
         try:
@@ -91,8 +87,6 @@ def account_put(data, nickname=None, birthday=None):
         m = _BDAY.fullmatch(birthday) if isinstance(birthday, str) else None
         if not m or not (1 <= int(m[1]) <= 12 and 1 <= int(m[2]) <= 31):
             raise ValueError("bad_value")
-        if "BirthMonth" not in d or "BirthDay" not in d:
-            raise FormatError("account birthday")
         new["BirthMonth"], new["BirthDay"] = "%x" % int(m[1]), "%x" % int(m[2])
     if all(d[k] == v for k, v in new.items()):
         return bytes(data)

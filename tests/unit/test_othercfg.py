@@ -55,7 +55,7 @@ class Account(unittest.TestCase):
         good = account("Ada", 3, 14)
         for bad in (b"", b"\xff\xfe", b"AccountInstance_20120705\n", b"Other\nMiiName=00\n", good.replace(b"MiiName=", b"MiiNam=", 1),
                     good.replace(b"AccountInstance_20120705", b"AccountInstance_20990101", 1), good.replace(b"MiiName=0041", b"MiiName=00zz", 1),
-                    good.replace(b"BirthDay=e", b"BirthDay=zz", 1), good + b"MiiName=00410000\n"):
+                    good.replace(b"BirthDay=e", b"BirthDay=zz", 1), good + b"MiiName=00410000\n", good[:-30], good[:-1], good.replace(b"BirthDay=e\n", b"", 1)):
             with self.assertRaises(guestcfg.FormatError, msg=bad[:40]): w.account_read(bad)
 
     def test_put_changes_only_the_fields_asked(self):

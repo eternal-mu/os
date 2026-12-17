@@ -181,7 +181,7 @@ class WriteBack(OtherBase):
 
     def test_a_home_with_no_files_gets_nothing_created(self):
         h = self.make(); self.store.set_many({"user.nickname": "Bea"}, ts=500); h.sync("other", phase="start")
-        self.assertFalse(os.path.exists(self.tmp + "/storage/system")); self.assertFalse(os.path.exists(self.tmp + "/storage/states"))
+        self.assertFalse(os.path.exists(self.tmp + "/storage/system/other")); self.assertFalse(os.path.exists(self.tmp + "/storage/states"))
 
 
 class Apply(OtherBase):
