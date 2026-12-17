@@ -136,7 +136,7 @@ Dreamcast, PlayStation and PSP discs; `.cue` and `.gdi` files pull their images 
 not indexed. A `.zip` is read for the cartridge systems only. Not detected yet: CHD and PBP images. At most 256 KiB of a file is read, symlinks are
 refused. The games index gets `system`, `needs_bios`; titles, ids and paths never reach a log.
 
-Open item: the gamemeta library (github private/game-metadata) already has readers for system detection, cart titles, disc ids, grouping
+Open item: the gamemeta library (the maintainers' private game-metadata repo) already has readers for system detection, cart titles, disc ids, grouping
 (multi-disc, cue/bin) and PSP art. Kyle asked to use it instead of these checks; see "Follow-ups" in the task report. Today's code is the self-contained
 version and keeps working without it.
 
