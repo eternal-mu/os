@@ -1,12 +1,10 @@
 #!/bin/bash
 # runs INSIDE the Dockerfile.azahar container. /src = azahar source (bind), /build = build dir (docker volume), /out = output dir (bind),
-# /patches = azahar/patches (ro), /overlay = azahar/overlay (ro). Applies our patches idempotently, builds, strips, and lists the runtime apt packages the binary needs.
+# /patches = azahar/patches (ro), /overlay = azahar/overlay (ro). Resets /src to the pin and applies our patches (strict), builds, strips, and lists the runtime apt packages the binary needs.
 set -euo pipefail
 J=${1:-8}
-for p in /patches/*.patch; do [ -f "$p" ] || continue
-  if git -C /src apply --reverse --check "$p" 2>/dev/null; then echo "patch already applied: $(basename $p)"
-  else git -C /src apply "$p" && echo "applied: $(basename $p)"; fi
-done
+# the pinned commit, clean, every patch strict: one that does not apply stops the build (tools/apply-patches.sh, tests/unit/test_apply_patches.py)
+/tools/apply-patches.sh /src /patches "${AZAHAR_PIN_COMMIT:-}"
 # ds-os overlay: our own source files (azahar/overlay/**) are copied into the tree; the patches only hook them in
 [ -d /overlay ] && cp -R /overlay/. /src/
 cd /build

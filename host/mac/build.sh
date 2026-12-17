@@ -29,7 +29,7 @@ docker build -q -t eternalos-azahar-builder -f $HERE/Dockerfile.azahar $HERE >/d
 . "$HERE/../../azahar/PIN"   # repo= tag= commit= (the one place the Azahar version is pinned)
 [ -d $W/azahar-src/.git ] || git clone --depth 1 --branch "$tag" --recurse-submodules --shallow-submodules -j8 "$repo" $W/azahar-src
 AZVOL=${ETERNALOS_AZ_VOLUME:-eternalos-azahar-build}; docker volume create $AZVOL >/dev/null; docker volume create eternalos-ccache >/dev/null
-docker run --rm -e CCACHE_DIR=/ccache -v $W/azahar-src:/src -v $AZVOL:/build -v eternalos-ccache:/ccache \
+docker run --rm -e CCACHE_DIR=/ccache -e AZAHAR_PIN_COMMIT=$commit -v $S/tools:/tools:ro -v $W/azahar-src:/src -v $AZVOL:/build -v eternalos-ccache:/ccache \
   -v $W/azahar-out:/out -v $S/patches:/patches:ro -v $S/overlay:/overlay:ro -v $S/host:/host:ro -w /build eternalos-azahar-builder /host/azahar-build.sh $JOBS
 [ $ONLY = 1 ] && exit 0
 

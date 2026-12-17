@@ -36,6 +36,22 @@ to rebuild), `sha256sums` (`sha256sum -c`), `manifest.json`.
 `tests/unit/test_source_release.py`** and the tool. Non-GPL components are not required; proprietary pins (libmali, the Rockchip blob, Realtek
 firmware) are never bundled.
 
+## Release assets: numbered parts
+
+GitHub refuses a release asset over 2 GiB and the strict bundle (every Debian source package of the image) passes that. The release therefore ships the bundle as
+parts, which are **one** `eternalos-source-<v>.tar.xz` cut into pieces (not several archives: one `tar | xz` on our side and a plain `cat` on the user's, whatever the size, and
+no partitioning of the tree by size):
+
+```
+tools/source-release.py split  --archive eternalos-source-<v>.tar.xz --version <v> --out DIR [--max-part-bytes N]   # default 1.9 GiB; refuses 0 and anything over GitHub's limit
+tools/source-release.py verify DIR [--deep]
+```
+
+`DIR` gets `eternalos-source-<v>.tar.xz.001`, `.002` ..., one `SOURCES.sha256` (`sha256sum -c` format, a line per part) and `eternalos-source-<v>.README.txt` (check with
+`sha256sum -c SOURCES.sha256`, rebuild with `cat eternalos-source-<v>.tar.xz.* > eternalos-source-<v>.tar.xz`, unpack with `tar -xJf`). A single part is still `.001`. `verify` fails on a missing,
+truncated, corrupted, unlisted or renumbered part; `--deep` also reads the parts as one xz tar. CI (`ci/github/release.yml`, `source` and `publish` jobs) and `tools/rc-build.sh publish`
+(parts found in the stage) upload every part, `SOURCES.sha256` and the README as extra assets and verify the parts again before and after upload.
+
 ## Guards
 
 Every file under `ours/` goes through the release guards of `ota/publish.py` (forbidden Nintendo/key file names, private key material); a hit
@@ -57,7 +73,6 @@ Without `--image-packages` (a dry look at the lists) the bundle falls back to `d
 - The bundle holds the sources of every Debian binary in the image, including non-GPL ones (it is simpler to be exact than to filter); about the size of the card's Debian userland sources.
 - The snapshot index is checked against the snapshot's `Release` over HTTPS or HTTP from snapshot.debian.org; the `Release` signature is not verified by the tool (apt verifies it at image build).
 
-## On release (not decided)
+## On release
 
-Where the bundle goes (a GitHub release asset next to the image, or the R2 layout of section 3) is Kyle's later call. Until then the tool only
-writes a local directory.
+The release CI publishes the bundle as GitHub release assets next to the image (parts, above); the R2 layout of section 3 stays Kyle's later call. `build` itself only writes a local directory.

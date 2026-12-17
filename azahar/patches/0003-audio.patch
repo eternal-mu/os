@@ -86,7 +86,7 @@ index da91643..6663e02 100644
          const int state = !snap.enabled ? 0 : snap.linked ? 2 : 1;
          if (state != last_link_state) {
 diff --git a/src/core/hle/service/ac/ac_net.cpp b/src/core/hle/service/ac/ac_net.cpp
-index 1eb0e43..81c32bc 100644
+index 5640dbe..078b661 100644
 --- a/src/core/hle/service/ac/ac_net.cpp
 +++ b/src/core/hle/service/ac/ac_net.cpp
 @@ -13,6 +13,7 @@
@@ -94,25 +94,25 @@ index 1eb0e43..81c32bc 100644
  #include <unistd.h>
  #endif
 +#include "common/logging/log.h"
+ #include "core/eternalos/net_poll.h"
  #include "core/hle/service/ac/ac_net.h"
  
- namespace Service::AC {
-@@ -325,6 +326,15 @@ void NetBridge::Run() {
-                     LOG_INFO(Service_AC, "3DS brightness follows Linux: {}%", b);
-             }
-         }
-+        if (auto au = Ok(Request("{\"cmd\":\"audio.status\"}", 1500))) {
-+            s.jack = au->Flag("jack") ? 1 : 0;
-+            if (const J* m = au->Get("mic")) {
-+                // audio.status.mic.mode: device (real capture) | blow (steady noise) | off; an older sysbridge only has `active`
-+                const std::string mode = m->Text("mode");
-+                s.mic = mode == "blow" ? 2 : (mode.empty() ? m->Flag("active") : mode == "device") ? 1 : 0;
-+                s.mic_source = m->Text("source");
+@@ -330,6 +331,15 @@ void NetBridge::Run() {
+             s.linked = w.linked;
+             s.level = w.level;
+             s.slot = w.slot;
++            if (auto au = Ok(Request("{\"cmd\":\"audio.status\"}", 1500))) {
++                s.jack = au->Flag("jack") ? 1 : 0;
++                if (const J* m = au->Get("mic")) {
++                    // audio.status.mic.mode: device (real capture) | blow (steady noise) | off; an older sysbridge only has `active`
++                    const std::string mode = m->Text("mode");
++                    s.mic = mode == "blow" ? 2 : (mode.empty() ? m->Flag("active") : mode == "device") ? 1 : 0;
++                    s.mic_source = m->Text("source");
++                }
 +            }
-+        }
-         lock.lock();
-         snap = s;
-         cv.wait_for(lock, std::chrono::milliseconds(1000), [this] { return stop || pending_slot >= 0; });
+         }
+         // volume / brightness do not depend on a Wi-Fi device existing (the radio can be absent or rfkilled)
+         int64_t rev = EternalOS::kNoRev;
 diff --git a/src/core/hle/service/ac/ac_net.h b/src/core/hle/service/ac/ac_net.h
 index 2dd005b..1baa644 100644
 --- a/src/core/hle/service/ac/ac_net.h

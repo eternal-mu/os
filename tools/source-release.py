@@ -3,13 +3,16 @@
 
   tools/source-release.py build --version X --out DIR [--cache DIR] [--offline] [--dry-run] [--strict] [--repo PATH]
     [--image-packages DPKG_STATUS] [--kernel-config kernel.config.card]
+  tools/source-release.py split --archive eternalos-source-X.tar.xz --version X --out DIR [--max-part-bytes N]   the release assets: numbered parts, SOURCES.sha256, README
+  tools/source-release.py verify DIR [--deep]                                                              check the parts against SOURCES.sha256 (--deep: they join into one xz tar)
 
 Reads licences/components.toml (every component whose licence names GPL, LGPL included, must have a source), licences/source-pins.toml,
 devices/rgds/card/pins.txt (+ rocknix-files.txt), the package lists and the *PIN files. Writes DIR/eternalos-source-X/ with upstream/
 (pinned tarballs, sha256 verified; git pins as tar.gz), ours/ (our patches, configs, build scripts), debian/ (package lists + a fetch
 script), SOURCES.md, sha256sums and manifest.json. --cache keeps downloads between runs; --offline never touches the network;
 --dry-run lists and fetches nothing; --strict also fails on sources that carry no sha256/commit (the Debian packages unless --image-packages pins them) and on a missing --kernel-config. Never uploads.
-Nothing here publishes: where the bundle goes on release is a separate decision (docs/source-release.md)."""
+split cuts ONE tar.xz of the bundle into parts of at most 1.9 GiB (GitHub allows 2 GiB per asset): one archive means one tar/xz command on the
+packer's side and `cat` on the user's, whatever the size. Nothing here publishes: where the bundle goes on release is a separate decision (docs/source-release.md)."""
 import argparse, fnmatch, hashlib, json, lzma, os, re, shutil, subprocess, sys, tempfile, tomllib, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -373,6 +376,95 @@ def build(a):
     return 0
 
 
+DEFAULT_PART_BYTES = int(1.9 * 1024 ** 3)
+GITHUB_MAX_ASSET = 2 * 1024 ** 3 - 1
+SUMS = "SOURCES.sha256"
+README = """EternalOS %(v)s source bundle, in %(n)d part(s)
+
+The GPL source of this release is one archive, eternalos-source-%(v)s.tar.xz, cut into numbered parts because GitHub limits one release asset to 2 GiB.
+
+Check the parts (put every .tar.xz.NNN file and %(sums)s in one directory):
+    sha256sum -c %(sums)s
+Put them back together and unpack:
+    cat eternalos-source-%(v)s.tar.xz.* > eternalos-source-%(v)s.tar.xz
+    tar -xJf eternalos-source-%(v)s.tar.xz
+The archive holds eternalos-source-%(v)s/ with SOURCES.md (what is in it and where each piece comes from) and its own sha256sums.
+"""
+
+
+def _part_re(): return re.compile(r"^(eternalos-source-[A-Za-z0-9][A-Za-z0-9._+-]*\.tar\.xz)\.(\d{3,})$")
+
+
+def split(a):
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$", a.version): raise SystemExit("source-release: bad --version %r" % a.version)
+    if not 0 < a.max_part_bytes <= GITHUB_MAX_ASSET: raise SystemExit("source-release: --max-part-bytes must be 1 .. %d (GitHub's per-asset limit)" % GITHUB_MAX_ASSET)
+    if not os.path.isfile(a.archive): raise SystemExit("source-release: %s is not a file" % a.archive)
+    base = "eternalos-source-%s.tar.xz" % a.version
+    os.makedirs(a.out, exist_ok=True)
+    mine = [f for f in os.listdir(a.out) if f.startswith(base + ".") or f in (SUMS, "eternalos-source-%s.README.txt" % a.version)]
+    if mine: raise SystemExit("source-release: %s exists in %s; remove it yourself first" % (mine[0], a.out))
+    sums = []; n = 0
+    with open(a.archive, "rb") as src:
+        while True:
+            n += 1; name = "%s.%03d" % (base, n); h = hashlib.sha256(); left = a.max_part_bytes
+            with open(os.path.join(a.out, name), "wb") as dst:
+                while left:
+                    chunk = src.read(min(1 << 22, left))
+                    if not chunk: break
+                    h.update(chunk); dst.write(chunk); left -= len(chunk)
+            sums.append("%s  %s\n" % (h.hexdigest(), name))
+            if not src.peek(1): break
+    open(os.path.join(a.out, SUMS), "w").write("".join(sums))
+    open(os.path.join(a.out, "eternalos-source-%s.README.txt" % a.version), "w").write(README % dict(v=a.version, n=n, sums=SUMS))
+    print("source-release: %d part(s) of at most %d bytes + %s in %s" % (n, a.max_part_bytes, SUMS, a.out)); return 0
+
+
+def verify(a):
+    d = a.dir; bad = []
+    try: lines = open(os.path.join(d, SUMS), encoding="utf-8").read().splitlines()
+    except OSError: print("source-release: verify: no %s in %s" % (SUMS, d), file=sys.stderr); return 1
+    rx = _part_re(); listed = []; base = None
+    for l in lines:
+        m = re.match(r"^([0-9a-f]{64})  (\S+)$", l)
+        if not m or not rx.match(m.group(2)): bad.append("bad line in %s: %r" % (SUMS, l)); continue
+        listed.append((m.group(2), m.group(1)))
+    if not listed and not bad: bad.append("%s lists no parts" % SUMS)
+    bases = {rx.match(n).group(1) for n, _ in listed}
+    if len(bases) > 1: bad.append("parts of more than one archive: " + ", ".join(sorted(bases)))
+    nums = [int(rx.match(n).group(2)) for n, _ in listed]
+    if nums != list(range(1, len(nums) + 1)): bad.append("part numbers are not 1..%d in a row: %s" % (len(nums), " ".join(n for n, _ in listed)))
+    for n, h in listed:
+        p = os.path.join(d, n)
+        if not os.path.isfile(p): bad.append("%s: missing" % n)
+        elif sha256_file(p) != h: bad.append("%s: sha256 differs (corrupted or truncated)" % n)
+    on_disk = {f for f in os.listdir(d) if rx.match(f)}
+    for f in sorted(on_disk - {n for n, _ in listed}): bad.append("%s: not listed in %s" % (f, SUMS))
+    if a.deep and not bad:
+        import tarfile
+        class Joined:   # the parts in order as one readable stream
+            def __init__(s): s.f = iter(n for n, _ in listed); s.cur = None
+            def read(s, k=-1):
+                out = b""
+                while k < 0 or len(out) < k:
+                    if s.cur is None:
+                        nxt = next(s.f, None)
+                        if nxt is None: break
+                        s.cur = open(os.path.join(d, nxt), "rb")
+                    b = s.cur.read(-1 if k < 0 else k - len(out))
+                    if not b: s.cur.close(); s.cur = None; continue
+                    out += b
+                return out
+        try:
+            with tarfile.open(fileobj=Joined(), mode="r|xz") as tf:
+                for _ in tf: pass
+        except (tarfile.TarError, lzma.LZMAError, EOFError, OSError) as e: bad.append("the parts do not join into one xz tar: %s" % e)
+    if bad:
+        print("source-release: verify FAILED:", file=sys.stderr)
+        for b in bad: print("  " + b, file=sys.stderr)
+        return 1
+    print("source-release: %d part(s) ok%s" % (len(listed), ", join into one xz tar" if a.deep else "")); return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0]); sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build"); b.add_argument("--version", required=True); b.add_argument("--out")
@@ -380,7 +472,12 @@ def main(argv=None):
     b.add_argument("--strict", action="store_true"); b.add_argument("--repo", default=REPO)
     b.add_argument("--image-packages", help="dpkg status of the system image (image/build-system.sh writes system-ARCH.img.dpkg-status): pins the Debian sources")
     b.add_argument("--kernel-config", help="kernel.config.card from the card build (devices/rgds/card/sources.sh copies it to out/rgds-card/)")
+    sp = sub.add_parser("split"); sp.add_argument("--archive", required=True); sp.add_argument("--version", required=True); sp.add_argument("--out", required=True)
+    sp.add_argument("--max-part-bytes", type=int, default=DEFAULT_PART_BYTES, help="largest part, default 1.9 GiB (GitHub allows 2 GiB per asset)")
+    vp = sub.add_parser("verify"); vp.add_argument("dir"); vp.add_argument("--deep", action="store_true", help="also read the parts as one xz tar")
     a = ap.parse_args(argv)
+    if a.cmd == "split": return split(a)
+    if a.cmd == "verify": return verify(a)
     if not a.out and not a.dry_run: ap.error("--out is required unless --dry-run")
     a.out = a.out or "OUT"
     return build(a)

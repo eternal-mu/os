@@ -27,7 +27,7 @@ PROTOCOL = 1001
 T_VERSION, T_PORTS, T_PAD = 0x100000, 0x100001, 0x100002
 SUBSCRIBE_S = 5.0     # the DSU rule: a server stops sending when the client has been silent this long
 MAX_SUBSCRIBERS = 8   # loopback only, so this is generous: Azahar is the one client
-TICK_S = 0.01         # 100 Hz
+TICK_S = 1 / 60       # 60 Hz: the 3DS HID rate (100 Hz cost 40% more I2C reads for nothing a game can use)
 G = 9.80665
 IDENTITY = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
 
@@ -113,53 +113,88 @@ def parse_request(data):
 
 # ---- the sensor ----
 class IioImu:
-    """An IIO device found by its `name` file, read as polled sysfs attributes (scale applied). read() -> {accel m/s2, gyro rad/s, matrix} or None."""
+    """An IIO IMU found by its `name` file, read as polled sysfs attributes (scale applied). read() -> {accel m/s2, gyro rad/s, matrix} or None.
+    One device called `name` (accel and gyro together), or two called `<name>-accel` and `<name>-gyro` (the RG DS's icm42607p)."""
 
-    def __init__(self, root="/sys/bus/iio/devices", name="icm42607p", matrix=None):
-        self.root, self.name, self.fallback_matrix, self.dir, self.matrix = root, name, matrix, None, None
+    RESCAN_S = 5.0   # a sensor that is not there is looked for this often, not at every 100 Hz tick (each look reads every iio name)
+
+    def __init__(self, root="/sys/bus/iio/devices", name="icm42607p", matrix=None, now=time.monotonic):
+        self.root, self.name, self.fallback_matrix, self.now = root, name, matrix, now
+        self.dirs, self.matrix, self._miss_at = None, None, None   # dirs: {"accel": path, "gyro": path}
+        self._scale, self._offset_cache, self._fds = {}, {}, {}   # per device: scales and offsets are read once, the six raw attributes stay open
 
     def _find(self):
+        found = {}
         for d in sorted(glob.glob(os.path.join(self.root, "iio:device*"))):
             try:
-                if _read(os.path.join(d, "name")).strip() == self.name:
-                    return d
+                n = _read(os.path.join(d, "name")).strip()
             except OSError:
-                pass
-        return None
+                continue
+            if n == self.name:
+                return {"accel": d, "gyro": d}
+            if n == self.name + "-accel":
+                found["accel"] = d
+            elif n == self.name + "-gyro":
+                found["gyro"] = d
+        return found if len(found) == 2 else None
 
-    def _num(self, name):
-        return float(_read(os.path.join(self.dir, name)).strip())
+    def _num(self, kind, name):
+        return float(_read(os.path.join(self.dirs["accel" if kind == "accel" else "gyro"], name)).strip())
 
     def _matrix(self):
         for n in ("in_accel_mount_matrix", "mount_matrix"):
             try:
-                return parse_mount_matrix(_read(os.path.join(self.dir, n)))
+                return parse_mount_matrix(_read(os.path.join(self.dirs["accel"], n)))
             except OSError:
                 pass
         return self.fallback_matrix or IDENTITY
 
-    def _vec(self, kind):
-        s = self._num(f"in_{kind}_scale")
-        return tuple((self._num(f"in_{kind}_{ax}_raw") + self._offset(kind, ax)) * s for ax in "xyz")
+    def _raw(self, kind, attr):
+        """One raw attribute through a descriptor kept open (sysfs rereads from offset 0): a read at 100 Hz must not open files."""
+        fd = self._fds.get(attr)
+        if fd is None:
+            fd = self._fds[attr] = os.open(os.path.join(self.dirs["accel" if kind == "accel" else "gyro"], attr), os.O_RDONLY | os.O_CLOEXEC)
+        return float(os.pread(fd, 64, 0).strip())
 
-    def _offset(self, kind, ax):
-        try:
-            return self._num(f"in_{kind}_{ax}_offset")
-        except (OSError, ValueError):
-            return 0.0
+    def _vec(self, kind):
+        if kind not in self._scale:
+            self._scale[kind] = self._num(kind, f"in_{kind}_scale")
+        s = self._scale[kind]
+        out = []
+        for ax in "xyz":
+            if (kind, ax) not in self._offset_cache:
+                try:
+                    self._offset_cache[(kind, ax)] = self._num(kind, f"in_{kind}_{ax}_offset")
+                except (OSError, ValueError):
+                    self._offset_cache[(kind, ax)] = 0.0
+            out.append((self._raw(kind, f"in_{kind}_{ax}_raw") + self._offset_cache[(kind, ax)]) * s)
+        return tuple(out)
+
+    def _forget(self):
+        for fd in self._fds.values():
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        self.dirs, self._scale, self._offset_cache, self._fds = None, {}, {}, {}
 
     def read(self):
         try:
-            if not self.dir or not os.path.isdir(self.dir):
-                self.dir = self._find()
-                self.matrix = None
-                if not self.dir:
+            if not self.dirs or not all(os.path.isdir(d) for d in self.dirs.values()):
+                self._forget()
+                if self._miss_at is not None and self.now() - self._miss_at < self.RESCAN_S:
                     return None
+                self.dirs = self._find()
+                self.matrix = None
+                if not self.dirs:
+                    self._miss_at = self.now()
+                    return None
+                self._miss_at = None
             if self.matrix is None:
                 self.matrix = self._matrix()
             return {"accel": self._vec("accel"), "gyro": self._vec("anglvel"), "matrix": self.matrix}
         except (OSError, ValueError):
-            self.dir = None   # the device may have re-probed under another number: find it again next time
+            self._forget()   # the device may have re-probed under another number: find it again next time
             return None
 
 

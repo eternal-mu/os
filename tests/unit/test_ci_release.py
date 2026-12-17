@@ -143,6 +143,18 @@ class Chain(unittest.TestCase):
                           "--signed", f"{signed}/manifest.json", "--extra", self.card, "--dry-run")
         self.assertIn("dry run: nothing uploaded", p.stdout)
 
+    def test_every_source_part_and_the_checksum_file_is_uploaded(self):
+        self.prepare()
+        src = f"{self.tmp}/srcparts"; os.makedirs(src)
+        names = ["eternalos-source-1.tar.xz.001", "eternalos-source-1.tar.xz.002", "eternalos-source-1.tar.xz.003", "SOURCES.sha256", "eternalos-source-1.README.txt"]
+        for n in names:
+            open(f"{src}/{n}", "wb").write(n.encode())
+        plan = github.prepare(self.out, "beta", "o/r", tag="v0.0.0-citest.1", channel_tag="ch-citest", extra_assets=[self.card, *[f"{src}/{n}" for n in names]])
+        calls = []
+        r = github.upload(plan, "o/r", runner=lambda argv: calls.append(argv) and 0)
+        self.assertTrue(set(names) <= set(r["assets"]))
+        self.assertTrue(all(any(a.endswith("/" + n) for a in calls[0]) for n in names), calls[0])
+
     def test_verify_downloads_the_release_back_and_checks_it(self):
         """The whole chain with a fake gh that stores uploads in a directory per release: prepare, sign, publish, then `verify` (a failure there once passed CI)."""
         m = self.prepare()
