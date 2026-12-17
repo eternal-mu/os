@@ -6,11 +6,11 @@ on:
   workflow_call:
     inputs:
       version:
-        description: release version the parts are built for (only names the work dir; a part's output does not depend on it)
+        description: "release version the parts are built for (only names the work dir, a part's output does not depend on it)"
         required: true
         type: string
       save-cache:
-        description: save the ccache directories at the end (release.yml leaves it off: a tag's cache is readable by that tag only; warm.yml saves on the default branch, which every tag can read)
+        description: "save the ccache directories at the end (release.yml leaves it off because a tag's cache is readable by that tag only; warm.yml saves on the default branch, which every tag can read)"
         required: false
         type: boolean
         default: false

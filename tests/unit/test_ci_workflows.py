@@ -52,6 +52,14 @@ class WorkflowDrift(unittest.TestCase):
             self.assertIn(f, re.search(r'^files=\(([^)]*)\)', sync, re.M).group(1))
         self.assertTrue(os.path.exists(os.path.join(GH, "ci.yml")))
 
+    def test_every_workflow_is_valid_yaml(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("no PyYAML")
+        for f in glob.glob(os.path.join(GH, "*.yml")):
+            yaml.safe_load(read("ci", "github", os.path.basename(f)))   # a colon in an unquoted description broke parts.yml once, and GitHub says so only after the push
+
     def test_only_the_sign_job_sees_the_key(self):
         for f in glob.glob(os.path.join(GH, "*.yml")):
             body = read("ci", "github", os.path.basename(f))
