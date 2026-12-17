@@ -58,3 +58,11 @@ The build number is 100 + the rc number (`RC_BUILD_BASE`). The production key an
 The card's `devpack.sqfs` carries the full RG DS layer, from the same source as the bench build: `devices/rgds/layer/install.sh` + `devices/rgds/layer/etc/` (`devices/rgds/card/layer.sh` adds the card's own modules, firmware, libmali, WSI layer, licences, storage service and A/B `ota.json`; `assemble.sh` calls it). Never edit one build's copy: add a file to the layer, and `tests/unit/test_rgds_card_layer.py` fails if the card lacks a release piece, if a bench-only piece (USB gadget + ssh, rescue, ROCKNIX state, bench flags/failsafe, watchdog drop-in, core hook) is in the card, or if the bench build stops installing the same files. `devices/rgds/card/preflight.sh` checks the same pieces on the finished image.
 The Vulkan WSI layer is built by `devices/rgds/card/wsi.sh` from upstream ARM `vulkan-wsi-layer` (MIT, pinned in `pins.txt` with Khronos Vulkan-Headers); the ROCKNIX-derived copy exists only in the bench build (`devices/rgds/boot/build.sh`) and never ships. Its licence text goes into `/etc/eternalos/licences`, SOURCES.txt and the source release list it (`wsi-layer`). Not yet run on the device: see `devices/rgds.md` STATUS.
 
+## Launch day: repo settings the maintainer sets
+
+Public repo `eternal-mu/os`.
+
+- **Description:** EternalOS: a Linux-based OS for handhelds that runs the DS family's homes, with classic consoles. Source and card images for the RG DS.
+- **Topics:** `eternalos`, `rg-ds`, `handheld`, `embedded-linux`, `retro-gaming`, `gpl`, `ota-updates`, `3ds`, `ds`, `dsi`
+- **Settings:** turn on private vulnerability reporting (Security, Advisories); issues on; the issue forms are in `.github/ISSUE_TEMPLATE/` and `SECURITY.md` and `CONTRIBUTING.md` are at the root.
+- **If a release goes wrong:** `docs/hotfix-runbook.md`.

@@ -1,0 +1,50 @@
+name: Bug report
+description: Something doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      placeholder: RG DS
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: EternalOS version
+      description: Settings, About.
+      placeholder: 0.1.0-beta.1
+    validations:
+      required: true
+  - type: dropdown
+    id: home
+    attributes:
+      label: Which home were you in?
+      options:
+        - 3DS HOME Menu
+        - DSi Menu
+        - DS menu
+        - Classic consoles
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, what you expected, what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: report
+    attributes:
+      label: Problem report ID
+      description: If you sent a report from Settings or Connect, paste its ID. Leave blank if not.
+  - type: checkboxes
+    id: clean
+    attributes:
+      label: Attachments
+      options:
+        - label: I have not attached system files, keys or game files.
+          required: true
