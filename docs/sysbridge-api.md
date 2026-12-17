@@ -54,8 +54,14 @@ Clients call `hello` first and check `api`.
 | `wifi.connect` / `wifi.disconnect` | `slot` | blocks until link or error |
 | `wifi.enable` | `enabled` | drives rfkill |
 
-Errors: `resume_pending` (OTA `switch`/`apply`/`rollback` while a saved game waits to resume, docs/sleep.md), `bad_request`, `bad_value`, `unknown_cmd`, `internal`, and wifi: `bad_password`, `not_found`, `unsupported` (WPA3 slot),
+Errors: `not_from_guest`, `resume_pending` (OTA `switch`/`apply`/`rollback` while a saved game waits to resume, docs/sleep.md), `bad_request`, `bad_value`, `unknown_cmd`, `internal`, and wifi: `bad_password`, `not_found`, `unsupported` (WPA3 slot),
 `rfkill`, `timeout`, `dhcp`, `failed`.
+
+## Guest requests (`via`, `sysbridge/guestpolicy.py`)
+A guest is code running inside an emulator: a 3DS title (Azahar's `eos:sb`, only our own titles, `eternalos_sb_policy.h`) or a DS/DSi ROM (melonDS's mailbox, only our own applets, `mailbox_gate.h`). The emulator wraps the guest's line as one JSON string:
+`{"via":"3ds"|"ds","line":"<the guest's line, JSON-escaped>"}` (`azahar/overlay/src/core/eternalos/sb_guest.h`), so the guest cannot add or change `via`. sysbridge unwraps it and refuses, for a wrapped request only, with `not_from_guest`:
+`dev.password`, `dev.password.new`, and `settings.set` of `dev.ssh.usb`, `dev.ssh.wifi` or `dev.adb.usb` to anything but `false`. A bare line (the overlay, the services, ssh) is unchanged. An envelope with another `via`, no `line`, or a `line` that is not one JSON object is `bad_request`.
+Until the device has a native screen with an on-device confirm for these, the Developer page's password and SSH/adb switches in the settings apps answer `not_from_guest`.
 
 ## Settings keys (store schema 1, `/var/lib/eternalos/settings.json`)
 `sleep.deep_after_h` int 0-72 (3) · `sleep.deep_on_battery_pct` int 0-50 (10) · `display.brightness` int 1-100 (quick) · `audio.volume` int 0-100 (quick) · `audio.mute` bool (quick) · `time.zone` tz name ·

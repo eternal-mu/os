@@ -677,7 +677,7 @@ def make_server(path, bridge):
                             raise ValueError("bad_request")
                     rid = req.get("id")
                     if via and guestpolicy.refused(req):
-                        raise WifiError("not_from_guest")
+                        raise WifiError("not_from_guest", "Not allowed from an app: use the device itself.")
                     out = {"v": API, "id": rid, "ok": True, "result": bridge.handle(req)}
                 except WifiError as e:
                     out = {"v": API, "id": rid, "ok": False, "error": e.code}
