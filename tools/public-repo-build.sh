@@ -44,6 +44,8 @@ if git filter-repo --version >/dev/null 2>&1; then
 r = globals().get("_rules")
 if r is None:
     r = globals()["_rules"] = [l.split(b"==>") for l in open(os.environ["ETERNALOS_BUILD_RULES"], "rb").read().splitlines()]
+if filename is None:
+    return filename
 for o, n in r:
     filename = filename.replace(o, n)
 return filename'

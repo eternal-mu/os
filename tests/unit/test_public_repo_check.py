@@ -119,7 +119,7 @@ class PrivateRefs(unittest.TestCase):
         return prc.scan_repo(r.d)
 
     def test_allowed_names_pass(self):
-        ok = ["EternalOS and ETERNALOS", "see eternal.mu/os", "https://github.com/eternal-mu/os", "staging eternal-mu/docs", "the private eternal-mu/os repo", "updates.eternal.mu"]
+        ok = ["EternalOS and ETERNALOS", "see eternal.mu/os", "https://github.com/eternal-mu/os", "staging eternal-mu/docs", "the private eternal-mu/os repo", "updates.eternal.mu", "mkfs.vfat -n ETERNALESP", "label ETERNALBOOT", "eternalos_sb"]
         for body in ok:
             self.assertEqual(self.hits({"n.md": body + "\n"}), [], body)
 

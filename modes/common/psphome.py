@@ -455,3 +455,10 @@ def read_status(path, pids=None, now=None):
     now = (time.time() * 1000) if now is None else now
     if now - st["ts"] > STATUS_FRESH_MS or st.get("pid") not in (pids() if pids else []): return None
     return st
+
+
+def rescan(sock_path):
+    """Ask the patched PPSSPP to boot the XMB again so it lists the Games tiles that changed. True: done, or nothing to do (a title is running: the XMB lists the
+    folder when the title exits). False: the emulator did not take it (no answer, an older build); the keeper asks again."""
+    r = ctl(sock_path, "rescan")
+    return bool(isinstance(r, dict) and r.get("ok"))

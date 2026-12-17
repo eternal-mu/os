@@ -87,6 +87,17 @@ def load_index(storage):
     return {k: v for k, v in d["games"].items() if isinstance(v, dict) and v.get("id") == k}
 
 
+def read_index(storage):
+    """Like load_index, but None for a missing, corrupt or foreign-schema file and {} only for a real index that holds no game: the keeper prunes the
+    last tile on the second and never on the first (a half-written file must not wipe the XMB's tiles)."""
+    try:
+        with open(os.path.join(storage, "state", "games.json")) as f: d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(d, dict) or d.get("schema") != 1 or not isinstance(d.get("games"), dict): return None
+    return {k: v for k, v in d["games"].items() if isinstance(v, dict) and v.get("id") == k}
+
+
 def clean_title(title, fallback):
     t = "".join(c for c in (title or "") if c.isprintable() and c not in "\r\n\t").strip()
     t = t.encode("utf-8")[:MAX_TITLE].decode("utf-8", "ignore").strip()
@@ -184,11 +195,11 @@ def _remove(d):
     except OSError: pass
 
 
-def sync(memstick, storage, games, log=lambda m: None):
+def sync(memstick, storage, games, log=lambda m: None, allow_empty=False):
     """Make the memory stick's tiles match `games` (the index's {id: entry}). -> {"added": [ids], "updated": [ids], "removed": [ids], "skipped": [ids], "noop": reason|None}.
-    An empty or malformed index is a no-op (never prunes)."""
+    An empty or malformed index is a no-op (never prunes), unless the caller read a real, empty one (`allow_empty`, sync_index)."""
     res = {"added": [], "updated": [], "removed": [], "skipped": [], "noop": None}
-    if not isinstance(games, dict) or not games:
+    if not isinstance(games, dict) or (not games and not allow_empty):
         res["noop"] = "no index"; return res
     gd = _safe_game_dir(memstick)
     if gd is None:
@@ -212,3 +223,36 @@ def sync(memstick, storage, games, log=lambda m: None):
     for gid, d in sorted(have.items()):
         if gid not in want: _remove(d); res["removed"].append(gid)
     return res
+
+
+def sync_index(memstick, storage, log=lambda m: None):
+    """sync() from the Games index on disk. A real index with no games removes our tiles; a missing or unreadable one changes nothing."""
+    games = read_index(storage)
+    if games is None: return {"added": [], "updated": [], "removed": [], "skipped": [], "noop": "no index"}
+    return sync(memstick, storage, games, log=log, allow_empty=True)
+
+
+class Watch:
+    """The PSP home's tiles follow the Games index while it runs (a game sent from Connect or copied, a game removed). tick() is cheap: it stats the
+    index and re-reads it only when it changed. When a tile was added, changed or removed it calls `rescan()` (the emulator reboots the XMB, which lists
+    the folder again); a rescan that answers False is asked again on the next tick."""
+    def __init__(self, memstick, storage, log=lambda m: None):
+        self.ms, self.storage, self.log, self.stamp, self.pending = memstick, storage, log, None, False
+
+    def _stamp(self):
+        try: st = os.stat(os.path.join(self.storage, "state", "games.json"))
+        except OSError: return None
+        return (st.st_mtime_ns, st.st_size, st.st_ino)
+
+    def tick(self, rescan):
+        try:
+            st = self._stamp()
+            if st is not None and st != self.stamp:
+                r = sync_index(self.ms, self.storage, log=self.log)
+                if r["noop"] != "no index":      # an index not readable yet is looked at again next tick
+                    self.stamp = st
+                    if r["added"] or r["updated"] or r["removed"]:
+                        self.log(f"psp: tiles +{len(r['added'])} ~{len(r['updated'])} -{len(r['removed'])}")
+                        self.pending = True
+            if self.pending and rescan() is not False: self.pending = False
+        except Exception as e: self.log(f"psp: tile watch failed ({type(e).__name__})")   # noqa: BLE001 (never ends the keeper)

@@ -41,9 +41,10 @@ class Guard(unittest.TestCase):
             self.assertNotIn("fake file", text, f)
             self.assertNotIn("virtual-handheld", text, f)
 
-    def test_the_harness_lives_under_tests_e2e_only(self):
+    def test_the_harness_lives_under_tests_only(self):
+        # the fakes and the picker stand-in never ship: they stay in the test tree (e2e harness or its unit tests)
         out = subprocess.run(["git", "-C", REPO, "ls-files", "--", "*fakefiles*", "*picker-standin*"], capture_output=True, text=True).stdout.split()
-        self.assertTrue(all(p.startswith(("tests/e2e/", "tests/unit/test_vh_")) for p in out), out)
+        self.assertTrue(out and all(p.startswith(("tests/e2e/", "tests/unit/")) for p in out), out)
 
 
 if __name__ == "__main__":

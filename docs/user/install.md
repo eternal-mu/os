@@ -1,14 +1,15 @@
 # Install EternalOS
 
-You need an Anbernic RG DS, a microSD card of **8 GB or more** and a card reader. Writing the card erases it.
+You need an Anbernic RG DS, a microSD card of **16 GB or more** and a card reader. Writing the card erases it.
 
 1. Open [EternalOS Connect](https://eternal.mu/os/) on a computer and write the EternalOS image to the card.
 2. Right after the card is written, put your files on the `ETERNALOS` drive that shows up on the computer. Choose **Web install** and Connect copies them for you (Chrome or Edge), or choose **Manual** and copy them yourself:
    - Your system files for the DS, the DSi and the 3DS go in `system/ds/`, `system/dsi/` and `system/3ds/`. You need a complete set for each system you want to start. The [FAQ](faq.md) lists the files.
    - Your games go in `games/ds/`, `games/dsi/` and `games/3ds/`.
-3. Eject the card, put it in the RG DS and power it on.
+3. Connect asks your language and, if you want, your Wi-Fi name and password. Pick them now and EternalOS skips its own language and Wi-Fi setup screens.
+4. Eject the card, put it in the RG DS and power it on.
 
-You do not need to start the device before you copy your files. The first start is the only one that takes longer: EternalOS makes the `ETERNALOS` drive as big as the card and puts your files back. Keep the device on and charged until the first start finishes. Your files are copied back and checked before EternalOS goes on. After that, the console you start in shows its own first-run setup. EternalOS has no setup screen of its own.
+You do not need to start the device before you copy your files. The first start is the only one that takes longer: EternalOS makes the `ETERNALOS` drive as big as the card and puts your files back. Keep the device on and charged until the first start finishes. Your files are copied back and checked before EternalOS goes on. EternalOS has no setup screens of its own. If you set the language and Wi-Fi in Connect, the handheld starts with both ready, and EternalOS removes your Wi-Fi password from the card after the first start. The console you start in still shows its own first-run setup for the rest, such as your name and birthday, and the other menus share what you enter there.
 
 A few things to know:
 

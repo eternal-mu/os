@@ -2,7 +2,7 @@
 
 ## What is EternalOS?
 
-EternalOS runs from a microSD card on the Anbernic RG DS. It boots straight into the real DS menu, DSi Menu or 3DS HOME Menu using your own console's system files. Choose your starting menu in EternalOS Connect. Your stock system stays as it is.
+EternalOS runs from a microSD card on the Anbernic RG DS. It boots straight into the real DS menu, DSi Menu or 3DS HOME Menu using your own console's system files. Choose your starting menu in EternalOS Connect. Name, language, time and Wi-Fi networks are shared across the menus. Your stock system stays as it is.
 
 ## What do I need to supply?
 
@@ -12,7 +12,7 @@ Use your own system files and games. Choose a starting system in EternalOS Conne
 - **DSi:** Use the two DS BIOS files above, plus `system/dsi/bios7i.bin`, `system/dsi/bios9i.bin`, `system/dsi/firmware.bin` and `system/dsi/nand.bin`.
 - **3DS:** Put your keys and system software under `system/3ds/`. Connect checks the folder before copying.
 <!-- home:psp -->
-- **PSP menu (optional):** Put your own PSP system update file at `system/psp/EBOOT.PBP`. Connect's Firmware step takes it like the others.
+- **PSP menu (optional):** Pick your own PSP system update file (`EBOOT.PBP`) in Connect with your other files, and Connect copies it to `system/psp/EBOOT.PBP` on the `ETERNALOS` drive. To do it by hand, copy the file to that path.
 <!-- /home:psp -->
 
 EternalOS comes with its own software and open-source parts. You provide the console files from your own hardware.
@@ -45,7 +45,7 @@ RetroAchievements are available for DS, DSi and classic console games. Add your 
 
 ## Does Wi-Fi play work?
 
-Wi-Fi works for setup and updates. Local play between EternalOS devices has not been tested yet, and internet services for DS games are experimental.
+Wi-Fi works for setup and updates. Join a network in the DS menu, DSi Menu or 3DS HOME Menu, and the handheld and the other menus use it. Local play between EternalOS devices has not been tested yet, and internet services for DS games are experimental.
 
 ## How do updates work?
 
@@ -54,6 +54,18 @@ In the DS menu, DSi Menu or 3DS HOME Menu, open **EternalOS Settings → Updates
 Choose **Check for updates**. If a newer version is available, choose **Install update** and confirm. Leave power connected until EternalOS restarts. See [Recovery](recovery.md) if an update fails.
 
 Under **Update channel**, choose **Stable** for tested releases or **Beta** to try changes sooner. Beta is the default on the RG DS.
+
+## Do my settings carry over between menus?
+
+Yes. Wi-Fi, name, birthday, language and color you set in the DS menu, DSi Menu or 3DS System Settings reach the handheld and the other menus. The clock and time zone change only in EternalOS Settings.
+
+## Why does Settings ask me to press L+R?
+
+Sensitive changes need L+R held together to confirm, so a stray tap cannot make them.
+
+## How do I change the theme?
+
+Pick one in EternalOS Settings and confirm. The menu restarts behind the logo and the theme applies right away.
 
 ## How do I report a bug?
 

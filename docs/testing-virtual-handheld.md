@@ -67,6 +67,7 @@ Red rows on the shipped card are findings, not harness noise. As of v0.0.0-fullt
 - The release card has no `eternalos-firstboot` client in `/opt/azahar/usr/bin` (CI does not build it; only `tools/imgsync.sh` puts it on a dev image), so the install step (copying the 3DS files
   into the emulator's data) never runs and the "System files missing" and "Setting Up" screens never appear.
 - With 3DS as the start home and files the emulator cannot start from, the emulator exits with a crash report and the panels stay on the splash. The docs promise a message, not a crash.
+- With the first-run client on the image (since the firstboot-in-image change) and invented 3DS package files, the install step fails: "Setup: install failed" crash report (`firstboot:install:step_failed`), no `.firstboot-installed` marker, and the 3DS session's teardown adds reports (`hang`, `exit255`) that make the "no crash reports" and the DS-home crash-count rows red. Only `--real-files` can turn those green.
 - The complete page's "On first boot, follow the prompts for language, Wi-Fi and time" is stale once Connect has set the language and Wi-Fi.
 
 ## Files

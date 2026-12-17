@@ -1,6 +1,6 @@
 # Naming
 
-The product is **EternalOS** (one word), part of (eternal.mu). Keep it one word.
+The product is **EternalOS** (one word), part of (eternal.mu).
 One name everywhere: user-visible text, and also env vars (`ETERNALOS_*`), units, binaries, paths, namespaces, file and directory
 names, test names and CI files. Nothing older is kept: no aliases, no migration, no fallback reads of an earlier name.
 
@@ -18,7 +18,7 @@ names, test names and CI files. Nothing older is kept: no aliases, no migration,
 Fixed-width spellings (cannot hold the long name): the DS mailbox magic `ETOSMBX1` (8 bytes in guest RAM), the 3DS product code
 `CTR-P-ETOS`, and the cart-title fixtures `ETERNLTEST` / `ETERNLTESTRA`.
 
-**Guards:** `tools/rename-ids.py --check` fails if any earlier name is left in a file's contents or a file name (it is also the tool
+**Guards:** `tools/rename-ids.py --check` (private tree only; the public repo is built without it and its test) fails if any earlier name is left in a file's contents or a file name (it is also the tool
 that did the rename: one mapping table, contents and names, idempotent). `tools/check_user_strings.py` lists the user-visible
 sources (screens, SMDH/banner titles, USB descriptors, logs, bug-report names, installer page, labels, hostname, os-release,
 release asset names) and fails on a leftover earlier name there; it runs in `python3 -m unittest discover tests/unit`
