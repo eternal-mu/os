@@ -39,6 +39,7 @@ typedef struct {
     int ndyn;
     int page;
     char home_cur[16];            /* the Switch System page: the running home (mode.current), "" when unknown */
+    char home_hide[SBM_MAX_ROWS]; /* ... 1 when homes.status answered and does not list that home at all (the device lacks its capability: the Other home): the row is left out, not greyed */
     char home_on[SBM_MAX_ROWS];   /* ... and per row: 1 when that home's files are there (homes.status; unknown counts as on) */
 } sb_model;
 

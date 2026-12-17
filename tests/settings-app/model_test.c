@@ -25,7 +25,7 @@ static int hb_new = 1, hb_updates, hb_missing;
 static int install_requests, reboot_requests;
 static const char *install_phase = "downloading";
 static char home_cur[8] = "3ds", switched[8];   /* mode.current / the last mode.switch */
-static int home_dsi_on = 0, switches, switch_fail;
+static int home_dsi_on = 0, home_other = 0, switches, switch_fail;   /* home_other: homes.status lists the Other home (a device with the other-home capability) */
 
 static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
 {
@@ -124,7 +124,8 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"ready\": true, \"homes\": [{\"id\": \"3ds\", \"label\": \"3DS\", \"enabled\": true, \"missing\": []}, "
                  "{\"id\": \"ds\", \"label\": \"DS\", \"enabled\": true, \"missing\": []}, {\"id\": \"dsi\", \"label\": \"DSi\", \"enabled\": %s, \"missing\": []}, "
                  "{\"id\": \"hb\", \"label\": \"3DS apps\", \"enabled\": true, \"missing\": []}, "
-                 "{\"id\": \"twilight\", \"label\": \"TWiLight Menu++\", \"enabled\": %s, \"missing\": []}]}}", home_dsi_on ? "true" : "false", home_dsi_on ? "true" : "false");
+                 "{\"id\": \"twilight\", \"label\": \"TWiLight Menu++\", \"enabled\": %s, \"missing\": []}%s]}}", home_dsi_on ? "true" : "false", home_dsi_on ? "true" : "false",
+                 home_other ? ", {\"id\": \"other\", \"label\": \"Other\", \"enabled\": true, \"missing\": []}" : "");
     else if (!strcmp(cmd, "mode.current")) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"mode\": \"%s\", \"modes\": [\"3ds\", \"ds\", \"dsi\", \"hb\", \"twilight\"]}}", home_cur);
     else if (!strcmp(cmd, "mode.switch")) {
         if (switch_fail) { snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"home_off\"}"); return 0; }
@@ -333,6 +334,12 @@ static void walk(void)
     CHECK(app_count(&app)==4 && !strcmp(app_item(&app,0).label,"3DS") && !strcmp(app_item(&app,2).label,"DSi") && !app_disabled(&app,2) && !app_disabled(&app,3));   /* the running home is the one left out */
     strcpy(home_cur,"3ds"); home_dsi_on=0;
     press(CANCEL,BACK);
+    /* Other: a device without the capability does not list the home in homes.status, so its row is left out (not greyed); listed (the Deck), it is a row like the others */
+    home_other=1; tap(9,OPEN);
+    CHECK(app_count(&app)==5 && !strcmp(app_item(&app,4).label,"Other") && !app_disabled(&app,4));
+    strcpy(home_cur,"other"); press(CANCEL,BACK); tap(9,OPEN);
+    CHECK(app_count(&app)==5 && !strcmp(app_item(&app,0).label,"3DS") && !strcmp(app_item(&app,4).label,"TWiLight Menu++"));   /* the running home is left out, listed or not */
+    strcpy(home_cur,"3ds"); home_other=0; press(CANCEL,BACK);
     press(CANCEL,BACK);
     tap(ABOUT,OPEN);
     for (int i=0;i<3;i++) { tap(i,OK); press(ACCEPT,OK); }

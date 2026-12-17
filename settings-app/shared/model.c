@@ -203,10 +203,14 @@ static void load_homes(sb_model *m)
     char r[SBM_REPLY];
     int i;
     m->home_cur[0] = 0;
-    for (i = 0; i < SBM_MAX_ROWS; i++) m->home_on[i] = 1;
+    for (i = 0; i < SBM_MAX_ROWS; i++) { m->home_on[i] = 1; m->home_hide[i] = 0; }
     if (simple(m, "mode.current", r, sizeof r)) sb_field(r, "mode", m->home_cur, sizeof m->home_cur);
-    if (simple(m, "homes.status", r, sizeof r))
-        for (i = 0; i < p->nrows && i < SBM_MAX_ROWS; i++) m->home_on[i] = p->rows[i].val ? sb_home_enabled(r, p->rows[i].val) != 0 : 1;
+    if (simple(m, "homes.status", r, sizeof r) && sb_obj_array(r, "homes"))
+        for (i = 0; i < p->nrows && i < SBM_MAX_ROWS; i++) {
+            int on = p->rows[i].val ? sb_home_enabled(r, p->rows[i].val) : 1;
+            m->home_on[i] = on != 0;
+            m->home_hide[i] = on < 0;     /* not listed: the device does not have this home */
+        }
     m->failed = 0;
     m->status[0] = 0;
 }

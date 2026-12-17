@@ -109,7 +109,7 @@ class Cli(Base):
 class Bridge(unittest.TestCase):
     def test_schema_and_report_know_the_mode(self):
         import schema, report
-        self.assertEqual(schema.MODES, ["3ds", "ds", "dsi", "hb", "twilight"]); self.assertIn("hb", report.MODES)
+        self.assertEqual(schema.MODES, ["3ds", "ds", "dsi", "hb", "twilight", "other"]); self.assertIn("hb", report.MODES)
 
     def test_azahar_launcher_script_picks_the_launcher_for_hb(self):
         s = open(os.path.join(ROOT, "stage/overlay/usr/local/bin/eternalos-azahar")).read()

@@ -24,7 +24,8 @@ def screen_coupling(values, key, v):
     return {}
 
 
-MODES = ["3ds", "ds", "dsi", "hb", "twilight"]
+MODES = ["3ds", "ds", "dsi", "hb", "twilight", "other"]
+MODE_REQUIRES = {"other": ["other-home"]}   # the device capabilities a home needs (modes/modes.json `requires`; test_other_switch checks they agree): without them it is not listed, stored or started
 GAME_MODES = ["retro"]   # modes that only run one game and are no home (older consoles, docs/classic-consoles.md): `mode.switch {mode, game}` takes them, MODES (the homes) does not
 CLASSIC_SCREENS = ["fit", "fill"]
 USER_LANGUAGES = ["ja", "en", "fr", "de", "it", "es"]
@@ -270,7 +271,7 @@ PAGES = [
     # `homes.status` says is off (settings-app/shared/applet.c); the DS and DSi applets build the same list natively (DS_PAGES note below).
     {"id": "switch", "title": "Switch System", "rows": [
         {"kind": "action", "cmd": "mode.switch", "arg": "mode", "val": m, "label": label, "confirm": True}
-        for m, label in (("3ds", "3DS"), ("ds", "DS"), ("dsi", "DSi"), ("hb", "3DS apps"), ("twilight", "TWiLight Menu++"))
+        for m, label in (("3ds", "3DS"), ("ds", "DS"), ("dsi", "DSi"), ("hb", "3DS apps"), ("twilight", "TWiLight Menu++"), ("other", "Other"))
     ]},
     # Connect over Wi-Fi (docs/connect-wifi.md): reached from Developer; the address rows show the .local name and the IP, the password is shown once.
     {"id": "connect", "title": "Connect over Wi-Fi", "rows": [
