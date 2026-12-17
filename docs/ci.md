@@ -12,7 +12,7 @@ Source of truth for the workflows: `ci/github/` in this repo. `ci/github/sync.sh
 git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1      # beta: prerelease + beta channel
 git tag v0.1.0        && git push origin v0.1.0             # stable: release + stable channel
 ```
-A day before, run the **warm** workflow once (see "Caches") so the Azahar and core compiles hit ccache: the release run then takes about 50 minutes instead of 60. Then open the run (Actions, `release`), read the `plan` job's summary first (full tag and source commit SHAs, "on main: yes/no"; a first line "NOT on main: do not approve" means stop), check the "Manifest to approve" summary of the `build` job (version, build, sha256 of the system and boot
+A day before, run the **warm** workflow once (see "Caches") so the Azahar and core compiles hit ccache: the release run then takes about 50 minutes instead of 60. Then open the run (Actions, `release`), read the `plan` job's summary first (full tag and source commit SHAs, each "on main: yes/no" against its own repo's main; a first line "NOT on main: do not approve" means stop), check the "Manifest to approve" summary of the `build` job (version, build, sha256 of the system and boot
 pieces) and click **Review deployments, Approve** for the `release` environment. Nothing else. Any other tag is ignored (the `plan` job reports
 `kind=ignore` and every later job skips). Pushing the tag is the announcement-day action; to redo a failed release delete the GitHub release
 (`gh release delete vX --cleanup-tag` as needed) and push the tag again.

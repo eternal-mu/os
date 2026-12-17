@@ -32,12 +32,37 @@ class ApprovalSummaryTest(unittest.TestCase):
             self.assertEqual(out[0], "**NOT on main: do not approve**", (t, s))
             self.assertIn("(on main: " + t + ")", " ".join(out))
 
+    def test_staging_layout_each_commit_checked_in_its_own_repo(self):
+        def mk(d, name):
+            r = os.path.join(d, name)
+            os.makedirs(r)
+            env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+            run = lambda *a: subprocess.run(["git", "-C", r, *a], check=True, capture_output=True, text=True, env=env).stdout.strip()  # noqa: E731
+            run("init", "-q"); run("commit", "-q", "--allow-empty", "-m", name)
+            sha = run("rev-parse", "HEAD"); run("update-ref", "refs/remotes/origin/main", sha)
+            return r, sha, run
+        def on_main(r, sha):
+            return subprocess.run([sys.executable, TOOL, "on-main", "--repo-dir", r, "--sha", sha], capture_output=True, text=True).stdout.strip()
+        with tempfile.TemporaryDirectory() as d:
+            docs, tag_sha, _ = mk(d, "docs")      # the workflow repo: the tag points here
+            src, src_sha, run = mk(d, "source")   # the source checkout: another repo entirely
+            self.assertEqual((on_main(docs, tag_sha), on_main(src, src_sha)), ("yes", "yes"))
+            self.assertEqual(on_main(src, tag_sha), "unknown")   # the old logic: the tag commit is not in the source repo
+            out = subprocess.run([sys.executable, TOOL, "summary", "--tag", "v0.1.0-beta.1", "--tag-sha", tag_sha, "--source-sha", src_sha,
+                                  "--tag-on-main", on_main(docs, tag_sha), "--source-on-main", on_main(src, src_sha)], capture_output=True, text=True).stdout
+            self.assertNotIn("NOT on main", out)
+            self.assertIn(f"tag commit: `{tag_sha}` (on main: yes)", out)
+            self.assertIn(f"source commit (SOURCE_REF): `{src_sha}` (on main: yes)", out)
+            run("commit", "-q", "--allow-empty", "-m", "off main")   # a source commit past main
+            self.assertEqual(on_main(src, run("rev-parse", "HEAD")), "no")
+
     def test_workflow_plan_job_writes_the_summary(self):
         wf = open(os.path.join(REPO, "ci", "github", "release.yml")).read()
         plan_job = wf.split("\n  parts:")[0]
         self.assertIn("tools/ci-release summary", plan_job)
         self.assertIn("GITHUB_STEP_SUMMARY", plan_job)
         self.assertIn("fetch-depth: 0", plan_job)
+        self.assertIn("repository: ${{ github.repository }}", plan_job)   # the tag commit is checked in the workflow repo's own checkout
 
 
 class PlanTest(unittest.TestCase):
