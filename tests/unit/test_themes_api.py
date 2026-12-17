@@ -116,6 +116,25 @@ class Commands(ApiCase):
         r = self.call("themes.list")
         self.assertEqual((r["ready"], r["reason"], len(r["themes"]), r["active"]["mode"]), (False, "no_home", 1, "default"))
 
+    def test_rg_ds_profile_lists_ready_once_azahar_is_stopped(self):
+        """e2e 12-17: themes.list answered ready:false on the RG DS with no reason found. From the device's own `themes` block: the reason is `busy` exactly while the
+        `azahar` process runs (HOME is that process, so it is busy for as long as the 3DS home is up), and ready once it is gone."""
+        prof = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "devices", "rgds", "device.json")))
+        prof["themes"] = dict(prof["themes"], azahar=self.user, library_dir=self.lib, transfer_dir=self.transfer)
+        seen, up = [], [True]
+        real = A.process_running
+        A.process_running = lambda prefix: (seen.append(prefix), up[0])[1]
+        try:
+            api = A.from_profile(prof)
+            r = api.handle("themes.list", {})
+            self.assertEqual((r["ready"], r["reason"]), (False, "busy"))
+            up[0] = False
+            r = api.handle("themes.list", {})
+            self.assertEqual(r["ready"], True); self.assertNotIn("reason", r)
+        finally:
+            A.process_running = real
+        self.assertEqual(set(seen), {"azahar"})
+
     def test_remove_works_while_running_and_without_extdata(self):
         i = self.add("a")
         self.running[0] = True
