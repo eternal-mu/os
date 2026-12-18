@@ -28,9 +28,15 @@ class Fixture:
         sec = os.path.join(self.home, ".config", "eternalos-secrets")
         os.makedirs(sec)
         with open(os.path.join(sec, "history-replace.txt"), "w") as f:
-            f.write("SYNTHETIC-DEVICE-SERIAL-416==>DEVICE-SERIAL\n/srv/eternalos-private==>/srv/public\n")
+            f.write("SYNTHETIC-DEVICE-SERIAL-416==>DEVICE-SERIAL\n/srv/eternalos-private==>/srv/public\n"
+                    "zorblax bot==>Public Author\n1+zorblax-bot@users.noreply.github.com==>1+t@users.noreply.github.com\n")
         with open(os.path.join(sec, "history-drop-paths.txt"), "w") as f:
             f.write("dropdir\n")
+        self.sec = sec
+        with open(os.path.join(sec, "process-terms.txt"), "w") as f:   # synthetic: the real list is private
+            f.write("# process terms\n\\bzorblax\n\\bquuxify\\b\n(?m)^Merge .*\\bgizmo/\n")
+        with open(os.path.join(sec, "process-replace.txt"), "w") as f:
+            f.write("zorblax decisions==>decisions\n")
         self.src = os.path.join(self.t, "src")
         git(self.t, "init", "-q", "-b", "main", self.src)
         self.origin = os.path.join(self.t, "origin.git")
@@ -45,7 +51,7 @@ class Fixture:
             os.chmod(shim, 0o755)
             self.env["PATH"] = bindir + os.pathsep + os.environ["PATH"]
 
-    def commit(self, files, msg, remove=()):
+    def commit(self, files, msg, remove=(), author=None):
         for p, c in files.items():
             full = os.path.join(self.src, p)
             os.makedirs(os.path.dirname(full), exist_ok=True)
@@ -54,7 +60,10 @@ class Fixture:
         for p in remove:
             os.remove(os.path.join(self.src, p))
         git(self.src, "add", "-A")
-        git(self.src, "commit", "-q", "-m", msg)
+        env = {}
+        if author:
+            env = {"GIT_AUTHOR_NAME": author[0], "GIT_AUTHOR_EMAIL": author[1], "GIT_COMMITTER_NAME": author[0], "GIT_COMMITTER_EMAIL": author[1]}
+        git(self.src, "commit", "-q", "-m", msg, env=env)
 
     def build(self, **extra):
         if not os.path.isdir(self.origin):

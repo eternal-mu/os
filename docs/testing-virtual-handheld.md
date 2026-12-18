@@ -1,7 +1,7 @@
 # Testing the whole setup without a device: the virtual handheld
 
 One command runs what a person does before the first start: the real Connect install pages in a browser, a fake microSD, and the card booted in the arm64 VM.
-tester run it before Kyle does.
+Run it before the first device check.
 
 ```
 tests/e2e/virtual-handheld.sh [--card <release tag | rgds-card-*.img.xz>] [--real-files <private dir>] [--site <Connect site source>] [--viewport 390x844] [--skip-vm] [--keep]

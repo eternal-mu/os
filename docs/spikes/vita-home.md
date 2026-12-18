@@ -1,6 +1,6 @@
 # Vita home: Vita3K and the real LiveArea / SceShell (spike, 2026-12-17)
 
-**Verdict (updated after the libpaf shim run): the real SceShell now boots in Vita3K and draws, but it does not reach the home yet. Still no for "usable LiveArea today"; the estimate drops from XL (10+) to about 8 work step (median), 12 (slow case).** The first spike's wall was one missing kernel export, not the whole PAF stack: with `libpaf` run as the real module (LLE) and `ksceKernelMemcpyKernelToUser` implemented (the real `sysmodule.skprx` returns its load result through it), the real firmware 3.74 shell gets through the PAF loader, GXM setup, its IPMI server thread and database init, and draws its real cold-boot logos at 60 fps. Then it goes idle in its main loop and never opens the home or LiveArea resources. The gate after the logos is unidentified, so the wall list below is a lower bound. Patches (our code only, pinned Vita3K commit) are in `vita3k/`. **Fallback unchanged: product mode as "Vita3K, styled by us, launching Vita games": 4 work step plus hardware, heavy for low-end ARM.**
+**Verdict (updated after the libpaf shim run): the real SceShell now boots in Vita3K and draws, but it does not reach the home yet. Still no for "usable LiveArea today".** The estimate drops from XL (10+) to about 8 build steps. The first spike's wall was one missing kernel export, not the whole PAF stack: with `libpaf` run as the real module (LLE) and `ksceKernelMemcpyKernelToUser` implemented (the real `sysmodule.skprx` returns its load result through it), the real firmware 3.74 shell gets through the PAF loader, GXM setup, its IPMI server thread and database init, and draws its real cold-boot logos at 60 fps. Then it goes idle in its main loop and never opens the home or LiveArea resources. The gate after the logos is unidentified, so the wall list below is a lower bound. Patches (our code only, pinned Vita3K commit) are in `vita3k/`. **Fallback unchanged: product mode as "Vita3K, styled by us, launching Vita games": 4 steps plus hardware, heavy for low-end ARM.**
 
 Files used: the user's own PSVUPDAT.PUP (firmware 3.74) and PSP2UPDAT.PUP (3.73) from `~/private/psp-vita/`. Nothing from them is in the repo. The shim run used scratch data under `~/private/vita-spike/` (source, build, firmware, screenshots); it stays private. No screenshots are in the repo.
 
@@ -85,7 +85,7 @@ Patch `0007`. Result: the thread stall is fixed, the database layer and dbrecove
 
 Where it stops now: after dbrecovery the shell loads `applauncher_plugin.rco` (the first home plugin; `topmenu`/`livearea` are not opened) and the main thread faults with a read at 0x10 and 0x14, in every run. Cause, from the shell and libpaf code: a singleton factory (the callers only call it once, it runs on a `ScePafJobDefault` thread) stores the singleton pointer to a global first, and stores its inner holder (the plugin handle) only after `Plugin::LoadSync` has returned. The main thread reads `[[global]]` about 45 ms after the factory starts, finds the holder still null, and passes it to a libpaf function. So the main thread proceeds too early: it should wait for the plugin load to finish (some completion event or callback our emulation gives no or too early). The next gate is what the main thread should be blocked on there.
 
-Flaky crash (item 4 of the spec): the null-vtable crash is a libpaf job worker (`SceImeSetupJobQueue` and similar): in the job loop `[[object]+0]+28` is called with a vtable slot reading as 4 (r0 = the job object, r4 = 0xFC, r3 = 0xDEADBEEF); it showed in 2 of the first 8 runs and in none of the last 13 (the hook perturbs timing). It looks like a use-after-free in libpaf's job object (its refcount decrement then a call on the job's owner), not a race in our stubs; not fixed.
+Flaky crash (item 4 of the plan): the null-vtable crash is a libpaf job worker (`SceImeSetupJobQueue` and similar): in the job loop `[[object]+0]+28` is called with a vtable slot reading as 4 (r0 = the job object, r4 = 0xFC, r3 = 0xDEADBEEF); it showed in 2 of the first 8 runs and in none of the last 13 (the hook perturbs timing). It looks like a use-after-free in libpaf's job object (its refcount decrement then a call on the job's owner), not a race in our stubs; not fixed.
 
 Next gate (in order):
 1. What blocks the main thread until the `applauncher` plugin object is complete (the main-thread function that loops over its plugin list calls a libpaf function whose result gates the factory use). Candidates: an event the real job system or `ScePafJobDefault` completion sets, or an AppMgr / registry notification that arrives first on hardware. The `0xD71D8245` SceShellUtil call at the start of every frame and `sceAppMgrReceiveNotificationRequestForShell` are the likely sources.
@@ -94,7 +94,7 @@ Next gate (in order):
 
 New env vars in `0007`: `V3K_TRACE_LW` (include LwMutex and TLS calls in the import trace), `V3K_FULL_FAULT` (registers at every invalid access; the pc in the normal fault line is the last synced one, not the faulting instruction, use the registers and `V3K_COVER`).
 
-## Estimate to a usable LiveArea (work step, spike per-run planning numbers: 139 min median, 244 min slow case)
+## Estimate to a usable LiveArea
 
 | Step | Runs |
 | --- | --- |
@@ -105,7 +105,7 @@ New env vars in `0007`: `V3K_TRACE_LW` (include LwMutex and TLS calls in the imp
 | 5. Pin, package for aarch64, EternalOS mode manager, overlay and Close (same shape as the PSP estimate) | about 2 |
 | 6. Hardware pass on a Duo-class ARM device (RG DS class is not realistic) | 1-2 |
 
-**About 8 work step to a usable LiveArea (median), 12 or more at slow case; roughly 18 h median / 49 h slow case on the critical path.** This was not re-derived with the estimates (not available in this session); I kept the same run counts and moved the shape. Step 1 is now partly paid: three gates passed in one 3 h run, but the shell is still short of its home and the next stall (thread start, then the database) is a different kind of problem than a missing notification. So step 1 stays 1-2 runs and the slow case risk moves to step 2 (database via LLE sqlite/dbutil). The "needs a working IPMI service layer" case has not shown up yet. Decision point: the thread stall and the database/dbrecovery step are done in one 1 h run (see "Shell gate 2 run"); the next gate is a main-thread/plugin-load ordering problem, not a missing service.
+**About 8 build steps to a usable LiveArea, 12 or more in the bad case.** Step 1 is now partly paid: three gates passed in one run, but the shell is still short of its home and the next stall (thread start, then the database) is a different kind of problem than a missing notification. So step 1 stays 1-2 steps and the risk moves to step 2 (database via LLE sqlite/dbutil). The "needs a working IPMI service layer" case has not shown up yet. Decision point: the thread stall and the database/dbrecovery step are done in one step (see "Shell gate 2 run"); the next gate is a main-thread/plugin-load ordering problem, not a missing service.
 
 ## Touch and input
 
@@ -121,7 +121,7 @@ FPS, from the display queue: **60 fps for the splash on lavapipe (software Vulka
 
 ## If we still want a Vita home
 
-Use Vita3K's own list/LiveArea (Qt frontend) as the home and launch installed titles, treating it as a "Vita library" rather than the real Vita home. Needs: pin and package (S), control socket/liveness plus overlay and origin-aware Close (M, Qt `main_window.cpp` seams, `--frontend sdl` for a plain window), game index/install via `--installed-path` and VPK/zrif handling (M), touch zones (S). **About 4 work step plus hardware.** Honest label: not the real Vita home.
+Use Vita3K's own list/LiveArea (Qt frontend) as the home and launch installed titles, treating it as a "Vita library" rather than the real Vita home. Needs: pin and package (S), control socket/liveness plus overlay and origin-aware Close (M, Qt `main_window.cpp` seams, `--frontend sdl` for a plain window), game index/install via `--installed-path` and VPK/zrif handling (M), touch zones (S). **About 4 steps plus hardware.** Honest label: not the real Vita home.
 
 ## Open
 

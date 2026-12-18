@@ -85,7 +85,7 @@ class Target:
     def __init__(self):
         self.metrics = {}
 
-    # --- the interface the spec fixes
+    # --- the interface the suite fixes
     def boot(self): raise NotImplementedError
     def shell(self, cmd, timeout=60): raise NotImplementedError          # -> (rc, text)
     def press(self, button, ms=150): raise NotImplementedError

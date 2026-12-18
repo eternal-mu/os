@@ -127,10 +127,10 @@ the builder VM). **Never rebuild, move or delete it** (not in cleanup either): `
   hashes of the build inputs on `REF` (default `origin/main`) changed since the last build (an unrelated commit does not rebuild), under a lock
   (`mkdir` + pid: a second caller waits for the first build, ~25 min warm, 60 cold; a dead owner's lock is taken over). `--check` never builds
   (exit 3 = stale), `--force` rebuilds, `--stamp` records a manual build of the same inputs. The build log is `shared/build.log`.
-- `tools/vm-ready.sh --private NAME` makes `~/eternalos/work/NAME` (APFS clones of the shared outputs: free until written, so every agent has its own copy)
-  and prints the exports. **One line for a spec:**
+- `tools/vm-ready.sh --private NAME` makes `~/eternalos/work/NAME` (APFS clones of the shared outputs: free until written, so every run has its own copy)
+  and prints the exports. **One line to start a VM test:**
   `cd <checkout> && eval "$(tools/vm-ready.sh --private $(basename $PWD))" && tests/<name>.sh   # ETERNALOS_WORK, DISK, SHOTS set; a VM test needs nothing else`
-  Run VM tests one at a time per agent (4 vCPU + 4 GB each; two agents at once slow each other's timing checks). Delete your private dir when done
+  Run VM tests one at a time (4 vCPU + 4 GB each; two at once slow each other's timing checks). Delete your private dir when done
   (`find ~/eternalos/work/NAME -mindepth 1 -delete`); the shared one stays.
 - Needs on the Mac: `brew install qemu colima docker coreutils`, colima started (`host/mac/build.sh` does it), the user's own files under `~/eternalos/private-src`
   (never in the repo, screenshots or logs: screenshots go to `$SHOTS`, outside the repo). Everything the tests mount must sit under `~/eternalos/work` (the colima mount).

@@ -20,6 +20,7 @@ printf '%s\n' "$serial" > "$source/device.txt"
 printf '%s==>DEVICE-SERIAL\n' "$serial" > "$rules"
 drops="$HOME/.config/eternalos-secrets/history-drop-paths.txt"
 printf 'dropdir\ndocs/dropped-file.txt\n' > "$drops"
+printf '\\bzorblax\n' > "$HOME/.config/eternalos-secrets/process-terms.txt"
 git -C "$source" add device.txt
 git -C "$source" commit -qm 'Add device notes'
 printf 'updated %s\n' "$serial" > "$source/device.txt"

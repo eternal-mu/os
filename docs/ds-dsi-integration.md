@@ -1,7 +1,7 @@
 # DS and DSi modes: where EternalOS hooks in
 
 Research, plus a first build (section 10: D1, D2 and the script-reachable part of D4). Sections 0-9 map what 3DS mode already does (`docs/sysbridge-api.md`, `docs/overlay.md`, `docs/settings-app.md`,
-`docs/os-base.md`, `docs/ota.md`) onto DS and DSi, so the later build specs are exact.
+`docs/os-base.md`, `docs/ota.md`) onto DS and DSi, so the later build steps are exact.
 
 **Sources.** *melonDS* = `melonDS-emu/melonDS` pinned at commit `068ef39083b4983819ee4ee25c748ff4be59f049` (master, 2026-12-10, read from a shallow clone).
 Citations are `path:line` in that tree; browse one at
@@ -9,7 +9,7 @@ Citations are `path:line` in that tree; browse one at
 (cited by section name; it is one long page). *dsibrew* = <https://www.dsibrew.org/wiki/> (`Flash_Filesystem`, `Title_list`, `DSi_Menu`, `Title_metadata`).
 *BlocksDS* = <https://blocksds.skylyrac.net/docs/>. Anything marked **(unverified)** is from memory or inference and must be checked by the build run.
 
-**spec vs repo.** The spec names `docs/sleep.md` and `devices/*/buttons.toml`. Neither is on `main`: sleep is `power.sleep` -> `systemctl suspend` in
+**Spec vs repo.** The original spec named `docs/sleep.md` and `devices/*/buttons.toml`. Neither is on `main`: sleep is `power.sleep` -> `systemctl suspend` in
 `docs/sysbridge-api.md`, and the system-key daemon (`sysbridge/buttons.py`, `devices/<id>/buttons.toml`) lives on the separate `eternalos-sys-buttons`
 branch (`docs/overlay.md`, "The key per device"). This doc treats the daemon as host-side and shared.
 
@@ -249,7 +249,7 @@ Roles only; the user supplies their own console's files and the installer never 
 | Both | Game files (`.nds`, `.dsi`; own dumps) | Required to play | nothing to run |
 | 3DS (reference) | the user's own 3DS system files | existing rule | |
 
-### 6.1 The set Kyle supplied is the full list, and where melonDS reads each file
+### 6.1 The set of user files is the full list, and where melonDS reads each file
 Checked against `verifySetup` (`EmuInstance.cpp:640-680`) and `loadFirmware` (:992-1010): **DS BIOS7 + BIOS9 + firmware (DS) and BIOS7i + BIOS9i + firmware + NAND (DSi) is everything each mode needs.** No other file is required (SD image and games are separate, section above).
 One cross-mode rule: the DS BIOS pair is a *separate* switch (`Emu.ExternalBIOSEnable`) from the DSi pair, and `verifySetup` checks the DS BIOS files whenever that switch is on, **even in DSi mode**. So with the full set, install all of it and turn on both switches.
 
@@ -281,22 +281,22 @@ installer's file picker should read the headers and refuse obvious mismatches (n
 7. Camera on DSi: does the Duo's camera map cleanly to `DSi.Camera*.DeviceName`? Minor; device check.
 8. Licence/packaging: melonDS is GPLv3 and has no Android build requirement, but an SDL/Qt dependency set on the Qualcomm image (Qt6 Multimedia) must ship. Check on first build.
 
-## 8. Slice list for the later build (work step, not days)
+## 8. Slice list for the later build
 
-| Slice | What | Runs |
-|---|---|---|
-| D1 | Pinned melonDS build + patches dir (`melonds/patches/`, same scheme as Azahar), VM boot of a DS game and DSi menu with FreeBIOS, dual window top/bottom | 2 |
-| D2 | Config generator (TOML templates per mode, TZ, SD/NAND/firmware paths, input map from the profile) + `modes.json` + mode switch in the session | 2 |
-| D3 | **Spike: unsigned title on the DSi Menu** and warmboot-launch fallback (open question 1) | 1-2 |
-| D4 | Sysbridge client patch in melonDS (clock via TZ, battery poll, power-button/lid, `app.beat`, mic toggle, volume off `DSiVolumeSync`) = `0001`+`0003` equivalents | 2-3 |
-| D5 | Overlay port (Qt glue, `StyleDs`, pause/ff/swap/state/screenshot actions, popup window type on cage/sway) | 3 |
-| D6 | Guest-state writer: DS firmware blocks + DSi `TWLCFG` via `DSi_NAND::NANDMount` (offline tool, CRC/hash correct, tests with generated images) | 2-3 |
-| D7 | DS/DSi applet: BlocksDS `main.c`, `transport_melonds.c`, mailbox reader patch, host unit test of the mailbox, install into mode's SD/NAND | 3-4 |
-| D8 | Installer file import per mode (files list in section 6, header checks, no downloading) + `docs/installer.md` update | 1-2 |
-| D9 | Integration tests: QEMU VM suite additions for each mode (boots, overlay, applet round trip) | 2 |
-| D10 | RG DS / Duo device checks (performance, input, audio, suspend) | 2-3 |
+| Slice | What |
+|---|---|
+| D1 | Pinned melonDS build + patches dir (`melonds/patches/`, same scheme as Azahar), VM boot of a DS game and DSi menu with FreeBIOS, dual window top/bottom |
+| D2 | Config generator (TOML templates per mode, TZ, SD/NAND/firmware paths, input map from the profile) + `modes.json` + mode switch in the session |
+| D3 | **Spike: unsigned title on the DSi Menu** and warmboot-launch fallback (open question 1) |
+| D4 | Sysbridge client patch in melonDS (clock via TZ, battery poll, power-button/lid, `app.beat`, mic toggle, volume off `DSiVolumeSync`) = `0001`+`0003` equivalents |
+| D5 | Overlay port (Qt glue, `StyleDs`, pause/ff/swap/state/screenshot actions, popup window type on cage/sway) |
+| D6 | Guest-state writer: DS firmware blocks + DSi `TWLCFG` via `DSi_NAND::NANDMount` (offline tool, CRC/hash correct, tests with generated images) |
+| D7 | DS/DSi applet: BlocksDS `main.c`, `transport_melonds.c`, mailbox reader patch, host unit test of the mailbox, install into mode's SD/NAND |
+| D8 | Installer file import per mode (files list in section 6, header checks, no downloading) + `docs/installer.md` update |
+| D9 | Integration tests: QEMU VM suite additions for each mode (boots, overlay, applet round trip) |
+| D10 | RG DS / Duo device checks (performance, input, audio, suspend) |
 
-Rough total **18-25 runs**; D1-D2 first, D3 early because it decides D7's shape, D4-D6 parallelisable after D2.
+D1-D2 come first and D3 early because it decides D7's shape; D4-D6 can run in parallel after D2.
 
 ## 9. Not covered
 No melonDS build was done and no Nintendo-dependent behaviour was run; every melonDS claim is from reading source at the pinned commit. Real-BIOS vs FreeBIOS compatibility,

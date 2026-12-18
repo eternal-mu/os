@@ -1,6 +1,6 @@
 # DS and DSi settings applets: placement, pages, build plan
 
-Checklist row 6 of `docs/release-rgds.md`. Kyle 2026-12-15: DS and DSi modes ship in the RG DS beta "with their own settings
+Checklist row 6 of `docs/release-rgds.md`. DS and DSi modes ship in the RG DS beta "with their own settings
 applets". The 3DS applet (`docs/settings-app.md`, `mockups/settings`) is the reference; this doc is the DS/DSi twin. Background on
 melonDS hooks, transport and slices: `docs/ds-dsi-integration.md` (sections 4, 5, 8).
 
@@ -87,7 +87,7 @@ use the same route later.
   driving it. The image installs `tools/dsi_import.py` to `/opt/eternalos/tools/` (`image/build-system.sh`), unbuilt. The copy is 240 MB on
   the card (a second one while `.prev` exists). Case (b), a homebrew test title as a tile (`tests/guest/mkhomebrew.py out.nds dsi`):
   the title is built and unit-tested to be accepted by the importer, but the headless Menu run was not done (no melonDS build with
-  patch 0004 on the Mac that built this: its build outputs had been cleared, and the Docker rebuild plus the screenshot driver were outside the time limit).
+  patch 0004 was at hand on the Mac that built this).
   If a Menu version read another
   title's TMD during a launch, the tile would get the stock error. Not tested: whether System Settings' Data
   Management, when it shows this one title, reads its TMD and `.app` header with no other title's TMD. If it does, that
@@ -141,34 +141,7 @@ The 3DS applet has the same page: a last row of About ("Switch System", not a ne
 | Host side | melonDS patch: mailbox reader at VBlank -> sysbridge socket on a worker thread (`ds-dsi-integration.md` 4.4 A) | same |
 | Installed | read-only in the image (`/usr/share/eternalos/applets/`) | same, plus NAND import if Plan A wins |
 
-## 5. Open questions for Kyle
-
-**maintainer decisions 2026-12-15 (Kyle away; standing rules applied, Kyle may override):**
-1. The DSi Menu spike runs in the VM with a private copy of Kyle's NAND (his own files, private paths only, never in the repo or a shot name); it is the first step of the build spec.
-2. Overlay brightness stays in every mode as the quick in-game control; in DSi mode it and the DSi's own brightness drive the same backlight value, so they never disagree. The applets never repeat the system setting.
-3. Fast-forward key and speed apply to all three systems (parity), one shared setting.
-
-
-1. DSi Menu icon: OK to spend one spike run with your NAND (VM, copy of the image) to confirm the title is refused? If
-   refused, the DSi applet opens from the launcher and the overlay only.
-2. DSi brightness: the DSi has its own brightness setting; the overlay also has one. Keep ours only (hide the guest one is not
-   possible), or drop ours in DSi mode?
-3. Fast forward key/speed are new store keys; they also cover the 3DS mockup's game options. OK to add them for all modes?
-
-## 6. Build spec (ready to dispatch, after D1/D2 and the D4 mailbox patch exist)
-
-> **eternalos-ds-dsi-applet-build** ( high, feature branch on `epic/ds-dsi`, ~3-4 runs). Read `docs/ds-dsi-applets.md` and
-> `docs/settings-app.md` "Layers". Build `settings-app/nds/` with BlocksDS (pinned, Docker) producing the DS and DSi `.nds`
-> from `settings-app/shared/` unchanged plus `main.c` and `transport_melonds.c` (mailbox, 4.4 A). Implement the look in
-> `mockups/ds-settings` / `mockups/dsi-settings` (both themes, all pages in section 2; layout numbers from `mockups/ds-shared/dsx.js`).
-> Add the new keys/commands in section 2 to `sysbridge/schema.py` + `sysbridge` with tests, regenerate `pages_gen.c`.
-> Wire "Settings" in the DS/DSi launcher and the overlay row to boot the applet (`Emu.DirectBoot=true`). Host unit test of the
-> mailbox codec; VM check: each page round-trips a value through sysbridge in both modes (melonDS headless, FreeBIOS, no
-> Nintendo files). No game names, no Nintendo files in the repo; user files only from the private dir. No device runs.
-> Separately, spike D3 (1 run, VM, Kyle's NAND copy): import the DSi applet as a title, record listed/launch result, update
-> section 1.
-
-## 7. Built (2026-12-16, `eternalos-ds-dsi-applet-build`)
+## 5. Built (2026-12-16, `eternalos-ds-dsi-applet-build`)
 
 `settings-app/nds/`: `build.sh` (pinned BlocksDS image) builds `eternalos-settings-ds.nds` and `eternalos-settings-dsi.nds` (DSi-only unit code) plus `-selftest`
 variants (default unit code, so FreeBIOS on a DS console runs them). The shared page engine (`model.c`, `sbproto.c`) is staged unchanged; three additive

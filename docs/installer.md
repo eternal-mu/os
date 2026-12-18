@@ -168,7 +168,7 @@ Checks before install (names generic, no Nintendo specifics here):
 |---|---|---|---|---|
 | **A. Stage + stream (recommended), RG DS** | 1 open site, 2 enable USB debugging, 3 plug in, pick device, 4 drop files, 5 wait, 6 reboot with card | USB debugging toggle | site, stage image (kernel+initramfs), WinUSB descriptors, SD writer | no: static site + a boot image |
 | **B. Retroid Duo fastboot flash** | open site, unlock bootloader, combo, plug in, drop files, wait | bootloader unlock (wipes data), combo | site, boot/system images | no |
-| **C. Site writes files to a pre-imaged SD** | user flashes a base image (Etcher) then the site copies files | the Etcher step Kyle wants to avoid | site (File System Access) | no, but fails the spec |
+| **C. Site writes files to a pre-imaged SD** | user flashes a base image (Etcher) then the site copies files | the Etcher step the install flow avoids | site (File System Access) | no, but fails the goal |
 | **D. IWA with `usb-unrestricted` raw SD write** | install the app, plug in a reader | enterprise-ish install, Chrome-only | signed Isolated Web App | effectively yes |
 | **E. Rockusb via WebUSB** | maskrom/loader entry, drivers | drivers, overwrites Android | a JS rockusb port | effectively yes |
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# EternalOS go-public runbook as one checked script (docs/history-audit.md "Release day").
+# EternalOS go-public runbook as one checked script.
 #   tools/launch/go-public.sh --stage   [--dry-run|--run]   tonight: scan, private repo, push, workflows, environment, secret, then tag
 #   tools/launch/go-public.sh --publish [--dry-run|--run]   Friday 07:00: re-scan the pushed history, flip public, site checks
 # --dry-run (default) prints every gh/git call and runs only the read-only checks (--stage: build+scan; --publish: step 4 curl).

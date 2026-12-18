@@ -1,6 +1,6 @@
 # RG DS fallback card variant: ROCKNIX's kernel, dtb and an uncompressed initrd (prepared 2026-12-17, NOT decided)
 
-Only if rc3's own kernel (`devices/rgds/card/kernel.sh`, kernel.org 7.3.5 + ROCKNIX's patch set + gcc 14) turns out not to boot on the RG DS (`devices/rgds.md` STATUS 2026-12-17 night, "Morning plan" step c).
+Only if rc3's own kernel (`devices/rgds/card/kernel.sh`, kernel.org 7.3.5 + ROCKNIX's patch set + gcc 14) turns out not to boot on the RG DS (`devices/rgds.md` STATUS 2026-12-17 night, "Next steps" step c).
 Everything that ever ran on the device used ROCKNIX's own `KERNEL` and dtb. Kyle decides; nothing here is built into a release.
 
 ## The variant

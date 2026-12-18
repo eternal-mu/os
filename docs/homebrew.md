@@ -1,6 +1,6 @@
 # Free homebrew, alternative menus and the optional install step (research, 2026-12-16)
 
-Follows the homes-and-games design (`docs//specs/2026-12-16-homes-and-games-design.md`). Research and run checks only: no product code
+Follows the homes-and-games design (`docs/homes-and-games-design.md`). Research and run checks only: no product code
 changed. Run scripts are in `tests/homebrew/` (Mac, private scratch; see "Reproduce").
 
 ## Answers in four lines
@@ -77,7 +77,7 @@ Source: `devkitPro/3ds-hbmenu`, v2.4.4 (2026-11-01), release zip 316 KB with `bo
 | exit hook | in `KernelSystem::TerminateProcess` (`hle/kernel/process.cpp:119`): if a chain is armed, `system.RequestReset(<sdmc path of target>)`; `Core::System::Reset()` already reloads from `m_chainloadpath` (`core.cpp:869`) and `APT HardwareResetAsync` already calls `RequestReset` from a service thread, so the mechanism is proven | ~20 |
 | return to the launcher | remember the first 3DSX as `launcher`; when a chained app exits (`svcExitProcess`, which is how non-homebrew-ABI libctru apps end) `RequestReset(launcher)` | ~15 |
 | path mapping | `sdmc:/3ds/x/x.3dsx` is root-relative to the SD; map onto the Azahar SDMC user dir | ~10 |
-Total about 150 lines, one new service file. Work: one work step (patch + incremental ccache build, ~5 min, cold ~12 min per `docs/mac.md`; test with `tests/homebrew/run-3dsx.sh` plus a fixture `sdmc/3ds/<app>/<app>.3dsx`, tap the entry, expect the app's first frame).
+Total about 150 lines, one new service file. Work: a patch + incremental ccache build (~5 min, cold ~12 min per `docs/mac.md`; test with `tests/homebrew/run-3dsx.sh` plus a fixture `sdmc/3ds/<app>/<app>.3dsx`, tap the entry, expect the app's first frame).
 **Optional +60 lines, argv:** Azahar's 3DSX loader does not set up the homebrew-ABI block (`_prm`: arg list, run flags, handle list; no `argv/_prm` handling in `loader/3dsx.cpp`). Without it a chained app starts as if launched directly: `envIsHomebrew()` is false, so libctru takes the normal RomFS path (that is exactly how the 8 titles above ran), and `argv` is empty. Apps that locate data from `argv[0]` fall back to `sdmc:/3ds/<name>/`. Do it only if a wanted title needs it.
 What I could not check: libctru's exact `_prm` layout (not needed for the minimal patch), and a real chain-launch (needs the patch).
 **Route (b), one line:** no Azahar change; EternalOS relaunches Azahar on the picked `.3dsx` and relaunches the launcher on return (needs a launcher that tells sysbridge the pick: our own small `.3dsx` over `eos:sb`, as the Settings applet already does).

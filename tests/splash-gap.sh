@@ -2,7 +2,7 @@
 # No black gap between the boot animation and HOME: cold-boot the two-screen VM and sample both heads over QMP the whole way.
 # Fails on >50%-black samples lasting 0.1 s on either head after the splash shows (tools/splashwatch.py), and on a modeset at the
 # sway handoff (the compositor logs 'splash handoff <output> adopted|modeset').
-#   [R=<work dir>] tests/splash-gap.sh     (Mac: ~45 s; Linux: run through like the other VM tests)
+#   [R=<work dir>] tests/splash-gap.sh     (Mac: ~45 s; Linux: like the other VM tests)
 set -uo pipefail
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); [ "$(uname)" = Darwin ] && . $HERE/../host/mac/env.sh
 R=${R:-/mnt/build/eternalos}; S=${S:-$R/shots/splash-gap}; mkdir -p "$S"

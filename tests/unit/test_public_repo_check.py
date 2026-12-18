@@ -140,6 +140,64 @@ class PrivateRefs(unittest.TestCase):
         self.assertEqual([(x.rule, x.in_tree) for x in h], [("private-ref", False)])
 
 
+class ProcessRule(unittest.TestCase):
+    """kind "process": how the project is built (assistants, workflow, hosts) is named nowhere. The word list lives outside the
+    tree (--process-terms), so these tests use synthetic terms; the trailer rule is built in."""
+    TERMS = [r"\bzorblax\b", r"(?m)^Merge .*\bgizmo/"]
+
+    def hits(self, files=None, msg="c", **kw):
+        r = Repo(); r.commit(files or {"a.md": "x\n"}, msg=msg)
+        return prc.scan_repo(r.d, process=self.TERMS, **kw)
+
+    def test_no_terms_means_no_process_rule(self):
+        r = Repo(); r.commit({"a.md": "zorblax\n"}, msg="zorblax")
+        self.assertEqual(prc.scan_repo(r.d), [])
+
+    def test_content_path_and_message(self):
+        self.assertEqual(kinds(self.hits({"a.md": "the Zorblax way\n"})), ["process"])
+        self.assertEqual(kinds(self.hits({"zorblax/a.md": "x\n"})), ["process"])
+        self.assertEqual(kinds(self.hits(msg="tidy zorblax notes")), ["process"])
+        self.assertEqual(self.hits({"a.md": "zorblaxes\n"}, msg="plain"), [])
+
+    def test_commit_trailers_are_refused_but_signoff_passes(self):
+        for t in ["Co-" + "Authored-By: Someone <a@users.noreply.github.com>", "Generated-by: tool", "Reviewed-By: x", "Assisted-by: x"]:
+            self.assertEqual(kinds(self.hits(msg="fix\n\n" + t)), ["process"], t)
+        self.assertEqual(self.hits(msg="fix\n\nSigned-off-by: A <a@users.noreply.github.com>"), [])
+
+    def test_host_prefixed_merge_subject(self):
+        self.assertEqual(kinds(self.hits(msg="Merge remote-tracking branch 'origin/gizmo/topic' into HEAD")), ["process"])
+        self.assertEqual(self.hits(msg="Merge topic"), [])
+
+    def test_author_and_committer_names(self):
+        r = Repo()
+        r.git("commit", "-q", "--allow-empty", "-m", "e", "--author=zorblax bot <1+x@users.noreply.github.com>")
+        self.assertEqual(kinds(prc.scan_repo(r.d, process=self.TERMS)), ["process"])
+
+    def test_history_only_when_removed_later(self):
+        r = Repo(); r.commit({"n.md": "zorblax\n"}); r.commit({"n.md": "clean\n"})
+        h = prc.scan_repo(r.d, process=self.TERMS)
+        self.assertEqual([(x.kind, x.in_tree) for x in h], [("process", False)])
+
+    def test_allowlist_never_waives_process(self):
+        r = Repo(); r.commit({"tests/a.md": "zorblax\n"})
+        self.assertEqual(kinds(prc.scan_repo(r.d, process=self.TERMS, allow=[{"rule": "*", "path": "*"}])), ["process"])
+
+    def test_cli_terms_file(self):
+        r = Repo(); r.commit({"a.md": "zorblax\n"})
+        f = os.path.join(r.d, "..", "terms-%d.txt" % os.getpid())
+        open(f, "w").write("# comment\n\n\\bzorblax\\b\n")
+        p = subprocess.run([sys.executable, TOOL, r.d, "--process-terms", f, "--json"], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 1); self.assertEqual(json.loads(p.stdout)[0]["kind"], "process")
+        p = subprocess.run([sys.executable, TOOL, r.d, "--process-terms", f + ".missing"], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+
+    def test_bad_regex_in_terms_is_refused(self):
+        r = Repo(); r.commit({"a.md": "x\n"})
+        f = os.path.join(r.d, "..", "bad-%d.txt" % os.getpid()); open(f, "w").write("(unclosed\n")
+        p = subprocess.run([sys.executable, TOOL, r.d, "--process-terms", f], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+
+
 class Cli(unittest.TestCase):
     def run_cli(self, path, *a):
         return subprocess.run([sys.executable, TOOL, path, *a], capture_output=True, text=True)

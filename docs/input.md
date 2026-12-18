@@ -21,7 +21,7 @@ One master switch and one choice, both in the settings store and the same for ev
 - DS and DSi: `modes/common/modelib.py` writes melonDS `Mic.InputType` 1 / 2 / 0 for device / blow / off. melonDS captures from SDL's default input, which on the card is the system's default source (WirePlumber).
 - 3DS: `azahar/patches/0003-audio.patch` polls `audio.status` and sets Azahar's input type to Cubeb (device), Static (blow) or Null (off); the mic opens only when a game starts sampling. Not compiled in this change (see Left).
 
-**Left, not built:** "blow = hold a button". `blow` is steady noise for the whole game, which suits "keep blowing" and is wrong for games that also need quiet. A hold needs the emulator to see the key (the status poll is 1 s, too slow), so it is an emulator hotkey (melonDS `HK_*` and an Azahar shortcut) that switches the input between Static and Null while held. spec for a later agent.
+**Left, not built:** "blow = hold a button". `blow` is steady noise for the whole game, which suits "keep blowing" and is wrong for games that also need quiet. A hold needs the emulator to see the key (the status poll is 1 s, too slow), so it is an emulator hotkey (melonDS `HK_*` and an Azahar shortcut) that switches the input between Static and Null while held.
 
 ## Motion (3DS only; DS has no motion hardware)
 `sysbridge/motion.py` reads the IMU and serves it to Azahar's existing **DSU (otherhook) client** on `127.0.0.1:26760`, so Azahar needs no motion patch.

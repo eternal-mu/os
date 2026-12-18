@@ -1,6 +1,5 @@
 """Device backend: the RG DS on ROCKNIX from microSD over the USB link. Env:
-  ETERNALOS_DEVICE_CMD   ssh prefix, default `ssh rgds-rocknix`; from another host:
-                    `remote ssh rgds-rocknix -- ssh -F "$BENCH_SSH_CONFIG" rgds-rocknix` (the lock /tmp/device.lock is taken by remote ssh)
+  ETERNALOS_DEVICE_CMD   ssh prefix, default `ssh rgds-rocknix`; from another host: a forwarded ssh to the device, e.g. `ssh -F "$BENCH_SSH_CONFIG" rgds-rocknix`
   ETERNALOS_UHUBCTL      uhubctl selector for the device's USB port, e.g. `uhubctl -l 1-1 -p 2` (enables set_usb_power; battery charge on/off)
   ETERNALOS_BUTTON_PUSHER, ETERNALOS_SECOND_DEVICE, ETERNALOS_CAMERA_SCENE, ETERNALOS_BENCH_AP   set to 1 when that fixture exists (unset = not run)
 Never fastboot, never writes to a block device, never plays audio (Master is set to 0 first)."""

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run on the RG DS (ROCKNIX), under the lock (flock -w 1800 /tmp/device.lock): Azahar's memory per state, in a memory-capped scope.
+# Run on the RG DS (ROCKNIX), on its own (one run at a time per device): Azahar's memory per state, in a memory-capped scope.
 # usage: azahar-mem.sh <label> <home|game|homegame> [memmax_mb=2300] [game_s=75] [home_s=25]
 #   home      the HOME Menu alone
 #   game      the test game started directly (ROCKNIX's own Azahar, not our image)

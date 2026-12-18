@@ -71,7 +71,7 @@ kind = "git"
 url = "https://github.com/DS-Homebrew/nds-bootstrap"
 commit = "b9044ff2e66d5a522f9678c185f421a603f97d7a"
 
-# Apache-2.0, not GPL: bundled because the spec wants it with the rest; its one patch is ours.
+# Apache-2.0, not GPL: bundled because it ships with the rest; its one patch is ours.
 [[source]]
 component = "ewdb"
 kind = "git"

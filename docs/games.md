@@ -1,6 +1,6 @@
 # Games index and install
 
-Design: `docs//specs/2026-12-16-homes-and-games-design.md` (parts 6 and 1). Code: `games/`, hooked into `usbbridge/` and one boot service.
+Design: `docs/homes-and-games-design.md` (parts 6 and 1). Code: `games/`, hooked into `usbbridge/` and one boot service.
 
 ## Index (`games/index.py`, `games/library.py`)
 - Scans `<storage>/games/{3ds,ds,dsi}/` (`/storage/eternalos` on the card; same layout as `sysbridge/firstboot.py` TREE and the Connect `games` root), recursive, regular
@@ -48,7 +48,7 @@ The sync also keeps one forwarder title per DS/DSi file and per `.3dsx` (`games/
 ## The Games cart (`gamescart/`, design part 4)
 - **What it is.** A `.nds` (BlocksDS, `gamescart/build.sh` -> `eternalos-games-{ds,dsi}.nds`) that lists the card's games and starts the one you pick. It is DS mode's home: DS firmware shows one cart tile, so
   `eternalos-mode ds` with no game direct-boots the cart (`modes.json` `ds.cart`; `--no-cart` starts the firmware menu; a missing cart file falls back to it). The DSi build lists DS and DSi games and is the DSi Menu's
-  "All games" tile (the teammate adds the tile; its title id is `dsi_games_cart` in `settings-app/titles.conf`: `0003000444554743`, game code `DUGC`). The image installs both next to the settings applets (`APPLETS_DIR`).
+  "All games" tile (the launch hook adds the tile; its title id is `dsi_games_cart` in `settings-app/titles.conf`: `0003000444554743`, game code `DUGC`). The image installs both next to the settings applets (`APPLETS_DIR`).
 - **Look.** The settings applet's: `settings-app/nds/source/{gfx.c,assets_gen.h,theme.h,widgets.c,transport_melonds.c}` and `settings-app/shared/sbproto.c` and `palette.h` (the one palette) are staged as they are (no copy); `gamescart/source/` is only
   `gmodel.c` (list model, no drawing), `cart.c` (screens, input) and `main.c`. Upper screen: the focused game's icon (2x), title, "Played <date>" or "Homebrew", "n of N". Lower screen: a list with a "GAMES"
   section then a "HOMEBREW" one (no header for an empty one), each row a 32x32 icon and the title; sorted played-most-recently-first, then by title. D-pad up/down, L/R a page, A play, B Settings (`applet.open`),

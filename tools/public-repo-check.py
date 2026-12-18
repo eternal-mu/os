@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Scan every commit of a git repo (all refs) before it goes public. Exit 1 on any hit, 2 on a bad path.
 
-Kinds: secret, nintendo-file, large-blob, personal, game-name, private-ref (the private app, emulator library and service). Usage:
-  public-repo-check.py REPO [--json] [--max-blob-mb 5] [--terms terms.json] [--bench-serials] [--allow allow.json]
+Kinds: secret, nintendo-file, large-blob, personal, game-name, private-ref (the private app, emulator library and service), process
+(how the project is built: the word list is a private file, --process-terms). Usage:
+  public-repo-check.py REPO [--json] [--max-blob-mb 5] [--terms terms.json] [--bench-serials] [--allow allow.json] [--process-terms FILE]
 terms.json: {"personal": [...], "game-name": [...]} extra literal strings (case-insensitive) to refuse in content.
---bench-serials adds the device serials from ~/.config//devices.json as personal terms."""
+--bench-serials adds the device serials from $ETERNALOS_SERIALS_FILE (default ~/.config/eternalos-secrets/devices.json) as personal terms."""
 import argparse, fnmatch, collections, dataclasses, json, os, re, subprocess, sys
 
 SECRETS = [
@@ -34,7 +35,20 @@ NINTENDO_EXT = {".cia", ".3ds", ".nds", ".dsi", ".cxi", ".cci", ".3dsx.enc", ".n
                 ".sfc", ".smc", ".nes", ".z64", ".n64", ".v64", ".wbfs", ".rvz", ".gcm", ".wad", ".nca", ".firm", ".sav"}
 NINTENDO_NAMES = re.compile(r"(?i)(^|/)(boot9|boot11|sector0x96|movable|otp|nand|aes_keys|keys|prod|title)\.(bin|sed|txt|keys)$|"
                             r"(^|/)(bios\d*|firmware|dsi_?nand)\.(bin|rom)$|(^|/)(nand|ctrnand|twln|twlp)\b.*\.(bin|img)$")
+# A commit trailer naming a co-author, generator or reviewer. Signed-off-by is the one ordinary trailer that stays.
+TRAILER = re.compile(r"(?mi)^(?!signed-off-by:)[a-z][a-z-]*-by:[ \t]*\S")
 ZERO = "0" * 40
+DEFAULT_PROCESS_TERMS = os.path.expanduser("~/.config/eternalos-secrets/process-terms.txt")
+
+
+def load_process_terms(path):
+    """One regex per line (blank lines and # comments skipped). ValueError on a bad regex or an empty list."""
+    terms = [l.strip() for l in open(path, encoding="utf-8") if l.strip() and not l.lstrip().startswith("#")]
+    if not terms:
+        raise ValueError("no process terms")
+    for t in terms:
+        re.compile(t, re.I)
+    return terms
 NOREPLY = re.compile(r"noreply", re.I)
 
 
@@ -83,7 +97,7 @@ def read_blobs(repo, shas):
     return {s: int(l.split()[2]) for s, l in zip(shas, p.stdout.decode().splitlines())}
 
 
-def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=()):
+def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=(), process=()):
     terms = terms or {}
     blobs = first_blob_commits(repo)
     intree = head_blobs(repo)
@@ -91,7 +105,7 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=()):
     found = collections.OrderedDict()
 
     def add(kind, rule, path, commit, tree, detail=""):
-        if rule != "jwt" and any(fnmatch.fnmatchcase(rule, a.get("rule", "*")) and fnmatch.fnmatchcase(path, a.get("path", "*")) for a in allow):
+        if rule not in ("jwt", "process") and any(fnmatch.fnmatchcase(rule, a.get("rule", "*")) and fnmatch.fnmatchcase(path, a.get("path", "*")) for a in allow):
             return
         k = (kind, rule, path, detail)
         if k in found:
@@ -101,6 +115,8 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=()):
 
     regs = [("secret", n, re.compile(p)) for n, p in SECRETS] + [("personal", n, re.compile(p)) for n, p in PERSONAL]
     regs.append(("private-ref", "private-ref", LIB_TERMS))
+    proc_rx = [re.compile(t, re.I) for t in process]
+    regs += [("process", "process", rx) for rx in proc_rx]
     for kind, lits in terms.items():
         for t in lits:
             regs.append((kind, "term", re.compile(re.escape(t), re.I)))
@@ -122,6 +138,8 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=()):
                 add("nintendo-file", "name", path, commit, tree)
             if LIB_TERMS.search(path):
                 add("private-ref", "private-ref", path, commit, tree, "path")
+            if any(rx.search(path) for rx in proc_rx):
+                add("process", "process", path, commit, tree, "path")
         if sizes[sha] > max_blob:
             add("large-blob", "size", path0, commit, tree, f"{sizes[sha]} bytes")
             continue
@@ -136,21 +154,25 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=()):
                 add(kind, rule, path0, commit, tree)
     proc.stdin.close(); proc.stdout.close(); proc.wait()
     # commit metadata: messages and author/committer emails
-    meta = git(repo, "log", "--all", "--format=%x00%H%x01%ae%x01%ce%x01%B").decode("utf-8", "replace")
+    meta = git(repo, "log", "--all", "--format=%x00%H%x01%ae%x01%ce%x01%an%x01%cn%x01%B").decode("utf-8", "replace")
     for rec in meta.split("\0")[1:]:
-        h, ae, ce, body = rec.split("\x01", 3)
+        h, ae, ce, an, cn, body = rec.split("\x01", 5)
+        if any(rx.search(n) for rx in proc_rx for n in (an, cn, ae, ce)):
+            add("process", "process", "(commit metadata)", h, False, "author")
         for e in (ae, ce):
             if e and not NOREPLY.search(e):
                 add("personal", "commit-email", "(commit metadata)", h, False, e)
         for kind, rule, rx in regs:
-            if kind in ("secret", "game-name") or rule in ("term", "lan-ip", "tailnet-ip", "tailnet-host", "name", "private-ref"):
+            if kind in ("secret", "game-name", "process") or rule in ("term", "lan-ip", "tailnet-ip", "tailnet-host", "name", "private-ref"):
                 if rx.search(body):
                     add(kind, rule, "(commit message)", h, False)
+        if TRAILER.search(body):
+            add("process", "commit-trailer", "(commit message)", h, False)
     return list(found.values())
 
 
 def bench_serials():
-    p = os.path.expanduser("~/.config//devices.json")
+    p = os.environ.get("ETERNALOS_SERIALS_FILE") or os.path.expanduser("~/.config/eternalos-secrets/devices.json")
     try:
         devs = json.load(open(p)).get("devices", {})
     except (OSError, ValueError):
@@ -165,6 +187,7 @@ def main(argv=None):
     ap.add_argument("--bench-serials", action="store_true")
     ap.add_argument("--allow", help="json list of triaged {rule, path-glob} to ignore (default: public-repo-allow.json beside this script)")
     ap.add_argument("--no-allow", action="store_true")
+    ap.add_argument("--process-terms", help="file of process regexes, one per line (default: ~/.config/eternalos-secrets/process-terms.txt when present)")
     a = ap.parse_args(argv)
     if not os.path.isdir(a.repo) or subprocess.run(["git", "-C", a.repo, "rev-parse", "--git-dir"], capture_output=True).returncode:
         print(f"not a git repo: {a.repo}", file=sys.stderr); return 2
@@ -173,7 +196,16 @@ def main(argv=None):
         terms.setdefault("personal", []).extend(bench_serials())
     default = os.path.join(os.path.dirname(os.path.abspath(__file__)), "public-repo-allow.json")
     allow = [] if a.no_allow else json.load(open(a.allow or default)) if (a.allow or os.path.exists(default)) else []
-    hits = scan_repo(a.repo, int(a.max_blob_mb * 1024 * 1024), terms, allow)
+    process = []
+    pt = a.process_terms or (DEFAULT_PROCESS_TERMS if os.path.exists(DEFAULT_PROCESS_TERMS) else None)
+    if pt:
+        try:
+            process = load_process_terms(pt)
+        except (OSError, ValueError, re.error):
+            print("process terms file is missing, empty or not a list of regexes", file=sys.stderr); return 2
+    else:
+        print("warning: no process terms file, the process rule only checks commit trailers", file=sys.stderr)
+    hits = scan_repo(a.repo, int(a.max_blob_mb * 1024 * 1024), terms, allow, process)
     if a.json:
         print(json.dumps([dataclasses.asdict(h) for h in hits], indent=1))
     else:

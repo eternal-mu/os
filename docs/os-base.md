@@ -59,8 +59,7 @@ and DRM leasing do.
 ## Comparison table
 
 Columns: Duo support today (D); native feel (N); Azahar speed (A); sysbridge and OTA (S); WebUSB installer fit (I);
-**porting to Thor / RG DDS / RG DS and image count (P, weighted most)**; licensing (L); size in work step (R).
-One run = one spec, about 1-2 h at median (`/tmp/eternalos-specs/SKILL.md`); numbers are **guesses** from that velocity.
+**porting to Thor / RG DDS / RG DS and image count (P, weighted most)**; licensing (L); size of the work (R).
 
 | Base | D | N | A | S + OTA | I | P | L | R |
 |---|---|---|---|---|---|---|---|---|

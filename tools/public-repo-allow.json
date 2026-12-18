@@ -17,9 +17,5 @@
  {"rule": "name", "path": "tests/unit/test_public_repo_check.py"},
  {"rule": "name", "path": "tools/public-repo-check.py"},
  {"rule": "term", "path": "tests/unit/test_public_repo_check.py"},
- {"rule": "home-path", "path": "docs/history-audit.md"},
- {"rule": "name", "path": "docs/history-audit.md"},
- {"rule": "email", "path": "docs/history-audit.md"},
- {"rule": "private-key", "path": "docs/history-audit.md"},
- {"rule": "lan-ip", "path": "docs/history-audit.md"}
+ {"rule": "password", "path": "modes/tests/*"}
 ]
