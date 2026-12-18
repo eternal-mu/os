@@ -31,9 +31,19 @@ class Overlay(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(calls, ["--bind SRC/modes/common/modelib.py DST/modes/common/modelib.py"])
 
+    def test_opt_overlay_binds_emulator_binaries_over_opt(self):
+        with tempfile.TemporaryDirectory() as t:
+            src, dst, log = os.path.join(t, "ovopt"), os.path.join(t, "opt"), os.path.join(t, "log")
+            for base in (src, dst):
+                os.makedirs(os.path.join(base, "melonds")); open(os.path.join(base, "melonds", "melonDS"), "w").write("x")
+            rec = os.path.join(t, "rec.sh"); open(rec, "w").write('#!/bin/sh\necho "$@" >> %s\n' % log); os.chmod(rec, 0o755)
+            env = dict(os.environ, BENCH_OVERLAY_SRC=os.path.join(t, "none"), BENCH_OVERLAY_DST=t, BENCH_OVERLAY_OPT_SRC=src, BENCH_OVERLAY_OPT_DST=dst, BENCH_OVERLAY_MOUNT=rec)
+            self.assertEqual(subprocess.run(["sh", SCRIPT], env=env).returncode, 0)
+            self.assertEqual(open(log).read().replace(src, "SRC").replace(dst, "DST").split(), ["--bind", "SRC/melonds/melonDS", "DST/melonds/melonDS"])
+
     def test_no_overlay_dir_is_a_no_op(self):
         with tempfile.TemporaryDirectory() as t:
-            env = dict(os.environ, BENCH_OVERLAY_SRC=os.path.join(t, "none"), BENCH_OVERLAY_DST=t, BENCH_OVERLAY_MOUNT="false")
+            env = dict(os.environ, BENCH_OVERLAY_SRC=os.path.join(t, "none"), BENCH_OVERLAY_DST=t, BENCH_OVERLAY_OPT_SRC=os.path.join(t, "none2"), BENCH_OVERLAY_OPT_DST=t, BENCH_OVERLAY_MOUNT="false")
             self.assertEqual(subprocess.run(["sh", SCRIPT], env=env).returncode, 0)
 
     def test_file_the_image_does_not_have_is_skipped_never_created(self):
