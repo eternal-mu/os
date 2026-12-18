@@ -1,5 +1,5 @@
 // The "Choose the ETERNALOS drive" stand-in (docs/testing-virtual-handheld.md). The real page asks `window.showDirectoryPicker()` for the card's drive and writes
-// to it through the File System Access API (site/upstream/web src/lib/os/card.ts). Headless Chromium has no folder dialog, so the TEST injects this instead: a
+// to it through the File System Access API (the site web app, src/lib/os/card.ts). Headless Chromium has no folder dialog, so the TEST injects this instead: a
 // directory handle named like the drive whose files land in a folder on the host, the fake microSD's exFAT volume mounted by the harness.
 //
 // It is injected by Playwright (`page.addInitScript`) only. Nothing of it is in the site or in any image: tests/unit/test_vh_guard.py checks that the names below
