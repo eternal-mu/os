@@ -188,13 +188,13 @@ Conclusion: do not build hardcore into DSperate here. Keep hardcore on the exist
 
 Prototype: the DSperate DSi home behind a switch is built, see docs/dsperate-home.md.
 
-## 9. 3DS play on the RG DS: thermal throttling (2026-12-17 22:25-22:55 CT, Kyle playing; same title throughout, single runs)
+## 9. 3DS play on the RG DS: thermal throttling (2026-12-17 22:25-22:55 CT, Kyle playing, game not recorded, single runs)
 
 Uptime 4.5 h, mode 3ds, `mali_kbase` with devfreq (GPU `simple_ondemand`), CPU policy0 `performance`. Sampled over `ssh rgds-rocknix`, read-only except the candidate runs below. Baseline: 31 samples, 10 s apart.
 
 **Cause of the "more freezing" (numbers).** Azahar's `EmuThread` is one thread at **93.8% of a core in every sample**, so the speed of the game is the CPU clock. The CPU sits on the first passive trip (70 C, hysteresis 2 C, governor `step_wise`): temperature 70.0-72.8 C (mean 71.1), the cooling state flaps 1..4 every 10-20 s and the clock with it, **1104-1800 MHz, mean 1610** (the 12-16 run on this card was also capped at 1.608 GHz; the 1.992 GHz seen on 12-17 was with the GPU stuck at 99 MHz, i.e. cool). Since the devfreq fix the GPU is at 800 MHz for 98% of the time (`trans_stat`: 4,987 s of 5,100 s), 69-71 C, the same package: `VulkanWorker` 24%, `mali-cmar` 16%, `kworker mali_jd` 5%, sway 16%. PSI: cpu some avg10 about 7%, memory and io 0: not memory, not contention. Memory 1.47 GB available, no swap.
 
-**Background CPU.** Not the cause. NetworkManager, dbus-daemon and wpa_supplicant are 0.7-0.8% each over 30 s; 15 s of `busctl monitor` shows about 4 short `nmcli` clients (`wifi.status`, 3 s cache, 2.2) and nothing else. The one constant loop is the sysbridge motion thread (`sysbridge/motion.py`, tid 499 of pid 402): 60 Hz, **about 10% of a core** while Azahar is subscribed (HOME and games both ask).
+**Background CPU.** Not the cause. NetworkManager, dbus-daemon and wpa_supplicant are 0.7-0.8% each over 30 s; 15 s of `busctl monitor` shows about 4 short `nmcli` clients (`wifi.status`, 3 s cache) and nothing else. The one constant loop is the sysbridge motion thread (`sysbridge/motion.py`, tid 499 of pid 402): 60 Hz, **about 10% of a core** while Azahar is subscribed (HOME and games both ask).
 
 **Motion thread cost (on the device, per tick).** Six sysfs `pread`s (3 accel + 3 gyro, one I2C transaction each) = 105 us user + 315 us system. The tick was 1,133 us CPU, so about 60% was Python on the A55 (directory stats at every read, a matrix/rotation tuple rebuilt per sample, `struct` calls per packet). Now: **660 us (-42%)**, about 7% -> 4% of a core, packet bytes identical (`tests/unit/test_motion.py` `TickCost`: the converter equals `to_dsu` for every rotation and mount matrix, no `isdir` in steady state, a vanished sensor is noticed within `DIR_CHECK_S` = 1 s and fails the pread at once on sysfs). What is left is the six I2C reads; going below needs IIO buffer mode (trigger + FIFO) or a lower rate.
 
@@ -212,4 +212,4 @@ Uptime 4.5 h, mode 3ds, `mali_kbase` with devfreq (GPU `simple_ondemand`), CPU p
 - **B stops the throttling but costs more than it gives**: `EmuThread` falls to 60% because it waits on the GPU, and the present rate drops 24%. Do not ship it.
 - All three restored (`max_freq` 800000000, governor `performance`); the device ends as it started.
 
-**Conclusion.** No setting of the three removes the freezes; the heat of CPU + GPU together is above what the passive trip allows with an emulator thread that has no headroom (95% of a core even at 1.6 GHz). Open, untested here: raise `trip_point_0_temp` (70 -> 75-78 C; the SoC's critical trip is 95 C, the cost is a warmer handheld, needs Kyle's say); sway's 16% (5.4 above); a Azahar-side cap for the bottom screen's present rate. The 1,992 MHz of yesterday is not a goal: it needed the GPU at 99 MHz.
+**Conclusion.** No setting of the three removes the freezes; the heat of CPU + GPU together is above what the passive trip allows with an emulator thread that has no headroom (95% of a core even at 1.6 GHz). Open, untested here: raise `trip_point_0_temp` (70 -> 75-78 C; the SoC's critical trip is 95 C, the cost is a warmer handheld, needs Kyle's say); sway's 16% (5.4 above); an Azahar-side cap for the bottom screen's present rate. The 1,992 MHz of yesterday is not a goal: it needed the GPU at 99 MHz.
