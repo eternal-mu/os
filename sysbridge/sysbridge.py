@@ -332,7 +332,7 @@ class Bridge:
             with open(os.path.join(self.licences_dir, "index.txt"), encoding="utf-8") as f:
                 text = f.read().rstrip("\n")
         except (OSError, ValueError):
-            return {"licences": [], "text": "The licence list is not installed on this system."}
+            return {"licences": [], "text": "The license list is not installed on this system."}
         items = [e for e in items if isinstance(e, dict)] if isinstance(items, list) else []
         return {"licences": [{k: e.get(k) for k in ("id", "name", "version", "licence")} for e in items], "text": text}
 

@@ -561,7 +561,7 @@ int main(void)
     /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, after the overlay rows on the Overlay page (then Microphone and Motion controls); the Hardcore row (ra.hardcore, DS/DSi) and the classic one (ra.classic.hardcore) follow Achievements */
     sbm_init(&m, tr, ui); sbm_connect(&m);
     p = page_index("overlay"); sbm_open_page(&m, p);
-    CHECK(sb_pages[p].nrows == 12);                                            /* Overlay, Hotkey, Lid closes the game's lid, then the rest */
+    CHECK(sb_pages[p].nrows == 12);                                            /* Overlay, Hotkey, Sleep on lid close, then the rest */
     { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements", "Hardcore", "Hardcore (classic)" }; int k;
       for (k = 0; k < 6; k++) CHECK(row_index(p, want[k]) == 3 + k); }
     { int q, n = 0; for (q = 0; q < sb_pages[p].nrows; q++) if (sb_pages[p].rows[q].key && !strcmp(sb_pages[p].rows[q].key, "ra.hardcore")) n++; CHECK(n == 1); }

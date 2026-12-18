@@ -21,7 +21,7 @@ static const char *const cl_1_9[] = {"Device mic", "Blow", "Off"};
 static const sb_row rows_1[] = {
     {SB_ROW_SETTING, "Quick overlay", "overlay.enabled", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_SETTING, "Hotkey", "overlay.hotkey", SB_V_STR, 0, 0, 1, NULL, NULL, 0, 1, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
-    {SB_ROW_SETTING, "Lid closes the game's lid", "overlay.lid.close", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
+    {SB_ROW_SETTING, "Sleep on lid close", "overlay.lid.close", SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_INFO, "Account", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.status", NULL, "text", NULL, NULL, 0, 0, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_ACTION, "Sign in", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.login", NULL, NULL, NULL, NULL, 0, 0, {"user", "password"}, 2, NULL, NULL, NULL, NULL, NULL},
     {SB_ROW_ACTION, "Sign out", NULL, SB_V_BOOL, 0, 0, 1, NULL, NULL, 0, 0, "ra.logout", NULL, NULL, NULL, NULL, 0, 1, {NULL}, 0, NULL, NULL, NULL, NULL, NULL},

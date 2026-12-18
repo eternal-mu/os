@@ -1,6 +1,6 @@
 // Quick overlay rows that appear only when they apply, shared by the melonDS and Azahar overlays (pure, host-tested in tests/melonds/hooks_test.cpp).
 //   "Restart game to apply": right under a setting that needs a restart, only while its value differs from the one the game started with.
-//   "Close lid with the RG DS lid": the physical lid closes the DS/3DS lid in the game; on by default.
+//   "Sleep on lid close": the physical lid puts the DS/3DS game to sleep; on by default.
 #pragma once
 #include <algorithm>
 #include <map>
@@ -37,8 +37,8 @@ inline void ApplyLidRow(RowSet& rs, bool device_has_lid) {
     if (!device_has_lid)
         return;
     Row row;
-    row.id = "lid.close", row.kind = "toggle", row.label = "Lid closes the game's lid", row.icon = "sleep", row.src = "setting", row.key = "overlay.lid.close";
-    row.help = "Closing the handheld puts the game in sleep mode, as on the real lid.";
+    row.id = "lid.close", row.kind = "toggle", row.label = "Sleep on lid close", row.icon = "sleep", row.src = "setting", row.key = "overlay.lid.close";
+    row.help = "Closing the handheld's lid puts the game to sleep, as on a real DS or 3DS.";
     r.insert(std::find_if(r.begin(), r.end(), [](const Row& x) { return x.id == "power.sleep" || x.id == "settings.open" || x.id == "home.return"; }), std::move(row));
 }
 
