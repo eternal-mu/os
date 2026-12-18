@@ -40,7 +40,8 @@ M=$R/modroot; mkdir -p "$M"; make -C "$K" -s INSTALL_MOD_PATH="$M" INSTALL_MOD_S
 log "out-of-tree mali_kbase"; mkdir -p "$W/kbase"; tar --no-same-owner -xf "$(cached mali_kbase)" -C "$W/kbase"; MK=$(echo "$W"/kbase/mali_kbase-*)
 for p in $(cd "$CACHE/rocknix" && ls $P/devices/RK3566/patches/mali-bifrost/*.patch | sort); do
   patch -d "$MK" -p1 --dry-run -s < "$(rocknix "$p")" >/dev/null 2>&1 || die "mali_kbase patch does not apply: $p"; patch -d "$MK" -p1 -s < "$(rocknix "$p")" >/dev/null; done
-make -C "$K" -j"$JOBS" M="$MK/product/kernel/drivers/gpu/arm/midgard" KDIR="$K" CONFIG_MALI_MIDGARD=m CONFIG_MALI_PLATFORM_NAME=devicetree CONFIG_MALI_REAL_HW=y modules >"$W/kbase.log" 2>&1 || { tail -20 "$W/kbase.log"; die "mali_kbase build failed"; }
+# CONFIG_MALI_DEVFREQ=y: with M= the module's own Makefile default (y) is not read; without it the GPU stays at its 99 MHz boot clock (tests/unit/test_rgds_kbase_devfreq.py)
+make -C "$K" -j"$JOBS" M="$MK/product/kernel/drivers/gpu/arm/midgard" KDIR="$K" CONFIG_MALI_MIDGARD=m CONFIG_MALI_PLATFORM_NAME=devicetree CONFIG_MALI_REAL_HW=y CONFIG_MALI_DEVFREQ=y modules >"$W/kbase.log" 2>&1 || { tail -20 "$W/kbase.log"; die "mali_kbase build failed"; }
 mkdir -p "$M/lib/modules/$KVER/extra"; cp "$MK/product/kernel/drivers/gpu/arm/midgard/mali_kbase.ko" "$M/lib/modules/$KVER/extra/"; "${CROSS}strip" --strip-debug "$M/lib/modules/$KVER/extra/mali_kbase.ko"
 depmod -b "$M" -a "$KVER"
 cp "$K/arch/arm64/boot/Image" "$R/Image"; mkdir -p "$R/dtb"; cp "$K/arch/arm64/boot/dts/rockchip/rk3568-anbernic-rg-ds.dtb" "$R/dtb/"

@@ -64,6 +64,37 @@ class Overlay(unittest.TestCase):
             self.assertIn("empty", r.stdout + r.stderr)
 
 
+class GpuOverlay(unittest.TestCase):
+    """2026-12-18: the fixed Vulkan WSI layer (libVkLayer_window_system_integration.so) was live on the card only until a reboot. Files under
+    /storage/eternalos/bench-overlay-gpu/<name> are bound over /usr/lib/eternalos-gpu/<name> too (devpack mount, read-only), same rules."""
+
+    def run_gpu(self, files, image_files):
+        with tempfile.TemporaryDirectory() as t:
+            src, dst, log = os.path.join(t, "gpu-ov"), os.path.join(t, "gpu"), os.path.join(t, "log")
+            for base, names in ((src, files), (dst, image_files)):
+                for n in names:
+                    p = os.path.join(base, n); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write("x")
+            rec = os.path.join(t, "rec.sh")
+            open(rec, "w").write('#!/bin/sh\necho "$@" >> %s\n' % log); os.chmod(rec, 0o755)
+            env = dict(os.environ, BENCH_OVERLAY_SRC=os.path.join(t, "none"), BENCH_OVERLAY_GPU_SRC=src, BENCH_OVERLAY_GPU_DST=dst, BENCH_OVERLAY_MOUNT=rec)
+            r = subprocess.run(["sh", SCRIPT], env=env, capture_output=True, text=True)
+            calls = open(log).read().splitlines() if os.path.exists(log) else []
+            return r, [c.replace(src, "SRC").replace(dst, "DST") for c in calls]
+
+    def test_binds_the_layer_over_the_devpack_file(self):
+        r, calls = self.run_gpu(["libVkLayer_window_system_integration.so"], ["libVkLayer_window_system_integration.so", "libmali.so.1"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(calls, ["--bind SRC/libVkLayer_window_system_integration.so DST/libVkLayer_window_system_integration.so"])
+
+    def test_file_the_devpack_does_not_have_is_skipped(self):
+        r, calls = self.run_gpu(["libnew.so"], ["libmali.so.1"])
+        self.assertEqual((r.returncode, calls), (0, []))
+
+    def test_part_file_is_ignored(self):
+        r, calls = self.run_gpu(["libx.so.part"], ["libx.so.part"])
+        self.assertEqual(calls, [])
+
+
 class LayerWiring(unittest.TestCase):
     def test_bench_layer_installs_script_and_enables_unit_before_the_readers(self):
         self.assertIn("eternalos-bench-overlay.sh", INSTALL)
