@@ -71,9 +71,52 @@ def attach(img):
     return next(e["dev-entry"] for e in ents if WHOLE.match(e["dev-entry"]))
 
 
+def _linux_exfat():
+    """True on a Linux host that can loop-mount the card's exFAT partition (passwordless sudo and the kernel's exfat driver)."""
+    if shutil.which("hdiutil") or sys.platform != "linux" or os.environ.get("VH_NO_LINUX_MOUNT"):
+        return False
+    if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode:
+        return False
+    subprocess.run(["sudo", "-n", "modprobe", "exfat"], capture_output=True)
+    return "exfat" in open("/proc/filesystems").read()
+
+
+def _mount_linux(img, mount_dir, label):
+    p = next((q for q in gpt(img) if q["n"] == GAMES_PART), None)
+    if p is None:
+        raise RuntimeError(f"{img}: no partition {GAMES_PART} (the games volume) in its GPT")
+    dev = subprocess.run(["sudo", "-n", "losetup", "--find", "--show", "-o", str(p["start"] * 512), "--sizelimit", str(p["sectors"] * 512), img], check=True, capture_output=True, text=True).stdout.strip()
+    r = subprocess.run(["sudo", "-n", "mount", "-t", "exfat", "-o", f"uid={os.getuid()},gid={os.getgid()},umask=0022", dev, mount_dir], capture_output=True, text=True)
+    if r.returncode:
+        subprocess.run(["sudo", "-n", "losetup", "-d", dev], capture_output=True)
+        raise RuntimeError(f"{img}: partition {GAMES_PART} is not a mountable exFAT volume: {r.stderr.strip()}")
+    with open(img + ".loop", "w") as f:
+        f.write(dev)
+    got = subprocess.run(["blkid", "-s", "LABEL", "-o", "value", dev], capture_output=True, text=True).stdout.strip() or subprocess.run(["sudo", "-n", "blkid", "-s", "LABEL", "-o", "value", dev], capture_output=True, text=True).stdout.strip()
+    if got != label:
+        _umount_linux(img, mount_dir)
+        raise RuntimeError(f"{img}: the games volume is labelled {got!r}, not {label!r}")
+    return {"dev": dev, "part": f"{img}#{GAMES_PART}", "mount": mount_dir, "label": got, "fs": "exfat (kernel driver, loop mount)", "offset": p["start"] * 512, "size": p["sectors"] * 512}
+
+
+def _umount_linux(img, mount_dir=None):
+    try:
+        dev = open(img + ".loop").read().strip()
+    except OSError:
+        return True
+    if mount_dir and os.path.ismount(mount_dir):
+        subprocess.run(["sudo", "-n", "umount", mount_dir], capture_output=True)
+    ok = subprocess.run(["sudo", "-n", "losetup", "-d", dev], capture_output=True).returncode == 0
+    if ok:
+        os.unlink(img + ".loop")
+    return ok
+
+
 def mount_games(img, mount_dir, label="ETERNALOS"):
     """Attach and mount the games volume at mount_dir. Returns {dev, part, mount, label}."""
     os.makedirs(mount_dir, exist_ok=True)
+    if _linux_exfat():
+        return _mount_linux(img, mount_dir, label)
     if not shutil.which("hdiutil"):
         # Linux without root or an exFAT driver (the Deck): the card's games partition must exist in the GPT, and a plain folder stands in for the mounted volume.
         # That covers everything Connect does (it writes files into a directory handle); it does not cover exFAT itself or the VM.
@@ -93,6 +136,8 @@ def unmount(img_or_dev, mount_dir=None):
     """Unmount the volume and detach the image. `img_or_dev` is the whole-disk node (/dev/diskN) or the image path (found through hdiutil info)."""
     dev = img_or_dev
     if not shutil.which("hdiutil"):
+        if not dev.startswith("/dev/") and os.path.exists(dev + ".loop"):
+            return _umount_linux(dev, mount_dir)
         return True   # nothing was attached: the volume was a plain folder
     if not dev.startswith("/dev/"):
         info = _plist("hdiutil", "info", "-plist")

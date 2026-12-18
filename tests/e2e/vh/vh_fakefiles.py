@@ -97,28 +97,33 @@ def psp_files(root, base="psp"):
     return [_write(root, base + "/EBOOT.PBP", bytes(data))]
 
 
-def games(root, base="games", left_over_mib=0):
+def games(root, base="games", left_over_mib=0, folders=False):
     """Stand-in homebrew-style games, headers the device's own game check accepts (usbbridge/gamecheck.py): a DS file, a 3DS homebrew and a NES-style file.
-    left_over_mib > 0 adds one sparse file of that size so the Connect page has something that does not fit before the first start (900 MiB limit)."""
+    left_over_mib > 0 adds one sparse file of that size so the Connect page has something that does not fit before the first start (900 MiB limit).
+    folders=True lays them out the way a user's ROM folder looks (<base>/Roms/<SYSTEM>/file, plus a text file that is not a game), for Connect's
+    "Choose a games folder": gamemeta sorts the files by system from their headers and folder names."""
     nds = bytearray(stream("fake-nds", 0x4000))
     nds[0:12] = b"FAKE TEST NDS"[:12]
     nds[0x12] = 0
     struct.pack_into("<IIII", nds, 0x20, 0x200, 0x2000000, 0, 0x1000)       # ARM9 offset, entry, load, size
     struct.pack_into("<IIII", nds, 0x30, 0x1200, 0x2380000, 0, 0x1000)      # ARM7
     nes = b"NES\x1a" + bytes([1, 1, 0, 0]) + bytes(8) + stream("fake-nes", 16384 + 8192)[: 16384 + 8192]
-    out = [_write(root, base + "/fake-test-game.nds", bytes(nds)),
-           _write(root, base + "/fake-test-app.3dsx", b"3DSX" + stream("fake-3dsx", 8192 - 4)),
-           _write(root, base + "/fake-test-game.nes", nes)]
+    d = (lambda sysname: f"{base}/Roms/{sysname}") if folders else (lambda sysname: base)
+    out = [_write(root, d("DS") + "/fake-test-game.nds", bytes(nds)),
+           _write(root, d("3DS") + "/fake-test-app.3dsx", b"3DSX" + stream("fake-3dsx", 8192 - 4)),
+           _write(root, d("NES") + "/fake-test-game.nes", nes)]
+    if folders:
+        _write(root, f"{base}/Roms/readme.txt", b"not a game, Connect leaves it out\n")
     if left_over_mib:
-        p = os.path.join(root, base, "fake-big-game.nds")
+        p = os.path.join(root, d("DS"), "fake-big-game.nds")
         with open(p, "wb") as f:
             f.write(bytes(nds))
             f.truncate(left_over_mib * MIB)
-        out.append({"path": base + "/fake-big-game.nds", "size": left_over_mib * MIB, "sha256": None})
+        out.append({"path": d("DS") + "/fake-big-game.nds", "size": left_over_mib * MIB, "sha256": None})
     return out
 
 
-def generate(out, homes=HOMES, left_over_mib=0):
+def generate(out, homes=HOMES, left_over_mib=0, folders=False):
     """Write the fakes under out/ and return the manifest {home: [files], games: [files], marker}."""
     m = {"marker": MARK.decode().strip(), "homes": {}}
     if "ds" in homes:
@@ -129,7 +134,7 @@ def generate(out, homes=HOMES, left_over_mib=0):
         m["homes"]["3ds"] = n3ds_files(out)
     if "psp" in homes:
         m["homes"]["psp"] = psp_files(out)
-    m["games"] = games(out, left_over_mib=left_over_mib)
+    m["games"] = games(out, left_over_mib=left_over_mib, folders=folders)
     with open(os.path.join(out, "manifest.json"), "w") as f:
         json.dump(m, f, indent=1)
     return m

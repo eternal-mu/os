@@ -134,6 +134,7 @@ def main(argv=None):
     ap.add_argument("--start-home", default="3ds")
     ap.add_argument("--left-over-mib", type=int, default=950, help="a sparse game this big that does not fit before the first start (0 = none)")
     ap.add_argument("--viewport", default="1100x1000", help="browser size WxH (390x844 and 1280x900 for the phone and desktop screenshots)")
+    ap.add_argument("--games-files", action="store_true", help="pick the games as single files (the old route) instead of one games folder sorted by system")
     ap.add_argument("--skip-vm", action="store_true")
     ap.add_argument("--keep", action="store_true", help="leave the VM and the fake card in place")
     a = ap.parse_args(argv)
@@ -166,7 +167,7 @@ def main(argv=None):
             fake = os.path.abspath(a.real_files)
             R.add("setup", "system files and games", rp.INFO, "your own files from the --real-files folder (nothing copied; results stay private)")
         else:
-            manifest = fakefiles.generate(fake, tuple(homes), left_over_mib=a.left_over_mib)
+            manifest = fakefiles.generate(fake, tuple(homes), left_over_mib=a.left_over_mib, folders=not a.games_files)
             R.add("setup", "system files and games", rp.INFO, f"invented stand-ins ({sum(len(v) for v in manifest['homes'].values())} system files, {len(manifest['games'])} games); no test key needed: Connect and the OS check names, sizes and headers only")
         games = [os.path.join(fake, g["path"]) for g in manifest["games"]] if not a.real_files else [os.path.join(a.real_files, g["path"]) for g in manifest["games"]]
         # ---- 2 site ----
@@ -179,7 +180,7 @@ def main(argv=None):
         mount = os.path.join(out, "mnt")
         writer = [sys.executable, os.path.join(HERE, "vh_card.py"), "write-and-mount", "--xz", xz, "--img", sd, "--size", str(a.card_size), "--mount", mount]
         cfg = {"url": f"http://127.0.0.1:{srv.port}", "outDir": out, "fakeDir": fake, "homes": homes, "viewport": dict(zip(("width", "height"), map(int, a.viewport.split("x")))), "startHome": a.start_home, "language": LANGUAGE,
-               "ssid": SSID, "psk": PSK, "zone": "America/Chicago", "games": games, "manifest": manifest, "mountsUnder": out,
+               "ssid": SSID, "psk": PSK, "zone": "America/Chicago", "games": games, "gamesDir": None if (a.games_files or a.real_files) else os.path.join(fake, "games", "Roms"), "gamesExpect": ["ds:", "3ds:", "nes:"], "manifest": manifest, "mountsUnder": out,
                "card": {"url": card_url, "xz": xz}, "writeHook": writer}
         cfg_path = os.path.join(out, "install-config.json")
         with open(cfg_path, "w") as f:
