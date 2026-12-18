@@ -17,6 +17,13 @@ import re
 import shutil
 import stat
 import struct
+import sys
+
+try:
+    import safeio
+except ImportError:   # modes/common is beside this package (/opt/eternalos/modes, or the repo)
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "modes", "common"))
+    import safeio
 
 APP_HI = "00040000"
 MU = 0x200
@@ -225,10 +232,7 @@ def _slurp(path):
 
 
 def _write(path, data):
-    with open(path, "wb") as o:
-        o.write(data)
-        o.flush()
-        os.fsync(o.fileno())
+    safeio.write_atomic(path, data)   # root in the session user's tree: a link at the name or at the temp name is never written through (SR-25)
 
 
 def install(az, src, owned):
@@ -301,7 +305,7 @@ def _adopt(az, *paths):
         for p in paths:
             q = p
             while q != az.user and q.startswith(az.user + os.sep):       # parents we may have just created
-                os.chown(q, st.st_uid, st.st_gid)
+                os.chown(q, st.st_uid, st.st_gid, follow_symlinks=False)   # a link the session user planted on the way is not followed (SR-25)
                 q = os.path.dirname(q)
             for d, dirs, files in os.walk(p):
                 for n in dirs + files:

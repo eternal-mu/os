@@ -322,7 +322,7 @@ _NICK = re.compile(r"^[A-Za-z0-9_-]{3,16}$")                              # PPSS
 
 def _ini_section(path, section):
     try:
-        with open(path, errors="replace") as f: text = f.read()
+        text = safeio.read_bounded(path, 1 << 20).decode("utf-8", "replace")   # kiosk owns the folder: no link, no pipe, no huge file (SR-19)
     except OSError:
         return None
     out, cur = {}, None
@@ -425,8 +425,8 @@ def config_fragment(settings, profile, linked=None):
 def write_config(path, settings, profile, linked=None):
     """Merge our keys into the user's ppsspp.ini (0600, replaced whole)."""
     try:
-        with open(path) as f: base = f.read()
-    except OSError:
+        base = safeio.read_bounded(path, 1 << 20).decode("utf-8", "replace")   # a link or a huge file is an error, never "no file": the user's settings are not replaced by ours alone
+    except FileNotFoundError:
         base = ""
     frag = "".join(f"[{s}]\n" + "".join(f"{k} = {v}\n" for k, v in kv.items()) for s, kv in config_fragment(settings, profile, linked).items())
     secs, cur = {}, None

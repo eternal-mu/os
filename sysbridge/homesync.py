@@ -13,6 +13,7 @@ write, so a crash in between replays the change (idempotent) instead of losing i
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import stat
@@ -28,6 +29,8 @@ import othercfg  # noqa: E402
 from backends import WifiError  # noqa: E402
 from firstboot import zone_ok  # noqa: E402
 
+READ_MAX = 1 << 20          # the homes' settings files are well under this (a DS firmware is 256 KiB)
+MTIME_SLACK = 300          # seconds a stamp may be ahead of this clock (SR-22)
 HOMES = ("3ds", "ds", "dsi", "psp", "other")     # psp: only a device that lists `psp-home` has the home (modes/common/psphome.py, tools/home_gate.py); no psp home in modes.json reads as nothing; other: its files only exist on a device with `other-home` and the user's own firmware, none = nothing read
 OTHER_MLC, OTHER_SETTINGS = "system/other/mlc01", "states/other/config/Other/settings.xml"     # under the storage root (otherhome.mlc_path, otherhome.state_root)
 FIELDS = {"nickname": "user.nickname", "birthday": "user.birthday", "language": "user.language", "colour": "user.colour"}
@@ -158,8 +161,7 @@ class HomeSync:
 
     # ---- reading a home ----
     def _bytes(self, path):
-        with open(path, "rb") as f:
-            return f.read()
+        return safeio.read_bounded(path, READ_MAX)   # kiosk owns these folders: no link, no pipe, no huge file (SR-19)
 
     # ---- the PSP home (one adapter: its settings are ppsspp.ini, read by psphome.ini_fields; its Wi-Fi goes through the control socket, not here)
     def _psp_path(self):
@@ -324,6 +326,8 @@ class HomeSync:
         if not isinstance(home, str) or not HOME_NAME.fullmatch(home) or not isinstance(values, dict):
             raise ValueError("bad_value")
         ts = float(mtime) if isinstance(mtime, (int, float)) and not isinstance(mtime, bool) else float(self.now())
+        if not math.isfinite(ts) or ts > float(self.now()) + MTIME_SLACK:   # a stamp in the future would win every later "last write" until it passes (SR-22)
+            raise ValueError("bad_value")
         res = {"changed": [], "clock": False, "ntp_off": False}
         with self._lock:
             for name, key in SHARED.items():

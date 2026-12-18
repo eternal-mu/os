@@ -23,6 +23,13 @@ import time
 
 from .errors import SavesError
 
+try:
+    import safeio
+except ImportError:   # modes/common is beside this package (/opt/eternalos/modes, or the repo)
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "modes", "common"))
+    import safeio
+
 KEEP = 5            # update backups kept (the newest)
 KEEP_SAFETY = 3     # before-restore / before-import copies kept (the newest), counted apart so they never push update backups out
 FORMAT = 1
@@ -169,10 +176,24 @@ def scan(roots):
     return out
 
 
+def _open_in(path):
+    """Read a save for root: a link is not followed and only a regular file is opened (the save folders belong to the session user; SR-21)."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError("not a regular file")
+    return os.fdopen(fd, "rb")
+
+
+def _open_out(path):
+    """Write a temp file for root: never through a link (O_NOFOLLOW), created by the caller's `safeio.create_temp` first."""
+    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666), "wb")
+
+
 def copy_file(src, dst):
     """Copy src to dst (fsynced); returns (size, sha256 of the bytes copied)."""
     h, n = hashlib.sha256(), 0
-    with open(src, "rb") as fi, open(dst, "wb") as fo:
+    with _open_in(src) as fi, _open_out(dst) as fo:
         for chunk in iter(lambda: fi.read(MiB), b""):
             fo.write(chunk)
             h.update(chunk)
@@ -388,6 +409,7 @@ def _write_atomic(dest, size, sha256, write):
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     tmp = dest + ".restoring"
     try:
+        os.close(safeio.create_temp(tmp))   # what a planted link, file or pipe at the temp name was is removed, never followed
         n, h = write(tmp)
         if n != size or h != sha256:
             raise SavesError("damaged", "checksum mismatch")
@@ -409,7 +431,7 @@ def place_stream(dest, opener, size, sha256):
     """Like place_file for a stream (a zip member): reads at most size+1 bytes, so a lying archive cannot fill the disk."""
     def write(tmp):
         h, n = hashlib.sha256(), 0
-        with opener() as fi, open(tmp, "wb") as fo:
+        with opener() as fi, _open_out(tmp) as fo:
             for chunk in iter(lambda: fi.read(min(MiB, size + 1 - n)) if n <= size else b"", b""):
                 n += len(chunk)
                 if n > size:
