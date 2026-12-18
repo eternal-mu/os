@@ -35,8 +35,8 @@ class Detect(unittest.TestCase):
                  ("a.sfc", M.snes(), "snes"), ("a.smc", M.snes(hirom=True), "snes"), ("a.md", M.md(), "md"), ("a.gen", M.md(), "md"),
                  ("a.pce", M.pce(), "pce"),
                  ("a.cso", M.cso(), "psp"), ("a.iso", M.disc(), "ps1"), ("b.iso", M.disc(raw=True), "ps1"), ("c.iso", M.disc(b"PSP GAME"), "psp"),
-                 ("a.iso", M.sega_disc(), "saturn"), ("b.bin", M.sega_disc(raw=True), "saturn"), ("a.gdi", M.gdi(), "dc"),
-                 ("d.iso", M.sega_disc(b"SEGA SEGAKATANA "), "dc"), ("a.cdi", b"\0" * (2 << 20), "dc")]
+                 ("a.iso", M.sega_disc(), "saturn"), ("b.bin", M.sega_disc(raw=True), "saturn"), ("a.gdi", M.gdi(), None),
+                 ("d.iso", M.sega_disc(b"SEGA SEGAKATANA "), None), ("a.cdi", b"\0" * (2 << 20), None)]   # Dreamcast is hidden in the beta (below)
         for name, data, want in cases:
             self.assertEqual(self.det(name, data), want, name)
 
@@ -96,7 +96,7 @@ class Detect(unittest.TestCase):
 
     def test_n64_is_hidden_in_the_beta_so_its_files_are_not_games(self):
         # mupen64plus' Rice plugin is desktop GL and segfaults on the RG DS (docs/classic-consoles.md, "Beta status"): the system stays in the table, nothing finds its files
-        self.assertEqual(C.HIDDEN, {"n64", "lynx", "ngp", "coleco", "intv", "msx", "segacd"})
+        self.assertEqual(C.HIDDEN, {"n64", "lynx", "ngp", "coleco", "intv", "msx", "segacd", "dc"})
         for name, data in (("a.z64", M.n64()), ("a.v64", M.n64("v64")), ("a.n64", M.n64("n64"))):
             self.assertIsNone(self.det(name, data), name)
         self.assertEqual(C.SHOWN, tuple(s for s in C.SYSTEMS if s not in C.HIDDEN))

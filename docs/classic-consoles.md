@@ -200,7 +200,7 @@ One run per system on the RG DS (kernel 7.3.5, EternalOS image of 12-16, with th
 | N64 | mupen64plus (standalone) | public test ROM | **crash**: segfault right after the video plugin and the R4300 start (dynarec and cached interpreter) | none (no pad config for our pads either) | n/a | **fail, hidden in the beta** (below) |
 | PlayStation | PCSX ReARMed | none | not run | | | **not run**: needs the user's BIOS; no free disc, the BIOS stays off the device |
 | Saturn | Yabasanshiro | none | not run | | | **not run**: needs the user's BIOS; no free disc |
-| Dreamcast | Flycast | none | not run | | | **not run**: no free disc found |
+| Dreamcast | Flycast | free homebrew `.cdi` disc | **never reaches a first frame**: the switch waits ~145 s and falls back to 3DS HOME (RG DS, ft25, 2026-12-18) | n/a | n/a | **fail, hidden in the beta** (`consoles.HIDDEN`) |
 
 Readings:
 
