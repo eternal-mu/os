@@ -1,0 +1,51 @@
+#!/usr/bin/python3
+"""Power-off screen trigger. Run under `systemd-inhibit --what=shutdown --mode=delay` (eternalos-poweroff-watch.service), so logind holds
+every poweroff, reboot, halt and kexec back until this process exits (InhibitDelayMaxSec).
+logind sends PrepareForShutdown(true) before it starts poweroff.target, so sway still owns the panels when the fade runs. The stop-job
+route (eternalos-poweroff.service) lost the race: sway was already going down (transition exit 3/4) and the fade never showed.
+Exit 0 once the fade was tried (the lock is released when this process ends); non-zero if the monitor ended first (the unit restarts)."""
+import json
+import subprocess
+import sys
+
+MATCH = ("type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Manager',"
+         "member='PrepareForShutdown'")
+FADE = "/usr/local/bin/eternalos-poweroff"
+
+
+def is_shutdown_start(line):
+    try:
+        m = json.loads(line)
+        return (m["interface"] == "org.freedesktop.login1.Manager" and m["member"] == "PrepareForShutdown"
+                and m["payload"]["data"][0] is True)
+    except (ValueError, KeyError, IndexError, TypeError):
+        return False
+
+
+def watch(lines, fade):
+    """Read busctl monitor lines; on the first PrepareForShutdown(true) run fade() (its failure never blocks the shutdown) and return 0."""
+    for line in lines:
+        if is_shutdown_start(line):
+            try:
+                fade()
+            except Exception as e:  # the lock is released either way
+                print("eternalos-poweroff-watch: fade failed: %s" % e, file=sys.stderr)
+            return 0
+    return 1
+
+
+def run_fade():
+    subprocess.run([FADE], timeout=8, stdin=subprocess.DEVNULL, check=False)
+
+
+def main():
+    mon = subprocess.Popen(["busctl", "--system", "monitor", "--json=short", "--match=" + MATCH],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    try:
+        return watch(mon.stdout, run_fade)
+    finally:
+        mon.terminate()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -2,6 +2,9 @@
 # The power-off screen: run by eternalos-poweroff.service's ExecStop while sway still owns the panels (poweroff, reboot, halt, kexec).
 # Order matters: silence every text source first, then draw the logo fading to black, and leave black on the panels until power is cut.
 # The serial console (ttyS2) is not touched: the bench reads it. Never fails the shutdown.
+# Normally run by eternalos-poweroff-watch (a logind delay lock, before the session stops); the stop job is the fallback for routes
+# that skip logind (systemctl --force). A fade already shown (the stamp) is not drawn twice.
+[ -e /run/eternalos-poweroff-shown ] && exit 0
 
 # systemd's own "Stopping ..." status lines (PID 1: SIGRTMIN+21 = show_status off), and every kernel message below emergency, on tty0.
 kill -RTMIN+21 1 2>/dev/null
@@ -25,7 +28,8 @@ if [ -n "$uid" ] && [ -x /usr/local/bin/eternalos-transition ]; then
     still=
     [ -e /etc/eternalos/reduce-motion ] && still=still
     if [ -n "$ws" ]; then
-        timeout 4 runuser -u kiosk -- env XDG_RUNTIME_DIR="$d" WAYLAND_DISPLAY="$ws" /usr/local/bin/eternalos-transition --poweroff $still </dev/null >/dev/null 2>&1
+        timeout 4 runuser -u kiosk -- env XDG_RUNTIME_DIR="$d" WAYLAND_DISPLAY="$ws" /usr/local/bin/eternalos-transition --poweroff $still </dev/null >/dev/null 2>&1 \
+            && touch /run/eternalos-poweroff-shown
     fi
 fi
 exit 0

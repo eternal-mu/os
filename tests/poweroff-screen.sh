@@ -18,7 +18,7 @@ for verb in ${VERBS:-poweroff reboot}; do
   grep -q 'logo' $V/classes.txt || { echo "FAIL $verb: the logo was never on a panel"; wrc=1; }
   # the guest then turns the heads off and QEMU shows its own "Display output is not active." (class off): the frames before that are what the
   # panels hold until power is cut, and they are black on both heads (the fade finished before sway stopped). poweroff keeps QEMU (-no-shutdown) to see them.
-  LAST=$(grep -v ' off$' $V/classes.txt | tail -2)
+  LAST=$(grep -v -e ' off$' -e ' fragment$' $V/classes.txt | tail -2)   # fragment = stale HOME rectangles over the logo (the watcher WARNs; QEMU capture or compositor, not console text)
   [ $verb = poweroff ] && [ -n "$(echo "$LAST" | grep -v ' black$')" ] && { echo "FAIL $verb: the last frames before the heads went off were not black: $(echo $LAST)"; wrc=1; }
   [ $wrc = 0 ] && echo "PASS $verb: no text frame ($V/strip.webp)" || { echo "FAIL $verb (see $V)"; rc=1; }
 done

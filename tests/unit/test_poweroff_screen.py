@@ -1,5 +1,8 @@
 """Power-off screen (2026-12-17): the panels show the logo fading to black on poweroff/reboot/halt and no console text draws after sway exits.
 Parses the shipped unit, script, kernel command lines and the transition client source, not a running systemd."""
+import importlib.machinery
+import importlib.util
+import json
 import os
 import re
 import unittest
@@ -8,6 +11,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 UNIT = os.path.join(ROOT, "stage/overlay/etc/systemd/system/eternalos-poweroff.service")
 SCRIPT = os.path.join(ROOT, "stage/overlay/usr/local/bin/eternalos-poweroff")
 BOOT = os.path.join(ROOT, "devices/rgds/boot")
+WATCH = os.path.join(ROOT, "stage/overlay/usr/local/bin/eternalos-poweroff-watch")
+WATCH_UNIT = os.path.join(ROOT, "stage/overlay/etc/systemd/system/eternalos-poweroff-watch.service")
+LOGIND = os.path.join(ROOT, "image/build-system.sh")
 
 
 def read(p):
@@ -118,6 +124,83 @@ class KernelArgs(unittest.TestCase):
             with self.subTest(name):
                 self.assertIn("console=ttyS2,1500000", args)
                 self.assertLess(args.index("console=ttyS2,1500000"), args.index("console=tty0"))
+
+
+def load_watch():
+    loader = importlib.machinery.SourceFileLoader("eternalos_poweroff_watch", WATCH)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def signal(member="PrepareForShutdown", value=True, iface="org.freedesktop.login1.Manager"):
+    """One line of `busctl monitor --json=short` for a signal with a single boolean."""
+    return json.dumps({"type": "signal", "path": "/org/freedesktop/login1", "interface": iface, "member": member,
+                       "payload": {"type": "b", "data": [value]}})
+
+
+class InhibitorWatch(unittest.TestCase):
+    """2026-12-17 VM sweep: in a real poweroff the stop job ran while sway was already going down (exit 3/4, no layer-shell / no output), so
+    the fade never showed. logind sends PrepareForShutdown(true) BEFORE it starts poweroff.target and waits for delay inhibitors (up to
+    InhibitDelayMaxSec): a delay lock held by the session runs the fade while sway is still whole."""
+
+    def test_true_starts_the_fade_and_the_lock_is_released_after_it(self):
+        w = load_watch()
+        calls = []
+        rc = w.watch(iter([signal(value=False), "", "not json", signal("PrepareForSleep"), signal(), signal()]), lambda: calls.append("fade"))
+        self.assertEqual(calls, ["fade"])                      # once: the lines after the first start are never read
+        self.assertEqual(rc, 0)
+
+    def test_other_signals_and_false_never_fade(self):
+        w = load_watch()
+        calls = []
+        rc = w.watch(iter([signal(value=False), signal("PrepareForSleep"), signal(iface="org.example.Other"), "{}", "[]"]), lambda: calls.append(1))
+        self.assertEqual(calls, [])
+        self.assertNotEqual(rc, 0)                              # the monitor ended without a shutdown: exit non-zero so the unit restarts and re-takes the lock
+
+    def test_a_failing_fade_still_releases_the_lock(self):
+        w = load_watch()
+
+        def boom():
+            raise OSError("no fade")
+        self.assertEqual(w.watch(iter([signal()]), boom), 0)
+
+    def test_fade_runs_the_poweroff_script(self):
+        self.assertIn("/usr/local/bin/eternalos-poweroff", read(WATCH))
+
+    def test_monitors_only_the_logind_signal(self):
+        s = read(WATCH)
+        self.assertIn("login1", s)
+        self.assertIn("PrepareForShutdown", s)
+
+    def test_unit_holds_a_delay_inhibitor_while_the_session_runs(self):
+        t = read(WATCH_UNIT)
+        u = unit_keys(WATCH_UNIT)
+        self.assertRegex(t, r"ExecStart=.*systemd-inhibit.*--what=shutdown.*--mode=delay.*eternalos-poweroff-watch")
+        self.assertIn("kiosk.service", u["After"])
+        self.assertIn("graphical.target", u["WantedBy"])
+        self.assertEqual(u["Restart"], ["on-failure"])          # taken again if the monitor dies; a finished fade is exit 0: no restart
+        self.assertEqual(u["KillMode"], ["none"])               # the black overlay client outlives this unit
+        self.assertNotIn("Conflicts", u)                        # it must keep the lock until shutdown starts; systemd stops it later with the rest
+
+    def test_unit_enabled_in_the_image(self):
+        self.assertIn("eternalos-poweroff-watch.service", read(f"{ROOT}/stage/customize.sh"))
+
+    def test_logind_waits_long_enough_for_the_fade(self):
+        m = re.search(r"InhibitDelayMaxSec=(\d+)", read(LOGIND))
+        self.assertIsNotNone(m)
+        self.assertGreaterEqual(int(m.group(1)), 5)             # fade 0.2 + hold 0.15 + dim 0.6 s, plus the script's silencing and a slow panel
+
+    def test_the_stop_job_is_only_a_fallback_and_skips_a_fade_already_shown(self):
+        s = read(SCRIPT)
+        self.assertIn("/run/eternalos-poweroff-shown", s)
+        code = [l for l in s.splitlines() if not l.lstrip().startswith("#")]
+        self.assertLess(next(i for i, l in enumerate(code) if "-e /run/eternalos-poweroff-shown" in l),
+                        next(i for i, l in enumerate(code) if "eternalos-transition --poweroff" in l))
+        # the stamp is written only after the client succeeded: a failed first try (exit 3/4) lets the stop job try again
+        self.assertLess(next(i for i, l in enumerate(code) if "eternalos-transition --poweroff" in l),
+                        next(i for i, l in enumerate(code) if "touch /run/eternalos-poweroff-shown" in l))
 
 
 if __name__ == "__main__":

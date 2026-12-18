@@ -50,7 +50,7 @@ case " $GATED " in *" ppsspp "*) ;; *) PPSSPP_DIR=;; esac; case " $GATED " in *"
 # System keys, every device: each key profile where buttons.service reads it (--devices /opt/eternalos/devices), and logind leaves the power key to
 # that daemon (its default HandlePowerKey=poweroff shut the RG DS down on a short press instead of sleeping).
 for f in "$HERE"/devices/*/buttons.toml; do install -Dm644 "$f" "$X/opt/eternalos/devices/$(basename "$(dirname "$f")")/buttons.toml"; done
-mkdir -p "$X/etc/systemd/logind.conf.d"; printf '[Login]\nHandlePowerKey=ignore\nHandlePowerKeyLongPress=ignore\n' > "$X/etc/systemd/logind.conf.d/eternalos.conf"
+mkdir -p "$X/etc/systemd/logind.conf.d"; printf '[Login]\nHandlePowerKey=ignore\nHandlePowerKeyLongPress=ignore\nInhibitDelayMaxSec=5\n' > "$X/etc/systemd/logind.conf.d/eternalos.conf"
 mkdir -p "$X/opt/eternalos/settings-app" && cp "$HERE/settings-app/titles.conf" "$X/opt/eternalos/settings-app/"   # ota/applets.py reads the title-id range from here
 SPL=$T/splash-out; [ -d "$SPL" ] && sudo find "${SPL:?}" -mindepth 1 -delete; mkdir -p "$SPL"
 if [ -n "${SPLASH_IN_DOCKER:-}" ]; then   # the builder is not Debian trixie (a GitHub Ubuntu runner has no libwlroots-0.18-dev): same script in stage/splash/Dockerfile's trixie image
