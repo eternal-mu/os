@@ -107,6 +107,17 @@ class Client(unittest.TestCase):
         self.assertIn("POWEROFF_FADE_MS 600", self.c)
         self.assertIn("fork()", self.c)                         # the parent returns once black is up; the child holds it
 
+    def test_poweroff_surface_is_opaque_black_from_the_first_frame(self):
+        # Only the logo's colour weight fades in; the layer itself never lets HOME show through (no stale HOME pieces).
+        import re
+        m = re.search(r"static void render\(.*?\n}\n", self.c, re.S)
+        self.assertIsNotNone(m)
+        body = m.group(0)
+        self.assertRegex(body, r"ca = poweroff_mode \? 256 : a")
+        self.assertNotIn("if (a == 0) { memset", body)                   # a transparent clear at alpha 0 would show HOME
+        self.assertIn("if (a == 0 && !poweroff_mode)", body)
+        self.assertNotRegex(body, r"\(a \* 255 >> 8\) << 24")             # every pixel alpha comes from ca
+
     def test_poweroff_mode_never_fades_back_to_the_desktop(self):
         self.assertIn("poweroff_mode", self.c)
         self.assertRegex(self.c, r"!poweroff_mode && now - last_cmd > IDLE_LIMIT_US|if \(!quitting && !poweroff_mode")
