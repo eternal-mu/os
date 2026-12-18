@@ -356,6 +356,11 @@ def build_config(mode, modes, settings, storage=None, game=None, profile=None, r
     c["3D.GL.ScaleFactor"] = int(mm[1]) if mm and rd == "opengl" else mel["render"]["gl_scale"]
     c["Screen.UseGL"] = rd == "opengl"
     c["Screen.VSync"] = False
+    # recompiler: melonDS' JIT.Enable defaults to false, so every DS and DSi title ran interpreted (the DSi Menu idles at 26 fps on the RG DS, 42 with it on).
+    # The other keys are melonDS' own defaults, written out so an upstream default change cannot switch them. modes.json melonds.jit=false turns it off.
+    c["JIT.Enable"] = bool(mel.get("jit", True))
+    c["JIT.MaxBlockSize"] = 32
+    c["JIT.BranchOptimisations"] = c["JIT.LiteralOptimisations"] = c["JIT.FastMemory"] = True
     c["PauseLostFocus"] = False  # the two-window layout moves focus between panels; never pause on it
     # audio: leave the guest at full scale, sysbridge's host mixer is the volume (same as 3DS mode)
     I = "Instance0."

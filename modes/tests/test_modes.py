@@ -444,6 +444,21 @@ class AppletSettings(unittest.TestCase):
         for m in ("ds", "dsi"): ml.check_game(m, MODES, ml.applet_path(MODES, m))   # a game file the mode accepts
 
 
+
+class EmulationSpeed(unittest.TestCase):
+    """RG DS perf round (docs/performance.md section 8): melonDS ran on its interpreter because the generated toml never set JIT.Enable (default false).
+    The DSi Menu idles at 26 fps interpreted and 42 fps recompiled on the device; the other keys are melonDS' own JIT defaults, written out so a default change upstream cannot switch them."""
+    JIT = {"Enable": True, "MaxBlockSize": 32, "BranchOptimisations": True, "LiteralOptimisations": True, "FastMemory": True}
+
+    def test_the_recompiler_is_on_for_both_homes(self):
+        for mode in ("ds", "dsi"):
+            self.assertEqual(cfg(mode)[0]["JIT"], self.JIT, mode)
+
+    def test_modes_json_can_switch_it_off(self):
+        m = json.loads(json.dumps(MODES)); m["melonds"]["jit"] = False
+        text, _ = ml.build_config("dsi", m, SET, storage="/storage")
+        self.assertEqual(tomllib.loads(text)["JIT"]["Enable"], False)
+
 if __name__ == "__main__":
     unittest.main()
 

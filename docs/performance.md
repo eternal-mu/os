@@ -111,3 +111,32 @@ Card built from main plus `eternalos-rgds-e2e-main` (clean pinned Azahar tree, p
 | HOME idle CPU (60 s) | Azahar 146% (EmuThread 92, VulkanWorker 25, mali-cmar 15), sysbridge 21% (own 15, children 6), sway 13%, NetworkManager 1.3%, wpa_supplicant 0.5%, dbus-daemon 1.1%, bench-mute 4.2%, bench-failsafe 1.2%, temp 68-69 C. `usbnet.sh` not in the top list now |
 | sysbridge motion | the DSU stream ran at 100 Hz and found no IMU (sysbridge 30% at HOME idle before): fixed with the split accel/gyro IIO devices, cached fds, a 5 s rescan and a 60 Hz tick: 18% then (own 15%). `docs/input.md` said nothing runs outside a motion game: untrue, Azahar always subscribes. Open: gate the stream on a motion game, or use IIO buffer mode |
 | `firstframe` | on a device with no `splash.conf` it probed the wrong grim output forever (24% of a core with the fade-marker fix, 1.9% before); with the RG DS `splash.conf` (DSI-2/DSI-1) it writes `home-frame` once and exits |
+
+## 8. DSi Menu and DS/DSi games on the RG DS (2026-12-17, melonDS; single runs on Kyle's card)
+
+Kyle: the DSi Menu and DS/DSi games feel slow. Measured on the running card (HOME = DSi Menu, 4 cores `performance` at 1.992 GHz, 61-68 C, no throttling). fps is melonDS's own window-title counter (`[fps/60]`), EmuThread % from `/proc/<pid>/task/*/stat`, PCs sampled with a ptrace sampler on an unstripped cross build of the pinned melonDS (same patches) and symbolized offline.
+The DSi Menu runs 57-60 fps for its first minute, then settles into a heavier scene (the same screen, the carousel idle) at **26-27 fps** with EmuThread at 100%. Everything below is that scene.
+
+| # | Cause | Evidence | Fix | Gain |
+|---|---|---|---|---|
+| 1 | **JIT never enabled.** The generated `melonDS.toml` has no `JIT.Enable`; melonDS defaults it to false, and the binary has the JIT compiled in | toml had no `[JIT]`; interpreter (`ARMv5::Execute`, `CodeRead32`, `JumpTo`, ARM7 `Execute`) is ~40% of EmuThread samples | `modelib.build_config` writes `JIT.*` (`modes.json` `melonds.jit`, tests `EmulationSpeed`). **Done** | DSi Menu scene 26-27 -> **42 fps** (real launch path, bind-mounted `modelib.py`, 20 s series 41-44); ARM-bound games gain more (no game ROM on the card to measure) |
+| 2 | **Software 2D renderer on the emulation thread.** With the JIT on, `SoftRenderer2D` + `GPU2D` are 40% of EmuThread (`DrawBG_Text` 17%, sprites 6%, composite, window mask); JIT code 14%, dispatch and I/O slow paths 32%, SPU 5% | PC samples, 31k per run | Needs a melonDS patch: 2D on a worker, or render lazily from a write journal (DSperate does this), or skip drawing on late frames. **Open** | the rest of the gap to 60 |
+| 3 | `-mcpu=cortex-a55` and ThinLTO | cross builds, JIT on, same scene: base 44.7 ticks/s, `-mcpu=cortex-a55` 45.2, ThinLTO 43.3 | none; the shipped clang `-O3` build is already there. **Not adopted** | 0 (noise) |
+| 4 | Governor, thermal, GPU | `performance` at max on all cores, 61-68 C, DSi Menu draws no 3D (`GPU3D` 1%), 3D threading is on by default | none | 0 |
+| 5 | Qt blit and sway | melonDS main thread 20-27% of a core, sway 14%: off the EmuThread's critical path (it is the one pegged) | none | 0 |
+| 6 | Our hooks | `Mailbox::Port::Poll` 0.7%, `Wifi::USTimer` 0.7%, `RaHooks` 0.0%, sysbridge round trips not visible | none | <1.5% |
+| 7 | Debug log spam | the DS Wi-Fi core logs `wifi: switching to channel`/`TRX power` 40-50 lines/s into `/storage/eternalos/log/melonds.log` while the Menu scans (17k lines in 6 min); EmuThread system time is 0.2%, so it is not a speed cause, but the file grows without a bound | filter melonDS's debug log (patch). **Open** | disk, not fps |
+
+DS homebrew title (our own Settings applet, DS mode, capped): 60/60 interpreted and JIT; EmuThread 35% -> 32% of a core. A 2D-only applet is not an ARM-bound load, so this says nothing about games.
+
+### DSperate (github.com/beebono/DSperate, GPLv3, C++, created 2026-08-20, last push 2026-12-13, 1,245 commits, 74 stars, 0 open issues)
+A new DS and DSi emulator written from scratch for the RG DS (RK3566, 4x A55), not a melonDS fork: ARM-to-AArch64 and ARMv7 JITs, NEON 2D and 3D rasterizers, idle-loop skip, lazy 2D from a write journal, three 3D worker threads, optional Vulkan 3D, per-screen windows, local Wi-Fi, DSi NAND boot, rcheevos. Written with heavy AI assistance (its README says so); verified against melonDS by frame dumps. Its docs describe DraStic's techniques, independent.
+Measured here, cross-built for aarch64 (`-mcpu=cortex-a55`, 3 min in a container; only `dsperate-headless` linked: the SDL frontend was not built), run from `/tmp` on the card and removed:
+
+| Scene | melonDS interpreter | melonDS JIT | DSperate (headless: no screen blit, no audio) |
+|---|---|---|---|
+| DSi Menu, idle scene (frames 3600-6000 of a NAND boot) | 37 ms/frame (27 fps, pegged) | 23.5 ms/frame (42 fps, pegged) | **7.3 ms/frame** (137 fps uncapped), p99 10.9 ms |
+| DS Settings applet, direct boot | 5.8 ms/frame (35% of a core at 60) | 5.3 ms/frame | **0.75 ms/frame** |
+
+The headless column leaves out the screen update and audio that melonDS's number includes, so the real gap is a bit smaller than 3x and 7x. Both ran the same BIOS, firmware and NAND.
+Recommendation: **borrow, do not swap yet.** It is the fastest DS core for this device by a clear margin and boots our DSi NAND, but it is four months old, a largely AI-written codebase nobody here has reviewed, has no equivalent of our mailbox, Wi-Fi gate, overlay, RetroAchievements and DSi-launch hooks (patches 0001-0008 would all be rewritten). License is GPLv3 like ours, so code can be taken with attribution (its README says melonDS code is used the same way). In order: (1) ship JIT now (done here); (2) prototype the 2D change in melonDS (journal-based lazy 2D, engine B on a worker, NEON line kernels), using DSperate's `docs/techniques/03-2d-engines-and-scanline-pipeline.md` as the spec; (3) a later spike running DSperate as a third emulator behind the same mailbox if (2) stops short of 60 fps. Nothing was opened or posted upstream.
