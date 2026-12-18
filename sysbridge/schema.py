@@ -25,6 +25,7 @@ def screen_coupling(values, key, v):
 
 
 MODES = ["3ds", "ds", "dsi", "hb", "twilight", "psp", "other"]
+SETTING_REQUIRES = {"dsi.home_backend": ["dsperate-dsi"]}   # a settings row only a device with these capabilities shows (tools/gen-pages.py; the setting itself is stored everywhere, modes/common/dsperatehome.py ignores it without the capability)
 MODE_REQUIRES = {"psp": ["psp-home"], "other": ["other-home"]}   # the device capabilities a home needs (modes/modes.json `requires`; tests/unit/test_homes_gate.py checks they agree): without them it is not listed, stored or started, and its row is left out of the committed pages
 GAME_MODES = ["retro"]   # modes that only run one game and are no home (older consoles, docs/classic-consoles.md): `mode.switch {mode, game}` takes them, MODES (the homes) does not
 CLASSIC_SCREENS = ["fit", "fill"]
@@ -39,6 +40,7 @@ AUDIO_INTERPS = ["none", "linear", "cosine", "cubic"]
 MIC_INPUTS = ["device", "blow", "off"]
 FF_SPEEDS = ["2x", "3x", "unlimited"]
 ONLINE_DS = ["off", "wiimmfi", "wiilink"]   # modes/common/wfc.py SERVICES
+DSI_HOME_BACKENDS = ["melonds", "dsperate"]   # modes/common/dsperatehome.py BACKENDS (a test keeps them equal)
 
 KEYS = {
     "display.brightness": (int, 1, 100, 100),
@@ -93,6 +95,8 @@ KEYS = {
     # (modes/common/wfc.py; choices = its SERVICES, kept equal by tests/unit/test_wfc.py); localplay.enabled = discovery and sessions between EternalOS devices
     "online.ds": (str, None, None, "off"),
     "localplay.enabled": (bool, None, None, False),
+    # which emulator runs the DSi Menu (docs/dsperate-home.md): melonds, or dsperate on a device that lists `dsperate-dsi`; the default is modes.json modes.dsi.home_backend
+    "dsi.home_backend": (str, None, None, "melonds"),
     # older consoles (docs/classic-consoles.md): the four basic settings, applied to every console's game at launch (modes/common/retro.py)
     "classic.screen.mode": (str, None, None, "fit"),
     "classic.screen.integer": (bool, None, None, True),
@@ -165,6 +169,8 @@ META = {
                      "help": "When EternalOS or an emulator stops unexpectedly, or an install fails. Reports hold logs with names and addresses removed, never your games, saves or system files. Ask each time keeps them here until you choose."},
     "online.ds": {"label": "Online service", "page": None, "restart": True, "choices": ONLINE_DS,
                   "help": "Where DS games go online. Off keeps them offline. Takes effect when the game starts. Community servers have their own rules; use at your own risk."},
+    "dsi.home_backend": {"label": "DSi home emulator", "page": None, "choices": DSI_HOME_BACKENDS,
+                         "help": "Experimental. Which emulator runs the DSi Menu: melonds, or dsperate, which is faster but a prototype. Games, DS mode and these pages stay on melonds. Takes effect when the DSi Menu next starts. DSi settings and DSiWare saves are kept separately for each."},
     "localplay.enabled": {"label": "Local wireless", "page": None,
                           "help": "Find other EternalOS devices on the same Wi-Fi and play DS or 3DS games together. Off by default; opens network ports only while a session runs."},
     "ra.classic.hardcore": {"label": "Hardcore (classic)", "page": None,
@@ -348,6 +354,7 @@ DS_PAGES = [
         {"kind": "setting", "key": "dev.ssh.wifi"},
         {"kind": "setting", "key": "dev.adb.usb"},
         {"kind": "setting", "key": "online.ds"},
+        {"kind": "setting", "key": "dsi.home_backend"},
         {"kind": "setting", "key": "localplay.enabled"},
         {"kind": "info", "cmd": "localplay.status", "field": "text", "label": "Nearby", "help": "Other EternalOS devices on this Wi-Fi that are hosting."},
         {"kind": "info", "cmd": "dev.status", "field": "addresses", "label": "Addresses", "help": "Where to connect: ssh root@<address>."},

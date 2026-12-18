@@ -233,6 +233,17 @@ texts = ["gpl-2.0.txt"]
 note = "Source, including our patches, is offered with each release. It bundles libraries under their own licences (ffmpeg LGPL, among others); their notices are in the upstream tree"
 
 [[component]]
+id = "dsperate"
+label = "DSperate"
+tag = "GPL-3.0"
+name = "DSperate (DS and DSi emulator)"
+version = "6e87946"
+licence = "GPL-3.0-or-later"
+source = "https://github.com/beebono/DSperate ; unmodified at the pin, no patches"
+texts = ["gpl-3.0.txt"]
+note = "Source is offered with each release. Installed only on a device that lists dsperate-dsi (the RG DS); the DSi home runs melonDS unless the Developer page picks it"
+
+[[component]]
 id = "twilight"
 label = "TWiLight Menu++"
 tag = "GPL-3.0"

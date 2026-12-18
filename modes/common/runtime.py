@@ -2,7 +2,7 @@
 Everything runs as root (the tests, a service) or as the session user; emulators always run as the session user inside sway."""
 import glob, json, os, pwd, select, shlex, signal, subprocess, time
 
-import otherhome, dshardcore, homes, modelib, pspbottom, psphome, psptiles, retro, sbclient, swapview, twilight, wfc, workcopy
+import otherhome, dshardcore, dsperatehome, homes, modelib, pspbottom, psphome, psptiles, retro, sbclient, swapview, twilight, wfc, workcopy
 
 USER = os.environ.get("ETERNALOS_USER", "kiosk")
 RUN = os.environ.get("ETERNALOS_RUN", "/run/eternalos")
@@ -148,11 +148,13 @@ class Real(modelib.Controller):
         self.modes, self.storage, self.log = modes, storage or modes.get("storage", "/storage"), log
         self.mel = modes["melonds"]
         self.other = modes.get("other")
+        self.dsp = modes.get("dsperate")      # only an image for a device that lists dsperate-dsi has the section (modes/common/homegate: tools/home_gate.py)
 
     # --- what runs now
     def current_running(self):
         if any(pids(n) for n in self._retro_procs()): return "retroarch"
         if pids(self.mel["process"]): return "melonds"
+        if self.dsp and pids(self.dsp["process"]): return "dsperate"
         if "ppsspp" in self.modes and pids(self.modes["ppsspp"]["process"]): return "ppsspp"   # only a device that offers the PSP home has the section (modes/common/homegate.py)
         if self.other and pids(self.other["process"]): return "other"
         if pids(self.modes["modes"]["3ds"]["process"]): return "azahar"
@@ -163,7 +165,30 @@ class Real(modelib.Controller):
         ra = self.modes["retroarch"]
         return [ra["process"], *ra.get("also_processes", [])]
 
+    def _stop_dsperate(self):
+        """DSperate under its shim: SIGTERM the shim, which terminates DSperate (it saves its NAND overlay and settings on SIGTERM) and ends without a relaunch. Never the compositor's
+        window close: under the OSPERATE contract a closed window is QUIT, which powers the handheld off."""
+        procs = lambda: [p for p in pids(self.dsp["process"]) if alive(p)]
+        try: shim_pid = int(open(f"{RUN}/dsperate/shim.pid").read())
+        except (OSError, ValueError): shim_pid = 0
+        for sig, wait in ((signal.SIGTERM, 12), (signal.SIGKILL, 3)):
+            if shim_pid and alive(shim_pid):
+                try: os.kill(shim_pid, sig)
+                except OSError: pass
+            elif sig == signal.SIGTERM:
+                for p in procs():
+                    try: os.kill(p, sig)
+                    except OSError: pass
+            t = time.time() + wait
+            while time.time() < t and (procs() or (shim_pid and alive(shim_pid))): time.sleep(0.2)
+            if not procs() and not (shim_pid and alive(shim_pid)): return True
+            for p in procs():
+                try: os.kill(p, signal.SIGKILL)
+                except OSError: pass
+        return not procs()
+
     def stop(self, kind):
+        if kind == "dsperate": return self._stop_dsperate()
         procs, app = (([self.mel["process"]], self.mel["app_id"]) if kind == "melonds"
                       else ([self.modes["ppsspp"]["process"]], self.modes["ppsspp"]["app_id"]) if kind == "ppsspp"
                       else ([self.other["process"]], self.other["app_id"]) if kind == "other"
@@ -231,6 +256,26 @@ class Real(modelib.Controller):
         except psphome.ProvisionError as e: raise modelib.SwitchError(str(e))
         self._own_tree(psphome.nand_dir(self.modes))
 
+    def prepare_dsperate(self, mode):
+        """DSperate's own NAND and firmware copies, made from the user's files (it opens the NAND read-only and keeps changes in an overlay file beside it); the session user owns the folder."""
+        try:
+            d = dsperatehome.mode_def(self.modes)
+            workcopy.prepare(mode, self.modes, self.storage, log=self.log, m=d)
+            workcopy.prepare_firmware(mode, self.modes, self.storage, m=d)
+        except workcopy.WorkcopyError as e: raise modelib.SwitchError(str(e))
+        p = dsperatehome.paths(self.modes, self.storage)
+        for d in (p["work"], p["saves"], p["states"], f"{self.storage}/eternalos/log"): self._mkdir(d)
+        self._own_tree(p["work"])
+
+    def _write_dsperate(self, mode):
+        p = dsperatehome.paths(self.modes, self.storage)
+        try: base = open(p["ini"]).read()
+        except OSError: base = ""
+        tmp = p["ini"] + ".tmp"
+        with open(tmp, "w") as f: f.write(dsperatehome.ini_text(base))
+        self._own(tmp); os.replace(tmp, p["ini"])
+        self.dsp_argv = dsperatehome.argv(self.modes, self.storage)
+
     def prepare(self, mode):
         """DSi: the NAND working copy and our tiles in it (modes/common/workcopy.py); a refusal stops the switch before anything starts. PSP: its NAND."""
         if self.modes["modes"].get(mode, {}).get("emulator") == "ppsspp": return self._prepare_psp(mode)
@@ -296,6 +341,10 @@ class Real(modelib.Controller):
         """The emulator for this launch (dshardcore.engine_for): a hardcore DS or DSi game runs on RetroArch's approved melonDS DS core. Remembered for start()."""
         try: settings = sbclient.settings()
         except Exception: settings = {}
+        dsp = dsperatehome.engine_for(mode, game, dsperatehome.pick(self.modes, settings, homes.capabilities()))     # the DSi Menu itself, never a game (docs/dsperate-home.md)
+        if dsp and os.path.isfile(self.dsp["binary"]):
+            self.chosen = dsp
+            return dsp
         self.chosen = dshardcore.engine_for(mode, game, self.modes, settings, f"{self.storage}/eternalos/ra")
         return self.chosen
 
@@ -496,6 +545,7 @@ class Real(modelib.Controller):
         self.other_env, self.other_argv, self.other_found = env, otherhome.argv(self.modes, mlc, found), found
 
     def write_config(self, mode, game):
+        if getattr(self, "chosen", None) == "dsperate": return self._write_dsperate(mode)
         if self.modes["modes"][mode]["emulator"] == "ppsspp": return self._write_psp(mode)
         if self.modes["modes"][mode]["emulator"] == "other": return self._write_other(mode)
         if self.modes["modes"][mode]["emulator"] == "retroarch": return self._write_retro(mode, game)
@@ -536,6 +586,14 @@ class Real(modelib.Controller):
             gid = modelib.game_id_of(f"{self.storage}/eternalos", game)
             info = dshardcore.launch_info(mode, game, gid) if ds_hc else {"mode": mode, "game": game, "title_id": "retro", "game_id": gid}
             with open(f"{RUN}/launch.json", "w") as f: json.dump(info, f)
+        elif getattr(self, "chosen", None) == "dsperate":
+            dshardcore.end_session(RUN)
+            os.makedirs(f"{RUN}/dsperate", exist_ok=True)
+            self.started_engine = "dsperate"
+            log = shlex.quote(f"{self.storage}/eternalos/log/dsperate.log")
+            shim = " ".join(shlex.quote(x) for x in ["python3", self.dsp["shim"], "--run-dir", f"{RUN}/dsperate", "--"] + self.dsp_argv)
+            cmd = f"env SDL_AUDIODRIVER=alsa {shim} >> {log} 2>&1"
+            with open(f"{RUN}/launch.json", "w") as f: json.dump(dsperatehome.launch_info(mode), f)
         elif m["emulator"] == "ppsspp":
             dshardcore.end_session(RUN)
             os.makedirs(RUN, exist_ok=True)

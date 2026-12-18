@@ -90,7 +90,7 @@ class RealTable(unittest.TestCase):
             lines = open(d + "/o/index.txt").read().splitlines()
             self.assertLess(max(map(len, lines)), 64, max(lines, key=len))
             self.assertLess(len(open(d + "/o/index.txt").read()) + len(json.dumps([{k: e[k] for k in ("id", "name", "version", "licence")}
-                                                                                    for e in json.load(open(d + "/o/index.json"))])), 6000)
+                                                                                    for e in json.load(open(d + "/o/index.json"))])), 6600)   # the mailbox reply holds 8192 bytes (ETERNALOS_MBX_REP_CAP); 6000 -> 6600 when DSperate was added (about 100 bytes of JSON quoting and newlines ride on top)
 
     def test_shipped_licence_texts_are_complete(self):
         with tempfile.TemporaryDirectory() as d:

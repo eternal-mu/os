@@ -37,6 +37,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
     retroarch) RA_WORK="$W/retroarch" retroarch/build.sh;;                      # RetroArch + the pinned libretro cores (retroarch/cores/*.pin) -> $W/retroarch/out; builds the builder image the next step reuses
     mupen64plus) M64_WORK="$W/mupen64plus" mupen64plus/build.sh;;              # N64 (stock Mupen64Plus) -> $W/mupen64plus/out; needs the retroarch step's builder image
     ppsspp) PSP_WORK="$W/ppsspp" ppsspp/build.sh;;                              # the PSP home's emulator: pinned ppsspp/PIN + ppsspp/patches, strict, arm64 -> $W/ppsspp/out (PPSSPPSDL, PPSSPPHeadless, assets/, runtime-packages.txt); the image job needs it for a device that lists psp-home
+    dsperate) DSP_WORK="$W/dsperate" dsperate/build.sh;;                       # NOT in STEPS_ALL (not for beta.1): the RG DS's optional DSi home backend (docs/dsperate-home.md), pinned dsperate/PIN, unmodified, arm64 -> $W/dsperate/out (dsperate, runtime-packages.txt); add it to STEPS by hand, the system step picks it up
     ctrapp) settings-app/3ds/build.sh "$W/app";;                               # eternalos-settings.cia + manifest (the release check vouches for it)
     ndsapps) settings-app/nds/build.sh "$W/applets" && gamescart/build.sh "$W/applets";;   # settings applets + the Games carts: the SR-05 mailbox gate serves only carts in the image applet folder
     forwarder) forwarder/build.sh "$W/fwd";;
@@ -56,6 +57,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
           ls "$W"/retroarch/out/cores/*.so >/dev/null 2>&1 || die "release image: no libretro cores in $W/retroarch/out/cores"
           export RETROARCH_DIR=$W/retroarch/out MUPEN64PLUS_DIR=$W/mupen64plus/out PPSSPP_DIR=$W/ppsspp/out   # image/build-system.sh drops PPSSPP again for a device without psp-home (tools/home_gate.py)
         fi
+        [ ! -x "$W/dsperate/out/dsperate" ] || export DSPERATE_DIR=$W/dsperate/out   # only when the dsperate step ran; image/build-system.sh drops it again for a device without dsperate-dsi
         AZAHAR_DIR=$W/azahar-out MELONDS_DIR=$W/melonds-out APPLETS_DIR=$W/applets TWILIGHT_DIR=$W/twilight APP_DIR=$W/app FWD_DIR=$W/fwd FIRSTBOOT_BIN=$W/firstboot/eternalos-firstboot EWDB_BIN=$W/ewdb/ewdbd-arm64 \
           T=$W/vm/tmp ARCH=arm64 STEPS=system SPLASH_IN_DOCKER=1 image/build-all.sh 2>&1 | tee "$W/logs/system.log"; [ "${PIPESTATUS[0]}" = 0 ] || { echo "system image build failed; mmdebstrap log tail:"; tail -n 25 "$W/vm/tmp/mmdebstrap.log" 2>/dev/null; die "system image build failed"; } && cp "$W/vm/out/system-arm64.img" "$W/vm/out/system-arm64.img.dpkg-status" "$W/input/"
       else
