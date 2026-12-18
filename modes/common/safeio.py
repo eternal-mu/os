@@ -8,9 +8,10 @@ import os
 import stat
 
 
-def write_atomic(path, data, mode=None, suffix=".eternalos-tmp", tmp=None):
+def write_atomic(path, data, mode=None, suffix=".eternalos-tmp", tmp=None, owner=None, chown=os.fchown):
     """Replace `path` with `data`: temp file in the same folder, fsync, rename. `mode`: the new file's mode (default: that of the file replaced, else 0644).
-    Raises OSError and leaves `path` as it was on any failure."""
+    `owner`: (uid, gid) the new file is handed to (the session user, for a root writer in its tree); a refused chown is an error, so root never leaves its own file
+    behind. Without it the file replaced keeps its owner, and a new file stays the writer's. Raises OSError and leaves `path` as it was on any failure."""
     tmp = tmp or path + suffix
     old = None
     try:
@@ -26,9 +27,11 @@ def write_atomic(path, data, mode=None, suffix=".eternalos-tmp", tmp=None):
             f.write(data)
             f.flush()
             os.fchmod(f.fileno(), want)
-            if old is not None:
+            if owner is not None:
+                chown(f.fileno(), owner[0], owner[1])
+            elif old is not None:
                 try:
-                    os.fchown(f.fileno(), old.st_uid, old.st_gid)
+                    chown(f.fileno(), old.st_uid, old.st_gid)
                 except OSError:
                     pass
             os.fsync(f.fileno())
@@ -39,6 +42,29 @@ def write_atomic(path, data, mode=None, suffix=".eternalos-tmp", tmp=None):
         except OSError:
             pass
         raise
+
+
+def tree_owner(path):
+    """(uid, gid) of the nearest existing folder above `path`: whoever owns the tree a root writer works in. None when that is root (nothing to hand down)."""
+    p = os.path.dirname(os.path.abspath(path))
+    while not os.path.isdir(p) and os.path.dirname(p) != p:
+        p = os.path.dirname(p)
+    st = os.stat(p)
+    return None if st.st_uid == 0 else (st.st_uid, st.st_gid)
+
+
+def makedirs_owned(path, owner, chown=os.lchown):
+    """`os.makedirs(path, exist_ok=True)` as root, handing each folder it creates to `owner` (uid, gid) so the session user can still write in it. Folders that
+    were there stay as they are. `owner` None: plain makedirs."""
+    path = os.path.abspath(path)
+    missing = []
+    p = path
+    while not os.path.lexists(p) and os.path.dirname(p) != p:
+        missing.append(p); p = os.path.dirname(p)
+    os.makedirs(path, exist_ok=True)
+    if owner is not None:
+        for d in reversed(missing):
+            chown(d, owner[0], owner[1])
 
 
 def read_bounded(path, limit=1 << 20):

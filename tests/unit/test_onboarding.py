@@ -250,6 +250,28 @@ class Routing(unittest.TestCase):
         self.assertEqual(f.onboard_arm("3ds"), {"onboarding": True})
         self.assertTrue(g.cfg_setup_needed(open(config_path(self.nand), "rb").read()))
 
+    def fake_root(self, f):
+        """A root writer without root: the owner it hands down and the chowns it makes are recorded, not done."""
+        f.owner, self.chowned = (1000, 1000), []
+        f.chown = lambda p, u, g: self.chowned.append((os.path.relpath(p, self.tmp), u, g))
+        f.fchown = lambda fd, u, g: self.chowned.append(("<file>", u, g))
+
+    def test_3ds_config_created_by_root_goes_to_the_session_user(self):
+        put_3ds(self.root); os.makedirs(self.nand); f = self.make(); self.fake_root(f); f.seed_start_home()   # nand/ is the card's, already the user's
+        self.assertEqual(f.onboard_arm("3ds"), {"onboarding": True})
+        cfg = os.path.relpath(config_path(self.nand), self.tmp); d = os.path.dirname(cfg)
+        self.assertIn(("<file>", 1000, 1000), self.chowned)                         # the config file itself
+        self.assertEqual([c for c in self.chowned if c[0] != "<file>"],            # and every folder this write created, parents first
+                         [(os.path.join(*d.split("/")[:i]), 1000, 1000) for i in range(3, len(d.split("/")) + 1)])
+        self.assertEqual(os.stat(config_path(self.nand)).st_mode & 0o777, 0o644)
+
+    def test_3ds_config_replaced_by_root_is_handed_back_to_the_session_user(self):
+        put_3ds(self.root); os.makedirs(os.path.dirname(config_path(self.nand)))
+        open(config_path(self.nand), "wb").write(g.cfg_blank()); os.chmod(config_path(self.nand), 0o600)   # as found on the card: root's, wrong owner
+        f = self.make(); self.fake_root(f); f.seed_start_home(); f.onboard_arm("3ds")
+        self.assertEqual(self.chowned, [("<file>", 1000, 1000)])
+        self.assertEqual(os.stat(config_path(self.nand)).st_mode & 0o777, 0o600)    # the home's mode stays
+
     def test_3ds_existing_config_keeps_its_blocks(self):
         put_3ds(self.root)
         os.makedirs(os.path.dirname(config_path(self.nand)))

@@ -441,9 +441,9 @@ class HomeSync:
         return out
 
     def _atomic(self, path, data):
-        """Temp file in the same folder, fsync, replace: the file is the old one or the new one, never half. Owner and mode stay (sysbridge runs as root).
+        """Temp file in the same folder, fsync, replace: the file is the old one or the new one, never half. The mode stays; the owner is the session user's (sysbridge runs as root, a file it left root-owned is handed back).
         The temp name is never followed if the emulator user planted a link there (SR-16, modes/common/safeio.py)."""
-        safeio.write_atomic(path, data)
+        safeio.write_atomic(path, data, owner=self.fb.tree_owner(path), chown=self.fb.fchown)
 
     def _writable(self, home, path, original):
         if self.running() == home:
