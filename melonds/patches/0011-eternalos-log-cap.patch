@@ -1,0 +1,26 @@
+diff --git a/src/frontend/qt_sdl/Platform.cpp b/src/frontend/qt_sdl/Platform.cpp
+index dfeed47..976952f 100644
+--- a/src/frontend/qt_sdl/Platform.cpp
++++ b/src/frontend/qt_sdl/Platform.cpp
+@@ -41,6 +41,7 @@
+ #include "MPInterface.h"
+ #include "SPI_Firmware.h"
+ #include "eternalos/wifi_gate.h"
++#include "eternalos/log_cap.h"
+ 
+ extern CameraManager* camManager[2];
+ 
+@@ -298,6 +299,13 @@ void Log(LogLevel level, const char* fmt, ...)
+     if (fmt == nullptr)
+         return;
+ 
++    // ds-os: Debug lines are capped per kind (the Wi-Fi chip logs channel and power changes 40-50 times a second): melonds/eternalos/log_cap.h
++    unsigned dropped = 0;
++    if (!EternalOS::DebugLogCap().Allow(level == LogLevel::Debug, fmt, EternalOS::MonoMillis(), dropped))
++        return;
++    if (dropped)
++        printf("(%u similar debug lines dropped)\n", dropped);
++
+     va_list args;
+     va_start(args, fmt);
+     vprintf(fmt, args);
