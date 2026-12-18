@@ -16,5 +16,6 @@
  {"rule": "tailnet-*", "path": "tests/unit/test_public_repo_check.py"},
  {"rule": "name", "path": "tests/unit/test_public_repo_check.py"},
  {"rule": "name", "path": "tools/public-repo-check.py"},
- {"rule": "term", "path": "tests/unit/test_public_repo_check.py"}
+ {"rule": "term", "path": "tests/unit/test_public_repo_check.py"},
+ {"rule": "password", "path": "modes/tests/*"}
 ]
