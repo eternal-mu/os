@@ -20,5 +20,21 @@ class ImgsyncMac(unittest.TestCase):
             self.assertIn(needle, mac, f"imgsync-mac.sh never mentions {needle}")
 
 
+class MacImageHasTheInstallMarker(unittest.TestCase):
+    """2026-12-18 sweep: the Mac image had HOME installed but no .firstboot-installed (sysbridge/firstboot.py INSTALL_MARKER), so `home-app` was empty and
+    eternalos-azahar opened Azahar with no title: one log line, never a frame (3DS "never came up" in every mode switch)."""
+    def test_mkimage_writes_the_marker_into_the_baked_state(self):
+        text = open(os.path.join(ROOT, "host", "mac", "mkimage.sh")).read()
+        self.assertRegex(text, r"azahar-emu/\.firstboot-installed")
+
+    def test_imgsync_repairs_an_image_built_without_it(self):
+        text = open(os.path.join(ROOT, "tools", "imgsync-mac.sh")).read()
+        self.assertIn(".firstboot-installed", text)
+
+    def test_the_marker_name_is_the_one_firstboot_reads(self):
+        fb = open(os.path.join(ROOT, "sysbridge", "firstboot.py")).read()
+        self.assertIn('INSTALL_MARKER = ".firstboot-installed"', fb)
+
+
 if __name__ == "__main__":
     unittest.main()

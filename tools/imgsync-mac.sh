@@ -2,7 +2,7 @@
 # macOS twin of imgsync.sh: layer the repo's sysbridge/, ota/, tools/ota-make-release, tests/guest/, the launcher and (optionally) an Azahar binary
 # onto an existing arm64 image IN PLACE. The write happens in the colima VM (privileged eternalos-tools container, loop mount); nothing is mounted on the Mac.
 #   tools/imgsync-mac.sh IMG [AZAHAR_BIN]     IMG and AZAHAR_BIN must sit under $ETERNALOS_WORK (the colima mount, default ~/eternalos/work)
-# Does not touch /home/kiosk (the primed HOME state) or anything else. Files are root-owned, modes copied from the repo.
+# Does not touch /home/kiosk (the primed HOME state) except to add the empty install marker an older image lacks (sysbridge/firstboot.py INSTALL_MARKER; HOME must be installed). Files are root-owned, modes copied from the repo.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd); W=${ETERNALOS_WORK:-$HOME/eternalos/work}
 IMG=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); AZ=${2:-}
@@ -32,6 +32,7 @@ docker run --rm --privileged -v $W:/w eternalos-tools sh -c '
   L=$(losetup -f --show -o '$OFF' "/w/'"${IMG#$W/}"'"); dumpe2fs -h $L 2>/dev/null | grep -q "^Filesystem features:.*has_journal" || tune2fs -O has_journal -J size=32 $L >/dev/null; losetup -d $L
   mount -o loop,offset='$OFF' "/w/'"${IMG#$W/}"'" /m
   tar -C /w/imgsync-stage --owner=0 --group=0 -cf - . | tar -C /m -xpf - --no-overwrite-dir
+  A=/m/home/kiosk/.local/share/azahar-emu; if [ -d $A/nand ] && [ ! -e $A/.firstboot-installed ] && ls $A/nand/*/title/00040030/*/content/*.app >/dev/null 2>&1; then : > $A/.firstboot-installed; chown 1000:1000 $A/.firstboot-installed; fi
   chroot /m systemctl enable sysbridge.service eternalos-usbd.service buttons.service >/dev/null 2>&1 || echo "imgsync-mac: could not enable the units"
   sync -f /m; umount /m; echo "imgsync-mac: copied"'
 find "${S:?}" -mindepth 1 -delete
