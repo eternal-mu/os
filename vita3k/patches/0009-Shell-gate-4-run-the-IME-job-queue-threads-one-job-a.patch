@@ -1,0 +1,104 @@
+From 69a542e4ab20e03b1c5231284ee3014fdea581b5 Mon Sep 17 00:00:00 2001
+From: EternalOS <noreply@example.invalid>
+Date: Thu, 17 Dec 2026 23:58:45 -0600
+Subject: [PATCH 9/10] Shell gate 4: run the IME job queue threads one job at a
+ time, highest priority first
+
+The shell's IME setup and prediction job queues share objects that only the
+console's priority order protects. Our guest threads run in parallel with a
+random wake order, so the prediction job could free an object the setup job
+still used (about 1 run in 6 died on a jump into freed memory). A gate
+around the jobs of the threads named Sce*Ime*JobQueue, bounded to 300 ms,
+removes it. V3K_JOBGATE=off disables it.
+---
+ .../SceKernelThreadMgr/SceThreadmgr.cpp       | 60 ++++++++++++++++++-
+ 1 file changed, 58 insertions(+), 2 deletions(-)
+
+diff --git a/vita3k/modules/SceKernelThreadMgr/SceThreadmgr.cpp b/vita3k/modules/SceKernelThreadMgr/SceThreadmgr.cpp
+index 80a6a8b..07feed1 100644
+--- a/vita3k/modules/SceKernelThreadMgr/SceThreadmgr.cpp
++++ b/vita3k/modules/SceKernelThreadMgr/SceThreadmgr.cpp
+@@ -16,6 +16,9 @@
+ // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ 
+ #include "SceThreadmgr.h"
++#include <set>
++#include <condition_variable>
++#include <mutex>
+ #include <modules/module_parent.h>
+ 
+ #include <kernel/callback.h>
+@@ -1771,6 +1774,46 @@ EXPORT(SceInt32, _sceKernelWaitMultipleEventsCB, Ptr<const SceKernelWaitEvent> e
+     return wait_multiple_events_syscall(emuenv, export_name, thread_id, events, count, mode, opt, true);
+ }
+ 
++// EternalOS: the shell's job queue threads of one component (the IME setup and prediction queues) run on separate cores
++// at different priorities on the console, and their jobs share objects that only the priority order protects. Our threads
++// run in parallel with random wake order, so a gate lets one such job run at a time, the highest priority first.
++namespace {
++class JobGate {
++public:
++    void enter(SceInt32 priority) {
++        std::unique_lock<std::mutex> lock(mutex);
++        waiting.insert(priority);
++        // Bounded, so a job that waits for another queue's thread can never deadlock the pair
++        cond.wait_for(lock, std::chrono::milliseconds(300), [&] { return !held && priority == *waiting.begin(); });
++        waiting.erase(waiting.find(priority));
++        held = true;
++    }
++    void leave() {
++        {
++            std::lock_guard<std::mutex> lock(mutex);
++            held = false;
++        }
++        cond.notify_all();
++    }
++
++private:
++    std::mutex mutex;
++    std::condition_variable cond;
++    std::multiset<SceInt32> waiting;
++    bool held = false;
++};
++
++JobGate job_gate;
++thread_local bool in_gate = false;
++
++bool is_gated_job_thread(const std::string &name) {
++    // V3K_JOBGATE=off turns it off, any other text gates the job queue threads whose name contains it instead
++    static const char *const env = std::getenv("V3K_JOBGATE");
++    const std::string_view only = env ? env : "SceIme";
++    return only != "off" && name.find(only) != std::string::npos && name.find("JobQueue") != std::string::npos;
++}
++} // namespace
++
+ EXPORT(SceInt32, _sceKernelWaitSema, SceUID semaId, SceInt32 needCount, Ptr<SceUInt32> pTimeout) {
+     TRACY_FUNC(_sceKernelWaitSema, semaId, needCount, pTimeout);
+     SceUInt32 time_left;
+@@ -1786,8 +1829,21 @@ EXPORT(SceInt32, _sceKernelWaitSema, SceUID semaId, SceInt32 needCount, Ptr<SceU
+         result = RET_ERROR(SCE_KERNEL_ERROR_ILLEGAL_COUNT);
+     else if (!semaphore)
+         result = RET_ERROR(SCE_KERNEL_ERROR_UNKNOWN_SEMA_ID);
+-    else
+-        result = semaphore->wait(*emuenv.kernel.get_thread(thread_id), needCount, pTimeout ? &time_left : nullptr, false);
++    else {
++        const ThreadStateRef self = emuenv.kernel.get_thread(thread_id);
++        static thread_local int gated = -1;
++        if (gated < 0)
++            gated = is_gated_job_thread(self->info().name) ? 1 : 0;
++        if (gated && in_gate) {
++            in_gate = false;
++            job_gate.leave();
++        }
++        result = semaphore->wait(*self, needCount, pTimeout ? &time_left : nullptr, false);
++        if (gated && result == SCE_KERNEL_OK) {
++            job_gate.enter(self->info().currentPriority);
++            in_gate = true;
++        }
++    }
+     if (!copy_timeout_out(emuenv.mem, pTimeout, time_left))
+         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
+     return result;
+-- 
+2.55.0
+

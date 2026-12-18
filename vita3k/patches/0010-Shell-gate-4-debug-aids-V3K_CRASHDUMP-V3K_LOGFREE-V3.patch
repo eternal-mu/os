@@ -1,0 +1,275 @@
+From 17780216b982cc2611eec18c1a6d5e28c6609c5f Mon Sep 17 00:00:00 2001
+From: EternalOS <noreply@example.invalid>
+Date: Fri, 18 Dec 2026 00:07:08 -0600
+Subject: [PATCH 10/10] Shell gate 4: debug aids V3K_CRASHDUMP, V3K_LOGFREE,
+ V3K_TRACE_NAME, V3K_LOG_LINK, V3K_LOG_LIB, V3K_HOOKSTR, V3K_NONGAME
+
+V3K_CRASHDUMP=1 dumps the stack and the words the pointer registers point at when the guest jumps to unmapped code.
+V3K_LOGFREE=1 keeps every guest write to the shell heap in a ring (fastmem off) and prints the writes to the crashing objects.
+V3K_TRACE_NAME=<text> limits V3K_TRACE_IMPORTS to threads whose name contains the text.
+V3K_LOG_LINK=0xNID and V3K_LOG_LIB=<text> log where import stubs point.
+V3K_HOOKSTR=<reg> prints the C string a register points at on each V3K_HOOKPC hit.
+sceAppMgrLaunchAppByName and sceAppMgrIsNonGameProgram log their arguments; V3K_NONGAME=<n> stores n through the last pointer.
+V3K_THREADS also prints priority and affinity.
+---
+ vita3k/cpu/src/dynarmic_cpu.cpp               | 95 ++++++++++++++++++-
+ vita3k/kernel/src/load_self.cpp               | 12 +++
+ vita3k/modules/SceAppMgr/SceAppMgr.cpp        |  8 +-
+ .../modules/SceDriverUser/SceAppMgrUser.cpp   |  6 +-
+ vita3k/modules/module_parent.cpp              | 11 ++-
+ vita3k/sdl-frontend/src/session.cpp           |  2 +-
+ 6 files changed, 126 insertions(+), 8 deletions(-)
+
+diff --git a/vita3k/cpu/src/dynarmic_cpu.cpp b/vita3k/cpu/src/dynarmic_cpu.cpp
+index 6d4078a..b8e9f7c 100644
+--- a/vita3k/cpu/src/dynarmic_cpu.cpp
++++ b/vita3k/cpu/src/dynarmic_cpu.cpp
+@@ -27,6 +27,8 @@
+ #include <dynarmic/frontend/A32/a32_ir_emitter.h>
+ #include <dynarmic/interface/A32/coprocessor.h>
+ #include <dynarmic/interface/exclusive_monitor.h>
++#include <atomic>
++#include <vector>
+ 
+ #include <bit>
+ #include <chrono>
+@@ -157,6 +159,18 @@ public:
+             }
+             LOG_INFO("HOOKMEM chain {}", chain);
+         }
++        // our own debug aid (spike): V3K_HOOKSTR=<reg> also prints the C string that register points at
++        static const int hookstr = std::getenv("V3K_HOOKSTR") ? std::atoi(std::getenv("V3K_HOOKSTR")) : -1;
++        if (hookstr >= 0) {
++            std::string text;
++            for (uint32_t a = self.cpu.get_reg(hookstr); text.size() < 300 && is_valid_addr_len(self.cpu.mem, a, 1); ++a) {
++                const char c = static_cast<char>(*Ptr<uint8_t>(a).get(self.cpu.mem));
++                if (!c)
++                    break;
++                text += c;
++            }
++            LOG_INFO("HOOKSTR tid {} {}", self.cpu.thread_id, text);
++        }
+         LOG_INFO("HOOKPC {} tid {} r0={} r1={} r2={} r3={} lr={}", log_hex(static_cast<uint32_t>(address)), self.cpu.thread_id,
+             log_hex(self.cpu.get_reg(0)), log_hex(self.cpu.get_reg(1)), log_hex(self.cpu.get_reg(2)), log_hex(self.cpu.get_reg(3)), log_hex(self.cpu.get_lr()));
+     }
+@@ -267,6 +281,27 @@ public:
+         return MemoryRead<uint64_t>(addr);
+     }
+ 
++    struct WriteRec {
++        uint32_t addr, size, value, pc, lr, thread, seq;
++    };
++    static constexpr size_t WRITE_RING_SIZE = 1 << 22;
++    inline static const bool log_free = std::getenv("V3K_LOGFREE") != nullptr;
++    inline static std::vector<WriteRec> write_ring = std::vector<WriteRec>(log_free ? WRITE_RING_SIZE : 0);
++    inline static std::atomic<uint64_t> write_ring_pos{ 0 };
++
++    void dump_writes(const char *tag, uint32_t lo, uint32_t len) {
++        const uint64_t end = write_ring_pos.load();
++        const uint64_t begin = end > WRITE_RING_SIZE ? end - WRITE_RING_SIZE : 0;
++        int shown = 0;
++        for (uint64_t i = begin; i < end && shown < 80; i++) {
++            const WriteRec &w = write_ring[i % WRITE_RING_SIZE];
++            if (w.addr + w.size > lo && w.addr < lo + len) {
++                LOG_ERROR("WRITE {} +{:x} size {} val {:08x} pc {:08x} lr {:08x} thread {}", tag, w.addr - lo, w.size, w.value, w.pc, w.lr, w.thread);
++                shown++;
++            }
++        }
++    }
++
+     template <typename T>
+     void MemoryWrite(Dynarmic::A32::VAddr addr, T value) {
+         if (!is_valid_addr_len(cpu.mem, addr, sizeof(T))) {
+@@ -274,6 +309,12 @@ public:
+             return;
+         }
+         *Ptr<T>(addr).get(cpu.mem) = value;
++        // our own debug aid (spike): V3K_LOGFREE=1 keeps every guest write to the shell heap in a ring so a crash can print the writes to the objects it hit;
++        // it needs the callback memory path, so it also turns fastmem off
++        if (log_free && addr >= 0x82000000 && addr < 0x83000000) {
++            WriteRec &rec = write_ring[write_ring_pos.fetch_add(1) % WRITE_RING_SIZE];
++            rec = { addr, static_cast<uint32_t>(sizeof(T)), static_cast<uint32_t>(value), cpu.get_pc(), cpu.get_lr(), static_cast<uint32_t>(cpu.thread_id), static_cast<uint32_t>(write_ring_pos.load()) };
++        }
+         if (cpu.log_mem) {
+             LOG_TRACE("Write uint{}_t at addr: 0x{:x}, val = 0x{:x}", sizeof(T) * 8, addr, value);
+         }
+@@ -329,6 +370,54 @@ public:
+         LOG_ERROR("Unimplemented instruction at address {}:\n{}", log_hex(addr), cpu.get_context().description());
+     }
+ 
++    // our own debug aid (spike): V3K_CRASHDUMP=1 dumps the stack, and the words each pointer register points at, when the guest jumps to unmapped code
++    void dump_words(const char *tag, uint32_t addr, int count) {
++        std::string line;
++        for (int i = 0; i < count; i++) {
++            const uint32_t a = addr + i * 4;
++            line += is_valid_addr_len(cpu.mem, a, 4) ? fmt::format(" {:08x}", MemoryRead32(a)) : " --------";
++            if (i % 8 == 7 || i == count - 1) {
++                LOG_ERROR("DUMP {} {:08x}:{}", tag, addr + (i / 8) * 32, line);
++                line.clear();
++            }
++        }
++    }
++
++    void crash_dump() {
++        const CPUContext ctx = cpu.get_context();
++        if (log_free) {
++            // the object the job called through: r8 is its holder, [r8] the object, [[r8]] what its vtable slot should be
++            for (int r : { 0, 8 }) {
++                const uint32_t v = ctx.cpu_registers[r];
++                if (v >= 0x82000000 && is_valid_addr_len(cpu.mem, v, 4)) {
++                    dump_writes(fmt::format("r{}", r).c_str(), v, 0x40);
++                    const uint32_t v0 = MemoryRead32(v);
++                    if (v0 >= 0x82000000)
++                        dump_writes(fmt::format("[r{}]", r).c_str(), v0, 0x40);
++                }
++            }
++        }
++        dump_words("sp", ctx.cpu_registers[13], 64);
++        // the shared_ptr the job called through: r8 points at {object, control block}
++        if (is_valid_addr_len(cpu.mem, ctx.cpu_registers[8], 8)) {
++            const uint32_t ctrl = MemoryRead32(ctx.cpu_registers[8] + 4);
++            if (is_valid_addr_len(cpu.mem, ctrl, 4))
++                dump_words("ctrl", ctrl, 8);
++        }
++        for (int r = 0; r < 12; r++) {
++            const uint32_t v = ctx.cpu_registers[r];
++            if (v >= 0x81000000 && is_valid_addr_len(cpu.mem, v, 4)) {
++                const std::string tag = fmt::format("r{}", r);
++                dump_words(tag.c_str(), v, 16);
++                const uint32_t v0 = MemoryRead32(v);
++                if (v0 >= 0x81000000 && is_valid_addr_len(cpu.mem, v0, 4)) {
++                    const std::string tag0 = fmt::format("[r{}]", r);
++                    dump_words(tag0.c_str(), v0, 16);
++                }
++            }
++        }
++    }
++
+     void ExceptionRaised(uint32_t pc, Dynarmic::A32::Exception exception) override {
+         switch (exception) {
+         case Dynarmic::A32::Exception::Breakpoint:
+@@ -337,6 +426,8 @@ public:
+             break;
+         case Dynarmic::A32::Exception::NoExecuteFault:
+             LOG_CRITICAL("PC is 0x{:x} in thread {}, ending the app\n{}", pc, cpu.thread_id, cpu.get_context().description());
++            if (std::getenv("V3K_CRASHDUMP"))
++                crash_dump();
+             cpu.jit->HaltExecution(HALT_FAULT);
+             break;
+         case Dynarmic::A32::Exception::WaitForInterrupt:
+@@ -386,9 +477,9 @@ std::unique_ptr<Dynarmic::A32::Jit> DynarmicCPU::make_jit() {
+     config.arch_version = Dynarmic::A32::ArchVersion::v7;
+     config.callbacks = cb.get();
+     if (mem.use_page_table) {
+-        config.page_table = (log_mem || !cpu_opt) ? nullptr : reinterpret_cast<decltype(config.page_table)>(mem.page_table.get());
++        config.page_table = (log_mem || !cpu_opt || std::getenv("V3K_LOGFREE")) ? nullptr : reinterpret_cast<decltype(config.page_table)>(mem.page_table.get());
+         config.absolute_offset_page_table = true;
+-    } else if (!log_mem && cpu_opt) {
++    } else if (!log_mem && cpu_opt && !std::getenv("V3K_LOGFREE")) {
+         config.fastmem_pointer = std::bit_cast<uintptr_t>(mem.memory.get());
+     }
+     config.hook_hint_instructions = true;
+diff --git a/vita3k/kernel/src/load_self.cpp b/vita3k/kernel/src/load_self.cpp
+index 581c42c..f3f0922 100644
+--- a/vita3k/kernel/src/load_self.cpp
++++ b/vita3k/kernel/src/load_self.cpp
+@@ -183,6 +183,10 @@ static bool is_unlinked(const uint32_t *stub) {
+ 
+ // Points an import stub at a function, or at the HLE function of its NID for address 0
+ static void write_stub(uint32_t *stub, uint32_t nid, Address address) {
++    // our own debug aid (spike): V3K_LOG_LINK=0xNID logs where that import's stub points (0 means the HLE function)
++    static const uint32_t log_link = std::getenv("V3K_LOG_LINK") ? static_cast<uint32_t>(std::strtoul(std::getenv("V3K_LOG_LINK"), nullptr, 0)) : 0;
++    if (log_link && log_link == nid)
++        LOG_INFO("LINK {} -> {}", log_hex(nid), log_hex(address));
+     if (!address) {
+         stub[0] = arm::ARM_SVC; // Call our interrupt hook.
+         stub[1] = arm::ARM_MOV_PC_LR; // Return to the caller.
+@@ -226,6 +230,14 @@ static void link_stub(KernelState &kernel, MemState &mem, uint32_t nid, FuncBind
+         address = it != kernel.export_nids_by_lib.end() ? it->second : 0;
+     } else if (const auto it = kernel.export_nids.find(nid); it != kernel.export_nids.end() && !kernel.export_nid_owners.contains(nid))
+         address = it->second;
++    // our own debug aid (spike): V3K_LOG_LINK=0xNID logs where that import's stub points (0 means the HLE function)
++    // our own debug aid (spike): V3K_LOG_LIB=<text> logs each import of a library whose name contains the text, with the address its stub points at
++    static const char *const log_lib = std::getenv("V3K_LOG_LIB");
++    if (log_lib) {
++        const std::string lib_name = Ptr<const char>(import.library_name).get(mem);
++        if (lib_name.find(log_lib) != std::string::npos)
++            LOG_INFO("LIBLINK {} {} ({}) -> {}", lib_name, log_hex(nid), import_name(nid), log_hex(address));
++    }
+     write_stub(Ptr<uint32_t>(import.entry_address).get(mem), nid, address);
+     kernel.invalidate_jit_cache(import.entry_address, 3 * sizeof(uint32_t));
+ }
+diff --git a/vita3k/modules/SceAppMgr/SceAppMgr.cpp b/vita3k/modules/SceAppMgr/SceAppMgr.cpp
+index 58eed08..bcde876 100644
+--- a/vita3k/modules/SceAppMgr/SceAppMgr.cpp
++++ b/vita3k/modules/SceAppMgr/SceAppMgr.cpp
+@@ -908,8 +908,12 @@ EXPORT(int, sceAppMgrIsGameProgram) {
+     return 0;
+ }
+ 
+-EXPORT(int, sceAppMgrIsNonGameProgram) {
+-    TRACY_FUNC(sceAppMgrIsNonGameProgram);
++EXPORT(int, sceAppMgrIsNonGameProgram, SceInt32 first, Ptr<const char> second, Ptr<SceInt32> third) {
++    TRACY_FUNC(sceAppMgrIsNonGameProgram, first, second, third);
++    // our own debug aid (spike): the home asks this once per app; show the arguments, V3K_NONGAME=<n> stores n through the last pointer
++    LOG_INFO("ISNONGAME first {:#x} second {:#x} '{}' third {:#x}", first, second.address(), is_valid_addr_len(emuenv.mem, second.address(), 1) ? second.get(emuenv.mem) : "?", third.address());
++    if (const char *forced = std::getenv("V3K_NONGAME"); forced && is_valid_addr_len(emuenv.mem, third.address(), 4))
++        *third.get(emuenv.mem) = std::atoi(forced);
+     return UNIMPLEMENTED();
+ }
+ 
+diff --git a/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp b/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
+index 6be4f00..98b208d 100644
+--- a/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
++++ b/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
+@@ -462,8 +462,10 @@ EXPORT(int, sceAppMgrIsCameraActive) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, sceAppMgrLaunchAppByName) {
+-    TRACY_FUNC(sceAppMgrLaunchAppByName);
++EXPORT(int, sceAppMgrLaunchAppByName, SceUInt32 first, Ptr<const char> name, Ptr<const char> arg) {
++    TRACY_FUNC(sceAppMgrLaunchAppByName, first, name, arg);
++    // our own debug aid (spike): the shell launches a title by name at boot; show what it asks for
++    LOG_INFO("LAUNCHBYNAME first {:#x} name '{}' arg '{}'", first, is_valid_addr_len(emuenv.mem, name.address(), 1) ? name.get(emuenv.mem) : "?", is_valid_addr_len(emuenv.mem, arg.address(), 1) ? arg.get(emuenv.mem) : "?");
+     return UNIMPLEMENTED();
+ }
+ 
+diff --git a/vita3k/modules/module_parent.cpp b/vita3k/modules/module_parent.cpp
+index 77d39a8..c55c1aa 100644
+--- a/vita3k/modules/module_parent.cpp
++++ b/vita3k/modules/module_parent.cpp
+@@ -164,7 +164,16 @@ CallResult call_import(EmuEnvState &emuenv, CPUState &cpu, uint32_t nid, SceUID
+         static const std::unordered_set<uint32_t> hle_nid_blacklist_none;
+         const std::unordered_set<uint32_t> &hle_nid_blacklist = trace_lw ? hle_nid_blacklist_none : hle_nid_blacklist_default;
+         auto lr = cpu.get_lr();
+-        log_import_call('H', nid, thread_id, hle_nid_blacklist, lr, &cpu);
++        // our own debug aid (spike): V3K_TRACE_NAME=Ime logs only the imports of threads whose name contains that text
++        static const char *const trace_name = std::getenv("V3K_TRACE_NAME");
++        thread_local int name_match = -1;
++        if (trace_name && name_match < 0) {
++            std::lock_guard<std::mutex> guard(emuenv.kernel.mutex);
++            const auto it = emuenv.kernel.threads.find(thread_id);
++            name_match = (it != emuenv.kernel.threads.end() && std::string_view(it->second->info().name).find(trace_name) != std::string_view::npos) ? 1 : 0;
++        }
++        if (!trace_name || name_match == 1)
++            log_import_call('H', nid, thread_id, hle_nid_blacklist, lr, &cpu);
+     }
+     const ImportFn *fn = resolve_import(nid);
+     if (fn)
+diff --git a/vita3k/sdl-frontend/src/session.cpp b/vita3k/sdl-frontend/src/session.cpp
+index ba95ede..b5e2180 100644
+--- a/vita3k/sdl-frontend/src/session.cpp
++++ b/vita3k/sdl-frontend/src/session.cpp
+@@ -385,7 +385,7 @@ int run(EmuEnvState &emuenv, app::AppSessionController &session, AppLaunchReques
+                 std::lock_guard<std::mutex> guard(emuenv.kernel.mutex);
+                 for (const auto &[tid, thread] : emuenv.kernel.threads) {
+                     const SceKernelThreadInfo ti = thread->info();
+-                    LOG_INFO("THREAD {} '{}' status {} pc {:#x} lr {:#x}", tid, ti.name, static_cast<uint32_t>(thread->get_status()), thread->cpu->get_pc(), thread->cpu->get_lr());
++                    LOG_INFO("THREAD {} '{}' prio {} aff {:#x} status {} pc {:#x} lr {:#x}", tid, ti.name, ti.currentPriority, static_cast<uint32_t>(ti.currentCpuAffinityMask), static_cast<uint32_t>(thread->get_status()), thread->cpu->get_pc(), thread->cpu->get_lr());
+                 }
+             }
+             if (poke_env && !poked) {
+-- 
+2.55.0
+
