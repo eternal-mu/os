@@ -62,8 +62,9 @@ SYSTEMS = {
 }
 # Hidden in the beta: a system the RG DS cannot run acceptably yet stays in the table (modes.json, the pins and the build keep it) but nothing finds its files,
 # so no index entry, tile or classic.status row appears. n64: mupen64plus' Rice video plugin is desktop GL and segfaults on the Mali GLES-only stack (docs/classic-consoles.md, "Beta status").
+# dc: the only free Dreamcast disc never reaches a first frame (RG DS, fulltest.25: the switch waits ~145 s, then falls back to 3DS HOME).
 # The other candidates still lack a moving picture and HOME return in the arm64 VM.
-HIDDEN = frozenset({"n64", "lynx", "ngp", "coleco", "intv", "msx", "segacd"})
+HIDDEN = frozenset({"n64", "lynx", "ngp", "coleco", "intv", "msx", "segacd", "dc"})
 SHOWN = tuple(s for s in SYSTEMS if s not in HIDDEN)
 CART_EXTS = {ext for row in SYSTEMS.values() if not row.get("disc") for ext in row["exts"]}
 DISC_EXTS = {"cue", "iso", "bin", "img", "cso", "pbp", "gdi", "cdi"}

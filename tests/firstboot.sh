@@ -1,5 +1,5 @@
 #!/bin/bash
-# VM check for first boot (docs/firstboot.md). Needs a PRIVATE image copy: it edits the image between boots (loop mount), so never point it at the shared one.
+# VM check for first boot (docs/firstboot.md). Needs a PRIVATE image copy: it edits the image between boots (loop mount, tools/img-edit.sh), so never point it at the shared one.
 #   R=/mnt/build/eternalos-mine tests/firstboot.sh [walk|install|missing|nostorage|all]      (R/out/eternalos.img must already carry tools/imgsync.sh --pkgs --firstboot BIN)
 # The user's own system files come from $PRIV (Linux /mnt/build/eternalos/private, Mac ~/eternalos/private-src): fixes/{sysdata,nand,sdmc} and america/*.cia.
 # They are copied into the guest image's /storage/eternalos/system/3ds only; nothing of theirs enters the repo, a screenshot name or the output.
@@ -12,7 +12,7 @@
 # The VM has no splash overlay or card volume: a stub unit stands in for the overlay's splash-done and need_mount is off except in `nostorage`.
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); export R=${R:?set R to a private VM dir with out/eternalos.img}; source "$HERE/tests/lib.sh"
-PRIV=${PRIV:-/mnt/build/eternalos/private}; M=$R/mnt; IMGF=$R/out/eternalos.img; FAILED=0; mkdir -p $S $M
+PRIV=${PRIV:-/mnt/build/eternalos/private}; IMGF=$R/out/eternalos.img; FAILED=0; mkdir -p $S
 AZ=/home/kiosk/.local/share/azahar-emu
 # LOADX=n stretches every wait n times (keys, polls) for a loaded host: the VM's frames lag the injected keys by seconds at load 50
 LOADX=${LOADX:-1}
@@ -21,15 +21,13 @@ SC=x; snap() { TAPWAIT=1 tapseq "fb-$SC-$1" >/dev/null; }
 phase() { gx 'python3 /opt/eternalos/sysbridge/firstboot.py phase' | tail -1; }
 wait_for() { local i; for i in $(seq $(( ${2:-60} * LOADX ))); do gx "$1" >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }   # wait_for '<guest test>' [tries]
 
-img_edit() {   # img_edit '<shell run as root with $G = guest root>'
-  local L; L=$(sudo losetup -fP --show $IMGF) || return 1; sudo mount ${L}p2 $M || { sudo losetup -d $L; return 1; }
-  G=$M bash -c "$1"; local rc=$?; sync; sudo umount $M; sudo losetup -d $L; return $rc; }
+img_edit() { IMG_EDIT_EXTRA_RO=$PRIV "$HERE/tools/img-edit.sh" "$IMGF" "$1"; }   # img_edit '<shell run as root with $G = guest root>' (tools/img-edit.sh: losetup on Linux, container mount on the Mac)
 
 prep() {   # prep <scenario>: fresh first-boot state + fixture on the image, VM off
   local sc=$1 need=false; [ $sc = nostorage ] && need=true
   export sc PRIV need AZ
   img_edit '
-    set -e; sudo=sudo
+    set -e; sudo=   # img-edit.sh already runs this as root
     $sudo rm -f $G/var/lib/eternalos/firstboot.json; $sudo mkdir -p $G/var/lib/eternalos
     $sudo bash -c "printf %s \"{\\\"storage\\\":{\\\"path\\\":\\\"/storage/eternalos\\\",\\\"need_mount\\\":$need}}\" > $G/etc/eternalos/firstboot.json"
     $sudo rm -rf --one-file-system $G/storage/eternalos; $sudo mkdir -p $G/storage/eternalos

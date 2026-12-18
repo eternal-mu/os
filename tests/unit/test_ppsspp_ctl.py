@@ -44,6 +44,15 @@ class Ctl(unittest.TestCase):
             r = subprocess.run([exe], capture_output=True, text=True)
             self.assertEqual((r.returncode, r.stdout.strip()), (0, "ok"), r.stdout)
 
+    @unittest.skipUnless(shutil.which("g++") or shutil.which("c++"), "no C++ compiler")
+    def test_display_host_test_passes(self):
+        cxx = shutil.which("g++") or shutil.which("c++")
+        with tempfile.TemporaryDirectory() as t:
+            exe = os.path.join(t, "display_test")
+            subprocess.run([cxx, "-std=c++17", "-Wall", "-Werror", "-I", os.path.join(ROOT, "ppsspp", "eternalos"), os.path.join(ROOT, "tests", "ppsspp", "display_test.cpp"), "-o", exe], check=True)
+            r = subprocess.run([exe], capture_output=True, text=True)
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, "ok"), r.stdout)
+
 
 class Series(unittest.TestCase):
     def test_pin_is_a_full_commit_and_a_tag(self):

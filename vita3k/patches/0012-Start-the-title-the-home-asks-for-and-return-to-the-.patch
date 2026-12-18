@@ -1,0 +1,77 @@
+From 763b21966644cfc9f81e3db2666567a131a138c3 Mon Sep 17 00:00:00 2001
+From: EternalOS <noreply@example.invalid>
+Date: Fri, 18 Dec 2026 08:23:26 -0600
+Subject: [PATCH] Start the title the home asks for and return to the home when
+ it ends
+
+---
+ vita3k/modules/SceDriverUser/SceAppMgrUser.cpp | 16 +++++++++++++---
+ vita3k/sdl-frontend/src/session.cpp            | 11 ++++++++++-
+ 2 files changed, 23 insertions(+), 4 deletions(-)
+
+diff --git a/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp b/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
+index 72d26d2..f37d55d 100644
+--- a/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
++++ b/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
+@@ -20,6 +20,7 @@
+ #include <emuenv/app_util.h>
+ #include <cstring>
+ #include <io/device.h>
++#include <kernel/state.h>
+ #include <io/functions.h>
+ #include <io/io.h>
+ #include <packages/functions.h>
+@@ -492,9 +493,18 @@ EXPORT(int, sceAppMgrLaunchAppByNameForShell) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, sceAppMgrLaunchAppByPath4) {
+-    TRACY_FUNC(sceAppMgrLaunchAppByPath4);
+-    return UNIMPLEMENTED();
++EXPORT(int, sceAppMgrLaunchAppByPath4, Ptr<const char> path, Ptr<const char> title_id, uint32_t flags) {
++    TRACY_FUNC(sceAppMgrLaunchAppByPath4, path, title_id, flags);
++    // our own spike code: start the title the shell asks for. The emulator ends this process and the
++    // session loop boots the named title in its place.
++    if (!is_valid_addr_len(emuenv.mem, title_id.address(), 1))
++        return RET_ERROR(SCE_APPMGR_ERROR_INVALID);
++    const std::string id = title_id.get(emuenv.mem);
++    LOG_INFO("LAUNCHBYPATH title '{}' flags {:#x}", id, flags);
++    if (id.empty() || id.size() > 16)
++        return RET_ERROR(SCE_APPMGR_ERROR_INVALID);
++    emuenv.kernel.request_process_exit(0, AppLaunchRequest{ .app_path = id, .reason = AppLaunchReason::User });
++    return SCE_KERNEL_OK;
+ }
+ 
+ EXPORT(int, sceAppMgrLaunchAppByUri) {
+diff --git a/vita3k/sdl-frontend/src/session.cpp b/vita3k/sdl-frontend/src/session.cpp
+index aa73c47..c1ddd08 100644
+--- a/vita3k/sdl-frontend/src/session.cpp
++++ b/vita3k/sdl-frontend/src/session.cpp
+@@ -221,6 +221,9 @@ bool set_gl_attributes() {
+ int run(EmuEnvState &emuenv, app::AppSessionController &session, AppLaunchRequest launch_request, const Hooks &hooks) {
+     int exit_code = 0;
+     bool relaunch_requested = false;
++    // our own spike aid: V3K_HOME_APP names the title to return to when a title launched from it ends
++    const char *home_env = std::getenv("V3K_HOME_APP");
++    const std::string home_app = home_env ? home_env : "";
+ 
+     do {
+         relaunch_requested = false;
+@@ -573,7 +576,13 @@ int run(EmuEnvState &emuenv, app::AppSessionController &session, AppLaunchReques
+ 
+         LOG_INFO("Shutting down game");
+ 
+-        if (pending_launch_request && pending_launch_request->reason == AppLaunchReason::ProcessExit) {
++        if (pending_launch_request && pending_launch_request->reason == AppLaunchReason::ProcessExit
++            && !home_app.empty() && launch_request.app_path != home_app) {
++            // a title started from the home has ended: go back to the home
++            LOG_INFO("Returning to the home '{}'", home_app);
++            launch_request = AppLaunchRequest{ .app_path = home_app, .reason = AppLaunchReason::User };
++            relaunch_requested = true;
++        } else if (pending_launch_request && pending_launch_request->reason == AppLaunchReason::ProcessExit) {
+             exit_code = pending_launch_request->exit_code;
+             LOG_INFO("The app exited with code {}", exit_code);
+         } else if (pending_launch_request) {
+-- 
+2.55.0
+

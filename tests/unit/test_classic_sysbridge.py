@@ -104,10 +104,9 @@ class Classic(unittest.TestCase):
         self.add(1, "ps1", ext="iso"); self.add(2, "ps1", ext="iso"); self.add(3, "nes")
         r = self.call("classic.bios")["result"]
         by = {c["system"]: c for c in r["consoles"]}
-        self.assertEqual(set(by), {"ps1", "saturn", "dc", "gba", "a78", "pokemini"})
-        self.assertEqual({s: c["optional"] for s, c in by.items()}, {"ps1": False, "saturn": False, "dc": True, "gba": True, "a78": True, "pokemini": True})
+        self.assertEqual(set(by), {"ps1", "saturn", "gba", "a78", "pokemini"})   # dc is hidden in the beta: no BIOS row
+        self.assertEqual({s: c["optional"] for s, c in by.items()}, {"ps1": False, "saturn": False, "gba": True, "a78": True, "pokemini": True})
         self.assertEqual((by["ps1"]["games"], by["ps1"]["present"], by["ps1"]["dir"]), (2, False, "system/bios/ps1"))
-        self.assertEqual(by["dc"]["files"], ["dc_boot.bin", "dc_flash.bin"])
         self.assertEqual(r["missing"], ["ps1"])                      # only consoles that have games waiting
         self.real_bios("ps1")
         r = self.call("classic.bios")["result"]

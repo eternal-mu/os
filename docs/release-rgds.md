@@ -66,3 +66,21 @@ Public repo `eternal-mu/os`.
 - **Topics:** `eternalos`, `rg-ds`, `handheld`, `embedded-linux`, `retro-gaming`, `gpl`, `ota-updates`, `3ds`, `ds`, `dsi`
 - **Settings:** turn on private vulnerability reporting (Security, Advisories); issues on; the issue forms are in `.github/ISSUE_TEMPLATE/` and `SECURITY.md` and `CONTRIBUTING.md` are at the root.
 - **If a release goes wrong:** `docs/hotfix-runbook.md`.
+
+## Device check, fulltest.25 on the RG DS (2026-12-18, `eternalos-rgds-ft25-check`)
+
+Evidence and the ranked open list: `devices/rgds.md` STATUS 12-18. One-shot file mode, no network, no hands.
+
+| Row | Result |
+|---|---|
+| Name (EternalOS everywhere, `eternalos.local`, `ETERNALOS` label) | pass (static and the screens read) |
+| SR-06 on real buttons | partial: prompt, expiry and no-confirm from a virtual pad pass; the physical L + R hold and B need a person |
+| Update check through the new address | pass (calm failure with no network on 3DS, DSi, DS; `os-staging` beta check answers `available: false`); install not tried |
+| Partitions | not checkable in file mode (image table verified) |
+| Classic launch | GBA, SNES, NES, Genesis pass; PSP `.pbp` via RetroArch ends after ~36 s; **Dreamcast hidden** (the only free disc never starts) |
+| Switch System 3DS -> DSi -> DS -> 3DS, PSP <-> DSi | pass; HOME/overlay hold, volume keys and sleep/wake need a person |
+| PSP certification | **pass with caveats**, `psp-home` stays (XMB 60 fps, a title 30 fps for 5 min, max 69.4 C, no 70 C trip; touch zones, overlay rows and `.iso` not run) |
+| 3DS HOME at full speed | pass (GPU 700-800 MHz, not black, saves owned by uid 1000) |
+| Boot to HOME / mode switch | about 46 s from the reboot command (HOME frame at kernel uptime 34 s) / 8-13 s |
+| 3DS trip 70 vs 75 C | `docs/performance.md` 9b: recommend 75 C |
+| Unreproduced reboot after closing the 3DS Settings applet | open, blocker candidate until one watched Close from the real tile is clean |

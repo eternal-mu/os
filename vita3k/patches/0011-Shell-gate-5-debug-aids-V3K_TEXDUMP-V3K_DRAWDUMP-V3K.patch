@@ -1,0 +1,675 @@
+From 6343f922ced9b0f0a0189a6f254849a5ddf329b6 Mon Sep 17 00:00:00 2001
+From: EternalOS <noreply@example.invalid>
+Date: Fri, 18 Dec 2026 08:11:30 -0600
+Subject: [PATCH] Shell gate 5: debug aids V3K_TEXDUMP, V3K_DRAWDUMP,
+ V3K_MEMDUMP, V3K_APPRET, V3K_LOG_ARGS, V3K_PVF, V3K_PAD, V3K_TOUCH
+
+Texture and draw dumps, a guest memory dump, raw argument logging for chosen imports, a fake font library switch, and scripted pad and front touch input. With V3K_TOUCH a drag from the page corner unlocks the start screen and the home with its bubbles is drawn.
+---
+ vita3k/ctrl/src/ctrl.cpp                      |  17 ++
+ vita3k/module/include/module/bridge.h         |   6 +
+ vita3k/module/src/call_result.cpp             |  33 ++++
+ vita3k/modules/SceAppMgr/SceAppMgr.cpp        |  41 +++--
+ .../modules/SceDriverUser/SceAppMgrUser.cpp   |  15 +-
+ vita3k/modules/SceGxm/SceGxm.cpp              |  34 ++++
+ vita3k/modules/ScePvf/ScePvf.cpp              | 151 ++++++++++++------
+ vita3k/renderer/src/texture/cache.cpp         |  27 ++++
+ vita3k/sdl-frontend/src/session.cpp           |  18 +++
+ vita3k/touch/src/touch.cpp                    |  31 ++++
+ 10 files changed, 303 insertions(+), 70 deletions(-)
+
+diff --git a/vita3k/ctrl/src/ctrl.cpp b/vita3k/ctrl/src/ctrl.cpp
+index 30e4606..08883b4 100644
+--- a/vita3k/ctrl/src/ctrl.cpp
++++ b/vita3k/ctrl/src/ctrl.cpp
+@@ -397,6 +397,23 @@ int ctrl_get(const SceUID thread_id, EmuEnvState &emuenv, int port, SceCtrlData2
+     uint64_t timestamp = std::chrono::duration_cast<std::chrono::microseconds>(ts.time_since_epoch()).count();
+     pData->timeStamp = timestamp;
+     retrieve_ctrl_data(emuenv, port, is_v2, negative, from_ext, pData->buttons, pData->lx, pData->ly, pData->rx, pData->ry);
++    if (const char *pad_env = getenv("V3K_PAD")) {
++        // EternalOS spike: V3K_PAD="20-21:0x20,25-26:0x4000" holds those button masks between those seconds (since the first pad read)
++        static const auto pad_start = std::chrono::steady_clock::now();
++        const double now = std::chrono::duration<double>(ts - pad_start).count();
++        std::string spec = pad_env;
++        size_t pos = 0;
++        while (pos < spec.size()) {
++            size_t end = spec.find(',', pos);
++            if (end == std::string::npos)
++                end = spec.size();
++            double t0 = 0, t1 = 0;
++            unsigned mask = 0;
++            if (sscanf(spec.substr(pos, end - pos).c_str(), "%lf-%lf:%i", &t0, &t1, &mask) == 3 && now >= t0 && now < t1)
++                pData->buttons |= mask;
++            pos = end + 1;
++        }
++    }
+ 
+     // the pad is read when the app asks for it and keeps no history, so a higher vblank rate only adds copies of the same state
+     // update the timestamp, 1 vsync earlier for each copy (16 667 us at the native vblank rate)
+diff --git a/vita3k/module/include/module/bridge.h b/vita3k/module/include/module/bridge.h
+index 5eb67f5..d32a205 100644
+--- a/vita3k/module/include/module/bridge.h
++++ b/vita3k/module/include/module/bridge.h
+@@ -44,6 +44,10 @@ Arg read_bridged_arg(CPUState &cpu, const MemState &mem) {
+     }
+ }
+ 
++// EternalOS spike: V3K_LOG_ARGS=name1,name2 logs the first four raw argument registers (and a string, when one is pointed to) of those imports
++extern bool v3k_log_args_enabled;
++void v3k_log_args(EmuEnvState &emuenv, CPUState &cpu, const char *name);
++
+ // Creates a bridge function that reads arguments from the CPU state and calls the export function.
+ template <auto ExportFn, typename Ret, typename... Args>
+ ImportFn make_bridge(const char *name, Ret (*)(EmuEnvState &, SceUID, const char *, Args...)) {
+@@ -51,6 +55,8 @@ ImportFn make_bridge(const char *name, Ret (*)(EmuEnvState &, SceUID, const char
+     static constexpr auto layout = lay_out<typename BridgeTypes<Args>::ArmType...>();
+ 
+     return [](EmuEnvState &emuenv, CPUState &cpu, SceUID thread_id) {
++        if (v3k_log_args_enabled)
++            v3k_log_args(emuenv, cpu, export_name);
+ #ifdef TRACY_ENABLE
+         ZoneNamedC(___tracy_scoped_zone, 0xFFF34C, emuenv.cfg.tracy_primitive_impl);
+         ZoneNameV(___tracy_scoped_zone, export_name, strlen(export_name));
+diff --git a/vita3k/module/src/call_result.cpp b/vita3k/module/src/call_result.cpp
+index cb958da..2189046 100644
+--- a/vita3k/module/src/call_result.cpp
++++ b/vita3k/module/src/call_result.cpp
+@@ -52,3 +52,36 @@ CallResult call_result(bool ret) {
+ CallResult call_result(float ret) {
+     return { .regs = { std::bit_cast<uint32_t>(ret) }, .count = 1, .in_s0 = true };
+ }
++
++// EternalOS spike: see bridge.h
++#include <cpu/state.h>
++#include <emuenv/state.h>
++#include <mem/functions.h>
++#include <mem/ptr.h>
++#include <util/log.h>
++
++#include <cstdlib>
++#include <cstring>
++#include <string>
++
++bool v3k_log_args_enabled = std::getenv("V3K_LOG_ARGS") != nullptr;
++
++void v3k_log_args(EmuEnvState &emuenv, CPUState &cpu, const char *name) {
++    static const std::string wanted = std::string(",") + std::getenv("V3K_LOG_ARGS") + ",";
++    if (wanted.find(std::string(",") + name + ",") == std::string::npos)
++        return;
++    std::string out = fmt::format("ARGS {}", name);
++    for (int i = 0; i < 4; i++) {
++        const uint32_t v = cpu.get_reg(i);
++        out += fmt::format(" r{}={:#x}", i, v);
++        if (is_valid_addr_len(emuenv.mem, v, 4)) {
++            const char *c = Ptr<const char>(v).get(emuenv.mem);
++            std::string str;
++            for (int k = 0; k < 40 && is_valid_addr(emuenv.mem, v + k) && c[k] >= 0x20 && c[k] < 0x7f; k++)
++                str += c[k];
++            if (str.size() >= 3)
++                out += fmt::format(" '{}'", str);
++        }
++    }
++    LOG_INFO("{}", out);
++}
+diff --git a/vita3k/modules/SceAppMgr/SceAppMgr.cpp b/vita3k/modules/SceAppMgr/SceAppMgr.cpp
+index bcde876..94d0584 100644
+--- a/vita3k/modules/SceAppMgr/SceAppMgr.cpp
++++ b/vita3k/modules/SceAppMgr/SceAppMgr.cpp
+@@ -328,9 +328,26 @@ EXPORT(int, _sceAppMgrGetSaveDataInfoForSpecialExport) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, _sceAppMgrGetStatusByAppId) {
+-    TRACY_FUNC(_sceAppMgrGetStatusByAppId);
+-    return UNIMPLEMENTED();
++// EternalOS spike: log the raw arguments (and a string, when an argument points to one) of AppMgr calls the shell makes
++// that Vita3K does not implement; V3K_APPRET=<n> sets their return value (default 0 as before).
++int log_appmgr_args(EmuEnvState &emuenv, const char *name, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    auto str_at = [&](uint32_t addr) -> std::string {
++        if (!is_valid_addr_len(emuenv.mem, addr, 48))
++            return {};
++        const char *c = Ptr<const char>(addr).get(emuenv.mem);
++        std::string out;
++        for (int i = 0; c && i < 48 && c[i] >= 0x20 && c[i] < 0x7f; i++)
++            out += c[i];
++        return out;
++    };
++    LOG_INFO("APPMGR {} a0 {:#x} '{}' a1 {:#x} '{}' a2 {:#x} '{}' a3 {:#x}", name, a0, str_at(a0), a1, str_at(a1), a2, str_at(a2), a3);
++    const char *ret = getenv("V3K_APPRET");
++    return ret ? static_cast<int>(strtol(ret, nullptr, 0)) : 0;
++}
++
++EXPORT(int, _sceAppMgrGetStatusByAppId, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    TRACY_FUNC(_sceAppMgrGetStatusByAppId, a0, a1, a2, a3);
++    return log_appmgr_args(emuenv, "_sceAppMgrGetStatusByAppId", a0, a1, a2, a3);
+ }
+ 
+ EXPORT(int, _sceAppMgrGetStatusById) {
+@@ -338,9 +355,9 @@ EXPORT(int, _sceAppMgrGetStatusById) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, _sceAppMgrGetStatusByName) {
+-    TRACY_FUNC(_sceAppMgrGetStatusByName);
+-    return UNIMPLEMENTED();
++EXPORT(int, _sceAppMgrGetStatusByName, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    TRACY_FUNC(_sceAppMgrGetStatusByName, a0, a1, a2, a3);
++    return log_appmgr_args(emuenv, "_sceAppMgrGetStatusByName", a0, a1, a2, a3);
+ }
+ 
+ EXPORT(int, _sceAppMgrGetSystemDataFilePlayReady) {
+@@ -863,9 +880,9 @@ EXPORT(int, sceAppMgrFinishCoredumpForShell) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, sceAppMgrGetAppIdByAppId) {
+-    TRACY_FUNC(sceAppMgrGetAppIdByAppId);
+-    return UNIMPLEMENTED();
++EXPORT(int, sceAppMgrGetAppIdByAppId, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    TRACY_FUNC(sceAppMgrGetAppIdByAppId, a0, a1, a2, a3);
++    return log_appmgr_args(emuenv, "sceAppMgrGetAppIdByAppId", a0, a1, a2, a3);
+ }
+ 
+ EXPORT(int, sceAppMgrGetExtraAppParam) {
+@@ -878,9 +895,9 @@ EXPORT(int, sceAppMgrGetProcessIdByAppIdForShell) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, sceAppMgrGetSystemDataFile) {
+-    TRACY_FUNC(sceAppMgrGetSystemDataFile);
+-    return UNIMPLEMENTED();
++EXPORT(int, sceAppMgrGetSystemDataFile, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    TRACY_FUNC(sceAppMgrGetSystemDataFile, a0, a1, a2, a3);
++    return log_appmgr_args(emuenv, "sceAppMgrGetSystemDataFile", a0, a1, a2, a3);
+ }
+ 
+ EXPORT(int, sceAppMgrGrowMemory) {
+diff --git a/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp b/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
+index 98b208d..72d26d2 100644
+--- a/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
++++ b/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
+@@ -54,6 +54,9 @@ struct SceAppMgrSaveDataData {
+ };
+ static_assert(sizeof(SceAppMgrSaveDataData) == 0x4C);
+ 
++// defined in SceAppMgr.cpp (EternalOS spike)
++int log_appmgr_args(EmuEnvState &emuenv, const char *name, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3);
++
+ EXPORT(SceInt32, _sceAppMgrGetAppState, Ptr<SceAppMgrAppState> appState, SceUInt32 sizeofSceAppMgrAppState, SceUInt32 buildVersion) {
+     TRACY_FUNC(_sceAppMgrGetAppState, appState, sizeofSceAppMgrAppState, buildVersion);
+     return CALL_EXPORT(__sceAppMgrGetAppState, appState, sizeofSceAppMgrAppState, buildVersion);
+@@ -404,9 +407,9 @@ EXPORT(int, sceAppMgrGetSaveDataInfoForSpecialExport) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, sceAppMgrGetStatusByAppId) {
+-    TRACY_FUNC(sceAppMgrGetStatusByAppId);
+-    return UNIMPLEMENTED();
++EXPORT(int, sceAppMgrGetStatusByAppId, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    TRACY_FUNC(sceAppMgrGetStatusByAppId, a0, a1, a2, a3);
++    return log_appmgr_args(emuenv, "sceAppMgrGetStatusByAppId", a0, a1, a2, a3);
+ }
+ 
+ EXPORT(int, sceAppMgrGetStatusById) {
+@@ -414,9 +417,9 @@ EXPORT(int, sceAppMgrGetStatusById) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, sceAppMgrGetStatusByName) {
+-    TRACY_FUNC(sceAppMgrGetStatusByName);
+-    return UNIMPLEMENTED();
++EXPORT(int, sceAppMgrGetStatusByName, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    TRACY_FUNC(sceAppMgrGetStatusByName, a0, a1, a2, a3);
++    return log_appmgr_args(emuenv, "sceAppMgrGetStatusByName", a0, a1, a2, a3);
+ }
+ 
+ EXPORT(int, sceAppMgrGetSystemDataFilePlayReady) {
+diff --git a/vita3k/modules/SceGxm/SceGxm.cpp b/vita3k/modules/SceGxm/SceGxm.cpp
+index 6058472..703c9da 100644
+--- a/vita3k/modules/SceGxm/SceGxm.cpp
++++ b/vita3k/modules/SceGxm/SceGxm.cpp
+@@ -1824,6 +1824,8 @@ static bool operator<(const VertexProgramCacheKey &a, const VertexProgramCacheKe
+ 
+ static int init_texture_base(const char *export_name, SceGxmTexture *texture, Ptr<const void> data, SceGxmTextureFormat tex_format, uint32_t width, uint32_t height, uint32_t mipCount,
+     const SceGxmTextureType &texture_type) {
++    if (getenv("V3K_TEXDUMP"))
++        LOG_INFO("TEXINIT {} data 0x{:x} fmt 0x{:x} {}x{} mips {} type 0x{:x}", export_name, data.address(), static_cast<uint32_t>(tex_format), width, height, mipCount, static_cast<uint32_t>(texture_type));
+     if (width > 4096 || height > 4096 || mipCount > 13) {
+         return RET_ERROR(SCE_GXM_ERROR_INVALID_VALUE);
+     }
+@@ -2840,6 +2842,8 @@ static void gxmSetUniformBuffers(renderer::State &state, GxmState &gxm, SceGxmCo
+     }
+ }
+ 
++static std::atomic<int> v3k_scene_count{ 0 };
++
+ static int gxmDrawElementGeneral(EmuEnvState &emuenv, const char *export_name, const SceUID thread_id, SceGxmContext *context, SceGxmPrimitiveType primType, SceGxmIndexFormat indexType, Ptr<const void> indexData, uint32_t indexCount, uint32_t instanceCount) {
+     if (!context || !indexData)
+         return RET_ERROR(SCE_GXM_ERROR_INVALID_POINTER);
+@@ -2900,6 +2904,23 @@ static int gxmDrawElementGeneral(EmuEnvState &emuenv, const char *export_name, c
+             renderer::set_texture(*emuenv.renderer, context->renderer.get(), texture_index, textures[texture_index]);
+     }
+ 
++    if (const char *dd = getenv("V3K_DRAWDUMP")) {
++        // debug aid: V3K_DRAWDUMP=<scene number> lists every draw of that scene (surface, clip, viewport, textures bound)
++        if (v3k_scene_count == atoi(dd)) {
++            const auto &cs = context->state;
++            std::string tex;
++            for (uint16_t i = 0; i < SCE_GXM_MAX_TEXTURE_UNITS; i++) {
++                if (gxm_fragment_program.renderer_data->textures_used[i]) {
++                    const SceGxmTexture &t = cs.textures[i];
++                    tex += fmt::format(" t{}={}x{}@{:x}", i, gxm::get_width(t), gxm::get_height(t), t.data_addr << 2);
++                }
++            }
++            LOG_INFO("DRAW scene {} surf {}x{} clip{} ({},{})-({},{}) vp {:.0f},{:.0f} {:.0f},{:.0f} prim {} idx {} x{} cull {} depth {} fp {:x}{}", v3k_scene_count.load(), cs.color_surface.width, cs.color_surface.height,
++                static_cast<int>(cs.region_clip_mode), cs.region_clip_min.x, cs.region_clip_min.y, cs.region_clip_max.x, cs.region_clip_max.y, cs.viewport.offset.x, cs.viewport.offset.y, cs.viewport.scale.x, cs.viewport.scale.y,
++                static_cast<int>(primType), indexCount, instanceCount, static_cast<int>(cs.cull_mode), static_cast<int>(cs.front_depth_func), context->state.fragment_program.address(), tex);
++        }
++    }
++
+     // Update vertex data. We should stores a copy of the data to pass it to GPU later, since another scene
+     // may start to overwrite stuff when this scene is being processed in our queue (in case of OpenGL).
+     size_t max_index = 0;
+@@ -3140,6 +3161,7 @@ EXPORT(int, sceGxmEndCommandList, SceGxmContext *deferredContext, SceGxmCommandL
+ }
+ 
+ EXPORT(int, sceGxmEndScene, SceGxmContext *context, SceGxmNotification *vertexNotification, SceGxmNotification *fragmentNotification) {
++    v3k_scene_count++;
+     TRACY_FUNC(sceGxmEndScene, context, vertexNotification, fragmentNotification);
+     const MemState &mem = emuenv.mem;
+ 
+@@ -4616,6 +4638,16 @@ EXPORT(int, sceGxmSetFragmentTexture, SceGxmContext *context, uint32_t textureIn
+     context->state.textures[textureIndex] = *texture;
+     context->is_frag_texture_dirty[textureIndex] = true;
+ 
++    if (getenv("V3K_TEXDUMP")) {
++        // debug aid: census of every distinct texture bound for fragment shading (size, format, address, unit)
++        static std::set<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t>> seen;
++        static uint64_t binds = 0;
++        binds++;
++        const auto key = std::make_tuple(gxm::get_width(*texture), gxm::get_height(*texture), static_cast<uint32_t>(gxm::get_format(*texture)), static_cast<uint32_t>(texture->data_addr << 2), textureIndex);
++        if (seen.insert(key).second)
++            LOG_INFO("TEXBIND #{} unit {} {}x{} fmt 0x{:x} type 0x{:x} addr 0x{:x}", binds, textureIndex, std::get<0>(key), std::get<1>(key), std::get<2>(key), static_cast<uint32_t>(texture->texture_type()), std::get<3>(key));
++    }
++
+     return 0;
+ }
+ 
+@@ -6049,6 +6081,8 @@ EXPORT(int, sceGxmTextureSetPalette, SceGxmTexture *texture, Ptr<const void> pal
+         return RET_ERROR(SCE_GXM_ERROR_INVALID_ALIGNMENT);
+ 
+     texture->palette_addr = (paletteData.address() >> 6);
++    if (getenv("V3K_TEXDUMP"))
++        LOG_INFO("TEXPAL palette 0x{:x} for {}x{}", paletteData.address(), gxm::get_width(*texture), gxm::get_height(*texture));
+     return 0;
+ }
+ 
+diff --git a/vita3k/modules/ScePvf/ScePvf.cpp b/vita3k/modules/ScePvf/ScePvf.cpp
+index a848ad8..342759d 100644
+--- a/vita3k/modules/ScePvf/ScePvf.cpp
++++ b/vita3k/modules/ScePvf/ScePvf.cpp
+@@ -17,6 +17,53 @@
+ 
+ #include <module/module.h>
+ 
++#include <mem/functions.h>
++#include <mem/ptr.h>
++#include <util/log.h>
++
++#include <cstdlib>
++#include <cstring>
++#include <map>
++#include <string>
++
++// EternalOS spike: V3K_PVF=1 logs the calls and returns 0 as before; V3K_PVF=2 also hands out fake non-null library and font
++// handles and zero error codes, so a caller can get past "no font" and show what it asks for next.
++static int pvf_spike(EmuEnvState &emuenv, const char *name, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    static const int mode = getenv("V3K_PVF") ? atoi(getenv("V3K_PVF")) : 0;
++    if (mode == 0)
++        return 0;
++    static std::map<std::string, int> seen;
++    if (++seen[name] <= 40)
++        LOG_INFO("PVF {} a0 {:#x} a1 {:#x} a2 {:#x} a3 {:#x}", name, a0, a1, a2, a3);
++    if (mode < 2)
++        return 0;
++    auto zero_err = [&](uint32_t addr) {
++        if (addr && is_valid_addr_len(emuenv.mem, addr, 4))
++            *Ptr<uint32_t>(addr).get(emuenv.mem) = 0;
++    };
++    const std::string n = name;
++    if (n == "scePvfNewLib") {
++        zero_err(a1);
++        return 0x7f100000;
++    }
++    if (n == "scePvfOpen") {
++        zero_err(a3);
++        return 0x7f200000;
++    }
++    if (mode >= 3 && n == "scePvfGetCharInfo" && a2 && is_valid_addr_len(emuenv.mem, a2, 60)) {
++        // guessed layout (the PSP font library's character info): bitmap w/h/left/top, then ten 26.6 metrics, then shadow flags
++        uint32_t *ci = Ptr<uint32_t>(a2).get(emuenv.mem);
++        const uint32_t v[15] = { 8, 10, 0, 9, 8 * 64, 10 * 64, 9 * 64, static_cast<uint32_t>(-1 * 64), 0, 9 * 64, static_cast<uint32_t>(-4 * 64), 0, 9 * 64, 12 * 64, 0 };
++        memcpy(ci, v, 60);
++        return 0;
++    }
++    if (n == "scePvfFindOptimumFont") {
++        zero_err(a2);
++        return 0;
++    }
++    return 0;
++}
++
+ EXPORT(int, __scePvfSetFt2DoneLibCHook) {
+     return UNIMPLEMENTED();
+ }
+@@ -25,64 +72,64 @@ EXPORT(int, __scePvfSetFt2LibCHook) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, scePvfClose) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfClose, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfClose", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfDoneLib) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfDoneLib, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfDoneLib", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfFindFont) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfFindFont, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfFindFont", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfFindOptimumFont) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfFindOptimumFont, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfFindOptimumFont", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfFlush) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfFlush, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfFlush", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfGetCharGlyphImage) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfGetCharGlyphImage, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfGetCharGlyphImage", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfGetCharGlyphImage_Clip) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfGetCharGlyphImage_Clip, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfGetCharGlyphImage_Clip", a0, a1, a2, a3);
+ }
+ 
+ EXPORT(int, scePvfGetCharGlyphOutline) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, scePvfGetCharImageRect) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfGetCharImageRect, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfGetCharImageRect", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfGetCharInfo) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfGetCharInfo, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfGetCharInfo", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfGetFontInfo) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfGetFontInfo, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfGetFontInfo", a0, a1, a2, a3);
+ }
+ 
+ EXPORT(int, scePvfGetFontInfoByIndexNumber) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, scePvfGetFontList) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfGetFontList, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfGetFontList", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfGetKerningInfo) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfGetKerningInfo, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfGetKerningInfo", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfGetNumFontList) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfGetNumFontList, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfGetNumFontList", a0, a1, a2, a3);
+ }
+ 
+ EXPORT(int, scePvfGetVertCharGlyphImage) {
+@@ -105,20 +152,20 @@ EXPORT(int, scePvfGetVertCharInfo) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, scePvfIsElement) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfIsElement, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfIsElement", a0, a1, a2, a3);
+ }
+ 
+ EXPORT(int, scePvfIsVertElement) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, scePvfNewLib) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfNewLib, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfNewLib", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfOpen) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfOpen, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfOpen", a0, a1, a2, a3);
+ }
+ 
+ EXPORT(int, scePvfOpenDefaultJapaneseFontOnSharedMemory) {
+@@ -145,46 +192,46 @@ EXPORT(int, scePvfOpenUserMemoryWithSubfontIndex) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, scePvfPixelToPointH) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfPixelToPointH, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfPixelToPointH", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfPixelToPointV) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfPixelToPointV, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfPixelToPointV", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfPointToPixelH) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfPointToPixelH, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfPointToPixelH", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfPointToPixelV) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfPointToPixelV, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfPointToPixelV", a0, a1, a2, a3);
+ }
+ 
+ EXPORT(int, scePvfReleaseCharGlyphOutline) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, scePvfSetAltCharacterCode) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfSetAltCharacterCode, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfSetAltCharacterCode", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfSetCharSize) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfSetCharSize, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfSetCharSize", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfSetEM) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfSetEM, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfSetEM", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfSetEmboldenRate) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfSetEmboldenRate, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfSetEmboldenRate", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfSetResolution) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfSetResolution, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfSetResolution", a0, a1, a2, a3);
+ }
+ 
+-EXPORT(int, scePvfSetSkewValue) {
+-    return UNIMPLEMENTED();
++EXPORT(int, scePvfSetSkewValue, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
++    return pvf_spike(emuenv, "scePvfSetSkewValue", a0, a1, a2, a3);
+ }
+diff --git a/vita3k/renderer/src/texture/cache.cpp b/vita3k/renderer/src/texture/cache.cpp
+index 6bec60e..8e59953 100644
+--- a/vita3k/renderer/src/texture/cache.cpp
++++ b/vita3k/renderer/src/texture/cache.cpp
+@@ -26,6 +26,7 @@
+ #include <util/log.h>
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <cstring>
+ #include <numeric>
+ #if defined(__x86_64__) && !defined(__APPLE__)
+@@ -876,6 +877,32 @@ void TextureCache::cache_and_bind_texture(const SceGxmTexture &gxm_texture, MemS
+         else
+             upload_texture(gxm_texture, mem);
+ 
++        if (const char *td = getenv("V3K_TEXDUMP")) {
++            // debug aid: describe each uploaded texture (size, format, share of non-zero bytes, alpha bytes)
++            static int dumped = 0;
++            const uint8_t *src = Ptr<const uint8_t>(gxm_texture.data_addr << 2).get(mem);
++            const uint32_t sz = info->texture_size;
++            size_t nz = 0, a_nz = 0;
++            if (src) {
++                for (uint32_t i = 0; i < sz; i++) {
++                    nz += src[i] != 0;
++                    a_nz += (i % 4 == 3) && src[i] != 0;
++                }
++            }
++            LOG_INFO("TEXDUMP #{} idx {} {}x{} fmt 0x{:x} type 0x{:x} addr 0x{:x} size {} nonzero {} alpha-nonzero {} first {:08x}", dumped, index,
++                gxm::get_width(gxm_texture), gxm::get_height(gxm_texture), static_cast<uint32_t>(gxm::get_format(gxm_texture)), static_cast<uint32_t>(gxm_texture.texture_type()),
++                gxm_texture.data_addr << 2, sz, nz, a_nz, (src && sz >= 4) ? *reinterpret_cast<const uint32_t *>(src) : 0u);
++            if (td[0] == '2' && src && sz >= 4096 && dumped < 200) {
++                const char *dir = getenv("V3K_TEXDUMP_DIR");
++                std::string fn = fmt::format("{}/tex_{:03}_{}x{}_f{:x}.raw", dir ? dir : "/tmp", dumped, gxm::get_width(gxm_texture), gxm::get_height(gxm_texture), static_cast<uint32_t>(gxm::get_format(gxm_texture)));
++                if (FILE *f = fopen(fn.c_str(), "wb")) {
++                    fwrite(src, 1, sz, f);
++                    fclose(f);
++                }
++            }
++            dumped++;
++        }
++
+         if (!info->use_hash) {
+             info->dirty = false;
+             add_protect(mem, range_protect_begin, range_protect_end - range_protect_begin, MemPerm::ReadOnly, [info, texture_repr](Address, bool) {
+diff --git a/vita3k/sdl-frontend/src/session.cpp b/vita3k/sdl-frontend/src/session.cpp
+index b5e2180..aa73c47 100644
+--- a/vita3k/sdl-frontend/src/session.cpp
++++ b/vita3k/sdl-frontend/src/session.cpp
+@@ -400,6 +400,24 @@ int run(EmuEnvState &emuenv, app::AppSessionController &session, AppLaunchReques
+                     }
+                 }
+             }
++            // V3K_MEMDUMP="0x61b50000:0x49400@30=/w/dump.bin" writes that guest range to a file once, 30 s after launch (spike debugging)
++            if (const char *const md = std::getenv("V3K_MEMDUMP")) {
++                static bool dumped_mem = false;
++                unsigned addr = 0, len = 0;
++                double at = 10.0;
++                char path[256] = {};
++                if (!dumped_mem && std::sscanf(md, "%i:%i@%lf=%255s", &addr, &len, &at, path) == 4 && std::chrono::duration<double>(std::chrono::steady_clock::now() - launch_time).count() >= at) {
++                    dumped_mem = true;
++                    const uint8_t *const bytes = Ptr<const uint8_t>(addr).get(emuenv.mem);
++                    if (bytes) {
++                        if (FILE *f = std::fopen(path, "wb")) {
++                            std::fwrite(bytes, 1, len, f);
++                            std::fclose(f);
++                            LOG_INFO("MEMDUMP {:#x}+{:#x} -> {}", addr, len, path);
++                        }
++                    }
++                }
++            }
+             if (peek_env && std::chrono::duration<double>(std::chrono::steady_clock::now() - peek_last).count() >= 1.0) {
+                 peek_last = std::chrono::steady_clock::now();
+                 std::string spec = peek_env;
+diff --git a/vita3k/touch/src/touch.cpp b/vita3k/touch/src/touch.cpp
+index d5f198a..b2eb8a5 100644
+--- a/vita3k/touch/src/touch.cpp
++++ b/vita3k/touch/src/touch.cpp
+@@ -22,6 +22,9 @@
+ #include <emuenv/state.h>
+ #include <kernel/state.h>
+ #include <touch/functions.h>
++#include <string>
++#include <cstdlib>
++#include <chrono>
+ #include <touch/state.h>
+ #include <touch/touch.h>
+ 
+@@ -409,6 +412,34 @@ int touch_get(const SceUID thread_id, EmuEnvState &emuenv, const SceUInt32 &port
+         }
+     }
+ 
++    if (const char *tenv = getenv("V3K_TOUCH")) {
++        // EternalOS spike: V3K_TOUCH="20-21:905,60,30-31:100,100" holds a finger on the front panel (screen pixels, 960x544) between those seconds
++        static const auto touch_start = std::chrono::steady_clock::now();
++        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - touch_start).count();
++        std::string spec = tenv;
++        size_t pos = 0;
++        while (port_idx == 0 && pos < spec.size()) {
++            size_t end = spec.find(',', pos);
++            // an entry is t0-t1:x,y so it spans two commas
++            if (end != std::string::npos)
++                end = spec.find(',', end + 1);
++            if (end == std::string::npos)
++                end = spec.size();
++            double t0 = 0, t1 = 0;
++            int x = 0, y = 0;
++            if (sscanf(spec.substr(pos, end - pos).c_str(), "%lf-%lf:%d,%d", &t0, &t1, &x, &y) == 4 && now >= t0 && now < t1) {
++                for (int32_t i = 0; i < nb_returned_data; i++) {
++                    pData[i].reportNum = 1;
++                    pData[i].report[0].id = 0;
++                    pData[i].report[0].force = 128;
++                    pData[i].report[0].x = static_cast<SceInt16>(x * 2);
++                    pData[i].report[0].y = static_cast<SceInt16>(y * 2);
++                }
++            }
++            pos = end + 1;
++        }
++    }
++
+     assert(nb_returned_data != 0);
+     return nb_returned_data;
+ }
+-- 
+2.55.0
+

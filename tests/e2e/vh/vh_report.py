@@ -2,6 +2,7 @@
 Steps come from this module (`Report.add`) and from the browser drivers (`install-steps.json`, `connect-steps.json`, parsed by `from_browser`)."""
 import json
 import os
+import time
 
 PASS, FAIL, SKIP, INFO = "PASS", "FAIL", "SKIP", "INFO"
 
@@ -9,10 +10,11 @@ PASS, FAIL, SKIP, INFO = "PASS", "FAIL", "SKIP", "INFO"
 class Report:
     def __init__(self):
         self.rows = []
+        self.t0 = time.time()
 
     def add(self, phase, step, status, detail="", evidence=""):
         assert status in (PASS, FAIL, SKIP, INFO), status
-        self.rows.append({"phase": phase, "step": step, "status": status, "detail": str(detail)[:300], "evidence": evidence})
+        self.rows.append({"phase": phase, "step": step, "status": status, "detail": str(detail)[:300], "evidence": evidence, "t": round(time.time() - self.t0, 1)})
         print(f"{status:<5} [{phase}] {step}" + (f"  ({str(detail)[:140]})" if detail else ""), flush=True)
         return status == PASS
 
@@ -47,6 +49,16 @@ class Report:
             d = r["detail"].replace("|", "/").replace("\n", " ")
             out.append(f"| {i} | {r['phase']} | {r['step']} | {r['status']} | {d} |")
         return "\n".join(out) + "\n"
+
+    def steps_table(self, title="Install flow end to end"):
+        """The table of docs/install-flow-e2e.md: one row per step with what was expected (the step's own wording), what was seen, the result and the time into the run."""
+        c = self.counts()
+        mark = {PASS: "pass", FAIL: "FAIL", SKIP: "blocked", INFO: "note"}
+        out = ["| Step | Phase | Expected | Seen | Result | Time (s) |", "|---|---|---|---|---|---|"]
+        for i, r in enumerate(self.rows, 1):
+            seen = r["detail"].replace("|", "/").replace("\n", " ") or "-"
+            out.append(f"| {i} | {r['phase']} | {r['step'].replace('|', '/')} | {seen} | {mark[r['status']]} | {r.get('t', '')} |")
+        return f"{c[PASS]} pass, {c[FAIL]} fail, {c[SKIP]} blocked, {c[INFO]} notes\n\n" + "\n".join(out) + "\n"
 
     def save(self, outdir, title="Virtual handheld run"):
         with open(os.path.join(outdir, "results.json"), "w") as f:

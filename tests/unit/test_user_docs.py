@@ -45,6 +45,7 @@ class UserDocs(unittest.TestCase):
             with self.subTest(system=system):
                 self.assertIn(consoles.SYSTEMS[system]["name"], self.release)
         for system, spec in consoles.BIOS.items():
+            if system in consoles.HIDDEN: continue   # a hidden system is not offered, so the FAQ does not tell how to give it a BIOS
             with self.subTest(system=system):
                 self.assertIn(f"`system/bios/{spec['dir']}/`", self.faq)
         self.assertIn("N64 is hidden", self.issues)
