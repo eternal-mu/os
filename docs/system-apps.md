@@ -28,7 +28,7 @@ Commands: `python3 -m unittest discover -s tests/unit`, `bash tests/settings-app
 
 - First-start wizard tests never ran in CI (`firstboot/build.sh --test` was by hand). `tests/firstboot/run.sh` now runs them, and a unit test fails if CI drops any host-test script.
 - Reports removed Wi-Fi names with a colon or a backslash badly: `nmcli -t` escapes both, the code undid only the colon. Fixed with a test.
-- Tests added for: the library and Wi-Fi name lists and the screen config of a report, `report.flush`, the bridge without a reporter or first-start state, the melonDS clock offset reset, the Roll back success status.
+- Tests added for: the library and Wi-Fi name lists and the screen config of a report, `report.flush`, the bridge without a reporter or first-start state, the melonDS clock offset reset, the Roll back success status, the first-start zone helpers, the RetroAchievements sign-in's hung and missing helper and undeletable token, and a confirmed change that fails (`test_confirm.py`).
 - Applet text: the Addresses row lost its address (`ssh root@ the USB or Wi-Fi address.`); the lid row said "Lid closes the game's lid"; the Internal Resolution row said "Render resolution."; the schema still described achievements and Hardcore without the PSP home; DSi home emulator choices read "Melonds" and "Dsperate"; one British "licence" in a screen. `tests/unit/test_applet_text.py` keeps them fixed.
 
 ## Known drift, not fixed

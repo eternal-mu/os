@@ -75,6 +75,20 @@ class StateMachine(unittest.TestCase):
         self.assertEqual((s["state"], s["ok"]), ("applied", 1))
         self.assertEqual(r.c.status(tok)["state"], "idle")   # the result is handed out once
 
+    def test_a_change_that_fails_when_confirmed_says_why_and_never_leaks_the_exception(self):
+        from backends import WifiError
+        for exc, want in ((WifiError("no_space", "x"), "no_space"), (ValueError("bad_value"), "bad_value"), (ValueError("secret detail /etc/x"), "bad_request"),
+                          (RuntimeError("secret detail /etc/x"), "internal")):
+            r = Rig()
+            def boom(exc=exc): raise exc
+            tok = r.c.request({"cmd": "x"}, boom, "Show the SSH password?")["token"]
+            press(r.c, L, R)
+            r.wait(2.1)
+            s = r.c.status(tok)
+            self.assertEqual((s["state"], s["error"]), ("failed", want), repr(exc))
+            self.assertNotIn("secret", json.dumps(s))
+            self.assertEqual(r.c.status()["state"], "idle")   # the chord frees the slot even when the change failed
+
     def test_the_prompt_names_the_chord_and_cancel(self):
         r = Rig()
         p = r.ask("Turn on SSH over Wi-Fi?")["prompt"]
