@@ -704,6 +704,9 @@ class Bridge:
             if cmd == "app.beat":  # frontend liveness; see supervisor.py
                 self.supervisor.beat()
                 return {}
+            if cmd == "app.disarm":  # a mode switch stopped the emulator; the next one arms the watchdog with its first beat
+                self.supervisor.disarm()
+                return {}
             if cmd in ("power.off", "power.reboot", "power.sleep"):
                 if cmd == "power.reboot" and self.update is not None:
                     return update_bridge.dispatch(self.update, cmd, req)

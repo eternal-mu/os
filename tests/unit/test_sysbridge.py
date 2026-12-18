@@ -388,6 +388,22 @@ class SupervisorTest(unittest.TestCase):
         self.assertEqual(self.s.restarts, 1)
         self.s.beat(); self.t[0] = 600; self.assertTrue(self.s.check())  # re-armed
 
+    def test_disarm_stops_the_clock_until_the_next_beat(self):
+        # a mode switch: the old emulator's last beat must not time out while the next one loads
+        self.s.beat(); self.s.disarm(); self.t[0] = 500
+        self.assertFalse(self.s.check()); self.assertEqual(self.rec.calls, [])
+        self.s.beat(); self.t[0] = 600; self.assertTrue(self.s.check())      # the new emulator beats: watched again
+
+    def test_disarm_over_the_socket(self):
+        d = tempfile.mkdtemp(); sup = Supervisor("x", 30, self.rec, lambda: 0)
+        srv = make_server(d + "/s", Bridge(FakeWifi({}), supervisor=sup))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            c = Client(d + "/s"); c.call(id=1, cmd="app.beat"); self.assertEqual(sup.last, 0)
+            self.assertTrue(c.call(id=2, cmd="app.disarm")["ok"]); self.assertIsNone(sup.last)
+        finally:
+            srv.shutdown(); srv.server_close()
+
     def test_beat_over_the_socket(self):
         d = tempfile.mkdtemp(); sup = Supervisor("x", 30, self.rec, lambda: 0)
         srv = make_server(d + "/s", Bridge(FakeWifi({}), supervisor=sup))

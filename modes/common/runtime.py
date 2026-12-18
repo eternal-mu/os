@@ -667,6 +667,10 @@ class Real(modelib.Controller):
             sbclient.call("settings.set", key="session.mode", value=mode)   # best effort: the stored last-used system
 
 
+    def disarm(self):
+        """Tell sysbridge's hang watchdog the emulator was stopped on purpose (best effort: no answer is no problem)."""
+        sbclient.call("app.disarm")
+
     def agent(self, on):
         pidf = f"{RUN}/agent.pid"
         try: pid = int(open(pidf).read())

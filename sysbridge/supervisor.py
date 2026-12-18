@@ -21,6 +21,11 @@ class Supervisor:
         with self.lock:
             self.last = self.now()
 
+    def disarm(self):
+        """A mode switch stopped the emulator: the next one is unwatched until its own first beat (Azahar beats only once HOME runs)."""
+        with self.lock:
+            self.last = None
+
     def check(self):
         """Restart the unit if beats stopped. Returns True when it did."""
         with self.lock:
