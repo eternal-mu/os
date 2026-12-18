@@ -33,7 +33,7 @@ class Classify(unittest.TestCase):
         self.assertEqual(pw.classify(frame(fill=(0, 0, 0))), "black")
 
     def test_text_at_the_top_left_is_text(self):
-        self.assertEqual(pw.classify(frame(boxes=[(5, 5, 200, 20, (220, 220, 220))])), "TEXT")
+        self.assertEqual(pw.classify(frame(boxes=[(5, 5, 200, 20, (170, 170, 170))])), "TEXT")
 
     def test_qemu_display_off_notice_is_not_the_logo(self):
         """QEMU draws "Display output is not active." in VGA grey (170,170,170), centred, when the guest turns a head off. It is not our logo."""
@@ -94,7 +94,7 @@ class Watch(unittest.TestCase):
     def test_firmware_text_after_a_reset_is_not_ours(self):
         """After the guest resets (reboot) the next thing on screen is UEFI/GRUB: sampling stops at the RESET event."""
         logo = frame(boxes=[(290, 200, 350, 260, (150, 90, 255))])
-        text = frame(boxes=[(5, 5, 200, 20, (220, 220, 220))])
+        text = frame(boxes=[(5, 5, 200, 20, (170, 170, 170))])
         ticks = iter(i * 0.01 for i in range(10000))
         rc, classes = self.run_watch(FakeQ([logo, logo, logo, text, text], until=3, event="RESET"), clock=lambda: next(ticks))
         self.assertEqual(rc, 0)
@@ -127,29 +127,29 @@ class FadeFrames(unittest.TestCase):
 
     def test_text_that_stays_after_the_desktop_is_still_text(self):
         """Console text replacing the desktop does not get darker from one sample to the next."""
-        text = frame(boxes=[(5, 5, 200, 20, (220, 220, 220))])
+        text = frame(boxes=[(5, 5, 200, 20, (170, 170, 170))])
         rc, classes = self.run_rounds([self.desk, text, text, text, self.black])
         self.assertEqual(rc, 1)
         self.assertIn("TEXT", classes)
 
-    def test_one_stray_desktop_fragment_between_logo_frames_is_flicker_not_text(self):
-        """VM runs (2026-12-17): a single sample in the logo or black phase with window-list pieces at the top-left (HOME's white strips, a game icon),
-        then logo again. Console text stays on the panel for many samples; a lone sample is reported as 'flicker' (WARN) and not as console text."""
+    def test_pieces_of_home_over_the_logo_are_a_fragment_not_text(self):
+        """VM runs (2026-12-17): samples in the logo or black phase with window-list pieces at the top-left (anti-aliased UI whites 239-247, a game
+        icon), then the logo again. Console text is the VGA palette (170 grey, 255 bold), no shading: that stays TEXT."""
         logo = frame(boxes=[(290, 200, 350, 260, (150, 90, 255))])
         frag = frame(boxes=[(290, 200, 350, 260, (150, 90, 255)), (0, 0, 120, 40, (245, 245, 245))])
-        rc, classes = self.run_rounds([self.desk, logo, frag, logo, self.black, frag, self.black])
+        rc, classes = self.run_rounds([self.desk, logo, frag, frag, logo, self.black, frag, self.black])
         self.assertEqual(rc, 0)
         self.assertNotIn("TEXT", classes)
-        self.assertEqual(classes.count("flicker"), 2)
+        self.assertEqual(classes.count("fragment"), 3)
 
     def test_two_text_samples_in_a_row_are_text(self):
         logo = frame(boxes=[(290, 200, 350, 260, (150, 90, 255))])
-        text = frame(boxes=[(5, 5, 200, 20, (220, 220, 220))])
+        text = frame(boxes=[(5, 5, 200, 20, (170, 170, 170))])
         rc, classes = self.run_rounds([self.desk, logo, text, text, logo])
         self.assertEqual(rc, 1)
 
     def test_text_after_black_is_text(self):
-        text = frame(boxes=[(5, 5, 200, 20, (220, 220, 220))])
+        text = frame(boxes=[(5, 5, 200, 20, (170, 170, 170))])
         rc, classes = self.run_rounds([self.desk, self.black, text, text, self.black])
         self.assertEqual(rc, 1)
 
