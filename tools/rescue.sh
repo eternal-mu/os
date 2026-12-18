@@ -23,4 +23,4 @@ for i in $(seq "$TRIES"); do
   [ $rc -ne 255 ] && exit $rc
   echo "rescue.sh: no answer on $DEV:$PORT (try $i/$TRIES)" >&2; [ "$i" -lt "$TRIES" ] && sleep 5
 done
-echo "rescue.sh: unreachable. Cycle the USB port (), check the cable, then Kyle's power-button hold." >&2; exit $rc
+echo "rescue.sh: unreachable. Cycle the USB port, check the cable, then a power-button hold." >&2; exit $rc

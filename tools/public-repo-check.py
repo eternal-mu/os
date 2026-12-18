@@ -5,7 +5,7 @@ Kinds: secret, nintendo-file, large-blob, personal, game-name, private-ref (the 
 (how the project is built: the word list is a private file, --process-terms). Usage:
   public-repo-check.py REPO [--json] [--max-blob-mb 5] [--terms terms.json] [--bench-serials] [--allow allow.json] [--process-terms FILE]
 terms.json: {"personal": [...], "game-name": [...]} extra literal strings (case-insensitive) to refuse in content.
---bench-serials adds the device serials from ~/.config//devices.json as personal terms."""
+--bench-serials adds the device serials from $ETERNALOS_SERIALS_FILE (default ~/.config/eternalos-secrets/devices.json) as personal terms."""
 import argparse, fnmatch, collections, dataclasses, json, os, re, subprocess, sys
 
 SECRETS = [
@@ -172,7 +172,7 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=(), process=()):
 
 
 def bench_serials():
-    p = os.path.expanduser("~/.config//devices.json")
+    p = os.environ.get("ETERNALOS_SERIALS_FILE") or os.path.expanduser("~/.config/eternalos-secrets/devices.json")
     try:
         devs = json.load(open(p)).get("devices", {})
     except (OSError, ValueError):

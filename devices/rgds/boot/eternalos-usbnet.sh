@@ -60,7 +60,7 @@ v6() { # 32 hex digits (if_inet6) -> V6 as eight groups without leading zeros (n
   _h=$1; V6=
   while [ -n "$_h" ]; do _g=${_h%"${_h#????}"}; _h=${_h#????}; _g=${_g#0}; _g=${_g#0}; _g=${_g#0}; V6=$V6${V6:+:}${_g:-0}; done
 }
-# the  pings ff02::1 on the link and connects to the address that ANSWERS: the kernel's EUI-64 link-local (fe80::80ba:1cff:fe92:78b1, from the gadget MAC), not our fe80::2.
+# the USB gateway pings ff02::1 on the link and connects to the address that ANSWERS: the kernel's EUI-64 link-local (fe80::80ba:1cff:fe92:78b1, from the gadget MAC), not our fe80::2.
 # So one key-only dropbear (v6 only, same host key and authorized_keys) on EVERY link-local address of the USB interface, started as each shows up. 2026-12-16 tries 2-3: listeners on
 # 169.254.170.2 and fe80::2 only, the gateway's SYN went to the EUI-64 address (refused, never logged) and the lease said "the ssh tunnel does not reach the device".
 ensure_ll6_listeners() {

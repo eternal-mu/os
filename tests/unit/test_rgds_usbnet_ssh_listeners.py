@@ -1,6 +1,6 @@
 """eternalos-usbnet.sh supervisor: key-only dropbear on EVERY link-local address of the USB interface, and its checks without forks.
 
-2026-12-16 boot tries 2-3: the  pings ff02::1 and connects to the address that answers (the kernel's EUI-64
+2026-12-16 boot tries 2-3: the USB gateway pings ff02::1 and connects to the address that answers (the kernel's EUI-64
 fe80::80ba:1cff:fe92:78b1), our listeners were on 169.254.170.2 and fe80::2 only, so the lease never reached dropbear.
 
 docs/performance.md 5.3: the 5 s loop forked ip, ss, awk, grep and tr (22 s of child CPU in 19 min on the A55). The checks now read /sys/class/net and

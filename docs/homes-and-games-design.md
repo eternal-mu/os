@@ -10,7 +10,7 @@ every home that can run it, launches from there, and returning home goes back to
 | D1 | Each home is fully usable on its own: 3DS HOME, the DSi Menu and DS mode each list and launch the games they can run. |
 | D2 | 3DS games are **installed**: a cart image copied onto the card is converted and installed as a HOME title (own tile); the extra copy is deleted once the install is verified. Encrypted files stay refused (`usbbridge/gamecheck.py`). |
 | D3 | DS and DSi games appear on 3DS HOME as **forwarder tiles** in a **"DS" folder** that EternalOS creates and keeps up to date (the user may drag tiles out; EternalOS never moves them back). |
-| D4 | The DSi Menu shows DS/DSi game tiles and the Settings applet through the **scoped launch hook** in our melonDS patch (only titles EternalOS created; any other unsigned title stays refused; never a Nintendo file change). keeper `eternalos-dsi-launch-hook`. |
+| D4 | The DSi Menu shows DS/DSi game tiles and the Settings applet through the **scoped launch hook** in our melonDS patch (only titles EternalOS created; any other unsigned title stays refused; never a Nintendo file change). Branch `eternalos-dsi-launch-hook`. |
 | D5 | **Return goes to the origin home.** A DS game launched from 3DS HOME returns to 3DS HOME, not a DS/DSi home. Launched from the DSi Menu: back to the DSi Menu. From the DS Games cart: back to it. |
 | D6 | Saves are per game, shared whichever home launched it. |
 | D7 | Adding or removing a game on the card updates every home at the next start (and right away after a Connect copy). |

@@ -1,7 +1,7 @@
 {
   "profile": 1,
   "name": "deck",
-  "display_name": "Steam Deck (x86-64 development host)",
+  "display_name": "Steam Deck (x86-64)",
   "_note": "The x86-64 board the PSP (PPSSPP) and Other (Other) homes are developed on. `capabilities` is the device gate (tools/home_gate.py): a home whose modes.json `requires` the device does not list is not in its image, not listed, not started. The RG DS lists neither (too slow).",
   "capabilities": ["psp-home", "other-home"]
 }
