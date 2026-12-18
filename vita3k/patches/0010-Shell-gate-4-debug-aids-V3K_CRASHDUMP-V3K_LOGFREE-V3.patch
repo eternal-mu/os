@@ -1,21 +1,24 @@
-From 252437812fd02a65c776e3bab20fec6bd79de6dd Mon Sep 17 00:00:00 2001
+From 62672d751b3fefc03d81c79cdc501ad3fcec4b58 Mon Sep 17 00:00:00 2001
 From: EternalOS <noreply@example.invalid>
-Date: Thu, 17 Dec 2026 23:58:46 -0600
+Date: Fri, 18 Dec 2026 00:07:08 -0600
 Subject: [PATCH 10/10] Shell gate 4: debug aids V3K_CRASHDUMP, V3K_LOGFREE,
- V3K_TRACE_NAME, thread priority in V3K_THREADS
+ V3K_TRACE_NAME, V3K_LOG_LINK, V3K_HOOKSTR
 
 V3K_CRASHDUMP=1 dumps the stack and the words the pointer registers point at when the guest jumps to unmapped code.
 V3K_LOGFREE=1 keeps every guest write to the shell heap in a ring (fastmem off) and prints the writes to the crashing objects.
 V3K_TRACE_NAME=<text> limits V3K_TRACE_IMPORTS to threads whose name contains the text.
+V3K_LOG_LINK=0xNID logs where that import's stub points.
+V3K_HOOKSTR=<reg> prints the C string a register points at on each V3K_HOOKPC hit.
 V3K_THREADS also prints priority and affinity.
 ---
- vita3k/cpu/src/dynarmic_cpu.cpp     | 83 ++++++++++++++++++++++++++++-
+ vita3k/cpu/src/dynarmic_cpu.cpp     | 95 ++++++++++++++++++++++++++++-
+ vita3k/kernel/src/load_self.cpp     |  5 ++
  vita3k/modules/module_parent.cpp    | 11 +++-
  vita3k/sdl-frontend/src/session.cpp |  2 +-
- 3 files changed, 92 insertions(+), 4 deletions(-)
+ 4 files changed, 109 insertions(+), 4 deletions(-)
 
 diff --git a/vita3k/cpu/src/dynarmic_cpu.cpp b/vita3k/cpu/src/dynarmic_cpu.cpp
-index 6d4078a..2098f99 100644
+index 6d4078a..b8e9f7c 100644
 --- a/vita3k/cpu/src/dynarmic_cpu.cpp
 +++ b/vita3k/cpu/src/dynarmic_cpu.cpp
 @@ -27,6 +27,8 @@
@@ -27,7 +30,26 @@ index 6d4078a..2098f99 100644
  
  #include <bit>
  #include <chrono>
-@@ -267,6 +269,27 @@ public:
+@@ -157,6 +159,18 @@ public:
+             }
+             LOG_INFO("HOOKMEM chain {}", chain);
+         }
++        // our own debug aid (spike): V3K_HOOKSTR=<reg> also prints the C string that register points at
++        static const int hookstr = std::getenv("V3K_HOOKSTR") ? std::atoi(std::getenv("V3K_HOOKSTR")) : -1;
++        if (hookstr >= 0) {
++            std::string text;
++            for (uint32_t a = self.cpu.get_reg(hookstr); text.size() < 300 && is_valid_addr_len(self.cpu.mem, a, 1); ++a) {
++                const char c = static_cast<char>(*Ptr<uint8_t>(a).get(self.cpu.mem));
++                if (!c)
++                    break;
++                text += c;
++            }
++            LOG_INFO("HOOKSTR tid {} {}", self.cpu.thread_id, text);
++        }
+         LOG_INFO("HOOKPC {} tid {} r0={} r1={} r2={} r3={} lr={}", log_hex(static_cast<uint32_t>(address)), self.cpu.thread_id,
+             log_hex(self.cpu.get_reg(0)), log_hex(self.cpu.get_reg(1)), log_hex(self.cpu.get_reg(2)), log_hex(self.cpu.get_reg(3)), log_hex(self.cpu.get_lr()));
+     }
+@@ -267,6 +281,27 @@ public:
          return MemoryRead<uint64_t>(addr);
      }
  
@@ -55,7 +77,7 @@ index 6d4078a..2098f99 100644
      template <typename T>
      void MemoryWrite(Dynarmic::A32::VAddr addr, T value) {
          if (!is_valid_addr_len(cpu.mem, addr, sizeof(T))) {
-@@ -274,6 +297,12 @@ public:
+@@ -274,6 +309,12 @@ public:
              return;
          }
          *Ptr<T>(addr).get(cpu.mem) = value;
@@ -68,7 +90,7 @@ index 6d4078a..2098f99 100644
          if (cpu.log_mem) {
              LOG_TRACE("Write uint{}_t at addr: 0x{:x}, val = 0x{:x}", sizeof(T) * 8, addr, value);
          }
-@@ -329,6 +358,54 @@ public:
+@@ -329,6 +370,54 @@ public:
          LOG_ERROR("Unimplemented instruction at address {}:\n{}", log_hex(addr), cpu.get_context().description());
      }
  
@@ -123,7 +145,7 @@ index 6d4078a..2098f99 100644
      void ExceptionRaised(uint32_t pc, Dynarmic::A32::Exception exception) override {
          switch (exception) {
          case Dynarmic::A32::Exception::Breakpoint:
-@@ -337,6 +414,8 @@ public:
+@@ -337,6 +426,8 @@ public:
              break;
          case Dynarmic::A32::Exception::NoExecuteFault:
              LOG_CRITICAL("PC is 0x{:x} in thread {}, ending the app\n{}", pc, cpu.thread_id, cpu.get_context().description());
@@ -132,7 +154,7 @@ index 6d4078a..2098f99 100644
              cpu.jit->HaltExecution(HALT_FAULT);
              break;
          case Dynarmic::A32::Exception::WaitForInterrupt:
-@@ -386,9 +465,9 @@ std::unique_ptr<Dynarmic::A32::Jit> DynarmicCPU::make_jit() {
+@@ -386,9 +477,9 @@ std::unique_ptr<Dynarmic::A32::Jit> DynarmicCPU::make_jit() {
      config.arch_version = Dynarmic::A32::ArchVersion::v7;
      config.callbacks = cb.get();
      if (mem.use_page_table) {
@@ -144,6 +166,29 @@ index 6d4078a..2098f99 100644
          config.fastmem_pointer = std::bit_cast<uintptr_t>(mem.memory.get());
      }
      config.hook_hint_instructions = true;
+diff --git a/vita3k/kernel/src/load_self.cpp b/vita3k/kernel/src/load_self.cpp
+index 581c42c..2a1a846 100644
+--- a/vita3k/kernel/src/load_self.cpp
++++ b/vita3k/kernel/src/load_self.cpp
+@@ -183,6 +183,10 @@ static bool is_unlinked(const uint32_t *stub) {
+ 
+ // Points an import stub at a function, or at the HLE function of its NID for address 0
+ static void write_stub(uint32_t *stub, uint32_t nid, Address address) {
++    // our own debug aid (spike): V3K_LOG_LINK=0xNID logs where that import's stub points (0 means the HLE function)
++    static const uint32_t log_link = std::getenv("V3K_LOG_LINK") ? static_cast<uint32_t>(std::strtoul(std::getenv("V3K_LOG_LINK"), nullptr, 0)) : 0;
++    if (log_link && log_link == nid)
++        LOG_INFO("LINK {} -> {}", log_hex(nid), log_hex(address));
+     if (!address) {
+         stub[0] = arm::ARM_SVC; // Call our interrupt hook.
+         stub[1] = arm::ARM_MOV_PC_LR; // Return to the caller.
+@@ -226,6 +230,7 @@ static void link_stub(KernelState &kernel, MemState &mem, uint32_t nid, FuncBind
+         address = it != kernel.export_nids_by_lib.end() ? it->second : 0;
+     } else if (const auto it = kernel.export_nids.find(nid); it != kernel.export_nids.end() && !kernel.export_nid_owners.contains(nid))
+         address = it->second;
++    // our own debug aid (spike): V3K_LOG_LINK=0xNID logs where that import's stub points (0 means the HLE function)
+     write_stub(Ptr<uint32_t>(import.entry_address).get(mem), nid, address);
+     kernel.invalidate_jit_cache(import.entry_address, 3 * sizeof(uint32_t));
+ }
 diff --git a/vita3k/modules/module_parent.cpp b/vita3k/modules/module_parent.cpp
 index 77d39a8..c55c1aa 100644
 --- a/vita3k/modules/module_parent.cpp

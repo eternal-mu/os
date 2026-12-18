@@ -1,6 +1,6 @@
 # Vita home: Vita3K and the real LiveArea / SceShell (spike, 2026-12-17)
 
-**Verdict (updated after the shell gate 3 run): the real SceShell boots in Vita3K and now draws its real LiveArea home (empty, no app bubbles yet, 5 of 8 runs; the rest end on a libpaf job crash). Still no for "usable LiveArea today".** *Older text follows.* **Earlier verdict (libpaf shim run): the real SceShell boots and draws but does not reach the home.** The estimate drops from XL (10+) to about 8 build steps. The first spike's wall was one missing kernel export, not the whole PAF stack: with `libpaf` run as the real module (LLE) and `ksceKernelMemcpyKernelToUser` implemented (the real `sysmodule.skprx` returns its load result through it), the real firmware 3.74 shell gets through the PAF loader, GXM setup, its IPMI server thread and database init, and draws its real cold-boot logos at 60 fps. Then it goes idle in its main loop and never opens the home or LiveArea resources. The gate after the logos is unidentified, so the wall list below is a lower bound. Patches (our code only, pinned Vita3K commit) are in `vita3k/`. **Fallback unchanged: product mode as "Vita3K, styled by us, launching Vita games": 4 steps plus hardware, heavy for low-end ARM.**
+**Verdict (updated after the shell gate 4 run): the real SceShell boots in Vita3K and draws its real LiveArea home (empty, no app bubbles yet) and stays up in 8 of 8 runs (the libpaf job crash was a thread-ordering race between two IME job queues, fixed in patch 0009). Still no for "usable LiveArea today".** *Older text follows.* **Earlier verdict (libpaf shim run): the real SceShell boots and draws but does not reach the home.** The estimate drops from XL (10+) to about 8 build steps. The first spike's wall was one missing kernel export, not the whole PAF stack: with `libpaf` run as the real module (LLE) and `ksceKernelMemcpyKernelToUser` implemented (the real `sysmodule.skprx` returns its load result through it), the real firmware 3.74 shell gets through the PAF loader, GXM setup, its IPMI server thread and database init, and draws its real cold-boot logos at 60 fps. Then it goes idle in its main loop and never opens the home or LiveArea resources. The gate after the logos is unidentified, so the wall list below is a lower bound. Patches (our code only, pinned Vita3K commit) are in `vita3k/`. **Fallback unchanged: product mode as "Vita3K, styled by us, launching Vita games": 4 steps plus hardware, heavy for low-end ARM.**
 
 Files used: the user's own PSVUPDAT.PUP (firmware 3.74) and PSP2UPDAT.PUP (3.73) from `~/private/psp-vita/`. Nothing from them is in the repo. The shim run used scratch data under `~/private/vita-spike/` (source, build, firmware, screenshots); it stays private. No screenshots are in the repo.
 
@@ -116,6 +116,41 @@ Next gate (in order):
 4. The unnamed imports above.
 
 New env vars in `0008` (debug only): `V3K_WAITMEM=pc:addr[:ms]`, `V3K_HOOKMEM=addr` (pointer chain on each `V3K_HOOKPC` hit), `V3K_POLLMEM=addr`.
+
+## Shell gate 4 run (3 h box)
+
+Patches `0009` (the fix) and `0010` (debug aids). Result: **the libpaf job crash is fixed. 8 of 8 runs reach the home and stay up 60 s** (36 more 11 s runs also clean; before, 3 of 16 and 1 of 8 died about 6 s in). The home still lists no apps, see "Bubbles" below.
+
+### The crash
+
+| # | Gate | What happened | What we did |
+| --- | --- | --- | --- |
+| 10 | **Parallel IME job queues** | The shell loads the IME plugin and wakes two job queue threads, `SceImeSetupJobQueue` (priority 149) and `SceImePredictionJobQueue` (170). Both run jobs that load the same plugin resource and share objects through reference-counted pointers. When the prediction job drops the last reference and the object is freed, the setup job calls through the freed object (vtable word is a heap pointer, so `PC` becomes 0, 4, `0xAFAFAFxx` or a heap address). A crash dump showed the control block with a strong count of 0 while the setup job's copy was alive. On the console the priority order and the wake order keep the setup job ahead. Our guest threads run in parallel (no priority scheduler) and wake in random order. | `0009`: a gate lets one job of the `Sce*Ime*JobQueue` threads run at a time, highest priority first. A job runs from its return from `sceKernelWaitSema` to its next wait; the wait for the gate is bounded to 300 ms so a job that waits for the other queue cannot deadlock. `V3K_JOBGATE=off` turns it off. 0 crashes in 44 runs. |
+
+How it was found: `V3K_CRASHDUMP` (stack and pointer register words at the fault) showed an object whose vtable word was a heap pointer and a holder with strong count 0; `V3K_HOOKPC` on the shared-pointer deleter showed the prediction thread disposing the same address 3 ms before the setup thread faulted; `V3K_THREADS` (now with priority) showed the two queues' priorities; `V3K_TRACE_NAME=Ime` with `V3K_TRACE_IMPORTS` showed both threads running the same sequence at the same moment. Turning fastmem off (`V3K_LOGFREE`) or tracing everything hides the race (0 of 18 runs), so the aids that change timing are poor for this. Atomics were checked: exclusive stores are compare-and-swap on the host and processor ids are unique per thread, so the count was not lost to the emulation of `ldrex`/`strex`.
+
+A general priority scheduler (strict priority on a few cores) would be the broader fix; the gate is the narrow one. If other job queue threads show the same pattern, `V3K_JOBGATE=<name text>` tries the gate on them.
+
+### Bubbles (app.db) facts
+
+`ur0:shell/db/app.db` after dbrecovery (schema facts only, no rows from a user's content):
+
+- Tables: `tbl_appinfo_page` (pageId, pageNo, themeFile, bgColor, ...), `tbl_appinfo_icon` (pageId, pos, iconPath, title, type, command, titleId, icon0Type, parentalLockLv, status; primary key pageId+pos), `tbl_appinfo` (key/value rows per app, about 2000), `tbl_livearea` (titleId, org_path, style, formatVer, ... one row per app with LiveArea contents), `tbl_livearea_frame`, `tbl_livearea_file`, `tbl_uri`, `tbl_config`, `tbl_theme`, `tbl_newevent`. Triggers keep `pageNo` contiguous.
+- dbrecovery fills it from the apps under `vs0:app/` (the system apps): 3 pages (one with `pageNo` -100000000, then pages 0 and 1), 17 icon rows with `iconPath` `vs0:app/<id>/sce_sys/icon0.png`, `type` 0, `icon0Type` 5, `status` 0, and 20 `tbl_livearea` rows (`org_path` `vs0:app/<id>/sce_sys/livearea/contents`). `ux0:app` titles are not added by Vita3K's install path (it writes no app.db rows); on the console the promoter does that.
+- `ux0:iconlayout.ini` is created empty by the shell on each start; deleting it changes nothing.
+- The shell opens every one of the 17 `icon0.png` files about 6 s in (so the icon list is read and the load jobs run) and then draws about 26 000 GXM draw calls, but the home page shows no bubbles and no page dots: an empty page frame, page curl and notification icon.
+
+So the gate after this run is not "the database is empty". It is between "icon files opened" and "bubble drawn". Not yet checked: whether the icon textures decode (the PNG decode path), whether the bubble draw is clipped or hidden by a state flag the shell sets from an AppMgr answer, and the SQL the home runs (the shell does not import `sqlite3_prepare_v2` / `_v16` / `prepare16_v2` by their public NIDs, so the queries go through `dbutil`).
+
+Unimplemented imports the home still calls (all return 0 from the stub): `sceAppMgrGetStatusByName`, `sceAppMgrGetStatusByAppId`, `sceAppMgrIsNonGameProgram`, `sceAppMgrGetAppIdByAppId`, `sceAppMgrGetSystemDataFile`, `sceAppMgrLaunchAppByName` (needed for the tap, step 3), `sceTouchActivateRegion`, `sceSharedFbGetShellRenderPort`, `scePvf*`. Each ran 1-3 times, so none is a per-bubble check.
+
+### Next gate (in order)
+
+1. Find why the 17 loaded icons are not drawn. Cheapest checks: capture the frame with `V3K_AUTOSHOT` right after the icon loads at a higher scale and compare to the page (are the textures black?); give `sceAppMgrGetStatusByName` an error return and see if the page changes; trace the `dbutil` calls to see the home's query and its row count.
+2. Then add one `ux0:app` homebrew title (own build) with its rows in `tbl_appinfo_icon`, `tbl_appinfo` and `tbl_livearea` (copy the shape of a system app's rows), or find the AppMgr call that makes the shell run the promoter.
+3. The tap: `sceAppMgrLaunchAppByName` to a Vita3K relaunch (needs the stub implemented), input via `sceTouchActivateRegion`/`sceTouchPeekRegion` and the existing aids.
+
+New env vars (debug only, patch `0010`): `V3K_CRASHDUMP=1`, `V3K_LOGFREE=1`, `V3K_TRACE_NAME=<text>`, `V3K_LOG_LINK=0xNID`, `V3K_HOOKSTR=<reg>`; `V3K_THREADS` also prints priority and affinity. `V3K_JOBGATE` belongs to `0009`.
 
 ## Estimate to a usable LiveArea
 
