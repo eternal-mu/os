@@ -72,7 +72,7 @@ follow-up). The same forwarder tile, `mode.switch {mode: retro}`, bottom panel, 
 "Save on exit" states, screen Fit/Fill, integer scale, smoothing and the LCD shader (the console frontend has no pause or state hook; a state needs a small
 frontend of our own, a follow-up), and RetroAchievements (RetroArch's client only). Input uses mupen64plus's own SDL auto-config: the pad mapping is unverified.
 
-Licence notes for Kyle: RetroArch is GPL-3.0 and mgba is MPL-2.0, arqNES/Supafaust/PCSX/PPSSPP/Flycast/Yaba Sanshiro/Beetle PCE Fast are GPL-2.0-or-later
+Licence notes: RetroArch is GPL-3.0 and mgba is MPL-2.0, arqNES/Supafaust/PCSX/PPSSPP/Flycast/Yaba Sanshiro/Beetle PCE Fast are GPL-2.0-or-later
 (so GPL-3.0 combinations are allowed); ClownMDEmu is AGPL-3.0-or-later (network-use clause: nothing here serves it over a network). Faster cores exist whose
 licence is not GPL-compatible (Snes9x, Genesis Plus GX, PicoDrive: non-commercial): **not shipped.** Every core's source (and its submodules where it
 has some) is in the release source bundle through `licences/source-pins.toml` (both under `retro-cores`).

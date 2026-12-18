@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "sysbridge"))
 import rescue as R  # noqa: E402
 
-ED = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl kyle@box"
+ED = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl user@box"
 RSA = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC7 other"
 
 
@@ -55,7 +55,7 @@ class Keys(unittest.TestCase):
         self.assertNotIn('command="sh"', out)
 
     def test_duplicates_across_sources_once(self):
-        out = R.forced_keys([ED + "\n", ED.replace("kyle@box", "again") + "\n"], command="/x")
+        out = R.forced_keys([ED + "\n", ED.replace("user@box", "again") + "\n"], command="/x")
         self.assertEqual(out.count("\n"), 1)
 
     def test_no_keys_no_access(self):

@@ -1,7 +1,7 @@
 # Azahar on Arm's libmali Vulkan driver (RG DS): crash workarounds
 
 The RG DS runs Azahar on Vulkan through Rockchip/Arm's proprietary libmali (Mali-G52, blob `g29p1`, `docs/gpu.md` section 6). Panfrost/PanVK cannot run
-Azahar, so there is no other GPU path. Kyle's note (2026-12-16): Azahar crashing on the RG DS is a known libmali problem, and the ROCKNIX fork and
+Azahar, so there is no other GPU path. A maintainer note (2026-12-16): Azahar crashing on the RG DS is a known libmali problem, and the ROCKNIX fork and
 DroidDeck both carry workarounds. This page lists what we found, what we applied (`azahar/patches/0009-vulkan-mali-no-image-query.patch`) and what
 we did not.
 

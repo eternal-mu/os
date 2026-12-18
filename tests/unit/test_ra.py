@@ -258,7 +258,7 @@ class TokenFileOwner(unittest.TestCase):
         os.chown = lambda p, u, g, **k: calls.append(("dir", os.path.basename(str(p)), u, g))
         os.fchown = lambda fd, u, g: calls.append(("file", None, u, g))
         try:
-            ra_login.save(t + "/ra", "Kyle_1", "tok3n")
+            ra_login.save(t + "/ra", "Player_1", "tok3n")
         finally:
             os.chown, os.fchown = real
         up = os.stat(t)
@@ -272,7 +272,7 @@ class TokenFileOwner(unittest.TestCase):
         def deny(*a, **k): raise PermissionError()
         os.chown = os.fchown = deny
         try:
-            ra_login.save(t + "/ra", "Kyle_1", "tok3n")
+            ra_login.save(t + "/ra", "Player_1", "tok3n")
         finally:
             os.chown, os.fchown = real
         self.assertTrue(os.path.isfile(t + "/ra/token.json"))

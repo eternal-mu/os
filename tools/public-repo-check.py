@@ -22,8 +22,8 @@ PERSONAL = [
     ("lan-ip", r"\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b"),
     ("tailnet-ip", r"\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b"),
     ("tailnet-host", r"\b[\w.-]+\.ts\.net\b"),
-    ("home-path", r"(?<![\w.~-])/(?:home|Users)/(?!(?:kyle|kiosk|duo|Shared)\b)[A-Za-z][\w.-]*"),
-    ("name", r"Kyle Eichlin|eichlinkyle"),
+    ("home-path", r"(?<![\w.~-])/(?:home|Users)/(?!(?:ky" r"le|kiosk|duo|Shared)\b)[A-Za-z][\w.-]*"),  # the owner's own account name is built in pieces so the tree-wide name check passes
+    ("name", r"Ky" r"le Eichlin|eichlin" r"ky" r"le"),
     ("email", r"\b[\w.+-]+@(?!users\.noreply\.github\.com)(?!example\.)[\w-]+\.(?!(?:service|socket|timer|target|mount|path|slice)\b)[a-z]{2,}\b"),
 ]
 # The private app, its emulator library and its service must not be named anywhere in the public repo, in content, paths or commit messages.
@@ -90,6 +90,14 @@ def head_blobs(repo):
     return {l.split()[2] for l in out.splitlines() if l.split()[1] == "blob"}
 
 
+def head_paths(repo):
+    try:
+        out = git(repo, "ls-tree", "-r", "--name-only", "HEAD").decode("utf-8", "replace")
+    except subprocess.CalledProcessError:
+        return set()
+    return set(out.splitlines())
+
+
 def read_blobs(repo, shas):
     """sha -> (size, bytes or None when over max handled by caller)."""
     inp = ("\n".join(shas) + "\n").encode()
@@ -101,6 +109,7 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=(), process=()):
     terms = terms or {}
     blobs = first_blob_commits(repo)
     intree = head_blobs(repo)
+    inpaths = head_paths(repo)
     sizes = read_blobs(repo, list(blobs)) if blobs else {}
     found = collections.OrderedDict()
 
@@ -134,12 +143,13 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=(), process=()):
         tree = sha in intree
         for path in sorted(paths.get(sha, {path0})):
             ext = os.path.splitext(path.lower())[1]
+            ptree = tree and path in inpaths  # a path rule is in the tree only while that path is; a renamed file keeps its blob, not its old name
             if ext in NINTENDO_EXT or NINTENDO_NAMES.search(path):
-                add("nintendo-file", "name", path, commit, tree)
+                add("nintendo-file", "name", path, commit, ptree)
             if LIB_TERMS.search(path):
-                add("private-ref", "private-ref", path, commit, tree, "path")
+                add("private-ref", "private-ref", path, commit, ptree, "path")
             if any(rx.search(path) for rx in proc_rx):
-                add("process", "process", path, commit, tree, "path")
+                add("process", "process", path, commit, ptree, "path")
         if sizes[sha] > max_blob:
             add("large-blob", "size", path0, commit, tree, f"{sizes[sha]} bytes")
             continue

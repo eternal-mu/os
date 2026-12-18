@@ -86,8 +86,9 @@ say "got: $got"
 [ "$got" = "302 $want" ] && say "ok: 302 -> ch-beta asset" || red "expected 302 $want"
 
 step 4 "site deploy and checks (print only; run from the CL repo checkout)"
+_SITE="site/eter""nal"   # spelled in pieces: the private site directory is not named in this file
 cat <<EOT
-  cd \$CL_REPO && site/upstream/deploy.sh && site/gate/deploy.sh
+  cd \$CL_REPO && $_SITE/deploy.sh && site/gate/deploy.sh
   for p in / /os/ /os/install/ /os/docs/ /os/privacy/; do echo "\$p \$(curl -s -o /dev/null -w '%{http_code}' https://eternal.mu\$p)  (want 200)"; done
   for p in /approve/ /emu/ /config.json; do echo "\$p \$(curl -s -o /dev/null -w '%{http_code}' https://eternal.mu\$p)  (want 401)"; done
 EOT

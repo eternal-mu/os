@@ -133,7 +133,7 @@ show the first time, and how each is answered:
 | HOME: "new software" notice and the gift-wrapped new-title icon | known from `NOTES.md` (shown once per newly installed title) | not seen in this pass (no new title was added) |
 
 The user's own `nand/` and `sdmc/` folders (extra system archives, DSP firmware) do **not** carry these answers: HOME writes them into its own
-savedata (`sysdata/<launcher>`, the HOME extdata on the NAND and the SD) as it is used. The shipped image for Kyle's own card has them baked
+savedata (`sysdata/<launcher>`, the HOME extdata on the NAND and the SD) as it is used. The shipped image for the maintainer's own card has them baked
 in (`NOTES.md`). For everyone else the two Theme Shop dialogs appear once and are dismissed by touch; they are then stored in the user's data.
 Pre-answering them needs a scripted pass after the install (start HOME, detect the dialog by its colours, tap Next and X, wait for HOME to
 write, quit); not built. It must not press A blindly: on the HOME screen A opens the focused title.

@@ -418,10 +418,10 @@ class Guard(unittest.TestCase):
 
     def test_planted_values_never_reach_system_or_settings(self):
         g = Rig(self)
-        g.r.profile = {"name": "Kyle's RG DS /storage/x", "device": "rgds"}
+        g.r.profile = {"name": "My RG DS /storage/x", "device": "rgds"}
         g.r.release = {"version": "1.2.3", "build": 7}
         g.r.channel = lambda: "me@x.org"
-        g.store.values["user.nickname"] = "Kyle"
+        g.store.values["user.nickname"] = "Player"
         g.store.values["user.birthday"] = 19900101
         z = zipfile.ZipFile(io.BytesIO(g.r.build("bug", "", False)[0]))
         blob = (z.read("system/system.json") + z.read("settings/settings.json")).decode()

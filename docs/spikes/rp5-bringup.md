@@ -8,13 +8,13 @@ Research only. Nothing was written to the RP5. Web reading only; nothing downloa
 ## 1. Boot path (task 1)
 ROCKNIX supports the RP5 as an SD865/SM8250 device: mainline kernel, freedreno GL, Turnip Vulkan, Sway + EmulationStation ([ROCKNIX RP5 page](https://rocknix.org/devices/retroid/retroid-pocket-5/)). Two community paths exist; they differ in what touches internal storage.
 
-| Option | What is written where | Android + data | Undo | Risk to Kyle's data |
+| Option | What is written where | Android + data | Undo | Risk to the owner's data |
 |---|---|---|---|---|
 | **A. SD card only, stock Retroid boot menu** ([amphyvi/rp5-dualboot](https://github.com/amphyvi/rp5-dualboot)) | Only the SD card (ROCKNIX image; card is wiped; first boot splits it into a ~2.1 GB FAT `ROCKNIX` + ext4 `STORAGE`). Internal storage, ABL and slots untouched. Boot: reboot from Android, hold Vol+ until the small-text menu, pick the "Retroid Pocket 5" entry. Android is always the default. Needs the latest Retroid OTA (guide says the 2025-06-24 build ends `152`). | untouched | remove the card / reboot | **Lowest** (use a spare card) |
 | **B. OpenABL / ROCKNIX ABL** ([ROCKNIX RP5 page](https://rocknix.org/devices/retroid/retroid-pocket-5/), [Retro Game Corps guide](https://retrogamecorps.com/2025/03/03/linux-on-the-odin-2-rocknix-guide/)) | From Android, "Run Script as Root" runs `backup_abl.sh` then `flash_abl.sh`: **replaces the device's ABL (Android bootloader) partition**. Vol- at power-on opens the OpenABL menu (pick "Retroid Pocket 5" or "...Visionox" panel variant, Boot Mode Linux/Android, Start). Page does not say which partition/slots are written or where the backup goes. | "not destructive", Android and files untouched (RGC guide) | `restore_backup.sh` via the same root-script menu (RGC); if that fails, stock `abl.elf` via fastboot or QFIL ([ROCKNIX ABL FAQ](https://github.com/ROCKNIX/abl/wiki)). An OTA tends to overwrite the custom ABL with stock (same FAQ). | **Medium**: boot-chain write. RGC comments report bricked Thor/Pocket EVO units after a March 2026 nightly (recovery by fastboot/QDL; RP5 impact unknown); changelog warns LinuxLoader disables charging while powered off. |
 | C. Internal install ([installtointernal](https://rocknix.org/play/installtointernal/)) | not read; writes internal storage | at risk | n/a | **Highest**; out of scope |
 
-Bootloader unlock: none of the RP5 pages mention one (root-script access comes from Retroid's own settings entry), but that is "not mentioned", not a confirmed "no". Conflict: the RGC guide says with the SD inserted the device always boots ROCKNIX; the rp5-dualboot guide says Android is default and Linux needs the Vol+ menu. Different boot-menu versions, **unverified** which applies to Kyle's unit; the `getprop` fingerprint plus the OTA suffix would tell.
+Bootloader unlock: none of the RP5 pages mention one (root-script access comes from Retroid's own settings entry), but that is "not mentioned", not a confirmed "no". Conflict: the RGC guide says with the SD inserted the device always boots ROCKNIX; the rp5-dualboot guide says Android is default and Linux needs the Vol+ menu. Different boot-menu versions, **unverified** which applies to the maintainer's unit; the `getprop` fingerprint plus the OTA suffix would tell.
 
 ## 2. Hardware (task 3)
 - SoC: Snapdragon 865 / SM8250, Adreno 650 ([ROCKNIX page](https://rocknix.org/devices/retroid/retroid-pocket-5/), [Adreno 650 spec](https://www.notebookcheck.net/Adreno-650-vs-Adreno-512_9971_8778.247598.0.html)). Turnip has run on Adreno 650 in a [FOSDEM 2024 comparison](https://fosdem.org/schedule/event/fosdem-2024-2033-turnip-update-on-open-source-vulkan-driver-for-adreno-gpus); Vulkan 1.1-class hardware.
@@ -51,14 +51,14 @@ Carries over from the RP5: the OpenABL-vs-SD boot approach, the BLS/UKI entry wo
 ## 6. Recommendation (task 7)
 **Smallest first step (no boot-chain write):** Option A. Flash the ROCKNIX SM8250 image to a **spare** SD card, boot it through Retroid's stock menu, and read from ROCKNIX's shell: `uname -r`, DT model, `swaymsg -t get_outputs`, `evtest` for the pad, `vulkaninfo --summary` (confirms Turnip), `/sys/class/power_supply`, one suspend attempt. That answers most of §2's gaps and seeds `devices/rp5/{device.json,buttons.toml,rp5.screens.toml}` without changing the device. Android data stays untouched. Next, swap in the EternalOS userland (`system-arm64` plus our `devpack`) on that card's data partition booted by ROCKNIX's own kernel.
 
-**Questions for Kyle (anything touching the boot chain is his call):**
+**Questions for the maintainer (anything touching the boot chain is their call):**
 1. Is a spare microSD OK to wipe for Option A? (Required; the card is wiped.)
 2. Is flashing OpenABL (Option B, replaces the device's ABL) ever acceptable on this unit, given it holds his ROMs, apps and data? Recommended answer: not for the first step; only after a full backup of internal storage, and only if Option A's boot menu cannot load our own boot entries. Note an OTA can revert the ABL.
 3. Should the home use a stacked layout, a swap button, or both on one screen?
 
 **Sized steps (device runs need the card inserted and the menu confirmed):**
 1. Read-only `getprop` + record OTA/slot (1 short run).
-2. Flash spare SD with ROCKNIX SM8250 and capture the probes above (1 run, with Kyle present for the Vol+ menu).
+2. Flash spare SD with ROCKNIX SM8250 and capture the probes above (1 run, with the maintainer present for the Vol+ menu).
 3. Write `devices/rp5/` metadata and the single-screen `rp5.screens.toml` (1 run, no device).
 4. Stacked-layout in the home plus Azahar/melonDS layout setting; test in the VM (1-2 runs).
 5. Boot EternalOS userland under the ROCKNIX kernel from the card (1-2 runs, device).
