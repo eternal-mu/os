@@ -27,7 +27,7 @@ def pick(modes, settings, caps):
     (else modes.json modes.dsi.home_backend) says so. Anything else, a typo or a missing key included, is melonDS."""
     sec = (modes or {}).get("dsperate")
     if not isinstance(sec, dict) or any(c not in (caps or ()) for c in sec.get("requires") or [CAP]): return "melonds"
-    want = (settings or {}).get(SETTING)
+    want = os.environ.get("ETERNALOS_DSI_HOME_BACKEND") or (settings or {}).get(SETTING)      # the env is the bench's switch: a device run without touching the stored setting
     if want not in BACKENDS: want = ((modes.get("modes") or {}).get("dsi") or {}).get("home_backend")
     return "dsperate" if want == "dsperate" else "melonds"
 

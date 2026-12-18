@@ -99,7 +99,8 @@ class Shim:
         sleep ended, so a suspend that ended just now is answered `resumed` without sleeping a second time."""
         self._sample()
         if self.woke_at is not None and self.clock() - self.woke_at < SUSPEND_GRACE: return b"resumed"
-        r = self.sb("power.sleep")
+        deep = os.environ.get("ETERNALOS_DSPERATE_SLEEP_DEEP_S")      # bench only: a short deep-sleep timer, so the RTC wakes a device nobody is holding
+        r = self.sb("power.sleep", **({"deep_after_s": int(deep)} if deep and deep.isdigit() else {}))
         if not r or not r.get("ok"): return b"failed"
         t0 = self.clock()
         while self.clock() - t0 < 12 * 3600:      # power.sleep returns at once; the cycle runs in sysbridge (suspend, timer wakes, deep sleep)

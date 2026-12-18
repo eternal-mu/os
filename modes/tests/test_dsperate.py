@@ -31,6 +31,13 @@ class Pick(unittest.TestCase):
         stripped = {k: v for k, v in MODES.items() if k != "dsperate"}      # what an image for another device carries
         self.assertEqual(dh.pick(stripped, s, CAPS), "melonds")
 
+    def test_the_bench_env_wins_over_the_stored_setting_but_not_over_the_gate(self):
+        os.environ["ETERNALOS_DSI_HOME_BACKEND"] = "dsperate"
+        try:
+            self.assertEqual(dh.pick(MODES, {}, CAPS), "dsperate"); self.assertEqual(dh.pick(MODES, {}, set()), "melonds")
+            os.environ["ETERNALOS_DSI_HOME_BACKEND"] = "bogus"; self.assertEqual(dh.pick(MODES, {}, CAPS), "melonds")
+        finally: os.environ.pop("ETERNALOS_DSI_HOME_BACKEND")
+
     def test_junk_is_melonds(self):
         for v in ("", "DSperate", None, 3, ["dsperate"], "other"):
             self.assertEqual(dh.pick(MODES, {"dsi.home_backend": v}, CAPS), "melonds", repr(v))
@@ -242,6 +249,12 @@ class ShimSleep(ShimBase):
         finally: _t.sleep = real
         self.assertEqual(self.runs()[0]["replies"], ["resumed"])
         self.assertEqual(sb.names().count("power.sleep"), 1); self.assertGreaterEqual(sb.names().count("sleep.status"), 3)
+
+    def test_the_bench_can_ask_for_a_short_deep_sleep_timer(self):
+        os.environ["ETERNALOS_DSPERATE_SLEEP_DEEP_S"] = "25"
+        try: s = self.shim([{"send": "suspend"}], sb=FakeSb(**{"sleep.status": {"ok": True, "result": {"state": "awake"}}})); s.run()
+        finally: os.environ.pop("ETERNALOS_DSPERATE_SLEEP_DEEP_S")
+        self.assertEqual([kw for c, kw in s.sb.calls if c == "power.sleep"], [{"deep_after_s": 25}])
 
     def test_a_suspend_the_system_just_did_is_not_done_twice(self):
         offs = iter([0.0, 100.0])      # the second look: 100 s of suspend since the first
