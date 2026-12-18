@@ -20,12 +20,12 @@ packages = ["alsa-utils", "dbus", "dbus-user-session", "e2fsprogs", "exfatprogs"
 id = "debian-graphics"
 label = "Debian graphics, Wayland, X11, fonts"
 tag = "mixed, see packages"
-name = "Debian graphics, windowing and fonts (Mesa, Wayland, X11, sway, cage, SDL2, cairo, pango, DejaVu)"
+name = "Debian graphics, windowing and fonts (Mesa, Wayland, X11, sway, cage, SDL2, SDL3, cairo, pango, DejaVu)"
 version = "Debian 13 (trixie)"
 licence = "MIT, LGPL, GPL-3.0 (grim), Bitstream Vera and others, per package"
 source = "https://packages.debian.org/trixie/ (sources: https://sources.debian.org/)"
 debian = true
-packages = ["libgl1", "libegl1", "libgbm1", "libgles2", "libglx*", "libgl1-mesa-dri", "libegl-mesa0", "libglx-mesa0", "mesa-vulkan-drivers", "libvulkan1", "libglvnd0", "libopengl0", "libdrm2", "libxkbcommon*", "libwayland-*", "libx11*", "libxau6", "libxdmcp6", "libxcb*", "libxext6", "libxfixes3", "libxi6", "libxrandr2", "libxrender1", "libxcursor1", "libxss1", "libxv1", "libice6", "libsm6", "libdecor*", "xauth", "xvfb", "xwayland", "cage", "sway", "swaybg", "grim", "seatd", "libseat1", "fonts-dejavu-core", "libfontconfig1", "libfreetype6", "libharfbuzz0b", "libfribidi0", "libgraphite2-3", "libpixman-1-0", "libcairo*", "libpango*", "libthai0", "libdatrie1", "libgdk-pixbuf-2.0-0", "librsvg2-2", "libsdl2-2.0-0", "libusb-1.0-0"]
+packages = ["libgl1", "libegl1", "libgbm1", "libgles2", "libglx*", "libgl1-mesa-dri", "libegl-mesa0", "libglx-mesa0", "mesa-vulkan-drivers", "libvulkan1", "libglvnd0", "libopengl0", "libdrm2", "libxkbcommon*", "libwayland-*", "libx11*", "libxau6", "libxdmcp6", "libxcb*", "libxext6", "libxfixes3", "libxi6", "libxrandr2", "libxrender1", "libxcursor1", "libxss1", "libxv1", "libice6", "libsm6", "libdecor*", "xauth", "xvfb", "xwayland", "cage", "sway", "swaybg", "grim", "seatd", "libseat1", "fonts-dejavu-core", "libfontconfig1", "libfreetype6", "libharfbuzz0b", "libfribidi0", "libgraphite2-3", "libpixman-1-0", "libcairo*", "libpango*", "libthai0", "libdatrie1", "libgdk-pixbuf-2.0-0", "librsvg2-2", "libsdl2-2.0-0", "libsdl3-0", "libsdl3-ttf0", "libusb-1.0-0"]
 
 [[component]]
 id = "debian-qt"
@@ -43,12 +43,12 @@ packages = ["libqt6*", "qt6-wayland"]
 id = "debian-media"
 label = "Debian audio, video, image libs"
 tag = "mixed, see packages"
-name = "Debian audio, video and image libraries (FFmpeg and its codecs, libsndfile, OpenAL, PulseAudio, ...)"
+name = "Debian audio, video and image libraries (FFmpeg and its codecs, libsndfile, OpenAL, PulseAudio, PipeWire, sndio, ...)"
 version = "Debian 13 (trixie)"
 licence = "LGPL-2.1+, GPL-2.0+, BSD, MIT and others, per package"
 source = "https://packages.debian.org/trixie/ (sources: https://sources.debian.org/)"
 debian = true
-packages = ["libav*", "libsw*", "libpostproc58", "libx264-164", "libx265-215", "libvpx9", "libaom3", "libdav1d7", "librav1e0.7", "libsvtav1enc2", "libjxl0.11", "libhwy1t64", "libwebp7", "libwebpmux3", "libsharpyuv0", "libopenjp2-7", "libjpeg62-turbo", "libpng16-16t64", "libmp3lame0", "libmpg123-0t64", "libopus0", "libogg0", "libvorbis*", "libflac14", "libsndfile1", "libspeex1", "libtheora*", "libtwolame0", "libshine3", "libgsm1", "libcodec2-1.2", "libopenmpt0t64", "libgme0", "libbluray2", "libdvd*", "libudfread0", "libcdio*", "libchromaprint1", "libass9", "libunibreak6", "libzimg2", "libvidstab1.1", "libplacebo349", "librubberband2", "libsoxr0", "libsamplerate0", "libbs2b0", "libflite1", "libpocketsphinx3", "libsphinxbase3t64", "libmysofa1", "libfftw3-double3", "libblas3", "liblapack3", "liblcms2-2", "libzvbi0t64", "libxvidcore4", "libva*", "libvdpau1", "ocl-icd-libopencl1", "libcaca0", "libslang2", "librist4", "libsnappy1v5", "libavc1394-0", "libraw1394-11", "libiec61883-0", "libdc1394-25", "libopenal1", "libjack-jackd2-0", "libpulse0", "libasyncns0", "liblilv-0-0", "libserd-0-0", "libsord-0-0", "libsratom-0-0", "libzix-0-0", "libfaad2", "libenet7", "libgfortran5", "libnuma1", "libsrt1.5-gnutls"]
+packages = ["libav*", "libsw*", "libpipewire-0.3-0t64", "libsndio7.0", "libpostproc58", "libx264-164", "libx265-215", "libvpx9", "libaom3", "libdav1d7", "librav1e0.7", "libsvtav1enc2", "libjxl0.11", "libhwy1t64", "libwebp7", "libwebpmux3", "libsharpyuv0", "libopenjp2-7", "libjpeg62-turbo", "libpng16-16t64", "libmp3lame0", "libmpg123-0t64", "libopus0", "libogg0", "libvorbis*", "libflac14", "libsndfile1", "libspeex1", "libtheora*", "libtwolame0", "libshine3", "libgsm1", "libcodec2-1.2", "libopenmpt0t64", "libgme0", "libbluray2", "libdvd*", "libudfread0", "libcdio*", "libchromaprint1", "libass9", "libunibreak6", "libzimg2", "libvidstab1.1", "libplacebo349", "librubberband2", "libsoxr0", "libsamplerate0", "libbs2b0", "libflite1", "libpocketsphinx3", "libsphinxbase3t64", "libmysofa1", "libfftw3-double3", "libblas3", "liblapack3", "liblcms2-2", "libzvbi0t64", "libxvidcore4", "libva*", "libvdpau1", "ocl-icd-libopencl1", "libcaca0", "libslang2", "librist4", "libsnappy1v5", "libavc1394-0", "libraw1394-11", "libiec61883-0", "libdc1394-25", "libopenal1", "libjack-jackd2-0", "libpulse0", "libasyncns0", "liblilv-0-0", "libserd-0-0", "libsord-0-0", "libsratom-0-0", "libzix-0-0", "libfaad2", "libenet7", "libgfortran5", "libnuma1", "libsrt1.5-gnutls"]
 
 [[component]]
 id = "debian-network"
