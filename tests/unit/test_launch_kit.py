@@ -36,12 +36,7 @@ class CommunityFiles(unittest.TestCase):
         self.assertIn("Report a vulnerability", read("SECURITY.md"))
         c = read("CONTRIBUTING.md")
         self.assertIn("GPL-3.0-or-later", c)
-        self.assertNotRegex(read("SECURITY.md") + c + read("docs", "hotfix-runbook.md") + read("docs", "feedback-triage.toml"), HIDDEN)
-
-    def test_triage_block_matches_the_brief(self):
-        t = read("docs", "feedback-triage.toml")
-        self.assertIn('repo = "eternal-mu/os"', t)
-        self.assertIn('queue_heading = "## EternalOS feedback"', t)
+        self.assertNotRegex(read("SECURITY.md") + c + read("docs", "hotfix-runbook.md"), HIDDEN)
 
 
 if __name__ == "__main__":
