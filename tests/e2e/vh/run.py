@@ -135,9 +135,14 @@ def main(argv=None):
     ap.add_argument("--left-over-mib", type=int, default=950, help="a sparse game this big that does not fit before the first start (0 = none)")
     ap.add_argument("--viewport", default="1100x1000", help="browser size WxH (390x844 and 1280x900 for the phone and desktop screenshots)")
     ap.add_argument("--games-files", action="store_true", help="pick the games as single files (the old route) instead of one games folder sorted by system")
+    ap.add_argument("--x86", action="store_true", help="boot the card in the x86 VM on this Linux host (tests/e2e/vh/vh_x86.py) instead of the arm64 VM on the Mac")
+    ap.add_argument("--strict", action="store_true", help="with --x86: a step the x86 image cannot run is red, not blocked")
+    ap.add_argument("--doc", help="write the step table (step, expected, seen, result, time) to this Markdown file")
     ap.add_argument("--skip-vm", action="store_true")
     ap.add_argument("--keep", action="store_true", help="leave the VM and the fake card in place")
     a = ap.parse_args(argv)
+    global DOC
+    DOC = os.path.abspath(a.doc) if a.doc else None
     t0 = time.time()
     R = rp.Report()
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -152,7 +157,7 @@ def main(argv=None):
     try:
         # ---- 0 prerequisites ----
         need = {"node": "node 22+"}
-        if not a.skip_vm:
+        if not a.skip_vm and not a.x86:
             need.update({"qemu-system-aarch64": "brew install qemu", "hdiutil": "macOS", "diskutil": "macOS"})
         missing = [f"{k} ({v})" for k, v in need.items() if not shutil.which(k)]
         R.check("setup", "tools present (node; with the VM: qemu, hdiutil, diskutil)", not missing, ", ".join(missing))
@@ -203,6 +208,15 @@ def main(argv=None):
         if a.skip_vm:
             R.add("vm", "virtual handheld", rp.SKIP, "--skip-vm")
             return finish(R, out, t0)
+        if a.x86:
+            from vh_x86 import run_x86_phase
+            a.psk = PSK
+            run_x86_phase(a, R, out, sd, card_files, manifest, a.strict)
+            if a.strict:
+                for row in R.rows:
+                    if row["phase"] == "x86 vm" and row["status"] == rp.SKIP:
+                        row["status"] = rp.FAIL
+            return finish(R, out, t0)
         from vh_vmphase import run_vm_phase
         a.psk, a.language_id = PSK, LANGUAGE
         run_vm_phase(a, R, out, env, sd, card_files, manifest, tag, srv, cleanup)
@@ -216,8 +230,24 @@ def main(argv=None):
     return finish(R, out, t0)
 
 
+DOC = None
+START, END = "<!-- table:start -->", "<!-- table:end -->"
+
+
+def write_doc(R, path):
+    """Put the step table between the two marker comments of the doc (the text around them is kept)."""
+    text = open(path).read() if os.path.exists(path) else f"{START}\n{END}\n"
+    i, j = text.find(START), text.find(END)
+    if i < 0 or j < i:
+        raise SystemExit(f"{path}: the table markers {START} / {END} are missing")
+    with open(path, "w") as f:
+        f.write(text[: i + len(START)] + f"\n\nLast run {time.strftime('%Y-%m-%d %H:%M')}: " + R.steps_table() + "\n" + text[j:])
+
+
 def finish(R, out, t0):
     R.save(out)
+    if DOC:
+        write_doc(R, DOC)
     c = R.counts()
     print(f"\n{R.markdown()}\n{c['PASS']} pass, {c['FAIL']} fail, {c['SKIP']} skipped in {int(time.time() - t0)} s; results in {out}")
     return R.exit_code
