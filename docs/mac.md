@@ -152,7 +152,7 @@ the builder VM). **Never rebuild, move or delete it** (not in cleanup either): `
 | `sleep.sh`, `power.sh` | pass, S3 part skipped | monolithic | S3 (suspend-to-RAM) does not exist on QEMU's arm64 `virt`: **device only** |
 | `system-update.sh` | 15 checks pass, then aborts at step 5 (`screenshot transfer failed` while the install dialog is up) | monolithic | not diagnosed; steps 1-5 (install staged, reboot_required) pass |
 | `games-vm.sh`, `forwarders-vm.sh`, `applets-vm.sh`, `home-cycle.sh` | HOME-tapping checks fail, the rest pass | shared disk | **need a primed HOME** (the Theme Shop / notification pop-ups dismissed once, `Priming` above); no primed user dir exists yet, so they see the dialogs |
-| `firstboot.sh` | not ported | monolithic | edits the image with `losetup`/`mount` (Linux root); needs the `imgsync-mac.sh` container-mount pattern |
+| `firstboot.sh` | ported, not yet run on the Mac | monolithic | the image edit goes through `tools/img-edit.sh` (container loop mount on the Mac, `losetup` on Linux); `tests/firstboot/img-edit-test.sh` covers the helper with fakes. Needs `IMG_EDIT_EXTRA_RO` = your private files dir (set by the script from `PRIV`; `PRIV=~/eternalos/private-src/mnt/build/eternalos/private`) |
 | `confirm-vm.sh`, `poweroff-screen.sh` | pass (2026-12-18, after `tools/imgsync-mac.sh`) | monolithic | `imgsync-mac.sh` lays down what `imgsync.sh` does (modes, usbbridge, games, device key profiles, `buttons.service`, the first-boot install marker); `poweroff-screen.sh` waits for HOME instead of a fixed time |
 | `buttons.sh`, `adb.sh` | Linux only | | `adb.sh` needs `dummy_hcd` + configfs + FunctionFS (a Linux kernel); `buttons.sh`: see its header |
 | music (`music-vm.sh`) | not on main yet | | |
