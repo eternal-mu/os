@@ -7,6 +7,7 @@ PATCH = os.path.join(ROOT, "other", "patches", "0006-eternalos-control-and-heart
 PATCH7 = os.path.join(ROOT, "other", "patches", "0007-eternalos-tile-refresh-and-serialized-close.patch")
 PATCH8 = os.path.join(ROOT, "other", "patches", "0008-eternalos-home-overlay-and-suspend.patch")
 PATCH9 = os.path.join(ROOT, "other", "patches", "0009-eternalos-pad-input-and-first-run.patch")
+PATCH10 = os.path.join(ROOT, "other", "patches", "0010-eternalos-menu-no-account-prompt.patch")
 CXX = os.environ.get("CXX") or shutil.which("c++") or shutil.which("g++")
 
 
@@ -46,7 +47,7 @@ class Shape(unittest.TestCase):
 
     def test_patches_are_numbered_in_order_with_no_gap(self):
         names = sorted(n for n in os.listdir(os.path.dirname(PATCH)) if n.endswith(".patch"))
-        self.assertEqual([n[:4] for n in names], ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009"])
+        self.assertEqual([n[:4] for n in names], ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010"])
 
 
 def patched_files(*patches):
@@ -94,10 +95,30 @@ class Patch7(unittest.TestCase):
         self.assertIn("EternalOS::Active()", m)         # the message boxes of a failed launch are for the desktop: a kiosk has no one to press OK
 
     def test_the_owner_thread_still_does_no_io(self):
-        body = patched_files(PATCH, PATCH7, PATCH8, PATCH9)["src/eternalos/eternalos.cpp"]
+        body = patched_files(PATCH, PATCH7, PATCH8, PATCH9, PATCH10)["src/eternalos/eternalos.cpp"]
         tick = body[body.index("uint32_t Tick(const Probe& p)") if "uint32_t Tick(const Probe& p)" in body else body.index("void Tick(const Probe& p)"):body.index("Impl* g_impl")]
         queued = tick[tick.index("Post([this]"):tick.index("});", tick.index("Post([this]"))]
         for io in ("::connect", "::write", "ofstream", "::bind", "SbRoundTrip", "sleep"): self.assertNotIn(io, tick.replace(queued, ""))
+
+
+class Patch10(unittest.TestCase):
+    """other/patches/0010: the Other Menu's launch counter is set to "already asked" before the menu boots under the home (no Nintendo Network ID prompt)."""
+    def setUp(self):
+        with open(PATCH10) as f: self.files = files_of(f.read())
+
+    def test_touches_only_the_eternalos_code_and_the_menu_prepare(self):
+        self.assertEqual(set(self.files), {"src/eternalos/ctl.h", "src/eternalos/eternalos.cpp", "src/eternalos/eternalos.h", "src/Cafe/CafeSystem.cpp"})
+
+    def test_only_the_menu_this_run_was_started_on_is_seeded_and_only_with_the_control_line_on(self):
+        c = self.files["src/Cafe/CafeSystem.cpp"]
+        self.assertIn("LaunchSettings::GetReturnMenuTitleId() == titleId", c)
+        self.assertIn("EternalOS::SeedMenuState(", c)
+        e = self.files["src/eternalos/eternalos.cpp"]
+        self.assertRegex(e, r"void SeedMenuState\([^)]*\)\n\{\n\tif \(g_impl\)")
+
+    def test_the_launch_path_and_the_first_run_code_are_not_touched(self):
+        for p in self.files:
+            for name in ("coreinit_Misc", "erreula", "LaunchSettings", "vpad"): self.assertNotIn(name, p)
 
 
 @unittest.skipUnless(CXX, "no C++ compiler on this host")
@@ -106,7 +127,7 @@ class Header(unittest.TestCase):
     def setUpClass(cls):
         cls.t = tempfile.mkdtemp(prefix="otherctl-")
         d = os.path.join(cls.t, "src"); os.makedirs(d)
-        for name, body in patched_files(PATCH, PATCH7, PATCH8, PATCH9).items():
+        for name, body in patched_files(PATCH, PATCH7, PATCH8, PATCH9, PATCH10).items():
             if name.endswith(".h") and name.startswith("src/eternalos/"):
                 with open(os.path.join(d, os.path.basename(name)), "w") as f: f.write(body)
         cls.exe = os.path.join(cls.t, "ctl_test")
