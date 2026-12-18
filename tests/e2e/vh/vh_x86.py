@@ -98,7 +98,7 @@ def run_x86_phase(a, R, out, card_img, card_files, manifest, strict=False):
         gx(work, "modprobe mac80211_hwsim radios=1; true")
         ok = False
         for _ in range(12):
-            code, o = gx(work, "cat /storage/eternalos/system/setup.json; nmcli -t -f NAME con show | grep -c eternalos-slot1")
+            code, o = gx(work, "cat /storage/eternalos/system/setup.json; echo; nmcli -t -f NAME con show | grep -c eternalos-slot1")
             lines = o.splitlines()
             if len(lines) >= 2 and '"applied": true' in lines[-2] and lines[-1].strip() == "1" and getattr(a, "psk", "") not in lines[-2]:
                 ok = True

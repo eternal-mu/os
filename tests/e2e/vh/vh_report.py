@@ -54,7 +54,7 @@ class Report:
         """The table of docs/install-flow-e2e.md: one row per step with what was expected (the step's own wording), what was seen, the result and the time into the run."""
         c = self.counts()
         mark = {PASS: "pass", FAIL: "FAIL", SKIP: "blocked", INFO: "note"}
-        out = [f"| # | Step | Expected | Seen | Result | Time (s) |", "|---|---|---|---|---|---|"]
+        out = ["| Step | Phase | Expected | Seen | Result | Time (s) |", "|---|---|---|---|---|---|"]
         for i, r in enumerate(self.rows, 1):
             seen = r["detail"].replace("|", "/").replace("\n", " ") or "-"
             out.append(f"| {i} | {r['phase']} | {r['step'].replace('|', '/')} | {seen} | {mark[r['status']]} | {r.get('t', '')} |")
