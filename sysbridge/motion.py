@@ -12,6 +12,7 @@ udp/client.cpp OnPadData; confirmed only by the unit tests until the first tilt 
 
 The sensor is read only while a client has asked for pad data in the last 5 s (the DSU rule), so a game that is not running costs nothing.
 Pure functions up top, the sysfs reader, the protocol state machine (DsuServer, clock-injected) and the socket thread (MotionService) below."""
+import functools
 import glob
 import math
 import os
@@ -72,6 +73,21 @@ def to_dsu(accel, gyro, matrix, rotate_deg):
     return ((-a[0] / G, -a[2] / G, a[1] / G), (w[0] * d, -w[2] * d, w[1] * d))
 
 
+def dsu_converter(matrix, rotate_deg):
+    """to_dsu for one fixed mount matrix and rotation as two 3x3 products (to_dsu is linear): built once from to_dsu itself, so the two cannot drift.
+    The 60 Hz tick used to rebuild the matrix and rotation tuples on every sample (about 0.3 ms of the A55's tick)."""
+    cols = [to_dsu(e, e, matrix, rotate_deg) for e in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))]   # to_dsu(e, e): accel and gyro halves are independent
+    (a00, a10, a20), (a01, a11, a21), (a02, a12, a22) = (c[0] for c in cols)
+    (w00, w10, w20), (w01, w11, w21), (w02, w12, w22) = (c[1] for c in cols)
+
+    def convert(accel, gyro):
+        x, y, z = accel
+        gx, gy, gz = gyro
+        return ((a00 * x + a01 * y + a02 * z, a10 * x + a11 * y + a12 * z, a20 * x + a21 * y + a22 * z),
+                (w00 * gx + w01 * gy + w02 * gz, w10 * gx + w11 * gy + w12 * gz, w20 * gx + w21 * gy + w22 * gz))
+    return convert
+
+
 # ---- DSU wire ----
 def _packet(server_id, typ, payload):
     body = struct.pack("<I", typ) + payload
@@ -80,6 +96,7 @@ def _packet(server_id, typ, payload):
     return pkt[:8] + struct.pack("<I", zlib.crc32(pkt) & 0xFFFFFFFF) + pkt[12:]
 
 
+@functools.lru_cache(maxsize=2)
 def _pad_info(connected):
     # slot 0, state (2 connected / 0 not), model 2 (full gyro), connection 1 (usb), mac, battery 5 (full), active
     return bytes([0, 2 if connected else 0, 2, 1]) + bytes([0, 0, 0, 0, 0, 1]) + bytes([5, 1 if connected else 0])
@@ -93,9 +110,12 @@ def port_info_packet(server_id, connected):
     return _packet(server_id, T_PORTS, _pad_info(connected))
 
 
+_PAD_MID = struct.Struct("<I2x6s24xQ6f")   # packet counter, 2 bytes of buttons, sticks (centered), two touch pads (unused), timestamp, accel, gyro
+_PAD_STICKS = bytes([0, 0, 128, 128, 128, 128])
+
+
 def pad_packet(server_id, counter, ts_us, accel, gyro, connected):
-    pad = (_pad_info(connected) + struct.pack("<I", counter & 0xFFFFFFFF) + bytes(2) + bytes([0, 0, 128, 128, 128, 128]) + bytes(12) + bytes(12)
-           + struct.pack("<Q", int(ts_us)) + struct.pack("<3f", *accel) + struct.pack("<3f", *gyro))
+    pad = (_pad_info(bool(connected)) + _PAD_MID.pack(counter & 0xFFFFFFFF, _PAD_STICKS, int(ts_us), *accel, *gyro))
     return _packet(server_id, T_PAD, pad)
 
 
@@ -117,11 +137,13 @@ class IioImu:
     One device called `name` (accel and gyro together), or two called `<name>-accel` and `<name>-gyro` (the RG DS's icm42607p)."""
 
     RESCAN_S = 5.0   # a sensor that is not there is looked for this often, not at every 100 Hz tick (each look reads every iio name)
+    DIR_CHECK_S = 1.0   # a sensor that was there is checked for this often (two stats); between checks only the six preads run, and a vanished device fails them anyway
 
     def __init__(self, root="/sys/bus/iio/devices", name="icm42607p", matrix=None, now=time.monotonic):
         self.root, self.name, self.fallback_matrix, self.now = root, name, matrix, now
         self.dirs, self.matrix, self._miss_at = None, None, None   # dirs: {"accel": path, "gyro": path}
         self._scale, self._offset_cache, self._fds = {}, {}, {}   # per device: scales and offsets are read once, the six raw attributes stay open
+        self._plan, self._checked_at = None, 0.0   # _plan: [(fd, offset, scale)] x6 (accel xyz, gyro xyz) once a full read has worked; the steady-state read is just these
 
     def _find(self):
         found = {}
@@ -176,10 +198,20 @@ class IioImu:
                 os.close(fd)
             except OSError:
                 pass
-        self.dirs, self._scale, self._offset_cache, self._fds = None, {}, {}, {}
+        self.dirs, self._scale, self._offset_cache, self._fds, self._plan = None, {}, {}, {}, None
+
+    def _make_plan(self):
+        self._plan = [(self._fds[f"in_{k}_{ax}_raw"], self._offset_cache[(k, ax)], self._scale[k]) for k in ("accel", "anglvel") for ax in "xyz"]
 
     def read(self):
         try:
+            plan = self._plan
+            if plan is not None:
+                now = self.now()
+                if now - self._checked_at < self.DIR_CHECK_S:
+                    v = [(float(os.pread(fd, 64, 0)) + off) * sc for fd, off, sc in plan]
+                    return {"accel": (v[0], v[1], v[2]), "gyro": (v[3], v[4], v[5]), "matrix": self.matrix}
+                self._checked_at = now
             if not self.dirs or not all(os.path.isdir(d) for d in self.dirs.values()):
                 self._forget()
                 if self._miss_at is not None and self.now() - self._miss_at < self.RESCAN_S:
@@ -192,7 +224,11 @@ class IioImu:
                 self._miss_at = None
             if self.matrix is None:
                 self.matrix = self._matrix()
-            return {"accel": self._vec("accel"), "gyro": self._vec("anglvel"), "matrix": self.matrix}
+            r = {"accel": self._vec("accel"), "gyro": self._vec("anglvel"), "matrix": self.matrix}
+            if self._plan is None:
+                self._make_plan()
+                self._checked_at = self.now()
+            return r
         except (OSError, ValueError):
             self._forget()   # the device may have re-probed under another number: find it again next time
             return None
@@ -207,6 +243,7 @@ class DsuServer:
         self.server_id = server_id if server_id is not None else int(clock()) & 0xFFFFFFFF
         self.counter = int(clock() * 100) & 0xFFFFFFFF   # time-seeded: a restarted sysbridge never goes below what Azahar already saw
         self.subs = {}                                    # addr -> last request time
+        self._conv = None
 
     def subscribers(self, now):
         self.subs = {a: t for a, t in self.subs.items() if now - t <= SUBSCRIBE_S}
@@ -230,6 +267,13 @@ class DsuServer:
                 self.subs[addr] = now
         return []
 
+    def _convert(self, matrix):
+        """The accel/gyro converter for this mount matrix and the rotation (rebuilt only when the matrix changes: once per device)."""
+        c = self._conv
+        if c is None or c[0] != matrix:
+            c = self._conv = (matrix, dsu_converter(matrix, self.rotate))
+        return c[1]
+
     def tick(self, now):
         """Packets for every current subscriber (one sensor read). Nobody subscribed: the sensor is not touched."""
         subs = self.subscribers(now)
@@ -240,7 +284,7 @@ class DsuServer:
         if on and r is None:
             return []
         self.counter = (self.counter + 1) & 0xFFFFFFFF
-        accel, gyro = (to_dsu(r["accel"], r["gyro"], r["matrix"], self.rotate) if r else ((0.0,) * 3, (0.0,) * 3))
+        accel, gyro = (self._convert(r["matrix"])(r["accel"], r["gyro"]) if r else ((0.0,) * 3, (0.0,) * 3))
         pkt = pad_packet(self.server_id, self.counter, now * 1e6, accel, gyro, r is not None)
         return [(a, pkt) for a in subs]
 

@@ -153,6 +153,55 @@ class Rate(unittest.TestCase):
         self.assertAlmostEqual(M.TICK_S, 1 / 60, places=4)
 
 
+class TickCost(unittest.TestCase):
+    """E2E 2026-12-17 (RG DS, 3DS game running): the 60 Hz motion thread was ~10% of a core; the six sysfs reads are ~420 us of a ~1190 us tick, the rest is Python
+    on the A55. Steady state does only the six reads: no directory stats, no per-sample matrix loops."""
+
+    def test_to_dsu_converter_matches_to_dsu(self):
+        import random
+        rnd = random.Random(5)
+        for matrix in (ID, RG_DS, ((0, 1, 0), (-1, 0, 0), (0, 0, 1))):
+            for deg in (0, 90, 180, 270, 45):
+                conv = M.dsu_converter(matrix, deg)
+                for _ in range(20):
+                    a = tuple(rnd.uniform(-20, 20) for _ in range(3))
+                    w = tuple(rnd.uniform(-9, 9) for _ in range(3))
+                    want = M.to_dsu(a, w, matrix, deg)
+                    got = conv(a, w)
+                    self.assertTrue(near(got[0], want[0], 1e-9) and near(got[1], want[1], 1e-9), (matrix, deg, got, want))
+
+    def test_steady_state_read_does_not_stat_the_device_directories(self):
+        d, dev = Imu.make(Imu(), )
+        clock = [10.0]
+        imu = M.IioImu(root=d, name="icm42607p", now=lambda: clock[0])
+        imu.read()
+        n = []
+        real = os.path.isdir
+        os.path.isdir = lambda p: (n.append(p), real(p))[1]
+        try:
+            for _ in range(200):
+                self.assertIsNotNone(imu.read())
+        finally:
+            os.path.isdir = real
+        self.assertEqual(n, [])   # a sensor that goes away makes the pread fail; the directory is looked at once a DIR_CHECK_S, not at every tick
+
+    def test_directories_are_looked_at_again_after_dir_check_s(self):
+        d, dev = Imu.make(Imu(), )
+        clock = [10.0]
+        imu = M.IioImu(root=d, name="icm42607p", now=lambda: clock[0])
+        imu.read()
+        import shutil
+        shutil.rmtree(dev)
+        clock[0] += M.IioImu.DIR_CHECK_S + 0.1
+        self.assertIsNone(imu.read())
+
+    def test_pad_packet_bytes_are_unchanged_by_the_cached_info_block(self):
+        a = M.pad_packet(7, 3, 1234567.0, (0.1, 0.2, 0.3), (1.0, 2.0, 3.0), True)
+        b = M.pad_packet(7, 3, 1234567.0, (0.1, 0.2, 0.3), (1.0, 2.0, 3.0), True)
+        self.assertEqual(a, b)
+        self.assertEqual(M.pad_packet(7, 3, 1.0, (0, 0, 0), (0, 0, 0), False)[20:24], bytes([0, 0, 2, 1]))   # not connected: state 0
+
+
 class Imu(unittest.TestCase):
     def make(self, name="icm42607p", with_matrix=True):
         d = tempfile.mkdtemp()
@@ -221,6 +270,7 @@ class Imu(unittest.TestCase):
         os.remove(os.path.join(dev, "in_accel_y_raw"))
         import shutil
         shutil.rmtree(dev)
+        clock[0] += M.IioImu.DIR_CHECK_S + 0.1   # a vanished directory is noticed at the next DIR_CHECK_S look (on sysfs the open preads fail at once)
         self.assertIsNone(imu.read())
         d2, dev2 = self.make()
         os.rename(dev2, os.path.join(d, "iio:device4"))   # re-probed under another number
