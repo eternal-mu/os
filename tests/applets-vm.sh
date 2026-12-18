@@ -65,4 +65,4 @@ check "the settings UI shows (both screens lit: $LT / $LB)" 'python3 -c "import 
 # the HOME "menu" exception (Azahar's error dialog after HOME dies): any fatal/ErrDisp/abort line in Azahar's log (the Critical graphics-API/audio lines are benign VM noise) is shown and fails the run
 EXC=$(gx "grep -iE 'fatal|errdisp|unhandled|undefined instruction|data abort|prefetch abort|ERR:f' /home/kiosk/.local/share/azahar-emu/log/azahar_log.txt /home/kiosk/.local/share/azahar-emu/log/azahar_log.old.txt 2>/dev/null | cut -c1-240 | head -6" | tr -d '\r'); [ -z "$EXC" ] || echo "$EXC"
 check "no fatal/abort lines in Azahar's log (HOME menu exception)" '[ -z "$EXC" ]'
-[ $FAILED = 0 ] && echo "applets-vm: ALL PASS" || echo "applets-vm: FAILURES"
+[ $FAILED = 0 ] && echo "applets-vm: ALL PASS" || { echo "applets-vm: FAILURES"; exit 1; }
