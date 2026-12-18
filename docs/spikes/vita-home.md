@@ -72,6 +72,28 @@ Best next guess (do in this order):
 
 New env vars (all debug only, in patch 0006): `V3K_LOG_NIDS` (library, NID, name and stub address per import), `V3K_TRACE_REG`, `V3K_REG_INT`, `V3K_HOOKPC` (log register state on each run of listed addresses), `V3K_COVER` (log every translated pc in a range), `V3K_PEEK`, `V3K_POKE`, `V3K_THREADS` (guest thread list: status, pc, lr).
 
+## Shell gate 2 run (3 h box, about 1 h 10 min of it spent)
+
+Patch `0007`. Result: the thread stall is fixed, the database layer and dbrecovery run for real, the shell loads the home's `applauncher_plugin.rco`, and it then crashes on an object that is still being built. The LiveArea is **not** drawn yet (no screenshot kept).
+
+| # | Gate | What the shell wants | What we did |
+| --- | --- | --- | --- |
+| 4 | **Thread stall** (`SceGameGcPromoteJobQueue`) | Not a wait: libpaf's thread class does `if (sceKernelCreateThread(...) < 0) assert` and the assert is a `bkpt` stub, so the main thread sat on it. The create failed twice: affinity `0xF0000` (bit 19, the system core, refused as `ILLEGAL_CPU_AFFINITY_MASK`) and priority `0xE5` (a system priority above the user range, `ILLEGAL_PRIORITY`). The error was logged, buried in the trace. | Drop the system-core bit from the mask (user cores if nothing is left), fold priorities 192-251 onto the lowest user priority. `V3K_TRACE_LW` lifts the LwMutex/TLS blacklist of the import trace. |
+| 5 | Registry default | With the ini LLE change the cold-boot callback still fires. | `/CONFIG/SYSTEM initialize` reads 1 by default in the patch, no env needed (`V3K_REG_INT` still adds or replaces reads). |
+| 6 | Database | `sqlite` and `dbutil` as LLE (`lle-modules: [libpaf, ini_file_processor, sqlite, dbutil, common_gui_dialog]`) load and start. The shell copies its templates into place (addressbook, calendar, friends, messages, group messages, AVContent music/photo/video) and opens them through the real sqlite. It marked databases corrupt (`*.db-corrupt`, `ur0:shell/db/dbr.db-err`) because the VFS asks an IPMI service (`IPMI::Client::invokeSyncMethod`, our stub was "unimplemented") about its open file and treats anything but result 0 as corruption. | `invokeSyncMethod` (both overloads) answers success with result 0 and no output. dbrecovery's plugin then loads, runs, and stops itself normally (`module_stop` 0). `app.db` is still not created; `near.db` neither. `IPMI::Client::waitEventFlag` sleeps 2 ms instead of spinning at full speed. |
+| 7 | `SceCommonGuiDialog` | `common_gui_dialog` was HLE with three unknown NIDs, and the dbrecovery plugin's call into them crashed the shell (`0x24` read). | `common_gui_dialog` as LLE: it loads and the crash is gone. |
+
+Where it stops now: after dbrecovery the shell loads `applauncher_plugin.rco` (the first home plugin; `topmenu`/`livearea` are not opened) and the main thread faults with a read at 0x10 and 0x14, in every run. Cause, from the shell and libpaf code: a singleton factory (the callers only call it once, it runs on a `ScePafJobDefault` thread) stores the singleton pointer to a global first, and stores its inner holder (the plugin handle) only after `Plugin::LoadSync` has returned. The main thread reads `[[global]]` about 45 ms after the factory starts, finds the holder still null, and passes it to a libpaf function. So the main thread proceeds too early: it should wait for the plugin load to finish (some completion event or callback our emulation gives no or too early). The next gate is what the main thread should be blocked on there.
+
+Flaky crash (item 4 of the spec): the null-vtable crash is a libpaf job worker (`SceImeSetupJobQueue` and similar): in the job loop `[[object]+0]+28` is called with a vtable slot reading as 4 (r0 = the job object, r4 = 0xFC, r3 = 0xDEADBEEF); it showed in 2 of the first 8 runs and in none of the last 13 (the hook perturbs timing). It looks like a use-after-free in libpaf's job object (its refcount decrement then a call on the job's owner), not a race in our stubs; not fixed.
+
+Next gate (in order):
+1. What blocks the main thread until the `applauncher` plugin object is complete (the main-thread function that loops over its plugin list calls a libpaf function whose result gates the factory use). Candidates: an event the real job system or `ScePafJobDefault` completion sets, or an AppMgr / registry notification that arrives first on hardware. The `0xD71D8245` SceShellUtil call at the start of every frame and `sceAppMgrReceiveNotificationRequestForShell` are the likely sources.
+2. `app.db` creation: nothing opens `ur0:shell/db/app.db` yet. After the plugin gate, see whether the promoter creates it from installed apps.
+3. Still unnamed imports hit on the way: `SceNetCtl 0xAC326DB7`, `SceShellUtil 0xBB54D049 / 0xD71D8245`, `SceNetInternal 0xA9F2277C`, `SceCommonGuiDialog` (now LLE).
+
+New env vars in `0007`: `V3K_TRACE_LW` (include LwMutex and TLS calls in the import trace), `V3K_FULL_FAULT` (registers at every invalid access; the pc in the normal fault line is the last synced one, not the faulting instruction, use the registers and `V3K_COVER`).
+
 ## Estimate to a usable LiveArea (work step, spike per-run planning numbers: 139 min median, 244 min slow case)
 
 | Step | Runs |
@@ -83,7 +105,7 @@ New env vars (all debug only, in patch 0006): `V3K_LOG_NIDS` (library, NID, name
 | 5. Pin, package for aarch64, EternalOS mode manager, overlay and Close (same shape as the PSP estimate) | about 2 |
 | 6. Hardware pass on a Duo-class ARM device (RG DS class is not realistic) | 1-2 |
 
-**About 8 work step to a usable LiveArea (median), 12 or more at slow case; roughly 18 h median / 49 h slow case on the critical path.** This was not re-derived with the estimates (not available in this session); I kept the same run counts and moved the shape. Step 1 is now partly paid: three gates passed in one 3 h run, but the shell is still short of its home and the next stall (thread start, then the database) is a different kind of problem than a missing notification. So step 1 stays 1-2 runs and the slow case risk moves to step 2 (database via LLE sqlite/dbutil). The "needs a working IPMI service layer" case has not shown up yet. Decision point: one more run on the thread stall and the dbrecovery step before committing to the rest.
+**About 8 work step to a usable LiveArea (median), 12 or more at slow case; roughly 18 h median / 49 h slow case on the critical path.** This was not re-derived with the estimates (not available in this session); I kept the same run counts and moved the shape. Step 1 is now partly paid: three gates passed in one 3 h run, but the shell is still short of its home and the next stall (thread start, then the database) is a different kind of problem than a missing notification. So step 1 stays 1-2 runs and the slow case risk moves to step 2 (database via LLE sqlite/dbutil). The "needs a working IPMI service layer" case has not shown up yet. Decision point: the thread stall and the database/dbrecovery step are done in one 1 h run (see "Shell gate 2 run"); the next gate is a main-thread/plugin-load ordering problem, not a missing service.
 
 ## Touch and input
 
