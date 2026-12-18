@@ -154,14 +154,49 @@ Unimplemented imports the home still calls (all return 0 from the stub): `sceApp
 
 New env vars (debug only, patch `0010`): `V3K_CRASHDUMP=1`, `V3K_LOGFREE=1`, `V3K_TRACE_NAME=<text>`, `V3K_LOG_LINK=0xNID`, `V3K_LOG_LIB=<text>`, `V3K_HOOKSTR=<reg>`, `V3K_NONGAME=<n>`; `V3K_THREADS` also prints priority and affinity. `V3K_JOBGATE` belongs to `0009`.
 
+## Shell gate 5 run (4 h box)
+
+Patches `0011` to `0014`, `tests/vita3k/make_testapp.py`, `vita3k/scripts/add_app_to_home.py`, `vita3k/scripts/run-home-flow.sh`. Result: **the home draws its bubbles and page dots, one homebrew title of ours is on it, and a tap on its gate starts the title and brings the home back when it ends.** The empty home of gate 4 was never empty: it was the start screen.
+
+### The empty home was the start screen
+
+- What gate 4 saw (rounded frame, page curl in the top right corner, notification icon, wallpaper) is the **start screen**. The shell builds the home behind it and draws none of it until the screen is opened, which is why 17 icon files were read and decoded but no bubble was drawn.
+- Textures are fine: `V3K_TEXDUMP=2` and a guest memory dump (`V3K_MEMDUMP`) show the 17 icons as 8-bit paletted textures with real palettes and opaque alpha, uploaded and never bound while the screen is up. A draw census (`V3K_DRAWDUMP=<scene>`) shows 17 draws per steady frame while locked (wallpaper, curl, frame, status items) and 12 distinct bound textures; after opening it jumps past 40, including eight 128x128 bubble textures.
+- Opening it takes a **touch drag from the page curl (about 900,70) toward the lower left**. Pad buttons, including the home button mask, do not open it. X11 key and mouse events do not reach the shell either, so touch is injected in the emulator (`V3K_TOUCH`).
+- Ruled out as the gate (changed nothing): `iconlayout.ini`, `sceAppMgrIsNonGameProgram`, `sceAppMgrLaunchAppByName`, every answer of `sceAppMgrGetStatusByName`, `...ByAppId`, `sceAppMgrGetAppIdByAppId`, `sceAppMgrGetSystemDataFile` (their arguments are the shell asking about itself; a forced error return, `V3K_APPRET`, changes nothing), the 17 "NID not found" errors (they happen early, not per icon), a deleted first page, `tbl_config`, a fresh database.
+- The drag is **not taken on every boot**: about one boot in two ignores it for the whole run, with no curl response. `run-home-flow.sh` starts the swipe at 20 s, repeats it, and restarts the boot (up to `TRIES`, default 5) when the bubbles have not drawn 45 s in. `V3K_TOUCH` entries starting with `l` are only live while the screen is up; entries starting with `u` count their seconds from the first drawn bubbles (30 distinct fragment textures bound), so the taps after the swipe do not depend on how long the boot took.
+
+### One homebrew title on the home
+
+- `tests/vita3k/make_testapp.py` builds the title from scratch (no vendor code or tools): a one-segment 32-bit ARM executable with one import, the call that ends the process, wrapped in a plain (unencrypted, uncompressed) SELF header, plus the parameter file, `icon0.png` and a LiveArea folder (`template.xml`, background, gate picture). `--dir` writes it into a data folder, `--vpk` writes an installable archive. `tests/unit/test_vita_testapp.py` parses what it makes (header fields the loader reads, the import record, the branch to the stub, the parameter file, the pictures).
+- Booted alone, it loads, runs and the session ends with exit code 0 in about 0.2 s.
+- The home lists a title only through its database rows. `add_app_to_home.py DB TEMPLATE NEW_ID TITLE` copies the rows of a title that is already in the user's own database (`tbl_appinfo_icon`, `tbl_appinfo`, `tbl_livearea`, `tbl_livearea_frame`) with the ids, paths and titles swapped, replaces earlier rows of the new id only, and stubs the helper functions the database's triggers call. No row layout is written down in the repo. The title lands on the last position of the page it is told to use; the bubble draws and opens its LiveArea with our gate picture.
+- Text is missing everywhere (status bar, dialogs, labels): `scePvf*` is all stubs. The system `.pvf` fonts are plain OpenType (CFF) and load in FreeType, so a Pvf layer on FreeType is the next piece for labels. Faking only the handles (`V3K_PVF=2`) sends the shell into a scan of every character that runs for minutes.
+
+### Tap, launch, return
+
+- Tap a bubble: the LiveArea opens (a first-time help dialog appears; its close button is at about 138,182). Tap the gate (our gate picture is centered, about 450,255): the shell calls `sceAppMgrLaunchAppByPath4` with the title id, then polls `sceAppMgrGetProcessIdByAppIdForShell` (stub, returns 0; the shell does not need a real answer to start the title).
+- Patch `0012` implements the launch call: it ends the process with a relaunch request for that title id, and the SDL session boots it in-process. With `V3K_HOME_APP=<title id>` the session boots the home again when a title started from it ends. The logs of one run: launch call, `Booting game` for the test app, `Returning to the home`, `Booting game` for the home, start screen drawn again.
+- Patch `0013` was needed for that: the stub server's run loop (10 system server threads) never returned when its thread was removed, so the session hung in shutdown. `V3K_LOG_SHUTDOWN=1` names the step or the threads that do not end.
+- The home comes back as a fresh boot, on the start screen. Keeping the shell alive behind the title (suspend, resume at the same page) is not done.
+
+New env vars (debug only): `V3K_TEXDUMP=1|2`, `V3K_TEXDUMP_DIR`, `V3K_DRAWDUMP=<scene>`, `V3K_MEMDUMP=addr:len@secs=/path`, `V3K_LOG_ARGS=name,name`, `V3K_APPRET=<n>`, `V3K_PVF=1|2|3`, `V3K_PAD=t0-t1:mask,...`, `V3K_TOUCH=t0-t1:x,y,...` (prefix `l` or `u` per entry), `V3K_HOME_APP`, `V3K_LOG_SHUTDOWN` (table in `vita3k/README.md`). `run-shell.sh` passes them into the container and takes `V3K_TITLE=<id>` to boot another title.
+
+### Next gate (in order)
+
+1. A real `scePvf*` on FreeType (labels, status bar, dialogs), so the home reads as a home.
+2. Open the start screen every boot: find what the shell checks (it ignores half the swipes), or start the home with the screen already open; today the swipe is retried by the script.
+3. Keep the shell running behind a launched title and return to its last page (suspend and resume in the session loop), and real answers for `sceAppMgrGetProcessIdByAppIdForShell`, `sceAppMgrActivateApp` and the frame capture call (all stubs).
+4. Rows for a real library of titles: the promoter path or a rows writer driven by Vita3K's apps list, instead of copying a template title.
+
 ## Estimate to a usable LiveArea
 
 | Step | Runs |
 | --- | --- |
 | 1. Find and satisfy the gate after the logos (names for the polled NIDs, the notification that loads the top menu) | 1-2 |
-| 2. Home and LiveArea bubbles drawn from the user's app database (promoter and app.db filled from installed apps, sqlite LLE) | 1-2 |
-| 3. Launch a title from the shell and come back (AppMgr launch to a Vita3K relaunch in the SDL frontend, shell kept alive) | about 2 |
-| 4. Input and touch for the shell's privileged ports (touch region, pad) | 1 |
+| 2. Home and LiveArea bubbles drawn from the user's app database: drawn for system apps and one added title (rows copied from a template title); rows from installed apps left | 1 |
+| 3. Launch a title from the shell and come back (AppMgr launch to a Vita3K relaunch in the SDL frontend): done with a fresh shell boot on return; shell kept alive and resumed is left | 1 |
+| 4. Input and touch for the shell's privileged ports: touch works through the region peek stub; the start-screen swipe is flaky; labels need a Pvf layer on FreeType | 1-2 |
 | 5. Pin, package for aarch64, EternalOS mode manager, overlay and Close (same shape as the PSP estimate) | about 2 |
 | 6. Hardware pass on a Duo-class ARM device (RG DS class is not realistic) | 1-2 |
 
