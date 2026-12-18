@@ -26,7 +26,7 @@ docker run --rm --privileged -v $W:/w eternalos-tools sh -c '
   L=$(losetup -f --show -o '$OFF' "/w/'"${IMG#$W/}"'"); dumpe2fs -h $L 2>/dev/null | grep -q "^Filesystem features:.*has_journal" || tune2fs -O has_journal -J size=32 $L >/dev/null; losetup -d $L
   mount -o loop,offset='$OFF' "/w/'"${IMG#$W/}"'" /m
   tar -C /w/imgsync-stage --owner=0 --group=0 -cf - . | tar -C /m -xpf - --no-overwrite-dir
-  sync; umount /m; echo "imgsync-mac: copied"'
+  sync -f /m; umount /m; echo "imgsync-mac: copied"'
 find "${S:?}" -mindepth 1 -delete
 # the result must be a clean filesystem (read-only check; a non-zero exit stops us)
 docker run --rm -v $W:/w eternalos-tools e2fsck -fn "/w/${IMG#$W/}?offset=$OFF" >/dev/null || { echo "imgsync-mac: e2fsck reports errors after the sync"; exit 1; }
