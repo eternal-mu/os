@@ -1,0 +1,14 @@
+[Unit]
+Description=Power-off screen trigger: a logind delay lock, so the logo fade runs before the session is stopped
+After=kiosk.service systemd-logind.service dbus.service
+
+[Service]
+# logind holds poweroff/reboot back while this lock lives; the watcher drops it once the fade is on the panels (stage/overlay/usr/local/bin/eternalos-poweroff-watch).
+ExecStart=/usr/bin/systemd-inhibit --what=shutdown --mode=delay --who=EternalOS --why="power-off screen" /usr/local/bin/eternalos-poweroff-watch
+Restart=on-failure
+RestartSec=1
+# the black overlay client lives on past this unit, until sway's display dies
+KillMode=none
+
+[Install]
+WantedBy=graphical.target

@@ -41,7 +41,7 @@ sudo mkdir -p $MNT/opt/eternalos/modes && sudo find $MNT/opt/eternalos/modes -mi
 sudo ln -sfn /opt/eternalos/modes/eternalos-mode $MNT/usr/local/bin/eternalos-mode
 (cd $HERE/devices && for f in */buttons.toml; do sudo install -D -m644 "$f" "$MNT/opt/eternalos/devices/$f"; done)
 sudo chmod +x $MNT/opt/eternalos/sysbridge/sysbridge.py $MNT/opt/eternalos/sysbridge/buttons.py; sudo chmod +x $MNT/opt/eternalos/tests/*.sh 2>/dev/null || true
-sudo chroot $MNT systemctl enable sysbridge.service eternalos-usbd.service buttons.service eternalos-poweroff.service eternalos-splash.service >/dev/null 2>&1 || true
+sudo chroot $MNT systemctl enable sysbridge.service eternalos-usbd.service buttons.service eternalos-poweroff.service eternalos-poweroff-watch.service eternalos-splash.service >/dev/null 2>&1 || true
 # the install step of first boot (docs/firstboot.md) runs the CIA tools on the user's own files
 sudo mkdir -p $MNT/opt/eternalos/tools && sudo install -m755 $HERE/tools/decrypt_cia.py $HERE/tools/install_cias.py $MNT/opt/eternalos/tools/
 [ -z "$FBIN" ] || sudo install -m755 "$FBIN" $MNT/opt/azahar/usr/bin/eternalos-firstboot   # firstboot/build.sh builds it

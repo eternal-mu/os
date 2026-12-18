@@ -39,6 +39,14 @@ class Classify(unittest.TestCase):
         """QEMU draws "Display output is not active." in VGA grey (170,170,170), centred, when the guest turns a head off. It is not our logo."""
         self.assertEqual(pw.classify(frame(fill=(0, 0, 0), boxes=[(205, 230, 345, 238, (170, 170, 170))])), "off")
 
+    def test_qemu_notice_while_it_redraws_is_off_not_text(self):
+        """Seen in the VM as the heads went off: the notice caught half-drawn, neutral white (247) strokes whose right end passes the 78% line.
+        Console text starts at the left edge (or the top); it never shows up on the right alone."""
+        self.assertEqual(pw.classify(frame(fill=(0, 0, 0), boxes=[(385, 300, 515, 306, (247, 247, 247)), (385, 290, 389, 306, (247, 247, 247))])), "off")
+
+    def test_a_tinted_logo_reaching_the_right_edge_zone_is_not_off(self):
+        self.assertEqual(pw.classify(frame(fill=(0, 0, 0), boxes=[(290, 200, 520, 260, (150, 90, 255))])), "logo")
+
     def test_a_dimmed_logo_is_still_the_logo(self):
         self.assertEqual(pw.classify(frame(boxes=[(290, 200, 350, 260, (170, 168, 177))])), "logo")
 
@@ -91,6 +99,59 @@ class Watch(unittest.TestCase):
         rc, classes = self.run_watch(FakeQ([logo, logo, logo, text, text], until=3, event="RESET"), clock=lambda: next(ticks))
         self.assertEqual(rc, 0)
         self.assertNotIn("TEXT", classes)
+
+
+class FadeFrames(unittest.TestCase):
+    """The poweroff fade dims HOME to black as the logo comes up, so a frame partway has mostly dark pixels with the desktop's white window list
+    still at the left edge: the classifier alone calls it TEXT (the 2026-12-17 VM run: desktop, TEXT, TEXT, logo, black, on both a working fade)."""
+    black = frame(fill=(0, 0, 0))
+    desk = frame(fill=(240, 240, 240))
+
+    def dim(self, v):
+        return frame(fill=(0, 0, 0), boxes=[(5, 100, 150, 400, (v, v, v))])
+
+    def run_rounds(self, head0):
+        frames = []
+        for f in head0:
+            frames += [f, self.black]
+        ticks = iter(i * 0.01 for i in range(10000))
+        with tempfile.TemporaryDirectory() as out:
+            rc = pw.watch(FakeQ(frames, until=10 ** 6), out, dur=5, step=0, clock=lambda: next(ticks), sleep=lambda s: None)
+            return rc, open(os.path.join(out, "classes.txt")).read()
+
+    def test_a_dimming_desktop_is_not_text(self):
+        logo = frame(boxes=[(290, 200, 350, 260, (150, 90, 255))])
+        rc, classes = self.run_rounds([self.desk, self.dim(200), self.dim(150), self.dim(90), logo, self.black])
+        self.assertEqual(rc, 0)
+        self.assertNotIn("TEXT", classes)
+
+    def test_text_that_stays_after_the_desktop_is_still_text(self):
+        """Console text replacing the desktop does not get darker from one sample to the next."""
+        text = frame(boxes=[(5, 5, 200, 20, (220, 220, 220))])
+        rc, classes = self.run_rounds([self.desk, text, text, text, self.black])
+        self.assertEqual(rc, 1)
+        self.assertIn("TEXT", classes)
+
+    def test_one_stray_desktop_fragment_between_logo_frames_is_flicker_not_text(self):
+        """VM runs (2026-12-17): a single sample in the logo or black phase with window-list pieces at the top-left (HOME's white strips, a game icon),
+        then logo again. Console text stays on the panel for many samples; a lone sample is reported as 'flicker' (WARN) and not as console text."""
+        logo = frame(boxes=[(290, 200, 350, 260, (150, 90, 255))])
+        frag = frame(boxes=[(290, 200, 350, 260, (150, 90, 255)), (0, 0, 120, 40, (245, 245, 245))])
+        rc, classes = self.run_rounds([self.desk, logo, frag, logo, self.black, frag, self.black])
+        self.assertEqual(rc, 0)
+        self.assertNotIn("TEXT", classes)
+        self.assertEqual(classes.count("flicker"), 2)
+
+    def test_two_text_samples_in_a_row_are_text(self):
+        logo = frame(boxes=[(290, 200, 350, 260, (150, 90, 255))])
+        text = frame(boxes=[(5, 5, 200, 20, (220, 220, 220))])
+        rc, classes = self.run_rounds([self.desk, logo, text, text, logo])
+        self.assertEqual(rc, 1)
+
+    def test_text_after_black_is_text(self):
+        text = frame(boxes=[(5, 5, 200, 20, (220, 220, 220))])
+        rc, classes = self.run_rounds([self.desk, self.black, text, text, self.black])
+        self.assertEqual(rc, 1)
 
 
 class FinalFrame(unittest.TestCase):
