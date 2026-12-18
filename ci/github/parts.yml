@@ -44,7 +44,6 @@ jobs:
       DIRS: ${{ matrix.dirs }}
       PART: ${{ matrix.part }}
       VOL: ${{ matrix.ccache_volume }}
-      PSP_CCACHE: ${{ runner.temp }}/ccache   # ppsspp/build.sh mounts this directory as its ccache (the other parts use the docker volume above)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,6 +79,7 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
+          export PSP_CCACHE="$RUNNER_TEMP/ccache"   # ppsspp/build.sh mounts this directory as its ccache (the other parts use the docker volume); runner.temp is not allowed in job env
           W="$RUNNER_TEMP/rc-work"; L="$RUNNER_TEMP/build.log"; t0=$(date +%s)
           # quiet on purpose: the log of a public repo is public; step markers always, the log's tail only when the build fails
           if ! RC_WORK="$W" RC_STAGE="$RUNNER_TEMP/stage" tools/rc-build.sh build "$V" --release --native --steps "$STEPS" >"$L" 2>&1; then
