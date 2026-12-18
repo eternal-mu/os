@@ -33,8 +33,8 @@ Commands: `python3 -m unittest discover -s tests/unit`, `bash tests/settings-app
 
 ## Known drift, not fixed
 
-- `settings-app/shared/applet.c` keeps its own table of labels and descriptions for the 3DS applet, next to the schema's. They differ on purpose in case (Title Case) and length, and drifted on wording once already. Generating that table from the schema is the real fix.
-- `sysbridge/sysbridge.py` `main()` (about 70 lines: wiring, signal handling, `hardcore_now`) has no test; neither has `ra_login.py main`. Both run only in the image.
+- ~~The 3DS applet's own label table~~ fixed: `tools/gen-pages.py` generates `settings-app/shared/applet_text_gen.h` (home tiles, page menus, descriptions) from the schema's page `tile`/`help`/`menu` keys and each row's help; `--check` and `tests/unit/test_applet_text_gen.py` fail on drift. Labels are the schema's, in Title Case; a few rows name themselves differently in a `menu` item.
+- `sysbridge/sysbridge.py` `main()`: the command line, the `--fake` failure exit and `hardcore_now` are tested (`sysbridge/tests/test_main.py`); the device wiring stays image-only. `ra_login.py main` is tested (`tests/unit/test_ra_login_main.py`); it printed a path as its error when the token folder was unwritable, now `ra_failed`.
 
 ## Rows
 

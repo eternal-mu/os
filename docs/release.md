@@ -25,7 +25,7 @@ tools/release build --channel beta --version 0.3.0 --build 30 --changelog /tmp/c
 tools/release verify --out dist --channel beta
 # 5. dry run of the upload (prints the plan, runs nothing)
 tools/release publish --out dist --channel beta --remote r2:eternalos-ota
-# 6. only after Kyle says so:  ... --publish
+# 6. only after the maintainer says so:  ... --publish
 ```
 `--boot DEV=FILE[:raw|tar[:REV]]` adds or overrides a boot piece; `--min-build N` forces older devices through a bridge release;
 `--test-key` signs with the public test key (publish refuses such a build).
@@ -62,7 +62,7 @@ multipart beyond), **no egress fee**, serves `Range` requests (the engine resume
 | Free tier fits | about 6 releases in both channels with 2 devices. Prune old blobs. Past that, $0.015/GB is cents per month |
 | Traffic | every device pulls ~0.5 GB per update (system + changed boot piece), free of egress charges |
 
-Notes for Kyle before the first upload: use a custom domain (the `r2.dev` URL is rate limited and not for production); the boot blob
+Notes for the maintainer before the first upload: use a custom domain (the `r2.dev` URL is rate limited and not for production); the boot blob
 should shrink (a smaller `BOOT_MIB`, or a sparse-aware `kind`) before real devices exist; `--publish` needs an rclone remote
 (`rclone config`, provider Cloudflare R2, an API token scoped to the one bucket). Nothing here creates any cloud resource.
 

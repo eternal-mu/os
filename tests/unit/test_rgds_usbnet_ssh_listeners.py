@@ -191,7 +191,7 @@ class FailsafeIsBenchOnly(unittest.TestCase):
 
 
 class KeyDirIsNotUnderTheSharedRunDir(unittest.TestCase):
-    """2026-12-17 (rgds-home-for-kyle): dropbear refuses key auth when a directory above its -D dir is group/other-writable. The layer's tmpfiles
+    """2026-12-17 (rgds-home branch): dropbear refuses key auth when a directory above its -D dir is group/other-writable. The layer's tmpfiles
     rule makes /run/eternalos 0777 (the kiosk user writes there), so the key dir under it ("/run/eternalos must be owned by root, and not writable by
     group or others") locked port 22 out on a booted card. The key dir lives under a root-only parent instead."""
 
@@ -209,7 +209,7 @@ class KeyDirIsNotUnderTheSharedRunDir(unittest.TestCase):
 
 
 class StateScriptOwnsTheStorageDirs(unittest.TestCase):
-    """2026-12-17 (rgds-home-for-kyle): in file mode /storage is ext4 and first boot made saves/, games/<system>/ and the rest as root, so eternalos-mode
+    """2026-12-17 (rgds-home branch): in file mode /storage is ext4 and first boot made saves/, games/<system>/ and the rest as root, so eternalos-mode
     (kiosk user) died with PermissionError on /storage/eternalos/saves/dsi and the session fell back to Azahar. `state.sh own` (kiosk ExecStartPre, as root)
     chowns the root-owned directories down to depth 2 to the kiosk user, never data/ or system/ (our private tree and the user's firmware) and never a file."""
     STATE = SCRIPT.parent / "eternalos-state.sh"

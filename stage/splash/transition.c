@@ -16,7 +16,7 @@
  * never stays up on its own. Exit codes: 2 usage, 3 no layer shell, 4 no panel matched, 5 no wayland.
  *
  * `eternalos-transition --poweroff [still]` is the power-off screen (eternalos-poweroff.service, stage/overlay/usr/local/bin/eternalos-poweroff):
- * no stdin driver. The logo fades in over the desktop in the open pose, holds, then dims to black over POWEROFF_FADE_MS (ease-out);
+ * no stdin driver. Each output is opaque black from the first frame (the desktop never shows through); the logo fades in on it in the open pose, holds, then dims to black over POWEROFF_FADE_MS (ease-out);
  * `still` (reduced motion) shows the logo at once and cuts to black. When black is up the parent exits 0 (the stop job moves on) and a
  * forked child keeps the surfaces mapped, without repainting, until the compositor's display dies. It never fades back to the desktop. */
 #define _GNU_SOURCE
@@ -136,10 +136,11 @@ static void render(struct surf *s, uint32_t *dst, double alpha, int ms) {
     if (a > 256) a = 256;
     int k = (int)(alpha * (1 - dimv) * 256 + .5);                /* colour weight: a, less the power-off dim */
     if (k > a) k = a;
+    int ca = poweroff_mode ? 256 : a;                           /* power-off: the layer is opaque black from the first frame; only the logo fades */
     int w = s->w, h = s->h, pw = s->p.width, ph = s->p.height;
     int px0 = (w - pw) / 2, py0 = (h - ph) / 2;
-    if (a == 0) { memset(dst, 0, (size_t)w * h * 4); return; }
-    uint32_t bg = (a * 255 >> 8) << 24 | (k * 12 >> 8) << 16 | (k * 12 >> 8) << 8 | (k * 18 >> 8);
+    if (a == 0 && !poweroff_mode) { memset(dst, 0, (size_t)w * h * 4); return; }
+    uint32_t bg = (ca * 255 >> 8) << 24 | (k * 12 >> 8) << 16 | (k * 12 >> 8) << 8 | (k * 18 >> 8);
     for (int i = 0; i < w * h; i++) dst[i] = bg;
     if (poweroff_mode) ms = POWEROFF_POSE_MS;
     int phase = ms % 3400;
@@ -150,7 +151,7 @@ static void render(struct surf *s, uint32_t *dst, double alpha, int ms) {
             if (x + px0 < 0 || x + px0 >= w) continue;
             uint32_t c = s->patch[y * pw + x];
             uint32_t r = (c >> 16 & 255) * k >> 8, g = (c >> 8 & 255) * k >> 8, b = (c & 255) * k >> 8;
-            dst[(y + py0) * w + x + px0] = (a * 255 >> 8) << 24 | r << 16 | g << 8 | b;
+            dst[(y + py0) * w + x + px0] = (ca * 255 >> 8) << 24 | r << 16 | g << 8 | b;
         }
     }
     if (peep_on && a == 256)

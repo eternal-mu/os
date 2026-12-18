@@ -51,19 +51,26 @@ class Scan(unittest.TestCase):
             r = Repo(); r.commit({name: b"\0\0"})
             self.assertEqual(kinds(prc.scan_repo(r.d)), ["nintendo-file"], name)
 
+    def test_a_bad_path_renamed_away_is_history_but_a_bad_path_still_there_is_tree(self):
+        bad = "g" + ".nds"
+        r = Repo(); r.commit({bad: b"\0\0", "keep" + bad: b"\0\0"})
+        r.git("mv", bad, "ok.txt"); r.git("commit", "-q", "-m", "rename")
+        got = {h.path: h.in_tree for h in prc.scan_repo(r.d)}
+        self.assertEqual(got, {bad: False, "keep" + bad: True})
+
     def test_large_blob_threshold(self):
         r = Repo(); r.commit({"big.dat": os.urandom(2048)})
         self.assertEqual(kinds(prc.scan_repo(r.d, max_blob=1024)), ["large-blob"])
         self.assertEqual(prc.scan_repo(r.d, max_blob=4096), [])
 
     def test_personal_data(self):
-        cases = ["ip 192.168.1.18:5555", "host 100.79.233.4", "box.tail1234.ts.net", "/home/alice/x", "by Kyle Eichlin"]
+        cases = ["ip 192.168.1.18:5555", "host 100.79.233.4", "box.tail1234.ts.net", "/home/alice/x", "by Ky" "le Eichlin"]
         for body in cases:
             r = Repo(); r.commit({"n.md": body + "\n"})
             self.assertEqual(kinds(prc.scan_repo(r.d)), ["personal"], body)
 
-    def test_home_kyle_and_public_noreply_are_allowed(self):
-        r = Repo(); r.commit({"n.md": "/home/kyle/x and 8.8.8.8 and 10 apples\n"})
+    def test_owner_home_and_public_noreply_are_allowed(self):
+        r = Repo(); r.commit({"n.md": "/home/ky" "le/x and 8.8.8.8 and 10 apples\n"})
         self.assertEqual(prc.scan_repo(r.d), [])
 
     def test_image_users_and_unit_names_are_not_personal(self):

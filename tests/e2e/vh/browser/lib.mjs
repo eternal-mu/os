@@ -5,7 +5,7 @@ import path from "node:path";
 
 export function playwright() {
   const pkg = process.env.PW_PACKAGE_JSON;
-  if (!pkg) throw new Error("PW_PACKAGE_JSON=<site/upstream/web/package.json> (the site's node_modules holds playwright)");
+  if (!pkg) throw new Error("PW_PACKAGE_JSON=<path to the site web package.json> (the site's node_modules holds playwright)");
   return createRequire(pkg)("playwright");
 }
 

@@ -315,8 +315,8 @@ class UserSettings(unittest.TestCase):
         p = os.path.join(t.name, "ppsspp.ini"); open(p, "w").write(text); return p
 
     def test_nickname_and_language_are_read_from_the_ini(self):
-        p = self.ini("[SystemParam]\nNickName = Kyle_D\nGameLanguage = 4\n")
-        self.assertEqual(psphome.ini_read(p), {"nickname": "Kyle_D", "language": "de"})
+        p = self.ini("[SystemParam]\nNickName = Player_D\nGameLanguage = 4\n")
+        self.assertEqual(psphome.ini_read(p), {"nickname": "Player_D", "language": "de"})
 
     def test_automatic_language_and_unmapped_languages_are_left_out(self):
         for v in ("-1", "6", "9", "11", "x", ""): self.assertNotIn("language", psphome.ini_read(self.ini(f"[SystemParam]\nGameLanguage = {v}\n")), v)
@@ -333,8 +333,8 @@ class UserSettings(unittest.TestCase):
 
     def test_time_zone_and_formats_seed_the_ini(self):
         import datetime
-        f = psphome.system_param({"user.nickname": "Kyle_D", "time.zone": "Asia/Tokyo", "time.format": "12h", "time.dateformat": "dmy"})
-        self.assertEqual(f, {"NickName": "Kyle_D", "TimeZone": "540", "DayLightSavings": "False", "ParamTimeFormat": "1", "ParamDateFormat": "2"})
+        f = psphome.system_param({"user.nickname": "Player_D", "time.zone": "Asia/Tokyo", "time.format": "12h", "time.dateformat": "dmy"})
+        self.assertEqual(f, {"NickName": "Player_D", "TimeZone": "540", "DayLightSavings": "False", "ParamTimeFormat": "1", "ParamDateFormat": "2"})
         self.assertEqual(psphome.zone_params("America/Chicago", datetime.datetime(2026, 7, 1, tzinfo=datetime.timezone.utc)), (-360, True))
         self.assertEqual(psphome.zone_params("America/Chicago", datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)), (-360, False))
         for bad in ("Mars/Base", "", None, 5): self.assertNotIn("TimeZone", psphome.system_param({"time.zone": bad}))
@@ -352,20 +352,20 @@ class UserSettings(unittest.TestCase):
         self.assertNotIn("time.zone", psphome.ini_fields(moved, {"time.zone": "Mars/Base"}))
 
     def test_formats_are_read_back_as_store_values(self):
-        f = psphome.ini_fields(self.ini("[SystemParam]\nParamTimeFormat = 1\nParamDateFormat = 1\nNickName = Kyle_D\nGameLanguage = 0\n"), {})
-        self.assertEqual(f, {"time.format": "12h", "time.dateformat": "mdy", "user.nickname": "Kyle_D", "user.language": "ja"})
+        f = psphome.ini_fields(self.ini("[SystemParam]\nParamTimeFormat = 1\nParamDateFormat = 1\nNickName = Player_D\nGameLanguage = 0\n"), {})
+        self.assertEqual(f, {"time.format": "12h", "time.dateformat": "mdy", "user.nickname": "Player_D", "user.language": "ja"})
         self.assertEqual(psphome.ini_fields(self.ini("[SystemParam]\nParamTimeFormat = 7\nParamDateFormat = -1\n"), {}), {})
         self.assertIsNone(psphome.ini_fields("/nonexistent/ppsspp.ini", {}))
 
     def test_a_seed_followed_by_a_read_reports_nothing(self):
-        cur = {"user.nickname": "Kyle_D", "user.language": "de", "time.zone": "Europe/Berlin", "time.format": "24h", "time.dateformat": "dmy"}
+        cur = {"user.nickname": "Player_D", "user.language": "de", "time.zone": "Europe/Berlin", "time.format": "24h", "time.dateformat": "dmy"}
         sp = psphome.system_param(cur)
         p = self.ini("[SystemParam]\n" + "".join(f"{k} = {v}\n" for k, v in sp.items()))
         self.assertEqual(psphome.ini_fields(p, cur), {k: v for k, v in cur.items() if k != "time.zone"})   # equal to the store's: homesync drops them as unchanged
 
     def test_host_values_seed_the_ini(self):
-        f = psphome.config_fragment({"user.nickname": "Kyle_D", "user.language": "de"}, None)["SystemParam"]
-        self.assertEqual(f, {"NickName": "Kyle_D", "GameLanguage": "4"})
+        f = psphome.config_fragment({"user.nickname": "Player_D", "user.language": "de"}, None)["SystemParam"]
+        self.assertEqual(f, {"NickName": "Player_D", "GameLanguage": "4"})
         self.assertEqual(psphome.config_fragment({"user.nickname": "a b!", "user.language": "xx"}, None).get("SystemParam"), None)
         self.assertEqual(psphome.config_fragment({}, None).get("SystemParam"), None)
 

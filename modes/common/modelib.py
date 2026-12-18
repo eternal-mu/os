@@ -561,6 +561,7 @@ def switch(mode, modes, ctl, game=None, missing=None, caps=None):
     if eng == "azahar": ctl.agent(False)
     run = ctl.current_running()
     if run and not ctl.stop(run): raise SwitchError(f"could not stop {run}")
+    getattr(ctl, "disarm", lambda: None)()    # the old emulator's last heartbeat must not time out while the next one loads (sysbridge/supervisor.py)
     getattr(ctl, "onboard_sync", lambda: None)()
     getattr(ctl, "theme_sync", lambda: None)()
     _settings_sync(ctl, "stop")

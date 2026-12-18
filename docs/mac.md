@@ -119,6 +119,10 @@ travelling light on the lower panel indicates activity. Boot is silent.
 - Game launch from HOME (`tools/play.sh`) not tried: the game tile was not found on HOME's first pages.
 - Colima VM disk is capped at 60 GB (sparse); keep `$ETERNALOS_WORK` and `~/.colima` off backups.
 
+- A Mac image without `.firstboot-installed` in the Azahar directory opens Azahar with no title (`firstboot.py home-app` is empty): one log line, no frame.
+  `host/mac/mkimage.sh` writes the marker and `tools/imgsync-mac.sh` adds it to an older image that has HOME installed.
+- `tools/imgsync-mac.sh` flushes only its own mount (`sync -f /m`): a bare `sync` waits for every filesystem in the colima VM, and one wedged container (a hung `mkdisk.sh`) blocks it for good.
+
 ## VM on the Mac (shared harness)
 Every `tests/*.sh` VM check runs on the Mac (QEMU + HVF, arm64 guest) without you building anything. One build is **SHARED** under
 `~/eternalos/work/shared` (system image `img-out/disk-qemu-arm64.qcow2`, the monolithic `out/eternalos.img`, Azahar, melonDS, applets, forwarder template,
@@ -149,6 +153,7 @@ the builder VM). **Never rebuild, move or delete it** (not in cleanup either): `
 | `system-update.sh` | 15 checks pass, then aborts at step 5 (`screenshot transfer failed` while the install dialog is up) | monolithic | not diagnosed; steps 1-5 (install staged, reboot_required) pass |
 | `games-vm.sh`, `forwarders-vm.sh`, `applets-vm.sh`, `home-cycle.sh` | HOME-tapping checks fail, the rest pass | shared disk | **need a primed HOME** (the Theme Shop / notification pop-ups dismissed once, `Priming` above); no primed user dir exists yet, so they see the dialogs |
 | `firstboot.sh` | not ported | monolithic | edits the image with `losetup`/`mount` (Linux root); needs the `imgsync-mac.sh` container-mount pattern |
+| `confirm-vm.sh`, `poweroff-screen.sh` | pass (2026-12-18, after `tools/imgsync-mac.sh`) | monolithic | `imgsync-mac.sh` lays down what `imgsync.sh` does (modes, usbbridge, games, device key profiles, `buttons.service`, the first-boot install marker); `poweroff-screen.sh` waits for HOME instead of a fixed time |
 | `buttons.sh`, `adb.sh` | Linux only | | `adb.sh` needs `dummy_hcd` + configfs + FunctionFS (a Linux kernel); `buttons.sh`: see its header |
 | music (`music-vm.sh`) | not on main yet | | |
 **Device only** (the RG DS run): S3 suspend and the RTC wake, the real DWC3 USB gadget (usbbridge/adb/ssh over USB), real panels (brightness, 60 fps, colour), the hardware buttons and lid, audio out. Private screenshots stay in `$SHOTS`.

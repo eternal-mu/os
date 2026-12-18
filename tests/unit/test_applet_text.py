@@ -1,4 +1,4 @@
-"""The words on the settings applets (sysbridge/schema.py for every applet, the 3DS applet's own table in settings-app/shared/applet.c): complete sentences,
+"""The words on the settings applets (sysbridge/schema.py for every applet, the 3DS applet's table, generated from it into settings-app/shared/applet_text_gen.h): complete sentences,
 American spelling, one wording for the same fact, labels that read like a person wrote them."""
 import os
 import re
@@ -16,9 +16,8 @@ BRITISH_ONLY = re.compile(r"\b(licences?|colours?|behaviours?|neighbours?|centre
 
 def applet_table():
     """[(label or None, help)] for every row of the 3DS applet's tables (the home list and the page menus)."""
-    src = open(os.path.join(REPO, "settings-app", "shared", "applet.c")).read()
-    start, end = src.index("static const Item home[]"), src.index("static int switch_row")
-    return re.findall(r'\{(NULL|"(?:[^"\\]|\\.)*")\s*,\s*("(?:[^"\\]|\\.)*")\s*,\s*-?\d+\}', src[start:end])
+    src = open(os.path.join(REPO, "settings-app", "shared", "applet_text_gen.h")).read()
+    return re.findall(r'\{(NULL|"(?:[^"\\]|\\.)*")\s*,\s*("(?:[^"\\]|\\.)*")\s*,\s*-?\d+\}', src)
 
 
 def unq(s):
@@ -63,7 +62,7 @@ class AppletText(unittest.TestCase):
         self.assertNotIn("lid's lid", schema.META["overlay.lid.close"]["label"])
 
     def test_achievements_rows_say_the_same_thing_in_every_applet(self):
-        """applet.c was reworded when the PSP home got achievements; the schema (DS and DSi applets, overlay) said the old thing."""
+        """the 3DS table was reworded when the PSP home got achievements; the schema (DS and DSi applets, overlay) said the old thing."""
         table = {unq(l): unq(h) for l, h in applet_table() if l != "NULL"}
         for key, label in (("ra.enabled", "Achievements"), ("ra.hardcore", "Hardcore")):
             for s in (schema.META[key]["help"], table[label]):

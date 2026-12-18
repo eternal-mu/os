@@ -446,15 +446,15 @@ class PspHome(Base):
         h = self.make()
         self.ini("[SystemParam]\nNickName = Old_Name\nGameLanguage = 1\n", 100)
         self.assertTrue(h.sync("psp")["baseline"]); self.assertEqual(self.store.get("user.nickname"), "EternalOS")
-        self.ini("[SystemParam]\nNickName = Kyle_D\nGameLanguage = 4\n", 200)
+        self.ini("[SystemParam]\nNickName = Player_D\nGameLanguage = 4\n", 200)
         r = h.sync("psp")
         self.assertEqual(sorted(r["changed"]), ["user.language", "user.nickname"])
-        self.assertEqual((self.store.get("user.nickname"), self.store.get("user.language")), ("Kyle_D", "de"))
+        self.assertEqual((self.store.get("user.nickname"), self.store.get("user.language")), ("Player_D", "de"))
 
     def test_the_host_wins_when_it_changed_later(self):
         h = self.make()
         self.ini("[SystemParam]\nNickName = Old_Name\n", 100); h.sync("psp")
-        self.ini("[SystemParam]\nNickName = Kyle_D\n", 200)
+        self.ini("[SystemParam]\nNickName = Player_D\n", 200)
         self.store.set_many({"user.nickname": "HostSet"}, ts=300)
         self.assertEqual(h.sync("psp")["changed"], []); self.assertEqual(self.store.get("user.nickname"), "HostSet")
 
@@ -462,7 +462,7 @@ class PspHome(Base):
         import psphome
         h = self.make()
         self.ini("[SystemParam]\nNickName = Old_Name\n", 100); h.sync("psp")
-        self.store.set_many({"user.nickname": "Kyle_D", "user.language": "fr", "time.zone": "America/Chicago"}, ts=150)
+        self.store.set_many({"user.nickname": "Player_D", "user.language": "fr", "time.zone": "America/Chicago"}, ts=150)
         sp = psphome.system_param({k: self.store.get(k) for k in ("user.nickname", "user.language", "time.zone")})
         self.ini("[SystemParam]\n" + "".join(f"{k} = {v}\n" for k, v in sp.items()), 200)       # the seed, written after the host's change
         self.assertEqual(h.sync("psp")["changed"], []); self.assertEqual(self.store.get("time.zone"), "America/Chicago")
@@ -477,10 +477,10 @@ class PspHome(Base):
     def test_a_key_the_store_does_not_have_yet_is_dropped_not_a_crash(self):
         h = self.make()
         self.ini("[SystemParam]\nNickName = Old_Name\n", 100); h.sync("psp")
-        self.ini("[SystemParam]\nNickName = Kyle_D\nParamTimeFormat = 1\n", 200)
+        self.ini("[SystemParam]\nNickName = Player_D\nParamTimeFormat = 1\n", 200)
         r = h.sync("psp")
         # the time format the home's file gained is the user's pick: it counts as set although it equals the default (12h)
-        self.assertEqual(r["changed"], ["user.nickname", "time.format"]); self.assertEqual(self.store.get("user.nickname"), "Kyle_D")
+        self.assertEqual(r["changed"], ["user.nickname", "time.format"]); self.assertEqual(self.store.get("user.nickname"), "Player_D")
         self.assertEqual(self.store.stamp("time.format"), 200)
 
     def test_missing_empty_and_broken_files_change_nothing(self):
@@ -495,7 +495,7 @@ class PspHome(Base):
     def test_no_wifi_comes_from_the_ini(self):
         h = self.make()
         self.ini("[SystemParam]\nNickName = Old_Name\n", 100); h.sync("psp")
-        self.ini("[SystemParam]\nNickName = Kyle_D\n[Network]\nEnableWlan = True\n", 200); h.sync("psp")
+        self.ini("[SystemParam]\nNickName = Player_D\n[Network]\nEnableWlan = True\n", 200); h.sync("psp")
         self.assertEqual(self.joined, [])
 
     def test_poll_notices_the_file_changing(self):
@@ -503,8 +503,8 @@ class PspHome(Base):
         self.ini("[SystemParam]\nNickName = Old_Name\n", 100)
         self.assertTrue(h.poll("psp"))                                   # the first stat is a baseline sync
         self.assertFalse(h.poll("psp"))                                  # nothing changed since
-        self.ini("[SystemParam]\nNickName = Kyle_D\n", 200)
-        self.assertTrue(h.poll("psp")); self.assertEqual(self.store.get("user.nickname"), "Kyle_D")
+        self.ini("[SystemParam]\nNickName = Player_D\n", 200)
+        self.assertTrue(h.poll("psp")); self.assertEqual(self.store.get("user.nickname"), "Player_D")
 
     def test_a_default_image_without_the_psp_home_reads_nothing(self):
         h = super().make()                                           # no psp_ini, and modes.json has no psp home in a default image

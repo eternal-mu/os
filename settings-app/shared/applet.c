@@ -3,94 +3,8 @@
 #include <string.h>
 #include "applet.h"
 
-static const Item home[] = {
-    {"Updates","Check for updates, install one or go back a version.",-1},
-    {"Overlay","Save states, screenshots and quick options during a game.",-1},
-    {"Screen","How each screen's picture fits the panel.",-1},
-    {"Internal\nResolution","Render 3D games at a higher resolution than the original hardware.",-1},
-    {"Report a\nProblem","Send a report to the developers. You can leave out screenshots.",-1},
-    {"Developer","Advanced tools for connecting a computer to this device.",-1},
-    {"About","Version, device, software licenses, and your save backups.",-1}
-};
-
-/* Display order differs from schema order. Keep info rows in the model for descriptions. */
-static const Item menus[][10] = {
-    [UPDATES] = {
-        {"Check for Updates","Look for a newer version of EternalOS. This won't install it.",5},
-        {"Update Channel","Stable gets tested releases.\nBeta gets new features sooner and may have bugs.",3},
-        {"Automatic Updates","Download updates while the system is charging.\nYou are always asked before one is applied.",4},
-        {"What's New","See what changed in the latest update.",2},
-        {"Roll Back","Go back to the version installed before the last update.\nGames and save data are kept.",7},
-        {"Homebrew Launcher","The launcher in the 3DS apps home. A newer version shows here once it has been checked to work.",8},
-        {NULL,"Install the newer Homebrew Launcher. The 3DS apps home cannot be open. The old one is kept.",9}},
-    [OVERLAY] = {
-        {"Overlay","Allow the overlay to open during games.",0},
-        {"Hotkey","Press these buttons together during a game to open the overlay.",1},
-        {"Sleep on Lid Close","Closing the lid puts the game to sleep, as on a real DS, DSi or 3DS.",2},
-        {"Account","Your RetroAchievements account and progress in the running game.",3},
-        {"Sign In","Sign in once with your RetroAchievements username and password.\nOnly a login token is kept, never the password.",4},
-        {"Sign Out","Forget this account on this card.",5},
-        {"Achievements","Track RetroAchievements in DS, DSi, PSP and classic console games.\nTakes effect when the game starts.",6},
-        {"Hardcore","For DS and DSi games started from the Games list, and for PSP games.\nNo loading states, cheats, rewind or slow motion.",7},
-        {"Hardcore (classic)","For classic console games: no loading saved states, cheats, rewind or slow motion.\nTurning it on restarts the game.",8},
-        {"Classic Consoles","Settings for older console games: screen, smoothing and saving.",11}},
-    [SCREEN] = {
-        {"Upper Screen","How the upper screen's picture fits the panel. Matched sets both screens.",0},
-        {"Lower Screen","How the lower screen's picture fits the panel.",1},
-        {"Integer scale","Round the size down to a whole number of pixels per game pixel, for sharp edges.\nWith Fill on one screen it applies to the other screen only.",2},
-        {"Appearance","Choose a color theme for Settings and the overlay.",3}},
-    [RESOLUTION] = {{"Internal Resolution","How sharp 3D games look. Auto picks 1x to 4x from live frame times.",0}},
-    [REPORT] = {
-        {"Send Report","Describe the problem and send the report.\nGame names, Wi-Fi names and addresses are removed first.",0},
-        {"Category","What kind of problem this is.",1},
-        {"Include Screenshots","Attach a picture of both screens from when this page opened.",2},
-        {"Waiting to Send","Reports saved until Wi-Fi is on.",3}},
-    [DEVELOPER] = {
-        {"SSH over USB","Allow SSH on the USB cable's network. Needs the cable, so it is on by default.",0},
-        {"SSH over Wi-Fi","Also allow SSH on the Wi-Fi network. Off by default.",1},
-        {"USB Debugging (adb)","Let adb on a computer use the cable. No sign-in: anyone with the cable gets root. Off by default.",2},
-        {"adb Status","Whether adb is running. It has no sign-in, so turn it off when you are done.",3},
-        {"Addresses","Addresses for SSH. Connect as root to one of these.",4},
-        {"Show Password","Reveal this device's SSH password. Keys in /storage/.ssh also work.",5},
-        {"New Password","Make a new random password. The old one stops working.",6},
-        {"Host Key","Check this fingerprint the first time you connect.",7},
-        {"Local Wireless","Find other EternalOS devices on this Wi-Fi to play DS or 3DS games together. Off by default.",8},
-        {"Connect over Wi-Fi","Manage this device from a browser on the same Wi-Fi, with a password.",9}},
-    [ABOUT] = {
-        {"System Version","Installed system version.",0},
-        {"Device","Device running EternalOS.",1},
-        {"Software Licenses","Open-source software in this system and its licenses.",2},
-        {"Backups","The last 5 backups, newest first: number, date, version, size.",3},
-        {"Back Up Now","Copy all your saves into a new backup.",4},
-        {"Restore Backup","Put a backup's saves back. Type its number from the list.\nYour current saves are kept in a backup first.",5},
-        {"Export to Card","Write all your saves to transfer/saves-export.zip on the card.",6},
-        {"Import from Card","Load saves from transfer/saves-import.zip on the card.\nYour current saves are kept in a backup first.",7},
-        {"Crash Reports","Choose whether crashes and install errors are sent to the developers, and look at the ones waiting.",8},
-        {"Switch System","Choose another system. Save your game before switching.",9}},
-    [CRASHES] = {
-        {"Crash Reports","Automatically sends them, asks you each time, or never sends. Names, paths and addresses are removed first.",0},
-        {"Waiting for You","How many reports are waiting for you to send or delete.",1},
-        {"Next Report","What the oldest waiting report is about.",2},
-        {"View Details","Read what the next report says before you decide.",3},
-        {"Send It","Send the next report to the developers.",4},
-        {"Delete It","Delete the next report without sending it.",5},
-        {"Send All","Send every waiting report.",6},
-        {"Delete All","Delete every waiting report.",7}},
-    [CLASSIC] = {
-        {"Screen","Fit keeps the console's shape with black bars. Fill stretches the picture.",0},
-        {"Integer Scale","Scale by whole numbers so pixels stay square. Works with Fit, not Fill.",1},
-        {"Smoothing","Soften the picture when it is scaled up.",2},
-        {"Handheld LCD Look","A faint pixel grid for Game Boy and Game Boy Advance games.",3},
-        {"Save on Exit","Keep your place when you leave a game.",4},
-        {"Games Found","How many games each older console has on the card.",5},
-        {"Needs BIOS","Consoles whose games need a BIOS file. Add it with EternalOS Connect.",6}},
-    [CONNECT] = {
-        {"Connect over Wi-Fi","Open the address below in a browser on the same Wi-Fi and enter the password.\nNot encrypted: use it only on a network you trust. Off by default.",0},
-        {"Address","Open this in a browser on the same Wi-Fi.",1},
-        {"Address by IP","Use this one if the name above does not open.",2},
-        {"Show Password","Shown once after the first time you turn this on. Choose New Password to get another.",3},
-        {"New Password","Make a new random password. The old one stops working and open sessions end.",4}}
-};
+/* The home tiles, page menus and their descriptions are generated from the schema (tools/gen-pages.py). */
+#include "applet_text_gen.h"
 
 /* The Switch System page lists every home but the running one, in schema order, and leaves out a home homes.status does not list (the device lacks it): position i is schema row switch_row(a, i). */
 static int switch_row(const Applet *a, int i)
@@ -106,11 +20,7 @@ static int switch_row(const Applet *a, int i)
 
 static int switch_off(const Applet *a, int i) { return !a->model.home_on[switch_row(a,i)]; }
 
-static const char *switch_help(int on)
-{
-    return on ? "Restart as this system.\nYour games and saves stay where they are." :
-        "Its system files are not on the card yet.\nAdd its files in Connect.";
-}
+static const char *switch_help(int on) { return switch_help_text[on]; }
 
 Item app_item(const Applet *a, int i)
 {
@@ -120,9 +30,8 @@ Item app_item(const Applet *a, int i)
         return (Item){sb_pages[SWITCH].rows[r].label,switch_help(!switch_off(a,i)),r};
     }
     if (a->page == UPDATES && i == 0 && a->install)
-        return (Item){"Install Update","Save and close your game and plug in power before installing.",6};
+        return install_item;
     Item item = menus[a->page][i];
-    if (!item.label) item.label = sb_pages[a->page].rows[item.model_row].label;
     return item;
 }
 

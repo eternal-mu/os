@@ -97,4 +97,4 @@ screen_case fit-free fit False 533x480;   check "Fit without Integer scale: grow
 screen_case fill fill True 640x480;       check "Fill: the picture fills the whole panel (640x480), index 24, Integer scale ignored" 'near "$GOT" 640x480 && echo "$CFG" | grep -q "aspect_ratio_index = 24 " && echo "$CFG" | grep -q "video_scale_integer = false"'
 sb "{'id': 1, 'cmd': 'settings.set', 'key': 'classic.screen.mode', 'value': 'fit'}" >/dev/null; sb "{'id': 1, 'cmd': 'settings.set', 'key': 'classic.screen.integer', 'value': True}" >/dev/null
 echo "screenshots (private, outside the repo): $SHOTS/classic-*.png"
-[ $FAILED = 0 ] && echo "classic-vm: ALL PASS" || echo "classic-vm: FAILURES"
+[ $FAILED = 0 ] && echo "classic-vm: ALL PASS" || { echo "classic-vm: FAILURES"; exit 1; }

@@ -39,7 +39,7 @@ titles); resolution factor stays 1 (already the default); disk shader cache stay
 
 ## Not done
 
-- The VM side (HOME/game/HOME-over-game peaks with smaps, zram proof in the VM, `tests/home-cycle.sh` at `VM_MEM=3072`): needs the Mac as user `kyle`
+- The VM side (HOME/game/HOME-over-game peaks with smaps, zram proof in the VM, `tests/home-cycle.sh` at `VM_MEM=3072`): needs the Mac build host
   (run from a user that can read `~/eternalos/work`).
   Commands: `host/mac/build.sh` (image picks up the zram unit), `ETERNALOS_WORK=~/eternalos/work tests/zram-vm.sh`, `VM_MEM=3072 tests/home-cycle.sh`; then read `$S/hc-mem.txt`.
 - OpenGL (`graphics_api=1`) vs Vulkan on the device: Panfrost GL is a dead end on the RG DS (docs/gpu.md), so only Vulkan was run.

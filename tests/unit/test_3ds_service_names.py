@@ -50,7 +50,7 @@ class ServiceNames(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("rename_ids", ROOT / "tools" / "rename-ids.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        for old in ("ds" + "os:sb", "du" + "etos:sb", "upstream" + "os:sb"):  # old names in pieces so the rename check passes
+        for old in ("ds" + "os:sb", "du" + "etos:sb", "eter" + "nalos:sb"):  # old names in pieces so the rename check passes
             text = old
             for rx, rep in mod.COMPILED:
                 text = rx.sub(rep, text)

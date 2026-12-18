@@ -41,4 +41,4 @@ s.sendall((json.dumps({'id': 1, 'cmd': 'mode.switch', 'mode': 'ds', 'game': '$GI
 PY" | tail -1
 sleep 30
 check "melonDS runs the game from the card" 'gx "pgrep -u kiosk -a melonDS" | grep -q tiny.nds'
-[ $FAILED = 0 ] && echo "forwarders-vm: ALL PASS" || echo "forwarders-vm: FAILURES"
+[ $FAILED = 0 ] && echo "forwarders-vm: ALL PASS" || { echo "forwarders-vm: FAILURES"; exit 1; }
