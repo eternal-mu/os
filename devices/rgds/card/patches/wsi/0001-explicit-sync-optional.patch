@@ -1,0 +1,98 @@
+Make zwp_linux_explicit_synchronization_v1 optional in the Wayland WSI layer (RG DS, 2026-12-18).
+
+sway 1.10 / wlroots 0.18 does not offer it; without this the layer fails vkCreateWaylandSurfaceKHR with VK_ERROR_OUT_OF_HOST_MEMORY and Azahar dies at start.
+Without explicit sync the present thread polls the render fence (<= 1 s) before the commit.
+
+diff -ruN a/wsi/wayland/surface.cpp b/wsi/wayland/surface.cpp
+--- a/wsi/wayland/surface.cpp	2026-12-17 20:22:13.855179826 -0600
++++ b/wsi/wayland/surface.cpp	2026-12-17 20:22:13.866300702 -0600
+@@ -262,22 +262,25 @@
+       return false;
+    }
+ 
+-   if (explicit_sync_interface.get() == nullptr)
++   /* zwp_linux_explicit_synchronization_v1 is optional: wlroots 0.18+ (sway 1.10) no longer offers it. Without it the swapchain waits for the
++    * render fence itself before it commits (swapchain::present_image), the same ordering by a CPU wait instead of a compositor-side fence. */
++   if (explicit_sync_interface.get() != nullptr)
+    {
+-      WSI_LOG_ERROR("Failed to obtain zwp_linux_explicit_synchronization_v1 interface.");
+-      return false;
+-   }
++      auto surface_sync_obj =
++         zwp_linux_explicit_synchronization_v1_get_synchronization(explicit_sync_interface.get(), wayland_surface);
++      if (surface_sync_obj == nullptr)
++      {
++         WSI_LOG_ERROR("Failed to retrieve surface synchronization interface");
++         return false;
++      }
+ 
+-   auto surface_sync_obj =
+-      zwp_linux_explicit_synchronization_v1_get_synchronization(explicit_sync_interface.get(), wayland_surface);
+-   if (surface_sync_obj == nullptr)
++      surface_sync_interface.reset(surface_sync_obj);
++   }
++   else
+    {
+-      WSI_LOG_ERROR("Failed to retrieve surface synchronization interface");
+-      return false;
++      WSI_LOG_WARNING("zwp_linux_explicit_synchronization_v1 not offered: presenting with a CPU fence wait.");
+    }
+ 
+-   surface_sync_interface.reset(surface_sync_obj);
+-
+    VkResult vk_res = VK_SUCCESS;
+    if (presentation_time_interface.get() != nullptr)
+    {
+diff -ruN a/wsi/wayland/surface_properties.cpp b/wsi/wayland/surface_properties.cpp
+--- a/wsi/wayland/surface_properties.cpp	2026-12-17 20:22:13.855200835 -0600
++++ b/wsi/wayland/surface_properties.cpp	2026-12-17 20:22:13.866393798 -0600
+@@ -376,7 +376,8 @@
+       return false;
+    }
+ 
+-   return (supported.dmabuf && supported.explicit_sync);
++   /* explicit sync is optional (swapchain::present_image waits on the fence itself without it) */
++   return supported.dmabuf;
+ }
+ 
+ VWL_VKAPI_CALL(VkBool32)
+diff -ruN a/wsi/wayland/swapchain.cpp b/wsi/wayland/swapchain.cpp
+--- a/wsi/wayland/swapchain.cpp	2026-12-17 20:22:13.855232485 -0600
++++ b/wsi/wayland/swapchain.cpp	2026-12-17 20:22:13.866444084 -0600
+@@ -24,6 +24,8 @@
+ 
+ #define VK_USE_PLATFORM_WAYLAND_KHR 1
+ 
++#include <errno.h>
++#include <poll.h>
+ #include "surface_properties.hpp"
+ #include <cstdint>
+ #include <cstring>
+@@ -418,8 +420,25 @@
+    }
+    else if (present_sync_fd->is_valid())
+    {
+-      zwp_linux_surface_synchronization_v1_set_acquire_fence(m_wsi_surface->get_surface_sync_interface(),
+-                                                             present_sync_fd->get());
++      auto *surface_sync = m_wsi_surface->get_surface_sync_interface();
++      if (surface_sync != nullptr)
++      {
++         zwp_linux_surface_synchronization_v1_set_acquire_fence(surface_sync, present_sync_fd->get());
++      }
++      else
++      {
++         /* No explicit sync on this compositor (wlroots 0.18+): the frame must be finished before the commit makes it visible. */
++         struct pollfd pfd = { present_sync_fd->get(), POLLIN, 0 };
++         int pr;
++         do
++         {
++            pr = poll(&pfd, 1, 1000);
++         } while (pr < 0 && errno == EINTR);
++         if (pr == 0)
++         {
++            WSI_LOG_WARNING("Timed out waiting for the present fence; committing anyway.");
++         }
++      }
+    }
+ 
+    /* TODO: work out damage */
