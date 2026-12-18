@@ -106,6 +106,10 @@ ln -sf /etc/systemd/system/eternalos-bench-failsafe.service "$L/etc/systemd/syst
 cp "$D/eternalos-bench-report.sh" "$L/etc/eternalos/bench-report.sh"; chmod 755 "$L/etc/eternalos/bench-report.sh"
 printf '[Unit]\nDescription=EternalOS: bench tries write a state snapshot to /flash/eternalos/bench-report.log (flag /flash/eternalos/bench-mute)\nAfter=local-fs.target\nConditionPathExists=/run/eternalos/boot/eternalos/bench-mute\n[Service]\nType=simple\nExecStart=/etc/eternalos/bench-report.sh\nKillMode=process\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-bench-report.service"
 ln -sf /etc/systemd/system/eternalos-bench-report.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-bench-report.service"
+# bench hotfix overlay: files under /storage/eternalos/bench-overlay/<rel> are bound over /opt/eternalos/<rel> before sysbridge and the kiosk read them (a fix on a bench card until the next image)
+cp "$D/eternalos-bench-overlay.sh" "$L/etc/eternalos/bench-overlay.sh"; chmod 755 "$L/etc/eternalos/bench-overlay.sh"
+printf '[Unit]\nDescription=EternalOS: bench hotfix overlay (/storage/eternalos/bench-overlay over /opt/eternalos)\nAfter=local-fs.target\nBefore=sysbridge.service kiosk.service eternalos-state.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/etc/eternalos/bench-overlay.sh\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-bench-overlay.service"
+ln -sf /etc/systemd/system/eternalos-bench-overlay.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-bench-overlay.service"
 # the gadget interface is ours (eternalos-usbnet.sh sets address and dhcp): NetworkManager must not flush or reconfigure it
 mkdir -p "$L/etc/NetworkManager/conf.d"; printf '[keyfile]\nunmanaged-devices=interface-name:usb0;interface-name:usb1\n' > "$L/etc/NetworkManager/conf.d/90-eternalos-usb.conf"
 ln -sf /etc/systemd/system/eternalos-usbnet.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-usbnet.service"
