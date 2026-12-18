@@ -8,7 +8,7 @@ HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); [ "$(uname)" = Darwin ] &&
 R=${R:-/mnt/build/eternalos}; S=${S:-$R/shots/poweroff-screen}; rc=0
 for verb in ${VERBS:-poweroff reboot}; do
   V=$S/$verb; mkdir -p "$V"
-  (${RUN:-$HERE/../run.sh} --headless --keep --two-screens >$V/run.log 2>&1 &)
+  (QEMU_EXTRA=$([ $verb = poweroff ] && echo -no-shutdown) ${RUN:-$HERE/../run.sh} --headless --keep --two-screens >$V/run.log 2>&1 &)
   for _ in $(seq 1 100); do [ -S $R/qmp.sock ] && break; sleep .1; done
   sleep ${BOOT_WAIT:-45}      # HOME is up (splash-gap.sh: ~45 s on Mac)
   python3 $HERE/../tools/poweroffwatch.py $R/qmp.sock $V ${DUR:-8} >$V/watch.log 2>&1 & W=$!
@@ -16,6 +16,10 @@ for verb in ${VERBS:-poweroff reboot}; do
   wait $W; wrc=$?; cat $V/watch.log
   python3 $HERE/../tools/qmp.py $R/qmp.sock cmd '{"name":"quit"}' >/dev/null 2>&1; sleep 2
   grep -q 'logo' $V/classes.txt || { echo "FAIL $verb: the logo was never on a panel"; wrc=1; }
+  # the guest then turns the heads off and QEMU shows its own "Display output is not active." (class off): the frames before that are what the
+  # panels hold until power is cut, and they are black on both heads (the fade finished before sway stopped). poweroff keeps QEMU (-no-shutdown) to see them.
+  LAST=$(grep -v ' off$' $V/classes.txt | tail -2)
+  [ $verb = poweroff ] && [ -n "$(echo "$LAST" | grep -v ' black$')" ] && { echo "FAIL $verb: the last frames before the heads went off were not black: $(echo $LAST)"; wrc=1; }
   [ $wrc = 0 ] && echo "PASS $verb: no text frame ($V/strip.webp)" || { echo "FAIL $verb (see $V)"; rc=1; }
 done
 exit $rc

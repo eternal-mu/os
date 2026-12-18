@@ -2,16 +2,16 @@
 """Sample both heads over QMP screendump while the guest powers off or reboots, and prove no console text frame appears.
 usage: poweroffwatch.py <qmp.sock> <outdir> [seconds=8] [interval=0.1]     (the caller triggers the shutdown right after starting this)
 Each sample is classified: desktop (HOME still up), logo (void-coloured, bright pixels only in the centre column), black, off (QEMU's own "Display output is not active" notice
-after the guest turned a head off: dark, bright pixels off centre; never counts as the logo), or TEXT.
+after the guest turned a head off: dark, bright pixels all exactly VGA grey 170,170,170; never counts as the logo), or TEXT.
 TEXT = any bright pixel (max channel > 120) in the outer 22% left/right or the top 12% of a frame that is mostly dark: console text starts
 at the top-left, the logo and its fade never leave the centre. Exit 1 on any TEXT sample, or when no logo/black sample was seen at all.
-Sampling ends at the duration, at QEMU's RESET or SHUTDOWN event (what follows a reboot is UEFI, not ours), or when QEMU exits at power-off.
+Sampling ends at the duration, at QEMU's RESET event (what follows a reboot is UEFI, not ours), one round after its SHUTDOWN event (run QEMU with -no-shutdown to get
+that last frame, what the panel holds until power is cut), or when QEMU exits at power-off.
 Writes <outdir>/strip.webp (every sample, both heads, downscaled) and <outdir>/classes.txt."""
 import os, sys, time
 sys.path.insert(0, os.path.dirname(__file__)); from qmp import Q
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from qmp import Q
-GONE = {'RESET', 'SHUTDOWN', 'POWERDOWN'}
 
 
 def shot(q, out, head):
@@ -27,32 +27,36 @@ def shot(q, out, head):
 
 def classify(d):
     i = d.index(b'255\n') + 4; w, h = map(int, d[:i].split()[1:3]); body = d[i:]
-    dark = bright_edge = bright = n = sx = 0
+    dark = bright_edge = bright = n = grey = 0
     for y in range(0, h, 3):
         row = body[y * w * 3:(y + 1) * w * 3]
         for x in range(0, w, 5):
-            m = max(row[x * 3:x * 3 + 3]); n += 1
+            px = row[x * 3:x * 3 + 3]; m = max(px); n += 1
             dark += m < 40
             if m > 120:
-                bright += 1; sx += x
+                bright += 1; grey += px == b'\xaa\xaa\xaa'
                 if x < w * .22 or x > w * .78 or y < h * .12: bright_edge += 1
     if dark / n < .75: return 'desktop'
     if bright_edge: return 'TEXT'
-    if bright and not .4 * w <= sx / bright <= .6 * w: return 'off'
+    if bright and grey == bright: return 'off'                       # QEMU's text is exactly VGA grey; the logo and its dimming are tinted
     return 'logo' if bright > n * .002 else 'black'
 
 
 def watch(q, out, dur=8, step=0.1, clock=time.time, sleep=time.sleep):
     os.makedirs(out, exist_ok=True)
-    t0 = clock(); rows = []; saved = []; done = False
+    t0 = clock(); rows = []; saved = []; done = False; last = False
     while clock() - t0 < dur and not done:
         for h in (0, 1):
             try: d = shot(q, out, h)
             except (OSError, ValueError): done = True; break      # QEMU exited at power-off: the panel is dark for good
-            if GONE & {e.get('event') for e in getattr(q, 'events', ())}: done = True; break
+            ev = {e.get('event') for e in getattr(q, 'events', ())}
+            if 'RESET' in ev: done = True; break                    # a reboot: what follows is UEFI, not ours (this frame may be its first)
             if not d: continue
             c = classify(d); t = clock() - t0; rows.append((t, h, c))
             p = f'{out}/s{len(rows):03d}_h{h}.ppm'; open(p, 'wb').write(d); saved.append((p, c, t, h))
+        if done: break
+        if last: break                                              # the round after the shutdown event was the last frame the panel holds
+        last = bool(ev & {'SHUTDOWN', 'POWERDOWN'})
         sleep(max(0, step - 0.02))
     open(f'{out}/classes.txt', 'w').write(''.join(f'{t:.2f} head{h} {c}\n' for t, h, c in rows))
     try:

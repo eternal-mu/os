@@ -36,8 +36,11 @@ class Classify(unittest.TestCase):
         self.assertEqual(pw.classify(frame(boxes=[(5, 5, 200, 20, (220, 220, 220))])), "TEXT")
 
     def test_qemu_display_off_notice_is_not_the_logo(self):
-        """QEMU draws "Display output is not active." small, grey, right of centre, when the guest turns a head off. It is not our logo."""
-        self.assertEqual(pw.classify(frame(fill=(0, 0, 0), boxes=[(430, 170, 500, 178, (170, 170, 170))])), "off")
+        """QEMU draws "Display output is not active." in VGA grey (170,170,170), centred, when the guest turns a head off. It is not our logo."""
+        self.assertEqual(pw.classify(frame(fill=(0, 0, 0), boxes=[(205, 230, 345, 238, (170, 170, 170))])), "off")
+
+    def test_a_dimmed_logo_is_still_the_logo(self):
+        self.assertEqual(pw.classify(frame(boxes=[(290, 200, 350, 260, (170, 168, 177))])), "logo")
 
     def test_desktop_is_desktop(self):
         self.assertEqual(pw.classify(frame(fill=(240, 240, 240))), "desktop")
@@ -75,7 +78,7 @@ class Watch(unittest.TestCase):
         self.assertIn("logo", classes)
 
     def test_a_run_that_only_saw_the_off_notice_fails(self):
-        off = frame(fill=(0, 0, 0), boxes=[(430, 170, 500, 178, (170, 170, 170))])
+        off = frame(fill=(0, 0, 0), boxes=[(205, 230, 345, 238, (170, 170, 170))])
         ticks = iter(i * 0.01 for i in range(10000))
         rc, _ = self.run_watch(FakeQ([off], until=6), clock=lambda: next(ticks))
         self.assertEqual(rc, 1)
@@ -88,6 +91,20 @@ class Watch(unittest.TestCase):
         rc, classes = self.run_watch(FakeQ([logo, logo, logo, text, text], until=3, event="RESET"), clock=lambda: next(ticks))
         self.assertEqual(rc, 0)
         self.assertNotIn("TEXT", classes)
+
+
+class FinalFrame(unittest.TestCase):
+    def test_the_frame_after_a_shutdown_event_is_kept_and_is_the_last(self):
+        """With QEMU kept after power-off (-no-shutdown) the last frame is what the panel holds until power is cut: sample it, then stop (the round the event arrived in finishes first)."""
+        logo = frame(boxes=[(290, 200, 350, 260, (150, 90, 255))])
+        black = frame(fill=(0, 0, 0))
+        ticks = iter(i * 0.01 for i in range(10000))
+        with tempfile.TemporaryDirectory() as out:
+            rc = pw.watch(FakeQ([logo, logo, logo, black, black, black, logo, logo], until=3, event="SHUTDOWN"), out, dur=2, step=0, clock=lambda: next(ticks), sleep=lambda s: None)
+            rows = [l.split()[2] for l in open(os.path.join(out, "classes.txt")).read().splitlines()]
+        self.assertEqual(rc, 0)
+        self.assertEqual(rows[-2:], ["black", "black"])           # both heads' last frame, taken after the event
+        self.assertEqual(len(rows), 6)                           # the round the event came in, then one more round of both heads
 
 
 if __name__ == "__main__":
