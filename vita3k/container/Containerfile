@@ -1,0 +1,4 @@
+# Build and run image for the pinned Vita3K (Arch, clang, Qt 6, SDL3, Vulkan swrast + RADV).
+# Build: podman build -t localhost/v3k-build -f vita3k/container/Containerfile vita3k/container
+FROM docker.io/library/archlinux:latest
+RUN pacman -Syu --noconfirm --needed dbus python qt6-base qt6-multimedia qt6-svg qt6-tools sdl3 boost boost-libs clang cmake git lld ninja pkgconf openssl which gtk3 vulkan-icd-loader vulkan-tools vulkan-swrast xorg-server-xvfb libx11 libxext ffmpeg alsa-lib libpulse curl zlib mesa vulkan-radeon libxkbcommon wayland patch unzip libxss libxi libxrandr libxcursor libxfixes libxtst libxrender libxinerama libdecor libusb xdotool imagemagick && pacman -Scc --noconfirm

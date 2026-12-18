@@ -1,0 +1,331 @@
+From 881bdff838ca992ada0a0b3cbb35c34d7e8dcd32 Mon Sep 17 00:00:00 2001
+From: EternalOS agent <agent@example.invalid>
+Date: Thu, 17 Dec 2026 18:20:41 -0600
+Subject: [PATCH] Shell gate: SpkgInfo answer, registry override, boot tracing
+ env vars
+
+sceSblUsGetSpkgInfo reports a complete release install for kind 0x17, which
+SceShell checks before leaving its error path. Debug aids: V3K_LOG_NIDS,
+V3K_TRACE_REG, V3K_REG_INT, V3K_HOOKPC, V3K_COVER, V3K_PEEK, V3K_POKE, V3K_THREADS.
+---
+ vita3k/cpu/src/dynarmic_cpu.cpp               | 38 ++++++++++++
+ vita3k/kernel/src/load_self.cpp               |  5 ++
+ vita3k/modules/SceRegistryMgr/SceRegMgr.cpp   | 51 +++++++++++++++
+ .../SceSblUpdateMgr/SceSblSsUpdateMgr.cpp     | 11 +++-
+ vita3k/sdl-frontend/src/session.cpp           | 62 +++++++++++++++++++
+ 5 files changed, 165 insertions(+), 2 deletions(-)
+
+diff --git a/vita3k/cpu/src/dynarmic_cpu.cpp b/vita3k/cpu/src/dynarmic_cpu.cpp
+index d9dc12b..2da6b91 100644
+--- a/vita3k/cpu/src/dynarmic_cpu.cpp
++++ b/vita3k/cpu/src/dynarmic_cpu.cpp
+@@ -28,6 +28,9 @@
+ #include <dynarmic/interface/exclusive_monitor.h>
+ 
+ #include <bit>
++#include <cstdio>
++#include <cstdlib>
++#include <vector>
+ #include <memory>
+ #include <optional>
+ #include <string>
+@@ -123,10 +126,45 @@ public:
+         LOG_TRACE("{} ({}): {} {}", log_hex(self_), self.cpu.thread_id, log_hex(address), disassembly);
+     }
+ 
++    // our own debug aid (spike): V3K_HOOKPC="0x81002b22,0x81002f22" logs every execution of those guest
++    // addresses with r0-r3/lr; V3K_COVER="lo-hi" logs each guest address in [lo,hi) the first time it is translated
++    static void HookHit(uint64_t self_, uint64_t address, uint64_t) {
++        ArmDynarmicCallback &self = *reinterpret_cast<ArmDynarmicCallback *>(self_);
++        LOG_INFO("HOOKPC {} tid {} r0={} r1={} r2={} r3={} lr={}", log_hex(static_cast<uint32_t>(address)), self.cpu.thread_id,
++            log_hex(self.cpu.get_reg(0)), log_hex(self.cpu.get_reg(1)), log_hex(self.cpu.get_reg(2)), log_hex(self.cpu.get_reg(3)), log_hex(self.cpu.get_lr()));
++    }
++
+     void PreCodeTranslationHook(bool is_thumb, Dynarmic::A32::VAddr pc, Dynarmic::A32::IREmitter &ir) override {
+         if (cpu.log_code) {
+             ir.CallHostFunction(&TraceInstruction, ir.Imm64(reinterpret_cast<uint64_t>(this)), ir.Imm64(pc), ir.Imm64(is_thumb));
+         }
++        static const std::vector<uint32_t> hook_pcs = [] {
++            std::vector<uint32_t> v;
++            if (const char *env = std::getenv("V3K_HOOKPC")) {
++                std::string all = env;
++                size_t pos = 0;
++                while (pos < all.size()) {
++                    size_t end = all.find(',', pos);
++                    if (end == std::string::npos)
++                        end = all.size();
++                    v.push_back(static_cast<uint32_t>(std::strtoul(all.substr(pos, end - pos).c_str(), nullptr, 0)));
++                    pos = end + 1;
++                }
++            }
++            return v;
++        }();
++        for (const uint32_t hp : hook_pcs) {
++            if ((hp & ~1u) == pc)
++                ir.CallHostFunction(&HookHit, ir.Imm64(reinterpret_cast<uint64_t>(this)), ir.Imm64(pc), ir.Imm64(is_thumb));
++        }
++        static const std::pair<uint32_t, uint32_t> cover = [] {
++            std::pair<uint32_t, uint32_t> r{ 0, 0 };
++            if (const char *env = std::getenv("V3K_COVER"))
++                std::sscanf(env, "%i-%i", &r.first, &r.second);
++            return r;
++        }();
++        if (pc >= cover.first && pc < cover.second)
++            LOG_INFO("COV {}", log_hex(pc));
+     }
+ 
+     // Logs the access to addr and stops the guest code with a fault
+diff --git a/vita3k/kernel/src/load_self.cpp b/vita3k/kernel/src/load_self.cpp
+index 8b80ad7..581c42c 100644
+--- a/vita3k/kernel/src/load_self.cpp
++++ b/vita3k/kernel/src/load_self.cpp
+@@ -38,6 +38,7 @@
+ 
+ #include <algorithm>
+ #include <cassert>
++#include <cstdlib>
+ #include <cstring>
+ #include <fstream>
+ #include <iomanip>
+@@ -240,6 +241,10 @@ static bool load_func_imports(const ImportEntry &import, const SegmentInfosForRe
+             const char *const name = import_name(nid);
+             LOG_DEBUG("\tNID {} ({}) at {}", log_hex(nid), name, log_hex(entry.address()));
+         }
++        if (std::getenv("V3K_LOG_NIDS")) {
++            // our own debug aid: which library each import comes from (private NIDs are unnamed otherwise)
++            LOG_INFO("IMPNID {} {} {} {}", Ptr<const char>(import.library_name).get(mem), log_hex(nid), import_name(nid), log_hex(entry.address()));
++        }
+ 
+         uint32_t *const stub = entry.get(mem);
+         write_stub(stub, nid, 0);
+diff --git a/vita3k/modules/SceRegistryMgr/SceRegMgr.cpp b/vita3k/modules/SceRegistryMgr/SceRegMgr.cpp
+index 0aad7f9..293395b 100644
+--- a/vita3k/modules/SceRegistryMgr/SceRegMgr.cpp
++++ b/vita3k/modules/SceRegistryMgr/SceRegMgr.cpp
+@@ -17,12 +17,47 @@
+ 
+ #include <module/module.h>
+ 
++#include <cstdlib>
++#include <map>
++#include <string>
+ #include <regmgr/functions.h>
+ #include <regmgr/types.h>
+ 
+ #include <util/tracy.h>
+ TRACY_MODULE_NAME(SceRegMgr);
+ 
++// our own debug aid: V3K_TRACE_REG=1 logs every registry key the shell touches
++static const bool trace_reg = std::getenv("V3K_TRACE_REG") != nullptr;
++
++// V3K_REG_INT="/CONFIG/SYSTEM:initialize=1;/CONFIG/X:y=2" overrides integer registry reads (experiments)
++static bool reg_override(const char *category, const char *name, int &value) {
++    static const std::map<std::string, int> overrides = [] {
++        std::map<std::string, int> m;
++        if (const char *env = std::getenv("V3K_REG_INT")) {
++            std::string all = env;
++            size_t pos = 0;
++            while (pos < all.size()) {
++                size_t end = all.find(';', pos);
++                if (end == std::string::npos)
++                    end = all.size();
++                const std::string item = all.substr(pos, end - pos);
++                const size_t colon = item.find(':'), eq = item.find('=');
++                if (colon != std::string::npos && eq != std::string::npos && colon < eq)
++                    m[item.substr(0, colon) + ":" + item.substr(colon + 1, eq - colon - 1)] = std::atoi(item.c_str() + eq + 1);
++                pos = end + 1;
++            }
++        }
++        return m;
++    }();
++    if (overrides.empty() || !category || !name)
++        return false;
++    const auto it = overrides.find(std::string(category) + ":" + name);
++    if (it == overrides.end())
++        return false;
++    value = it->second;
++    return true;
++}
++
+ EXPORT(int, sceRegMgrAddRegistryCallback) {
+     TRACY_FUNC(sceRegMgrAddRegistryCallback);
+     return UNIMPLEMENTED();
+@@ -46,6 +81,8 @@ EXPORT(int, sceRegMgrGetInitVals) {
+ EXPORT(int, sceRegMgrGetKeyBin, const char *category, const char *name, void *buf, SceSize bufSize) {
+     TRACY_FUNC(sceRegMgrGetKeyBin, category, name, buf, bufSize);
+     regmgr::get_bin_value(emuenv.regmgr, category, name, buf, bufSize);
++    if (trace_reg)
++        LOG_INFO("REG getbin {} {} size {}", category ? category : "(null)", name ? name : "(null)", bufSize);
+ 
+     return 0;
+ }
+@@ -53,6 +90,9 @@ EXPORT(int, sceRegMgrGetKeyBin, const char *category, const char *name, void *bu
+ EXPORT(int, sceRegMgrGetKeyInt, const char *category, const char *name, SceInt32 *buf) {
+     TRACY_FUNC(sceRegMgrGetKeyInt, category, name, buf);
+     *buf = regmgr::get_int_value(emuenv.regmgr, category, name);
++    reg_override(category, name, *buf);
++    if (trace_reg)
++        LOG_INFO("REG getint {} {} = {}", category ? category : "(null)", name ? name : "(null)", *buf);
+ 
+     return 0;
+ }
+@@ -60,6 +100,8 @@ EXPORT(int, sceRegMgrGetKeyInt, const char *category, const char *name, SceInt32
+ EXPORT(int, sceRegMgrGetKeyStr, const char *category, const char *name, char *buf, const SceSize bufSize) {
+     TRACY_FUNC(sceRegMgrGetKeyStr, category, name, buf, bufSize);
+     strncpy(buf, regmgr::get_str_value(emuenv.regmgr, category, name).c_str(), bufSize);
++    if (trace_reg)
++        LOG_INFO("REG getstr {} {} = '{}'", category ? category : "(null)", name ? name : "(null)", buf);
+ 
+     return 0;
+ }
+@@ -68,6 +110,9 @@ EXPORT(int, sceRegMgrGetKeys, const char *category, Keys *keys, const SceUInt32
+     TRACY_FUNC(sceRegMgrGetKeys, category, keys, elementsNumber);
+     for (SceUInt32 i = 0; i < elementsNumber; i++) {
+         keys[i].value = regmgr::get_int_value(emuenv.regmgr, category, keys[i].name.get(emuenv.mem));
++        reg_override(category, keys[i].name.get(emuenv.mem), keys[i].value);
++        if (trace_reg)
++            LOG_INFO("REG getkeys {} {} = {}", category, keys[i].name.get(emuenv.mem), keys[i].value);
+     }
+ 
+     return 0;
+@@ -117,6 +162,8 @@ EXPORT(int, sceRegMgrSetKeyBin, const char *category, const char *name, const vo
+ EXPORT(int, sceRegMgrSetKeyInt, const char *category, const char *name, const SceInt32 buf) {
+     TRACY_FUNC(sceRegMgrSetKeyInt, category, name, buf);
+     regmgr::set_int_value(emuenv.regmgr, category, name, buf);
++    if (trace_reg)
++        LOG_INFO("REG setint {} {} = {}", category, name, buf);
+ 
+     return 0;
+ }
+@@ -124,6 +171,8 @@ EXPORT(int, sceRegMgrSetKeyInt, const char *category, const char *name, const Sc
+ EXPORT(int, sceRegMgrSetKeyStr, const char *category, const char *name, char *buf, const SceSize bufSize) {
+     TRACY_FUNC(sceRegMgrSetKeyStr, category, name, buf, bufSize);
+     regmgr::set_str_value(emuenv.regmgr, category, name, buf, bufSize);
++    if (trace_reg)
++        LOG_INFO("REG setstr {} {} = '{}'", category, name, buf);
+ 
+     return 0;
+ }
+@@ -132,6 +181,8 @@ EXPORT(int, sceRegMgrSetKeys, const char *category, const Keys *keys, const SceI
+     TRACY_FUNC(sceRegMgrSetKeys, category, keys, elementsNumber);
+     for (auto i = 0; i < elementsNumber; i++) {
+         regmgr::set_int_value(emuenv.regmgr, category, keys[i].name.get(emuenv.mem), keys[i].value);
++        if (trace_reg)
++            LOG_INFO("REG setkeys {} {} = {}", category, keys[i].name.get(emuenv.mem), keys[i].value);
+     }
+ 
+     return 0;
+diff --git a/vita3k/modules/SceSblUpdateMgr/SceSblSsUpdateMgr.cpp b/vita3k/modules/SceSblUpdateMgr/SceSblSsUpdateMgr.cpp
+index 6326dd8..4632bc5 100644
+--- a/vita3k/modules/SceSblUpdateMgr/SceSblSsUpdateMgr.cpp
++++ b/vita3k/modules/SceSblUpdateMgr/SceSblSsUpdateMgr.cpp
+@@ -37,8 +37,15 @@ EXPORT(int, sceSblUsGetExtractSpackage) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, sceSblUsGetSpkgInfo) {
+-    return UNIMPLEMENTED();
++// Package info of the installed system software. SceShell (3.74) asks for kind 0x17 early in its boot and takes its
++// "system software damaged" path (error 0x80AF0002, no home) unless the second word is 0x01000010, the value a
++// completely installed release firmware reports.
++EXPORT(int, sceSblUsGetSpkgInfo, SceUInt32 kind, SceUInt32 *info) {
++    if (!info)
++        return -1;
++    info[0] = 0;
++    info[1] = kind == 0x17 ? 0x01000010 : 0;
++    return 0;
+ }
+ 
+ EXPORT(int, sceSblUsGetStatus) {
+diff --git a/vita3k/sdl-frontend/src/session.cpp b/vita3k/sdl-frontend/src/session.cpp
+index 79bdc36..ba95ede 100644
+--- a/vita3k/sdl-frontend/src/session.cpp
++++ b/vita3k/sdl-frontend/src/session.cpp
+@@ -30,6 +30,10 @@
+ #include <interface.h>
+ #include <chrono>
+ #include <cstdlib>
++#include <cpu/state.h>
++#include <kernel/state.h>
++#include <kernel/thread/thread_state.h>
++#include <mem/ptr.h>
+ #include <motion/event_handler.h>
+ #include <renderer/state.h>
+ #include <touch/functions.h>
+@@ -39,7 +43,9 @@
+ 
+ #include <SDL3/SDL.h>
+ 
++#include <cstdio>
+ #include <cstring>
++#include <map>
+ #include <mutex>
+ #include <optional>
+ 
+@@ -363,7 +369,63 @@ int run(EmuEnvState &emuenv, app::AppSessionController &session, AppLaunchReques
+         const char *const autoshot_env = std::getenv("V3K_AUTOSHOT");
+         const double autoshot_secs = autoshot_env ? std::atof(autoshot_env) : 0.0;
+         auto autoshot_last = std::chrono::steady_clock::now();
++        // V3K_PEEK="0x81580000:16,0x81580100:8" prints those guest bytes once a second (spike debugging)
++        const char *const peek_env = std::getenv("V3K_PEEK");
++        // V3K_POKE="0x81580000|=0x8@2" ORs a byte into guest memory once, 2 s after launch (spike experiments)
++        const char *const poke_env = std::getenv("V3K_POKE");
++        const auto launch_time = std::chrono::steady_clock::now();
++        bool poked = false;
++        auto peek_last = std::chrono::steady_clock::now();
+         while (running) {
++            // V3K_THREADS=<secs> lists every guest thread (name, status, pc, lr) that often (spike debugging)
++            static const double threads_secs = std::getenv("V3K_THREADS") ? std::atof(std::getenv("V3K_THREADS")) : 0.0;
++            static auto threads_last = std::chrono::steady_clock::now();
++            if (threads_secs > 0.0 && std::chrono::duration<double>(std::chrono::steady_clock::now() - threads_last).count() >= threads_secs) {
++                threads_last = std::chrono::steady_clock::now();
++                std::lock_guard<std::mutex> guard(emuenv.kernel.mutex);
++                for (const auto &[tid, thread] : emuenv.kernel.threads) {
++                    const SceKernelThreadInfo ti = thread->info();
++                    LOG_INFO("THREAD {} '{}' status {} pc {:#x} lr {:#x}", tid, ti.name, static_cast<uint32_t>(thread->get_status()), thread->cpu->get_pc(), thread->cpu->get_lr());
++                }
++            }
++            if (poke_env && !poked) {
++                unsigned addr = 0, val = 0;
++                double at = 2.0;
++                if (std::sscanf(poke_env, "%i|=%i@%lf", &addr, &val, &at) >= 2 && std::chrono::duration<double>(std::chrono::steady_clock::now() - launch_time).count() >= at) {
++                    poked = true;
++                    uint8_t *const byte = Ptr<uint8_t>(addr).get(emuenv.mem);
++                    if (byte) {
++                        *byte |= static_cast<uint8_t>(val);
++                        LOG_INFO("POKE {:#x} |= {:#x}", addr, val);
++                    }
++                }
++            }
++            if (peek_env && std::chrono::duration<double>(std::chrono::steady_clock::now() - peek_last).count() >= 1.0) {
++                peek_last = std::chrono::steady_clock::now();
++                std::string spec = peek_env;
++                size_t pos = 0;
++                while (pos < spec.size()) {
++                    size_t end = spec.find(',', pos);
++                    if (end == std::string::npos)
++                        end = spec.size();
++                    const std::string item = spec.substr(pos, end - pos);
++                    pos = end + 1;
++                    const size_t colon = item.find(':');
++                    if (colon == std::string::npos)
++                        continue;
++                    const uint32_t addr = static_cast<uint32_t>(std::strtoul(item.c_str(), nullptr, 0));
++                    const uint32_t len = static_cast<uint32_t>(std::strtoul(item.c_str() + colon + 1, nullptr, 0));
++                    const uint8_t *const bytes = Ptr<const uint8_t>(addr).get(emuenv.mem);
++                    std::string hex;
++                    for (uint32_t i = 0; bytes && i < len && i < 256; ++i)
++                        hex += fmt::format("{:02x}", bytes[i]);
++                    static std::map<uint32_t, std::string> last_peek;
++                    if (last_peek[addr] != hex) {
++                        last_peek[addr] = hex;
++                        LOG_INFO("PEEK {:#x}: {}", addr, hex);
++                    }
++                }
++            }
+             if (autoshot_secs > 0.0 && std::chrono::duration<double>(std::chrono::steady_clock::now() - autoshot_last).count() >= autoshot_secs) {
+                 autoshot_last = std::chrono::steady_clock::now();
+                 take_screenshot(emuenv);
+-- 
+2.55.0
+

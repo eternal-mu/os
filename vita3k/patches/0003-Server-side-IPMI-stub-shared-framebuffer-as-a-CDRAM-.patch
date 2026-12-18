@@ -1,0 +1,244 @@
+From e12fee4eca31287abfde05b8a7b52cae9fdc8832 Mon Sep 17 00:00:00 2001
+From: EternalOS agent <agent@example.invalid>
+Date: Thu, 17 Dec 2026 16:39:50 -0600
+Subject: [PATCH 3/5] Server-side IPMI stub, shared framebuffer as a CDRAM
+ memblock, trace args
+
+---
+ vita3k/kernel/include/kernel/state.h          |  1 +
+ vita3k/kernel/src/kernel.cpp                  |  1 +
+ vita3k/kernel/src/thread.cpp                  |  2 ++
+ vita3k/modules/SceAppMgr/SceSharedFb.cpp      |  8 +++++-
+ vita3k/modules/SceIpmi/SceIpmi.cpp            | 27 +++++++++++++++++++
+ vita3k/modules/SceSysmem/SceSysmem.cpp        | 12 +++++++++
+ vita3k/modules/SceSysmem/SceSysmem.h          |  4 +++
+ .../modules/include/modules/module_parent.h   |  1 +
+ vita3k/modules/module_parent.cpp              | 21 ++++++++++++---
+ vita3k/nids/include/nids/nids.inc             |  4 +++
+ 10 files changed, 77 insertions(+), 4 deletions(-)
+
+diff --git a/vita3k/kernel/include/kernel/state.h b/vita3k/kernel/include/kernel/state.h
+index bf2d6c9..25547a4 100644
+--- a/vita3k/kernel/include/kernel/state.h
++++ b/vita3k/kernel/include/kernel/state.h
+@@ -236,6 +236,7 @@ struct KernelState {
+     // The addresses libkernel registers, each one keeps the first address it gets
+     std::array<Address, LIBKERNEL_ADDRESS_COUNT> libkernel_addresses{};
+     Ptr<void> client_vtable = Ptr<void>(0);
++    Ptr<void> server_vtable = Ptr<void>(0);
+     Ptr<Address> shellsvc_client = Ptr<Address>(0);
+     Ptr<void> libc_dso_handle_main = Ptr<void>(0);
+     // The stack canary every thread gets in TLS slot 7. The console makes one for each process from
+diff --git a/vita3k/kernel/src/kernel.cpp b/vita3k/kernel/src/kernel.cpp
+index 3484188..ef057f9 100644
+--- a/vita3k/kernel/src/kernel.cpp
++++ b/vita3k/kernel/src/kernel.cpp
+@@ -355,6 +355,7 @@ void KernelState::deinit(MemState &mem) {
+     process_param = nullptr;
+     objects.any_uid_kind = false;
+     client_vtable = Ptr<void>(0);
++    server_vtable = Ptr<void>(0);
+     shellsvc_client = Ptr<Address>(0);
+     libc_dso_handle_main = Ptr<void>(0);
+ 
+diff --git a/vita3k/kernel/src/thread.cpp b/vita3k/kernel/src/thread.cpp
+index b5f1bd2..af5dd6e 100644
+--- a/vita3k/kernel/src/thread.cpp
++++ b/vita3k/kernel/src/thread.cpp
+@@ -234,6 +234,8 @@ int ThreadState::start(SceSize arglen, const Ptr<void> argp) {
+     affinity_mask = init_affinity_mask;
+     tls_slot(TLS_CURRENT_PRIORITY) = priority;
+     tls_slot(TLS_CPU_AFFINITY_MASK) = affinity_mask;
++    if (std::getenv("V3K_TRACE_ARGS"))
++        LOG_INFO("ThreadState::start {} arglen {} argp {} data_addr {} first word {}", name, arglen, log_hex(argp.address()), log_hex(data_addr), data_addr ? log_hex(*Ptr<uint32_t>(data_addr).get(mem)) : std::string("-"));
+     if (const auto guest_entry = std::get_if<Ptr<const void>>(&entry))
+         ctx.place_call(mem, guest_entry->address(), cpu->return_pc, { arglen, data_addr });
+     cpu->set_context(ctx);
+diff --git a/vita3k/modules/SceAppMgr/SceSharedFb.cpp b/vita3k/modules/SceAppMgr/SceSharedFb.cpp
+index 47f509e..0635f11 100644
+--- a/vita3k/modules/SceAppMgr/SceSharedFb.cpp
++++ b/vita3k/modules/SceAppMgr/SceSharedFb.cpp
+@@ -16,6 +16,7 @@
+ // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ 
+ #include "../SceDisplay/SceDisplay.h"
++#include "../SceSysmem/SceSysmem.h"
+ #include <module/module.h>
+ 
+ #include <gxm/types.h>
+@@ -85,7 +86,12 @@ EXPORT(int, sceSharedFbCreate, int smth) {
+     if (state->info.memsize == 0) {
+         // enough memory for 2 956x544 buffers
+         constexpr uint32_t alloc_size = 4 * 1024 * 512 * 2;
+-        Ptr<uint8_t> data = Ptr<uint8_t>(alloc(emuenv.mem, alloc_size, "sharedFB"));
++        // A CDRAM memblock the app owns, not a bare allocation: sceGxmMapMemory only maps memblocks
++        Address base = 0;
++        const SceUID block = sysmem_alloc_memblock(emuenv, thread_id, "SceSharedFb", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, alloc_size, base);
++        if (block < 0)
++            return block;
++        const Ptr<uint8_t> data(base);
+         state->info = SceSharedFbInfo{
+             .base1 = data,
+             .memsize = alloc_size,
+diff --git a/vita3k/modules/SceIpmi/SceIpmi.cpp b/vita3k/modules/SceIpmi/SceIpmi.cpp
+index 045370a..e74f86c 100644
+--- a/vita3k/modules/SceIpmi/SceIpmi.cpp
++++ b/vita3k/modules/SceIpmi/SceIpmi.cpp
+@@ -23,6 +23,8 @@
+ 
+ TRACY_MODULE_NAME(SceIpmi);
+ 
++DECL_EXPORT(int, sceKernelDelayThread, SceUInt delay);
++
+ EXPORT(int, _ZN4IPMI6Client10disconnectEv) {
+     return UNIMPLEMENTED();
+ }
+@@ -89,6 +91,31 @@ EXPORT(int, _ZN4IPMI6Client6createEPPS0_PKNS0_6ConfigEPvS6_, Ptr<void> *client,
+     return 0;
+ }
+ 
++// IPMI::Server::Config::estimateServerMemorySize() const: the memory a server needs, a stub server keeps its state in 0x100 bytes
++EXPORT(int, _ZN4IPMI6Server6Config24estimateServerMemorySizeEv) {
++    return 0x100;
++}
++
++// IPMI::Server::create(IPMI::Server**, IPMI::Server::Config const*, void*, void*): a server that never gets a client
++EXPORT(int, _ZN4IPMI6Server6createEPPS0_PKNS0_6ConfigEPvS6_, Ptr<void> *server, void const *config, Ptr<void> user_data, Ptr<void> server_memory) {
++    TRACY_FUNC(_ZN4IPMI6Server6createEPPS0_PKNS0_6ConfigEPvS6_, server, config, user_data, server_memory);
++    *server_memory.cast<Ptr<void>>().get(emuenv.mem) = get_server_vtable(emuenv.kernel, emuenv.mem);
++    *server = server_memory;
++    STUBBED("stub server, no client ever connects");
++    return 0;
++}
++
++// The server's run loop never returns while the process lives
++EXPORT(int, SceIpmiServer_run) {
++    for (;;)
++        CALL_EXPORT(sceKernelDelayThread, 1000 * 1000);
++    return 0;
++}
++
++EXPORT(int, SceIpmiServer_stub) {
++    return 0;
++}
++
+ EXPORT(int, _ZN4IPMI6Client6getMsgEjPvPjjS2_) {
+     return UNIMPLEMENTED();
+ }
+diff --git a/vita3k/modules/SceSysmem/SceSysmem.cpp b/vita3k/modules/SceSysmem/SceSysmem.cpp
+index a2625a4..440b740 100644
+--- a/vita3k/modules/SceSysmem/SceSysmem.cpp
++++ b/vita3k/modules/SceSysmem/SceSysmem.cpp
+@@ -456,3 +456,15 @@ EXPORT(int, sceKernelSyncVMDomain, SceUID block_uid, Address base, uint32_t size
+ 
+     return 0;
+ }
++
++SceUID sysmem_alloc_memblock(EmuEnvState &emuenv, SceUID thread_id, const char *name, SceUInt32 type, SceSize size, Address &base) {
++    const Ptr<char> name_ptr(alloc(emuenv.mem, static_cast<uint32_t>(strlen(name) + 1), "memblock name"));
++    strcpy(name_ptr.get(emuenv.mem), name);
++    const SceUID uid = CALL_EXPORT(sceKernelAllocMemBlock, name_ptr, static_cast<SceKernelMemBlockType>(type), size, Ptr<const SceKernelAllocMemBlockOpt>());
++    if (uid < 0)
++        return uid;
++    const Ptr<Ptr<void>> base_ptr(alloc(emuenv.mem, 4, "memblock base"));
++    const int res = CALL_EXPORT(sceKernelGetMemBlockBase, uid, base_ptr);
++    base = base_ptr.get(emuenv.mem)->address();
++    return res < 0 ? res : uid;
++}
+diff --git a/vita3k/modules/SceSysmem/SceSysmem.h b/vita3k/modules/SceSysmem/SceSysmem.h
+index 997b13a..6301e28 100644
+--- a/vita3k/modules/SceSysmem/SceSysmem.h
++++ b/vita3k/modules/SceSysmem/SceSysmem.h
+@@ -21,3 +21,7 @@
+ 
+ DECL_EXPORT(SceUID, sceKernelFindMemBlockByAddr, Address addr, uint32_t size);
+ DECL_EXPORT(int, sceKernelFreeMemBlock, SceUID uid);
++
++struct EmuEnvState;
++// Allocates a memblock for HLE code, as the app would with sceKernelAllocMemBlock (no options), and gives its base. Returns the uid or an error.
++SceUID sysmem_alloc_memblock(EmuEnvState &emuenv, SceUID thread_id, const char *name, SceUInt32 type, SceSize size, Address &base);
+diff --git a/vita3k/modules/include/modules/module_parent.h b/vita3k/modules/include/modules/module_parent.h
+index 265ae25..90f4bda 100644
+--- a/vita3k/modules/include/modules/module_parent.h
++++ b/vita3k/modules/include/modules/module_parent.h
+@@ -74,6 +74,7 @@ void load_taihen_plugins_for_title(EmuEnvState &emuenv, const std::string &title
+ 
+ Ptr<void> create_vtable(const std::vector<uint32_t> &nids, MemState &mem);
+ Ptr<void> get_client_vtable(KernelState &kernel, MemState &mem);
++Ptr<void> get_server_vtable(KernelState &kernel, MemState &mem);
+ 
+ // Sets the app's Game part size and makes the system font blocks
+ void init_app_memory(EmuEnvState &emuenv);
+diff --git a/vita3k/modules/module_parent.cpp b/vita3k/modules/module_parent.cpp
+index c647b32..4f7fd34 100644
+--- a/vita3k/modules/module_parent.cpp
++++ b/vita3k/modules/module_parent.cpp
+@@ -142,10 +142,13 @@ Ptr<void> get_client_vtable(KernelState &kernel, MemState &mem) {
+     return kernel.client_vtable;
+ }
+ 
+-static void log_import_call(char emulation_level, uint32_t nid, SceUID thread_id, const std::unordered_set<uint32_t> &nid_blacklist, Address lr) {
++static void log_import_call(char emulation_level, uint32_t nid, SceUID thread_id, const std::unordered_set<uint32_t> &nid_blacklist, Address lr, CPUState *cpu = nullptr) {
+     if (!nid_blacklist.contains(nid)) {
+         const char *const name = import_name(nid);
+-        LOG_TRACE("[{}LE] TID: {:<3} FUNC: {} {} at {}", emulation_level, thread_id, log_hex(nid), name, log_hex(lr));
++        if (cpu && std::getenv("V3K_TRACE_ARGS"))
++            LOG_TRACE("[{}LE] TID: {:<3} FUNC: {} {} at {} args {} {} {} {}", emulation_level, thread_id, log_hex(nid), name, log_hex(lr), log_hex(cpu->get_reg(0)), log_hex(cpu->get_reg(1)), log_hex(cpu->get_reg(2)), log_hex(cpu->get_reg(3)));
++        else
++            LOG_TRACE("[{}LE] TID: {:<3} FUNC: {} {} at {}", emulation_level, thread_id, log_hex(nid), name, log_hex(lr));
+     }
+ }
+ 
+@@ -158,7 +161,7 @@ CallResult call_import(EmuEnvState &emuenv, CPUState &cpu, uint32_t nid, SceUID
+             0x91FA6614, // sceKernelUnlockLwMutex
+         };
+         auto lr = cpu.get_lr();
+-        log_import_call('H', nid, thread_id, hle_nid_blacklist, lr);
++        log_import_call('H', nid, thread_id, hle_nid_blacklist, lr, &cpu);
+     }
+     const ImportFn *fn = resolve_import(nid);
+     if (fn)
+@@ -174,6 +177,16 @@ CallResult call_import(EmuEnvState &emuenv, CPUState &cpu, uint32_t nid, SceUID
+     return { .regs = { 0 }, .count = 1 };
+ }
+ 
++// A server that does nothing: slot 2 is the run loop SceShell's server thread calls and never returns from, the rest return 0
++Ptr<void> get_server_vtable(KernelState &kernel, MemState &mem) {
++    if (!kernel.server_vtable) {
++        std::vector<uint32_t> nids(16, 0xEE0E0002);
++        nids[2] = 0xEE0E0001;
++        kernel.server_vtable = create_vtable(nids, mem);
++    }
++    return kernel.server_vtable;
++}
++
+ struct SceKernelBootimageModules {
+     Ptr<const char> path;
+     Ptr<const void> data;
+@@ -189,6 +202,8 @@ constexpr uint32_t nid_sceKernelBootimageInfo = 0x9C08E88A;
+ 
+ SceUID load_module(EmuEnvState &emuenv, const std::string &module_path, uint16_t flags) {
+     LOG_INFO("Loading module \"{}\"", module_path);
++    if (std::getenv("V3K_DUMP_ELFS"))
++        emuenv.kernel.debugger.dump_elfs = true;
+     if (module_path.starts_with("vs0:sys/external/")) {
+         // check if module is LLEd or not
+         // check only for this path because app modules are always LLEd and os0 modules can be loaded only by developer.
+diff --git a/vita3k/nids/include/nids/nids.inc b/vita3k/nids/include/nids/nids.inc
+index 6d2385a..900f94e 100644
+--- a/vita3k/nids/include/nids/nids.inc
++++ b/vita3k/nids/include/nids/nids.inc
+@@ -2045,6 +2045,10 @@ NID(sceImeSetPreeditGeometry, 0x7B1EFAA5)
+ NID(sceImeSetText, 0xF3BD9A76)
+ NID(sceImeUpdate, 0x71D6898A)
+ // Library "SceIpmi" // Some nids are fake
++NID(_ZN4IPMI6Server6createEPPS0_PKNS0_6ConfigEPvS6_, 0x2B646CEA) // EternalOS: name inferred from how SceShell calls it
++NID(_ZN4IPMI6Server6Config24estimateServerMemorySizeEv, 0x391B02AA) // EternalOS: name inferred from how SceShell calls it
++NID(SceIpmiServer_run, 0xEE0E0001) // fake, vtable slot 2 of the stub server
++NID(SceIpmiServer_stub, 0xEE0E0002) // fake, the other vtable slots of the stub server
+ NID(_ZN4IPMI6Client10disconnectEv, 0xEC73331C)
+ NID(_ZN4IPMI6Client11getUserDataEv, 0x004F48ED)
+ NID(_ZN4IPMI6Client12tryGetResultEjPiPvPmm, 0xF8C2B8BA)
+-- 
+2.55.0
+

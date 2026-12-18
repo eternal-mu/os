@@ -1,0 +1,32 @@
+From 483b803bd0a660a4e23c3ef44d85f75169e842fb Mon Sep 17 00:00:00 2001
+From: EternalOS agent <agent@example.invalid>
+Date: Thu, 17 Dec 2026 16:21:48 -0600
+Subject: [PATCH 2/5] Implement ksceKernelMemcpyKernelToUser (sysmodule.skprx
+ returns its load result through it)
+
+---
+ vita3k/modules/SceSysmem/SceSysmemForDriver.cpp | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/vita3k/modules/SceSysmem/SceSysmemForDriver.cpp b/vita3k/modules/SceSysmem/SceSysmemForDriver.cpp
+index d6f2441..e6df097 100644
+--- a/vita3k/modules/SceSysmem/SceSysmemForDriver.cpp
++++ b/vita3k/modules/SceSysmem/SceSysmemForDriver.cpp
+@@ -353,8 +353,12 @@ EXPORT(int, ksceKernelMemRangeRetainWithPerm) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, ksceKernelMemcpyKernelToUser) {
+-    return UNIMPLEMENTED();
++// There is one address space in the emulator, so a kernel module copying to a user buffer is a plain copy
++EXPORT(int, ksceKernelMemcpyKernelToUser, Ptr<void> dst, Ptr<const void> src, SceSize len) {
++    if (!dst || !src)
++        return RET_ERROR(SCE_KERNEL_ERROR_ILLEGAL_ADDR);
++    memcpy(dst.get(emuenv.mem), src.get(emuenv.mem), len);
++    return 0;
+ }
+ 
+ EXPORT(int, ksceKernelMemcpyKernelToUserForPid) {
+-- 
+2.55.0
+

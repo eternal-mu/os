@@ -1,8 +1,8 @@
 # Vita home: Vita3K and the real LiveArea / SceShell (spike, 2026-12-17)
 
-**Verdict: NO for the real SceShell/LiveArea; PARTLY for a Vita3K-based home.** Vita3K installs the user's firmware in 12 s and loads the real `SceShell` and the real system apps (Settings, Content Manager, Trophies…) as SELF files, but every PAF-based app, the shell included, dies in the same place within ~100 ms: the firmware's `libpaf` loader ("[PAF PRX Loader] Failed to load the PAF prx", result `0xdeadbeef`). Vita3K has no working PAF (its `ScePaf` HLE appears to be unimplemented stubs: only function headers were read), and the real `libpaf` needs kernel-side services Vita3K does not provide. A real home is a research-sized emulator project (XL, 10+ work step, outcome uncertain), not recommended. What works today is Vita3K's own app list and LiveArea viewer, which already reads a few real firmware assets. **Product mode as "Vita3K, styled by us, launching Vita games": 4 work step plus hardware, and heavy for low-end ARM.**
+**Verdict (updated after the libpaf shim run): the real SceShell now boots in Vita3K and draws, but it does not reach the home yet. Still no for "usable LiveArea today"; the estimate drops from XL (10+) to about 8 work step (median), 12 (slow case).** The first spike's wall was one missing kernel export, not the whole PAF stack: with `libpaf` run as the real module (LLE) and `ksceKernelMemcpyKernelToUser` implemented (the real `sysmodule.skprx` returns its load result through it), the real firmware 3.74 shell gets through the PAF loader, GXM setup, its IPMI server thread and database init, and draws its real cold-boot logos at 60 fps. Then it goes idle in its main loop and never opens the home or LiveArea resources. The gate after the logos is unidentified, so the wall list below is a lower bound. Patches (our code only, pinned Vita3K commit) are in `vita3k/`. **Fallback unchanged: product mode as "Vita3K, styled by us, launching Vita games": 4 work step plus hardware, heavy for low-end ARM.**
 
-Files used: the user's own PSVUPDAT.PUP (firmware 3.74) and PSP2UPDAT.PUP (3.73) from `~/private/psp-vita/`. Nothing from them is in the repo. Scratch dirs under `~/private/vita-spike/` were deleted at the end. No screenshots of system UI exist because nothing drew (see Capture).
+Files used: the user's own PSVUPDAT.PUP (firmware 3.74) and PSP2UPDAT.PUP (3.73) from `~/private/psp-vita/`. Nothing from them is in the repo. The shim run used scratch data under `~/private/vita-spike/` (source, build, firmware, screenshots); it stays private. No screenshots are in the repo.
 
 ## Setup
 
@@ -27,29 +27,75 @@ Vita3K only lists/launches apps installed under `ux0/app` (`-r NPXS10015` says "
 | Target | Result |
 | --- | --- |
 | Settings (`NPXS10015`) | "Booting game", real `eboot.bin` loaded and linked (`Module SceSettings loaded`), main module started, then `Module libpaf is HLE. Skipping load.` and the PAF loader failure. Nothing drawn. |
-| Settings with `--lle-modules libpaf` | The real `vs0:sys/external/libpaf.suprx` loads, then the same failure after unimplemented imports `ksceKernelMemcpyKernelToUser`, `ksceKernelSetPermission`, `SceThreadmgrForDriver_20C228E4`, `SceQafMgrForDriver_B9770A13`. The loader is user code that calls kernel-only exports to set up PAF; Vita3K stubs them. |
+| Settings with `--lle-modules libpaf` | The real `vs0:sys/external/libpaf.suprx` loads, then the same failure after unimplemented imports `ksceKernelMemcpyKernelToUser`, `ksceKernelSetPermission`, `SceThreadmgrForDriver_20C228E4`, `SceQafMgrForDriver_B9770A13`. Only `ksceKernelMemcpyKernelToUser` mattered (see the shim run below). |
 | Real SceShell (`vs0/vsh/shell/shell.self` as `eboot.bin` of a scratch title with Settings' `sce_sys`) | `Module SceShell loaded`, same `libpaf` failure at start. So the real LiveArea home is blocked at the same wall. |
 | All 50 preinstalled apps probed (copy → boot 12 s) | 39 reach "Game started"; **34 of those stop at libpaf** (including Content Manager, Trophy Collection, Photos, Music, Store, Messages, Videos, Sign Up). 5 start but are services, not UI: PspEmu (stops on two missing NIDs and a missing `ur0:/emu_list`), MarlinMTP, Dtcpip, two SceWebKit instances. 11 do not start (carrier "Mobile Network Operator" stubs, User's Guide, an alternate Settings, in-game Store, Package Installer Spawn, Internet Browser): no usable `eboot.bin` flow. `sysapps.sh` reproduces the table. |
 
 So **no system app with a UI launches**, and neither does the real shell. Settings/Content Manager specifically: no.
 
-## What a real SceShell would take
+## Libpaf kernel shim run (3 h box, about 2 h of it spent)
 
-Implement what `libpaf` expects of the kernel (the unimplemented imports above are the first four; more follow once past them), then the scePaf C++ widget/resource layer (the `ScePaf*` HLE files cover widgets, resources, SHA1 and clock, and look like stubs), then SceShell's service modules (`SceShellSvc`, AppMgr events, regmgr, system registry, NP stubs, the plugin `.suprx` files under `vs0/vsh/shell`). That is emulator-core work with unclear convergence; I found no sign in the Vita3K tree that anyone has. Not a spike-sized patch; I did not build from source because no small patch exists to test.
+Built Vita3K from source at `addc221` (`vita3k/PIN`) in an Arch container, applied `vita3k/patches/`, ran the real SceShell as a scratch title with `modules-mode: 2` and `lle-modules: [libpaf]`. Each wall, in the order hit:
+
+| Wall (import or module) | What it needed | Size / status |
+| --- | --- | --- |
+| `ksceKernelMemcpyKernelToUser`, called by the LLE `sysmodule.skprx` to hand back the PAF load result | A plain copy (Vita3K has one address space) plus a null check. This was the whole "Failed to load the PAF prx" | S, done |
+| `SceThreadmgrForDriver_20C228E4`, `SceQafMgrForDriver_B9770A13`, `ksceKernelSetPermission` | Nothing; the old stubs are enough. They were not the blockers the first spike guessed | S, none needed |
+| `sceGxmMapMemory` on the shared framebuffer (`SCE_GXM_ERROR_DRIVER`) | `sceSharedFbCreate` must return a real sysmem CDRAM memblock, not a bare allocation | S, done |
+| IPMI server (`SceShellSvcServer` thread: `IPMI::Server::create`, `estimateServerMemorySize`, vtable slot 2) | A server object with a vtable whose run slot blocks. Stub only; real IPMI service semantics (clients, messages) are not implemented | M, stub done |
+| `sceClibStrncpy(NULL, …)` and unterminated `sceClibStrnlen` after an unknown import returned 0 | Host robustness: a guest fault must not segfault the emulator | S, done |
+| About 44 unresolved private NIDs (network, power, rtc, id-storage, the one polled every frame) and 49 imported variables stubbed with a poison value | Names are not in the public vita-headers database, so each has to be identified by call pattern. Returning 0 so far | M to L, unknown which matter |
+| Unimplemented HLE seen: sceRegMgr register/callback/region calls, `sceAppMgrDeclareShellProcess2`, `sceSharedFbUpdateProcessBegin/End`, `sceGxmVshSyncObjectCreate`, `sceGxmColorSurfaceSetClip`, `sceTouchPeekRegion` (ignores region), pad calls with no pad, `scePvf*`, `sceAudioOutOpenPort`, keyboard/HID hints | Mostly stubs; effect on the stall unknown | M |
+| **Current wall: idle after the cold-boot logos** | The shell draws the first logo, then the second, then stops opening files. `topmenu_plugin.rco` and `livearea_plugin.rco` are never opened. The main thread polls AppMgr state, pad, touch, vblank and an event flag; the job thread waits on a semaphore. The function that loads the top menu has no direct caller, so it is callback or event driven; the trigger (probably an IPMI/AppMgr/registry notification) is not identified. Tried without effect: zeroed AppMgr state, dummy audio, injected keys | L, unknown |
+
+Measured: the real firmware shell runs under the emulator for 150 s without crashing (one early race crash seen once in about ten runs, not investigated). About 460 MB resident, 52 threads, roughly 60% of one core averaged over the first 45 s on lavapipe.
+
+## Shell gate run (3 h box, about 2 h of it spent)
+
+Goal: find what keeps the shell on its logos. Patch `0006` adds the trace aids and the one fix that worked. Result: three gates found and passed, the home is **not** reached yet.
+
+| # | Gate | What the shell wants | What we did |
+| --- | --- | --- | --- |
+| 1 | Registry `/CONFIG/SYSTEM initialize` | Reads it in its start function. With 0 (default) the cold-boot parameter callback never fires, so the boot ladder never advances. With 1 it fires about 4 s after start. | `V3K_REG_INT="/CONFIG/SYSTEM:initialize=1"` (env override in `SceRegMgr`). Shipping default still open: seed the registry or make it a code default. |
+| 2 | `sceSblUsGetSpkgInfo(0x17)` | A first-boot job requires the second info word to be `0x01000010` (a completely installed release firmware). Otherwise it asks `vshSblUtMgrHasComTestFlag`, and when that fails too the job result is `0x80AF0002` and the shell takes its "system software damaged" path, which never loads a home. | Our own `sceSblUsGetSpkgInfo` returns that word for kind `0x17`. After it the shell takes the normal boot path and loads `power_manage`, `telephony`, `musiccore`, `impose`, `indicator` and `audiocodec`. |
+| 3 | `SceIniFileProcessor` NID `0xD5C7B3EE` | The shell expects `0x00840001` or `0x80840005`. Our guess stub returns 0, so it spun in a tight loop (541k calls in 14 s). | Add `ini_file_processor` to `lle-modules` (now `[libpaf, ini_file_processor]`). |
+
+How the shell boots (decoded from the dumped ELF, addresses are in the shell's own image, not committed): a flag byte at the start of its data has four bits. 1 = cold-boot parameter callback ran, 2 = `power_manage` plugin loaded, 4 = on its way to `dbrecovery_plugin`, 8 = `dbrecovery_plugin` callback ran (it also creates the icon-cache singleton). A "next boot step" function walks `coldboot`, `dbrecovery`, `power_manage` plugins in order. Only when all are done and bit 8 is set does it load the home (`applauncher`, `topmenu`, `livearea`). Forcing bit 8 early (`V3K_POKE`) does load `applauncher_plugin.rco`, then crashes on the null icon-cache singleton. So the dbrecovery step has to run for real.
+
+State at the end of the box, with all three fixes: the shell gets past the error path and loads many plugins and `ux0:id.dat` is created, but the flag byte stays 0 for 60 s and none of the boot-step functions run. The main thread stops making import calls right after `sceKernelCreateThread('SceGameGcPromoteJobQueue')` and sits running at one spot in libpaf with the new thread never starting; the six `SceShellMusicCore` threads stay created and dormant. No error is logged. The ini LLE change may also have moved the order, so whether the coldboot callback still fires with `initialize=1` is unverified.
+
+Best next guess (do in this order):
+1. Find why thread `SceGameGcPromoteJobQueue` never starts, and why the main thread parks in libpaf: `V3K_HOOKPC` on the return address after the create, plus an LwMutex/LwCond trace (those exports are blacklisted from the import trace). Likely a thread-start or a mutex in `SceKernelThread` HLE.
+2. Make `sqlite` and `dbutil` LLE (their imports have no HLE, `ur0:shell/db/app.db` is never created); the dbrecovery step needs the database.
+3. Flaky crash with `initialize=1`: a libpaf vtable call on a null or freed object (`PC 0x4`, `r3=0xdeadbeef`; once `Undefined instruction` in guest heap). One in a few runs; looks like a race, not investigated.
+4. Still stubbed by guess: SceShellUtil, SceShellSvc, SceIpmi (about 17), SceCompatForVsh, SceNpCommonPs4, SceLsdb and the AppMgr calls `sceAppMgrGetStatusByName`, `sceAppMgrSetSystemImposeState2`.
+
+New env vars (all debug only, in patch 0006): `V3K_LOG_NIDS` (library, NID, name and stub address per import), `V3K_TRACE_REG`, `V3K_REG_INT`, `V3K_HOOKPC` (log register state on each run of listed addresses), `V3K_COVER` (log every translated pc in a range), `V3K_PEEK`, `V3K_POKE`, `V3K_THREADS` (guest thread list: status, pc, lr).
+
+## Estimate to a usable LiveArea (work step, spike per-run planning numbers: 139 min median, 244 min slow case)
+
+| Step | Runs |
+| --- | --- |
+| 1. Find and satisfy the gate after the logos (names for the polled NIDs, the notification that loads the top menu) | 1-2 |
+| 2. Home and LiveArea bubbles drawn from the user's app database (promoter and app.db filled from installed apps, sqlite LLE) | 1-2 |
+| 3. Launch a title from the shell and come back (AppMgr launch to a Vita3K relaunch in the SDL frontend, shell kept alive) | about 2 |
+| 4. Input and touch for the shell's privileged ports (touch region, pad) | 1 |
+| 5. Pin, package for aarch64, EternalOS mode manager, overlay and Close (same shape as the PSP estimate) | about 2 |
+| 6. Hardware pass on a Duo-class ARM device (RG DS class is not realistic) | 1-2 |
+
+**About 8 work step to a usable LiveArea (median), 12 or more at slow case; roughly 18 h median / 49 h slow case on the critical path.** This was not re-derived with the estimates (not available in this session); I kept the same run counts and moved the shape. Step 1 is now partly paid: three gates passed in one 3 h run, but the shell is still short of its home and the next stall (thread start, then the database) is a different kind of problem than a missing notification. So step 1 stays 1-2 runs and the slow case risk moves to step 2 (database via LLE sqlite/dbutil). The "needs a working IPMI service layer" case has not shown up yet. Decision point: one more run on the thread stall and the dbrecovery step before committing to the rest.
 
 ## Touch and input
 
-- Front touch is handled in source: `SDL_EVENT_FINGER_*` in the SDL frontend (`sdl-frontend/src/session.cpp`) and in the Qt `main_window.cpp`, mapped to Vita front touch; mouse also maps to touch, and `keyboard-gui-toggle-touch` (T) toggles. Not exercised on a running title (no UI ran, and `xdotool` mouse injection is unreliable in the nested gamescope; it crashed the nested gamescope in the PSP half).
+- Front touch is handled in source: `SDL_EVENT_FINGER_*` in the SDL frontend (`sdl-frontend/src/session.cpp`) and in the Qt `main_window.cpp`, mapped to Vita front touch; mouse also maps to touch, and `keyboard-gui-toggle-touch` (T) toggles. Not exercised on the shell: no touchable UI came up. The shell calls `sceTouchPeekRegion`, which Vita3K only stubs (region ignored), so home-screen touch would need real region handling (step 4).
 - Gamepad: Vita3K detected the Deck pad ("Steam Deck Controller", motion supported).
 - Single screen: Vita is one screen; the Vita3K window at 960×544 is 1× native, no second-screen issues.
 
-## Capture
+## Capture and performance
 
-An X-root grab of the nested gamescope is black for Vulkan/Qt windows; Vita3K's own screenshot hotkey (F12 in `config.yml`, `keyboard-take-screenshot`) only works in-game. No title drew a frame, so there are no screenshots, and the Qt app list was not captured (it ran: `qt1.sh`, no errors in log).
+Vita3K's own screenshot (`V3K_AUTOSHOT`, patch 0005) captures the shell; an X-root grab of a Vulkan window is black. Captured frames (private only, never published): the first logo, a second logo, then black. The home never drew, so there is nothing to show beyond that.
 
-## Performance and devices
-
-No UI ran, so no meaningful FPS. The processes idle after the loader failure. Vita3K is a desktop-class emulator (Dynarmic CPU, Vulkan/OpenGL renderer with shader recompilation, pipeline cache). It publishes an aarch64 AppImage and an Android APK, so Duo-class devices are conceivable; the RG DS class is not realistic.
+FPS, from the display queue: **60 fps for the splash on lavapipe (software Vulkan, Xvfb) and on the Deck GPU (RADV VANGOGH via the host's headless gamescope, per-second counts 47, 60, 60, 60, 60, 60, 28 over the 6 s splash).** The splash is the only animation, so there is no steady-state home FPS. Vita3K is a desktop-class emulator (Dynarmic CPU, Vulkan renderer with shader recompilation). It publishes an aarch64 AppImage and an Android APK, so Duo-class devices are conceivable; the RG DS class is not realistic.
 
 ## If we still want a Vita home
 
@@ -57,9 +103,10 @@ Use Vita3K's own list/LiveArea (Qt frontend) as the home and launch installed ti
 
 ## Open
 
-- Whether a minimum LLE libpaf kernel shim (4–5 missing exports) gets one more step is unmeasured; I did not read libpaf. A time limited 1–2 run follow-up could answer it, but even then SceShell needs the full PAF/service stack.
-- Qt app list not captured; Vita titles not run (no game files provided).
+- What finishes the boot ladder after the three gates above (thread stall, then the dbrecovery step). Everything else in the estimate depends on it.
+- The unresolved private NIDs need names; the public database has none of them.
+- Qt app list not captured; Vita titles not run (no game files provided). Home screens must be real ones, so the "Vita3K list as home" fallback stays labeled as a library, not the real Vita home.
 
 ## Reproduce
 
-`docs/spikes/psp-vita-scripts/v3k.sh` (private data dir wrapper), `v3kapp.sh` (run an installed title in the SDL frontend with keys, 60 s), `sysapps.sh` (probe every preinstalled app). Paths assume `~/private/vita-spike`.
+`vita3k/README.md` (pinned commit, patch set, container, scripts, scratch-title setup for the shell). Earlier probes: `docs/spikes/psp-vita-scripts/v3k.sh`, `v3kapp.sh`, `sysapps.sh`. Paths assume `~/private/vita-spike`.

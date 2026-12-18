@@ -1,0 +1,39 @@
+From 1ba20f82f66c07e5f386e4dcc633172658c335eb Mon Sep 17 00:00:00 2001
+From: EternalOS agent <agent@example.invalid>
+Date: Thu, 17 Dec 2026 16:48:21 -0600
+Subject: [PATCH 4/5] Null-safe sceClibStrncpy and bounded sceClibStrnlen
+ (guest faults must not crash the emulator)
+
+---
+ vita3k/modules/SceLibKernel/SceLibKernel.cpp | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/vita3k/modules/SceLibKernel/SceLibKernel.cpp b/vita3k/modules/SceLibKernel/SceLibKernel.cpp
+index f4b5b3e..44a3d04 100644
+--- a/vita3k/modules/SceLibKernel/SceLibKernel.cpp
++++ b/vita3k/modules/SceLibKernel/SceLibKernel.cpp
+@@ -420,7 +420,8 @@ EXPORT(int, sceClibStrncmp, const char *s1, const char *s2, SceSize len) {
+ 
+ EXPORT(Ptr<char>, sceClibStrncpy, char *dst, const char *src, SceSize len) {
+     TRACY_FUNC(sceClibStrncpy, dst, src, len);
+-    char *res = strncpy(dst, src, len);
++    // A null source is a fault in the guest (the app got a pointer from an import we don't have yet), not in the emulator: copy the empty string
++    char *res = strncpy(dst, src ? src : "", len);
+     return Ptr<char>(res, emuenv.mem);
+ }
+ 
+@@ -431,6 +432,11 @@ EXPORT(int, sceClibStrncpyChk) {
+ 
+ EXPORT(uint32_t, sceClibStrnlen, const char *s1, SceSize maxlen) {
+     TRACY_FUNC(sceClibStrnlen, s1, maxlen);
++    // Never read past the guest memory that is there: a string without an end inside it is a fault in the guest, not in the emulator
++    if (s1) {
++        const Address addr = Ptr<const char>(s1, emuenv.mem).address();
++        maxlen = std::min<SceSize>(maxlen, host_run_len(emuenv.mem, addr, maxlen));
++    }
+     return static_cast<uint32_t>(strnlen(s1, maxlen));
+ }
+ 
+-- 
+2.55.0
+
