@@ -21,5 +21,7 @@ pin rebases by fixing a few lines.
                                emulation thread snapshots the registers (GPU2D::SaveRegs), the engine's palette/OAM half and the 3D line, and brings the VRAM flat copies up to date (draining the
                                helpers first when they change); lines with display capture or VRAM/FIFO display mode stay serial. Joins before 3D rendering starts and before the buffers swap.
                                ETERNALOS_MELONDS_2D_THREAD=0 turns both patches' threading off; needs 4 cores.
+  0011-eternalos-log-cap      Platform::Log passes Debug lines through EternalOS::DebugLogCap (melonds/eternalos/log_cap.h): 1 line per 10 s per message kind, the next line reports the
+                              dropped count; the Wi-Fi chip's channel/power lines (40-50/s) no longer grow melonds.log without bound. Warnings and errors are never cut.
 Local play (`lan host|join|leave|status` on the control line) needed no patch: LAN/MPInterface are public API and the code is in eternalos/ (docs/local-play.md 3b).
 Design, wire formats and the test: docs/melonds-patch.md.

@@ -125,7 +125,7 @@ The DSi Menu runs 57-60 fps for its first minute, then settles into a heavier sc
 | 4 | Governor, thermal, GPU | `performance` at max on all cores, 61-68 C, DSi Menu draws no 3D (`GPU3D` 1%), 3D threading is on by default | none | 0 |
 | 5 | Qt blit and sway | melonDS main thread 20-27% of a core, sway 14%: off the EmuThread's critical path (it is the one pegged) | none | 0 |
 | 6 | Our hooks | `Mailbox::Port::Poll` 0.7%, `Wifi::USTimer` 0.7%, `RaHooks` 0.0%, sysbridge round trips not visible | none | <1.5% |
-| 7 | Debug log spam | the DS Wi-Fi core logs `wifi: switching to channel`/`TRX power` 40-50 lines/s into `/storage/eternalos/log/melonds.log` while the Menu scans (17k lines in 6 min); EmuThread system time is 0.2%, so it is not a speed cause, but the file grows without a bound | filter melonDS's debug log (patch). **Open** | disk, not fps |
+| 7 | Debug log spam | the DS Wi-Fi core logs `wifi: switching to channel`/`TRX power` 40-50 lines/s into `/storage/eternalos/log/melonds.log` while the Menu scans (17k lines in 6 min); EmuThread system time is 0.2%, so it is not a speed cause, but the file grows without a bound | patch 0011: Platform::Log lets one Debug line per message kind through every 10 s and counts the rest (melonds/eternalos/log_cap.h, host-tested). A first version (3 lines per s per kind) measured 45 -> 7 lines/s on the RG DS; the shipped 1 per 10 s is covered by the unit test only, not re-measured on the device. **Done, needs a rebuild of melonDS** | disk, not fps |
 
 DS homebrew title (our own Settings applet, DS mode, capped): 60/60 interpreted and JIT; EmuThread 35% -> 32% of a core. A 2D-only applet is not an ARM-bound load, so this says nothing about games.
 
