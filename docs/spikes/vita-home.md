@@ -50,6 +50,28 @@ Built Vita3K from source at `addc221` (`vita3k/PIN`) in an Arch container, appli
 
 Measured: the real firmware shell runs under the emulator for 150 s without crashing (one early race crash seen once in about ten runs, not investigated). About 460 MB resident, 52 threads, roughly 60% of one core averaged over the first 45 s on lavapipe.
 
+## Shell gate run (3 h box, about 2 h of it spent)
+
+Goal: find what keeps the shell on its logos. Patch `0006` adds the trace aids and the one fix that worked. Result: three gates found and passed, the home is **not** reached yet.
+
+| # | Gate | What the shell wants | What we did |
+| --- | --- | --- | --- |
+| 1 | Registry `/CONFIG/SYSTEM initialize` | Reads it in its start function. With 0 (default) the cold-boot parameter callback never fires, so the boot ladder never advances. With 1 it fires about 4 s after start. | `V3K_REG_INT="/CONFIG/SYSTEM:initialize=1"` (env override in `SceRegMgr`). Shipping default still open: seed the registry or make it a code default. |
+| 2 | `sceSblUsGetSpkgInfo(0x17)` | A first-boot job requires the second info word to be `0x01000010` (a completely installed release firmware). Otherwise it asks `vshSblUtMgrHasComTestFlag`, and when that fails too the job result is `0x80AF0002` and the shell takes its "system software damaged" path, which never loads a home. | Our own `sceSblUsGetSpkgInfo` returns that word for kind `0x17`. After it the shell takes the normal boot path and loads `power_manage`, `telephony`, `musiccore`, `impose`, `indicator` and `audiocodec`. |
+| 3 | `SceIniFileProcessor` NID `0xD5C7B3EE` | The shell expects `0x00840001` or `0x80840005`. Our guess stub returns 0, so it spun in a tight loop (541k calls in 14 s). | Add `ini_file_processor` to `lle-modules` (now `[libpaf, ini_file_processor]`). |
+
+How the shell boots (decoded from the dumped ELF, addresses are in the shell's own image, not committed): a flag byte at the start of its data has four bits. 1 = cold-boot parameter callback ran, 2 = `power_manage` plugin loaded, 4 = on its way to `dbrecovery_plugin`, 8 = `dbrecovery_plugin` callback ran (it also creates the icon-cache singleton). A "next boot step" function walks `coldboot`, `dbrecovery`, `power_manage` plugins in order. Only when all are done and bit 8 is set does it load the home (`applauncher`, `topmenu`, `livearea`). Forcing bit 8 early (`V3K_POKE`) does load `applauncher_plugin.rco`, then crashes on the null icon-cache singleton. So the dbrecovery step has to run for real.
+
+State at the end of the box, with all three fixes: the shell gets past the error path and loads many plugins and `ux0:id.dat` is created, but the flag byte stays 0 for 60 s and none of the boot-step functions run. The main thread stops making import calls right after `sceKernelCreateThread('SceGameGcPromoteJobQueue')` and sits running at one spot in libpaf with the new thread never starting; the six `SceShellMusicCore` threads stay created and dormant. No error is logged. The ini LLE change may also have moved the order, so whether the coldboot callback still fires with `initialize=1` is unverified.
+
+Best next guess (do in this order):
+1. Find why thread `SceGameGcPromoteJobQueue` never starts, and why the main thread parks in libpaf: `V3K_HOOKPC` on the return address after the create, plus an LwMutex/LwCond trace (those exports are blacklisted from the import trace). Likely a thread-start or a mutex in `SceKernelThread` HLE.
+2. Make `sqlite` and `dbutil` LLE (their imports have no HLE, `ur0:shell/db/app.db` is never created); the dbrecovery step needs the database.
+3. Flaky crash with `initialize=1`: a libpaf vtable call on a null or freed object (`PC 0x4`, `r3=0xdeadbeef`; once `Undefined instruction` in guest heap). One in a few runs; looks like a race, not investigated.
+4. Still stubbed by guess: SceShellUtil, SceShellSvc, SceIpmi (about 17), SceCompatForVsh, SceNpCommonPs4, SceLsdb and the AppMgr calls `sceAppMgrGetStatusByName`, `sceAppMgrSetSystemImposeState2`.
+
+New env vars (all debug only, in patch 0006): `V3K_LOG_NIDS` (library, NID, name and stub address per import), `V3K_TRACE_REG`, `V3K_REG_INT`, `V3K_HOOKPC` (log register state on each run of listed addresses), `V3K_COVER` (log every translated pc in a range), `V3K_PEEK`, `V3K_POKE`, `V3K_THREADS` (guest thread list: status, pc, lr).
+
 ## Estimate to a usable LiveArea (work step, spike per-run planning numbers: 139 min median, 244 min slow case)
 
 | Step | Runs |
@@ -61,7 +83,7 @@ Measured: the real firmware shell runs under the emulator for 150 s without cras
 | 5. Pin, package for aarch64, EternalOS mode manager, overlay and Close (same shape as the PSP estimate) | about 2 |
 | 6. Hardware pass on a Duo-class ARM device (RG DS class is not realistic) | 1-2 |
 
-**About 8 work step to a usable LiveArea (median), 12 or more at slow case; roughly 18 h median / 49 h slow case on the critical path.** The range is wide because step 1 is open: if the gate is one missing notification it is cheap, if the shell needs a working IPMI service layer it is the old XL. Decision point: spend 1 run on step 1 alone before committing to the rest.
+**About 8 work step to a usable LiveArea (median), 12 or more at slow case; roughly 18 h median / 49 h slow case on the critical path.** This was not re-derived with the estimates (not available in this session); I kept the same run counts and moved the shape. Step 1 is now partly paid: three gates passed in one 3 h run, but the shell is still short of its home and the next stall (thread start, then the database) is a different kind of problem than a missing notification. So step 1 stays 1-2 runs and the slow case risk moves to step 2 (database via LLE sqlite/dbutil). The "needs a working IPMI service layer" case has not shown up yet. Decision point: one more run on the thread stall and the dbrecovery step before committing to the rest.
 
 ## Touch and input
 
@@ -81,7 +103,7 @@ Use Vita3K's own list/LiveArea (Qt frontend) as the home and launch installed ti
 
 ## Open
 
-- What triggers the top menu load after the cold-boot logos (step 1 above). Everything else in the estimate depends on it.
+- What finishes the boot ladder after the three gates above (thread stall, then the dbrecovery step). Everything else in the estimate depends on it.
 - The unresolved private NIDs need names; the public database has none of them.
 - Qt app list not captured; Vita titles not run (no game files provided). Home screens must be real ones, so the "Vita3K list as home" fallback stays labeled as a library, not the real Vita home.
 
