@@ -90,12 +90,9 @@ check("ping", otherhome.ctl(SOCK, "ping") == {"ok": True}); check("bad_verb_refu
 # slice 2: the menu says it is the menu, and `refresh` rescans the installed titles and reboots the idle menu (a tile installed while it runs shows up)
 check("status_in_menu", mv["in_menu"] is True and mv["refreshes"] == 0 and mv["last_error"] == "", status={k: mv.get(k) for k in ("in_menu", "refreshes", "last_error")})
 check("refresh_ok", otherhome.ctl(SOCK, "refresh") == {"ok": True})
-for _ in range(80):
-    rs = otherhome.ctl(SOCK, "status")
-    if rs and rs.get("refreshes") == 1: break
-    time.sleep(0.25)
-time.sleep(8)   # the menu boots again
-rs2 = otherhome.ctl(SOCK, "status")
+# the patch reboots only after the menu has presented 900 frames, and a fresh store boots slowly at first: wait for it, then for the new menu to present
+rs = wait(lambda: (lambda r: r and r.get("refreshes") == 1 and r)(otherhome.ctl(SOCK, "status")), 120)
+rs2 = wait(lambda: (lambda r: r and r.get("in_menu") and r.get("title_running") and r.get("flips", 0) > 0 and r)(otherhome.ctl(SOCK, "status")), 60)
 check("refresh_done_and_menu_back", bool(rs and rs.get("refreshes") == 1 and rs2 and rs2.get("in_menu") and rs2.get("title_running") and rs2.get("flips", 0) > 0 and rs2.get("last_error") == ""), refreshes=(rs or {}).get("refreshes"), flips=(rs2 or {}).get("flips"))
 fresh = otherhome.read_status(os.path.join(RUN, "other-status.json"), pids=lambda: runtime.pids("other"))
 check("status_file_fresh_and_names_the_running_other", fresh is not None)

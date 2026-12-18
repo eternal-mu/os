@@ -42,6 +42,8 @@ class Home:
         self.xvfb = self.other = self.log = None
 
     def start_display(self):
+        if os.environ.get("OTHER_EXISTING_DISPLAY"):           # a machine with a running X display (the Deck's Xwayland) and no Xvfb: use it as it is
+            self.display = self.env["DISPLAY"] = os.environ["OTHER_EXISTING_DISPLAY"]; return
         if self.xvfb and self.xvfb.poll() is None: return
         self.xvfb = subprocess.Popen(["Xvfb", self.display, "-screen", "0", self.size, "-nolisten", "tcp"], stderr=subprocess.DEVNULL)
         end = time.time() + 15
@@ -83,12 +85,15 @@ class Home:
         """Screenshot the root window, or the window with that xdotool name search, to path."""
         env = dict(self.env)
         wid = "root"
-        if window:
-            r = subprocess.run(["xdotool", "search", "--name", window], env=env, capture_output=True, text=True)
-            ids = r.stdout.split()
-            if not ids: return False
-            wid = ids[-1]
-        return subprocess.run(["import", "-window", wid, path], env=env, capture_output=True).returncode == 0
+        try:
+            if window:
+                r = subprocess.run(["xdotool", "search", "--name", window], env=env, capture_output=True, text=True)
+                ids = r.stdout.split()
+                if not ids: return False
+                wid = ids[-1]
+            return subprocess.run(["import", "-window", wid, path], env=env, capture_output=True).returncode == 0
+        except OSError:
+            return False                                       # no xdotool or ImageMagick here: a missing screenshot never fails a proof
 
     def stop(self, quit_first=True):
         if self.other and self.other.poll() is None:
