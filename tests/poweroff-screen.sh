@@ -6,11 +6,13 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); [ "$(uname)" = Darwin ] && . $HERE/../host/mac/env.sh
 R=${R:-/mnt/build/eternalos}; S=${S:-$R/shots/poweroff-screen}; rc=0
+export R; source $HERE/vm-wait.sh; gx() { python3 $HERE/../tools/gx.py "$@"; }
 for verb in ${VERBS:-poweroff reboot}; do
   V=$S/$verb; mkdir -p "$V"
   (QEMU_EXTRA=$([ $verb = poweroff ] && echo -no-shutdown) ${RUN:-$HERE/../run.sh} --headless --keep --two-screens >$V/run.log 2>&1 &)
   for _ in $(seq 1 100); do [ -S $R/qmp.sock ] && break; sleep .1; done
-  sleep ${BOOT_WAIT:-45}      # HOME is up (splash-gap.sh: ~45 s on Mac)
+  vm_wait_home_drawn ${HOME_WAIT:-240} || { echo "FAIL $verb: HOME did not draw within ${HOME_WAIT:-240} s"; rc=1; python3 $HERE/../tools/qmp.py $R/qmp.sock cmd '{"name":"quit"}' >/dev/null 2>&1; sleep 2; continue; }
+  sleep 2
   python3 $HERE/../tools/poweroffwatch.py $R/qmp.sock $V ${DUR:-8} >$V/watch.log 2>&1 & W=$!
   sleep 0.5; python3 $HERE/../tools/ser.py $R/ser.sock "systemctl $verb --no-block" 10 >/dev/null 2>&1
   wait $W; wrc=$?; cat $V/watch.log

@@ -33,6 +33,17 @@ class VmWait(unittest.TestCase):
         rc, out = sh('vm_home_up() { return 0; }; vm_home_files() { return 1; }; vm_wait_home 120; echo rc=$?')
         self.assertIn("rc=0", out)
 
+    def test_home_drawn_wait_returns_when_the_probe_says_so_and_is_bounded(self):
+        rc, out = sh('n=0; vm_home_drawn() { n=$((n+1)); [ $n -ge 5 ]; }; vm_wait_home_drawn 300; echo rc=$? n=$n')
+        self.assertIn("rc=0 n=5", out)
+        rc, out = sh('n=0; vm_home_drawn() { n=$((n+1)); return 1; }; vm_wait_home_drawn 30; echo rc=$? n=$n')
+        self.assertIn("rc=1 n=10", out)      # 30 s at the 3 s default interval
+
+    def test_poweroff_screen_waits_for_home_not_a_fixed_time(self):
+        text = open(f"{ROOT}/tests/poweroff-screen.sh").read()
+        self.assertIn("vm_wait_home_drawn", text)
+        self.assertNotRegex(text, r"sleep \$\{BOOT_WAIT")
+
     def test_all_skipped_summary(self):
         rc, out = sh('vm_all_skipped classic-vm 0 7; echo rc=$?')
         self.assertIn("classic-vm: SKIP", out)
