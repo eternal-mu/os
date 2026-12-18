@@ -36,5 +36,21 @@ class MacImageHasTheInstallMarker(unittest.TestCase):
         self.assertIn('INSTALL_MARKER = ".firstboot-installed"', fb)
 
 
+class SharedBuildCarriesRetroarch(unittest.TestCase):
+    """classic-vm SKIPped on the Mac ("no /opt/retroarch"): image/build-system.sh takes RETROARCH_DIR as optional and the shared build never set it."""
+    def setUp(self):
+        self.text = open(os.path.join(ROOT, "tools", "vm-ready.sh")).read()
+
+    def test_the_build_runs_retroarch_and_hands_its_output_to_the_image(self):
+        self.assertIn("retroarch/build.sh", self.text)
+        self.assertRegex(self.text, r"RETROARCH_OUT=\S*retroarch")
+        self.assertIn("RETROARCH_OUT", open(os.path.join(ROOT, "tools", "build-vm.sh")).read())
+        self.assertIn("/work/retroarch-$ARCH", open(os.path.join(ROOT, "image", "build-system.sh")).read())   # where sync puts it
+
+    def test_a_retroarch_change_triggers_a_rebuild(self):
+        inputs = re.search(r'^INPUTS="([^"]*)"', self.text, re.M).group(1).split()
+        self.assertIn("retroarch", inputs)
+
+
 if __name__ == "__main__":
     unittest.main()
