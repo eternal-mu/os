@@ -32,10 +32,20 @@ Which side should own the NAND later: DSperate. Its overlay model (read-only bas
 - `wifi-status`, `wifi-scan`, `wifi-join` -> `wifi.status`, `wifi.scan`, `wifi.join` (security names mapped both ways, SSIDs escaped as DSperate expects, the passphrase never logged). Anything else: `unknown`.
 - `app.beat` every 3 s while DSperate's CPU time moves (30 s without: stop, so a hung emulator trips the 45 s watchdog). `app.poll`: a `save` request is refused at once (no state slot we can drive from outside), so a deep sleep does not wait 30 s on it.
 - exit 72: relaunch from `$OSPERATE_RUN/next` (only arguments are taken from it, the binary is ours) or the home again, at most 5 in 30 s; exit 70: `power.off`; SIGTERM: stop DSperate (it saves its overlay and settings on SIGTERM) and end, no relaunch; anything else: the code passed on and a crash record written.
-`runtime.Real` stops DSperate by signalling the shim (`<run>/dsperate/shim.pid`), never by closing the window: under this contract a closed window is QUIT, which powers the handheld off.
+`runtime.Real` stops DSperate by signalling the shim (`<run>/dsperate/shim.pid`), not by closing the window (measured on the RG DS: a window close ends DSperate with code 0, so the shim just ends, and the NAND overlay is not flushed the way SIGTERM flushes it). Exit 70 comes only from DSperate's own POWER OFF menu row and the DSi's power-off.
 
 ### Hardware ownership
 Under `OSPERATE=1` DSperate also opens the volume keys, the power key and the lid, drives the backlight and LEDs, sets the clock and switches ALSA PCMs on the headphone jack. Our daemons own all of those, so the generated `dsperate.ini` turns off what has a switch (`audio.jack`, `emu.host_backlight`, `emu.host_leds`, `emu.rtc_system_clock`). The volume keys and the power key have no switch: both daemons see the press (volume moves twice, once in DSperate's console volume and once in ALSA; sleep is de-duplicated by the shim as above). Verify on the device; a one-line DSperate patch is the fix if the double volume is real.
+
+## Device proof (RG DS, 2026-12-17, one-shot runs from /tmp)
+The binary and this `modes/` tree ran from /tmp with `ETERNALOS_DSI_HOME_BACKEND=dsperate`, a `device.json` listing `dsperate-dsi` and a storage root under `/storage/eternalos/run/` holding copies of the BIOS, firmware and NAND files (read from the user's folder, never written there).
+- DSi Menu: **59.8 fps (100%)**, emu 3.6 ms, present 0.1 ms, 12.7 ms idle per frame; about 40% of one core in `top`, 152 MB RSS. Cold start to first frame about 1 s after the process starts (about 20 s from the command with the transition off).
+- HOME out and back: `eternalos-mode applet` replaced it with melonDS' settings applet (11.7 s), `eternalos-mode return` brought DSperate back at 59.8 fps (5.5 s). These are the two commands the keeper runs on HOME; the HOME key itself was not pressed.
+- Sleep/wake: a power-key press injected into the power-key input device (RTC alarm armed by the bench helper, 25 s) gave one suspend (the journal shows one), 23.7 s asleep, then DSperate logged `sleep: woke` and ran at 59.8 fps again.
+- Stop: SIGTERM to the shim ended DSperate in under 1 s. A window close ends it with code 0 (not 70).
+- Power-off: **not exercised for real.** Only the shim's mapping on the device (a stand-in child exiting 70, power-off logged, never sent to sysbridge). DSperate's own POWER OFF row was not driven.
+- Not checked: volume keys (DSperate and our daemon both see them), the lid switch, headphone jack, Wi-Fi requests from DSperate's menus, a game launch from the DSi Menu.
+- Found on the way: the installed keeper (`agent.py`) died on every beat on this image with `KeyError: 'other'` (the RG DS image has no other section); `sync_origin` is guarded now.
 
 ## Known gaps (prototype)
 No RetroAchievements token yet (casual only when added: `--cheevos-token`), no `dsi-sd` folder, no overlay, no sleep-state resume (DSperate's own auto slot on quit is the only resume), no Wi-Fi gate, audio opened directly on ALSA (nothing else plays at the same time), `power.off` from DSperate really shuts the handheld down.

@@ -167,7 +167,7 @@ class Real(modelib.Controller):
 
     def _stop_dsperate(self):
         """DSperate under its shim: SIGTERM the shim, which terminates DSperate (it saves its NAND overlay and settings on SIGTERM) and ends without a relaunch. Never the compositor's
-        window close: under the OSPERATE contract a closed window is QUIT, which powers the handheld off."""
+        window close: DSperate ends on it with code 0 and without flushing its NAND overlay the way SIGTERM does (its own POWER OFF menu row and the DSi's power-off are exit 70)."""
         procs = lambda: [p for p in pids(self.dsp["process"]) if alive(p)]
         try: shim_pid = int(open(f"{RUN}/dsperate/shim.pid").read())
         except (OSError, ValueError): shim_pid = 0
@@ -588,7 +588,7 @@ class Real(modelib.Controller):
             with open(f"{RUN}/launch.json", "w") as f: json.dump(info, f)
         elif getattr(self, "chosen", None) == "dsperate":
             dshardcore.end_session(RUN)
-            os.makedirs(f"{RUN}/dsperate", exist_ok=True)
+            self._mkdir_run(f"{RUN}/dsperate")      # the shim runs as the session user and writes its pidfile here
             self.started_engine = "dsperate"
             log = shlex.quote(f"{self.storage}/eternalos/log/dsperate.log")
             shim = " ".join(shlex.quote(x) for x in ["python3", self.dsp["shim"], "--run-dir", f"{RUN}/dsperate", "--"] + self.dsp_argv)

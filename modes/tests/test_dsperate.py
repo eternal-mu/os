@@ -382,7 +382,8 @@ class Wiring(Files):
 
         class R(runtime.Real):
             def _exec(self, cmd): outer.sent.append(cmd); return type("P", (), {"returncode": 0, "stderr": "", "stdout": ""})()
-            def _own(self, path): pass
+            def _own(self, path): outer.owned.append(path)
+        self.owned = []
         self.real = R(self.modes, self.st, log=lambda *a: None)
 
     def test_engine_is_dsperate_only_for_the_dsi_menu_with_the_setting_on(self):
@@ -419,6 +420,12 @@ class Wiring(Files):
         info = json.load(open(f"{self.run}/launch.json"))
         self.assertEqual((info["mode"], info["engine"], info["game"]), ("dsi", "dsperate", None))
 
+    def test_the_run_dir_belongs_to_the_session_user_who_runs_the_shim(self):
+        self.settings["dsi.home_backend"] = "dsperate"
+        self.real.current_running = lambda: None
+        ml.switch("dsi", self.modes, self.real)
+        self.assertIn(f"{self.run}/dsperate", self.owned)      # the device run: root-made dir, kiosk-run shim, PermissionError on shim.pid
+
     def test_a_refused_nand_stops_the_switch_before_anything_starts(self):
         self.settings["dsi.home_backend"] = "dsperate"; os.remove(f"{self.sysd}/dsi/nand.bin")
         self.real.current_running = lambda: None
@@ -439,7 +446,7 @@ class Wiring(Files):
         orig = os.kill; os.kill = kill
         try: ok = self.real.stop("dsperate")
         finally: os.kill = orig
-        self.assertTrue(ok); self.assertEqual(killed[0], (111, signal.SIGTERM)); self.assertEqual(closed, [])      # a closed window is QUIT, which powers the handheld off
+        self.assertTrue(ok); self.assertEqual(killed[0], (111, signal.SIGTERM)); self.assertEqual(closed, [])      # not a window close: that skips the overlay flush
 
     def test_the_keeper_watches_dsperate_and_the_shim_beats(self):
         import agent
@@ -449,6 +456,14 @@ class Wiring(Files):
         a = agent.Agent.__new__(agent.Agent)
         self.assertTrue(a.self_beating(info)); self.assertFalse(a.self_beating({"mode": "dsi", "game": None}))
         self.assertEqual(agent.home_command(info), "applet"); self.assertEqual(agent.home_command({"mode": "dsi", "game": None}), "return")
+
+    def test_the_keeper_survives_an_image_without_a_other_section(self):
+        import agent
+        saved = agent.MODES
+        agent.MODES = {k: v for k, v in saved.items() if k != "other"}
+        self.addCleanup(setattr, agent, "MODES", saved)
+        a = agent.Agent.__new__(agent.Agent)
+        a.sync_origin({"mode": "dsi", "game": None, "engine": "dsperate"})      # the RG DS keeper died here (KeyError 'other') on every beat
 
     def test_an_image_without_the_section_has_no_dsperate_in_the_controller(self):
         m = {k: v for k, v in self.modes.items() if k != "dsperate"}

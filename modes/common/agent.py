@@ -128,7 +128,8 @@ class Agent:
     def sync_origin(self, info):
         """Other's session only: while a title runs inside the Other Menu the origin on record is `other`, so HOME / Return (eternalos-mode return) and a crash
         restart land in a fresh menu; back at the menu it is spent. A stock, stale or absent status changes nothing; no other origin is touched."""
-        if emulator_process(info) != MODES["other"]["process"]: return
+        cp = (MODES.get("other") or {}).get("process")      # an image without the Other home (the RG DS) has no other section: this is a no-op there, not a KeyError that ends the keeper
+        if not cp or emulator_process(info) != cp: return
         st = other_patched()
         if not st or "in_menu" not in st: return
         cur = runtime.read_origin(self.storage)
