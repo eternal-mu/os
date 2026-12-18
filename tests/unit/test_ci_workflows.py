@@ -17,7 +17,7 @@ def rc_steps():
 class WorkflowDrift(unittest.TestCase):
     def test_every_build_step_runs_in_exactly_one_job(self):
         parts = re.findall(r'steps: "([^"]+)"', read("ci", "github", "parts.yml"))
-        image = re.search(r'--steps "([^"]+)"', read("ci", "github", "release.yml")).group(1).split()
+        image = [x for m in re.findall(r'--steps "([^"]+)"', read("ci", "github", "release.yml")) for x in m.split()]   # the image job runs its steps in two halves
         ran = [s for p in parts for s in p.split()] + image
         for step in rc_steps():
             if step == "clean":
@@ -84,12 +84,34 @@ class WorkflowDrift(unittest.TestCase):
 
     def test_jobs_after_the_skippable_parts_job_still_run_in_a_fixture_build(self):
         rel = read("ci", "github", "release.yml")
-        for job, needs in (("build", ("parts",)), ("source", ("build",)), ("sign", ("build", "source")), ("publish", ("build", "source", "sign"))):
+        for job, needs in (("build", ("parts",)), ("source", ("parts",)), ("sign", ("build", "source")), ("publish", ("build", "source", "sign"))):
             block = rel[rel.index(f"\n  {job}:\n"):]
             cond = re.search(r"\n    if: (.*)", block).group(1)
             self.assertIn("!cancelled()", cond, f"{job}: a skipped `parts` job (fixture tag) would skip it")
             for n in needs:
                 self.assertIn(f"needs.{n}.result", cond, f"{job} must check the result of {n}")
+
+    def test_the_source_job_starts_with_the_image_job_and_gets_its_inputs_before_the_card_is_assembled(self):
+        """source-inputs is uploaded between the image job's two halves (before the card's xz), the source job does not need `build` but waits for that artifact, and sign/publish still need both."""
+        rel = read("ci", "github", "release.yml")
+        def job(name): return rel[rel.index(f"\n  {name}:\n"):].split("\n\n  ")[0]
+        build, source = job("build"), job("source")
+        self.assertNotRegex(re.search(r"\n    needs: (.*)", source).group(1), r"\bbuild\b", "source must not wait for the whole image job")
+        up = build.index("name: source-inputs")
+        self.assertLess(build.index('--steps "system card"'), up, "source-inputs is uploaded after the system image and the card's kernel/SOURCES half")
+        self.assertLess(up, build.index('--steps "cardimg stage"'), "source-inputs must be up before the card is assembled and compressed")
+        self.assertIn("artifacts?name=source-inputs", source, "the source job polls for the artifact")
+        self.assertLess(source.index("artifacts?name=source-inputs"), source.index("name: source-inputs"), "it downloads only after the poll saw it")
+        self.assertLess(source.index("artifacts?name=source-inputs"), source.index("name: GPL source bundle"))
+        self.assertIn("--strict", source); self.assertIn("system-arm64.img.dpkg-status", source); self.assertIn("kernel.config.card", source)   # the strict rule is unchanged
+        self.assertRegex(source, r"actions: read")
+        for j, need in (("sign", ("build", "source")), ("publish", ("build", "source", "sign"))):
+            for n in need: self.assertRegex(re.search(r"\n    needs: (.*)", job(j)).group(1), rf"\b{n}\b", f"{j} needs {n}")
+
+    def test_the_card_is_compressed_with_every_core_in_ci_and_three_threads_by_default(self):
+        self.assertIn("XZ_THREADS=$(nproc)", read("ci", "github", "release.yml"))
+        self.assertIn('XZ_THREADS:-3', read("devices", "rgds", "card", "assemble.sh"))
+        self.assertIn('XZ_THREADS', read("devices", "rgds", "card", "build.sh"), "the variable must reach the builder container")
 
     def test_every_workflow_is_valid_yaml(self):
         try:

@@ -147,6 +147,17 @@ class Mini(unittest.TestCase):
         for rel, h in sums.items(): self.assertEqual(sha(open(os.path.join(b, rel), "rb").read()), h, rel)
         self.assertIn("libbarfoo", open(os.path.join(b, "debian", "deb.packages")).read())
 
+    def test_prefetch_only_checks_the_cache_and_writes_no_bundle_and_needs_no_image_list(self):
+        cache = mini(self.repo); out = os.path.join(self.t, "out")
+        p = self.run_build("build", "--repo", self.repo, "--version", "1", "--out", out, "--cache", cache, "--offline", "--prefetch", "--strict")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr); self.assertIn("prefetched 1 upstream", p.stdout)   # --strict without --image-packages would fail a real build
+        self.assertFalse(os.path.exists(out))
+        os.remove(os.path.join(cache, "g.tar"))
+        p = self.run_build("build", "--repo", self.repo, "--version", "1", "--out", out, "--cache", cache, "--offline", "--prefetch")
+        self.assertNotEqual(p.returncode, 0); self.assertIn("not in the cache", p.stdout + p.stderr)
+        p = self.run_build("build", "--repo", self.repo, "--version", "1", "--out", out, "--prefetch")
+        self.assertNotEqual(p.returncode, 0); self.assertIn("--cache", p.stdout + p.stderr)
+
     def test_cache_with_wrong_sha_offline_fails_and_writes_no_bundle(self):
         cache = mini(self.repo); open(os.path.join(cache, "g.tar"), "wb").write(b"tampered"); out = os.path.join(self.t, "out")
         p = self.run_build("build", "--repo", self.repo, "--version", "1", "--out", out, "--cache", cache, "--offline")

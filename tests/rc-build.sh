@@ -42,11 +42,14 @@ out=$(env -u RC_WORK RC_STAGE=$W/out/dflt "$RC" build 0.1.0-rc0 --dry-run 2>&1);
 # --- build plan (dry run)
 out=$(RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run); r=$?
 [ $r = 0 ] && ok "build --dry-run exits 0" || bad "build --dry-run exit $r"
-want="clean azahar melonds retroarch mupen64plus ppsspp ctrapp ndsapps forwarder firstboot ewdb twilight system card stage"
+want="clean azahar melonds retroarch mupen64plus ppsspp ctrapp ndsapps forwarder firstboot ewdb twilight system card cardimg stage"
 [ "$(echo "$out" | sed -n 's/^  step //p' | tr '\n' ' ' | sed 's/ $//')" = "$want" ] && ok "plan lists every step in order" || bad "plan: $out"
 [ ! -e "$W/work" ] && ok "dry run created nothing" || bad "dry run created the work dir"
 RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run --steps "card nope" >/dev/null 2>&1 && bad "accepted an unknown step" || ok "unknown step refused"
-out=$(RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run --steps "system card stage"); [ "$(echo "$out" | grep -c '^  step')" = 3 ] && ok "--steps resumes part-way" || bad "--steps: $out"
+out=$(RC_WORK=$W/work/rc0 RC_STAGE=$W/out/rc0 "$RC" build 0.1.0-rc0 --dry-run --steps "system card cardimg stage"); [ "$(echo "$out" | grep -c '^  step')" = 4 ] && ok "--steps resumes part-way" || bad "--steps: $out"
+cardhalf=$(sed -n '/^    card)/,/^    cardimg)/p' "$RC"); cardimg=$(sed -n '/^    cardimg)/,/^    stage)/p' "$RC")
+echo "$cardhalf" | grep -q 'build.sh fetch uboot kernel gpu wsi firmware sources ' && echo "$cardhalf" | grep -q 'source-inputs' && ! echo "$cardhalf" | grep -q 'build.sh assemble' && ok "card = everything before the assembly, and it leaves the source bundle's inputs" || bad "card half"
+echo "$cardimg" | grep -q 'build.sh assemble preflight' && ok "cardimg = assemble (xz) + preflight" || bad "cardimg half"
 
 # --- the applet folder of a release build holds both Games carts (the SR-05 mailbox gate serves only carts there; modes.json and the DSi tile point at them)
 ndsapps=$(sed -n 's/^    ndsapps) \([^;]*\);;.*$/\1/p' "$RC")
