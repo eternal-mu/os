@@ -2,6 +2,7 @@
 usbbridge/wifi.py serves it: files, modes, the stale-file rule, and every asset the page names resolves through the server's own path rule.
 Nothing here needs a device or a built image."""
 import os
+import posixpath
 import re
 import stat
 import subprocess
@@ -54,6 +55,21 @@ class ConnectBundle(unittest.TestCase):
             self.assertIsNotNone(wifi._static_path(dest, "/"))   # `/` is index.html
             css = open(os.path.join(dest, "app.css"), encoding="utf-8").read()
             self.assertIsNone(re.search(r"url\(\s*[\"']?(?:/|https?:)", css))
+
+    def test_every_file_the_style_names_is_served_with_its_own_type(self):
+        # the icon font is its own file (font-src 'self'; a data: font is refused), and the type must not hang on the host's mime.types
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(install(BUNDLE, root).returncode, 0)
+            dest = os.path.join(root, DEST)
+            css = open(os.path.join(dest, "app.css"), encoding="utf-8").read()
+            refs = [r for r in re.findall(r"url\(\s*[\"']?([^\"')]+)", css) if not r.startswith("data:")]
+            self.assertTrue(any(r.endswith(".woff2") for r in refs), refs)
+            for ref in refs:
+                path = posixpath.normpath("/" + ref)   # what a browser asks for, relative to /app.css
+                served = wifi._static_path(dest, path)
+                self.assertTrue(served and os.path.isfile(served), ref)
+                self.assertIn(os.path.splitext(ref)[1], wifi.TYPES, ref)
+            self.assertEqual(wifi.TYPES[".woff2"], "font/woff2")
 
     def test_no_external_fetch_in_the_page_or_style(self):
         for name in ("index.html", "app.css"):

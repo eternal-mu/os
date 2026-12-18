@@ -32,7 +32,7 @@ MAX_HEAD = 16 * 1024
 WEBROOT = "/usr/share/eternalos/connect"
 STATE_DIR = "/var/lib/eternalos/connect"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-         ".json": "application/json", ".svg": "image/svg+xml", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8", ".png": "image/png",
+         ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8", ".png": "image/png",
          ".webmanifest": "application/manifest+json"}
 REASONS = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 426: "Upgrade Required", 431: "Request Header Fields Too Large",
            503: "Service Unavailable"}
