@@ -1,0 +1,7 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1346,2 +1346,3 @@
+ 		headless/ReverseEngineer.h
++		UI/eternalos/headless_stubs.cpp
+ 	)

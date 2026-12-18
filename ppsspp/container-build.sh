@@ -3,6 +3,7 @@
 # PPSSPPHeadless (our firmware-install test hook), stripped, plus the assets folder PPSSPP reads next to its binary.
 set -euo pipefail
 J=${1:-8}
+git config --global --add safe.directory /src   # a bind mount owned by another uid (Docker on macOS): without it git-version.cmake fails and the build stops at STRIP
 cd /build
 [ -f build.ninja ] || cmake /src -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
     -DUSING_QT_UI=OFF -DUSE_WAYLAND_WSI=ON -DUNITTEST=OFF -DHEADLESS=ON -DUSE_DISCORD=OFF -DUSE_MINIUPNPC=OFF
