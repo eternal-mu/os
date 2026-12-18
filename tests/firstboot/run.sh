@@ -7,3 +7,4 @@ for t in model pad; do
     ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -I"$H/firstboot/src" "$H/firstboot/test/${t}_test.cpp" -o "$T/$t"
     "$T/$t"
 done
+bash "$H/tests/firstboot/img-edit-test.sh"
