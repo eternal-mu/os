@@ -3,7 +3,7 @@
 Status: **prepared, not run.** Nothing here was read from the device. Every fact that is not from the maker's published spec or a cited source is marked
 **unverified**, and the first boot confirms or corrects it. Background and sources: `docs/spikes/rp5-bringup.md` (boot path in section 1, hardware in section 2).
 
-Decided (Kyle, 2026-12-17): first boot is ROCKNIX's SM8250 image on a **spare** microSD card, started through Retroid's stock Vol+ boot menu. No ABL or
+Decided: first boot is ROCKNIX's SM8250 image on a **spare** microSD card, started through Retroid's stock Vol+ boot menu. No ABL or
 OpenABL, no write to the internal storage, Android untouched. Dual-screen homes on the one panel are **swappable only**: one screen full size, a button flips
 top and bottom, no stacked layout. Single-screen homes (the PSP home) use the panel directly.
 

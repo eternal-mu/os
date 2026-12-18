@@ -1,6 +1,6 @@
 # RG Vita Pro (Anbernic, RK3576) probe notes, 2026-12-15
 
-Serial: not recorded here. **Not probed on the device in this run**: after the RG DS wedged in fastboot, fastboot stays off both devices and neither is touched. Purpose per Kyle 12-15: boot-path and performance tests only; the product targets dual-screen devices (RG DS first).
+Serial: not recorded here. **Not probed on the device in this run**: after the RG DS wedged in fastboot, fastboot stays off both devices and neither is touched. Purpose: boot-path and performance tests only; the product targets dual-screen devices (RG DS first).
 
 ## From the spec sheet and public sources
 - Android 14, Rockchip kernel 6.1.141, bootloader unlocked, `adb shell` root, same partition set (uboot trust misc dtbo vbmeta boot recovery backup security baseparameter cache metadata frp super userdata), eMMC `mmcblk2`, no microSD in it.

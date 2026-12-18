@@ -1,7 +1,7 @@
 # RG DS fallback card variant: ROCKNIX's kernel, dtb and an uncompressed initrd (prepared 2026-12-17, NOT decided)
 
 Only if rc3's own kernel (`devices/rgds/card/kernel.sh`, kernel.org 7.3.5 + ROCKNIX's patch set + gcc 14) turns out not to boot on the RG DS (`devices/rgds.md` STATUS 2026-12-17 night, "Next steps" step c).
-Everything that ever ran on the device used ROCKNIX's own `KERNEL` and dtb. Kyle decides; nothing here is built into a release.
+Everything that ever ran on the device used ROCKNIX's own `KERNEL` and dtb. The owner decides; nothing here is built into a release.
 
 ## The variant
 `boot_a` (and the one-shot `/flash/eternalos`) carry: `Image` = ROCKNIX's `KERNEL` byte for byte, `dtb/rk3568-anbernic-rg-ds.dtb` = ROCKNIX's (cc39bf72…, the one that booted), `initrd.img` = **uncompressed** cpio (that kernel has `RD_LZO` only: a zstd initrd is silently ignored and its built-in `/init` runs, `devices/rgds.md` "Why the first tries ended in a bare #"; the e2e initrd, `INITRD_COMP=none`, is the model), and a devpack whose modules are for that kernel (`mali_kbase.ko` from ROCKNIX's out-of-tree build, which is what `devices/rgds/boot/build.sh` took from ROCKNIX's `SYSTEM` for the e2e card: **not** reproducible from public source by `card/gpu.sh`/`kernel.sh`; the variant would have to build `mali_kbase` against ROCKNIX's tree, which `kernel.sh` already does against our own 7.3.5 build). Build switch to add (not written): `KERNEL_FROM=rocknix` in `devices/rgds/card/assemble.sh` choosing the prebuilt Image/dtb from an input dir, `INITRD_COMP=none` for `mkinitramfs.sh`, and the shared RG DS device layer (see the drift finding in `devices/rgds.md`; the card build needs it either way).

@@ -75,7 +75,7 @@ Without `--image-packages` (a dry look at the lists) the bundle falls back to `d
 
 ## On release
 
-Decided (Kyle 2026-12-16, release home): the bundle is published in the public `eternal-mu/os` repo, as an asset of the same GitHub release as the card
+Decided (release home): the bundle is published in the public `eternal-mu/os` repo, as an asset of the same GitHub release as the card
 image it matches, so source and binary share a tag (split into parts over 1.9 GiB, above). `ci/github/release.yml` builds it with `--strict` on every release tag (`docs/ci.md`).
 
 - **Written offer / where users find it:** the release page lists `eternalos-source-<version>.tar.xz` with its `.sha256`, and the README's

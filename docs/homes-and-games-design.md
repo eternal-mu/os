@@ -1,10 +1,10 @@
-# Homes and games: every home fully usable on its own (design, approved by Kyle 2026-12-16)
+# Homes and games: every home fully usable on its own (design, approved)
 
 ## Intent
 EternalOS should feel native. Kyle: "I want each home fully usable on its own." A game copied onto the card shows up as a tile on
 every home that can run it, launches from there, and returning home goes back to **the home it was launched from**.
 
-## Decisions (Kyle, 2026-12-16)
+## Decisions
 | # | Decision |
 |---|---|
 | D1 | Each home is fully usable on its own: 3DS HOME, the DSi Menu and DS mode each list and launch the games they can run. |

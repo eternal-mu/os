@@ -46,7 +46,7 @@ LITERALS = [
 CODE_EXT = (".c", ".h", ".cpp", ".cc", ".hpp", ".js", ".mjs", ".py", ".sh", ".S", ".json", ".conf", ".service", ".rsf", "")
 STR = re.compile(r'"((?:[^"\\\n]|\\.)*)"|\'((?:[^\'\\\n]|\\.)*)\'|`([^`\n]*)`')
 MACHINE = re.compile(r"\S*/\S*|\S*\.service\b|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b|\beos:sb\b|\beternalos\.\w+\S*", re.I)
-# American English only (Kyle 2026-12-17). Whole-word prose and quoted user strings; keys, paths and identifiers are dropped first.
+# American English only (decided). Whole-word prose and quoted user strings; keys, paths and identifiers are dropped first.
 BRIT = re.compile(r"\b(colou?r(?:s|ed|ing)?|colour\w*|favourite\w*|licen[cs]e[sd]?|behaviour\w*|centre[sd]?|centring|organis\w+|customis\w+|recognis\w+|initialis\w+|cancelled|cancelling|grey\w*|dialogue\w*)\b", re.I)
 BRIT_BAD = re.compile(r"\b(colour\w*|favourite\w*|licence[sd]?|behaviour\w*|centre[sd]?|centring|organis\w+|customis\w+|recognis\w+|initialis\w+|cancelled|cancelling|grey\w*|dialogue\w*)\b", re.I)
 PROSE = ["docs/user/*.md", "README.md", "installer/site/*.html"]

@@ -64,7 +64,7 @@ Estimate: **three steps** (provision+mode, tiles+index, control/overlay/touch), 
 
 ## Run 1 results (provision, mode, control, Close, overlay)
 
-Behind the device gate: a device whose `devices/<dev>/device.json` `capabilities` lists `psp-home` (the Deck) gets the home, its tile, its Settings row and PPSSPP in its image. The RG DS lists it (Kyle 2026-12-17: no technical blocker there); that one line in `devices/rgds/device.json` is the switch, and the FAQ line on the PSP update file (`docs/user/faq.md`, block `home:psp`) goes with it (`tools/home_gate.py`, `tests/unit/test_homes_gate.py`).
+Behind the device gate: a device whose `devices/<dev>/device.json` `capabilities` lists `psp-home` (the Deck) gets the home, its tile, its Settings row and PPSSPP in its image. The RG DS lists it (no technical blocker there); that one line in `devices/rgds/device.json` is the switch, and the FAQ line on the PSP update file (`docs/user/faq.md`, block `home:psp`) goes with it (`tools/home_gate.py`, `tests/unit/test_homes_gate.py`).
 
 - Build: `ppsspp/build.sh` pins v2.0.1 (`ppsspp/PIN`), applies `ppsspp/patches/` strictly, copies `ppsspp/eternalos/` into `UI/eternalos`, builds in a Debian trixie container (podman on the Deck). Outputs `PPSSPPSDL`, `PPSSPPHeadless` and `assets`.
 - Firmware: `modes/common/psphome.py` stages the user's own updater with PPSSPP's own installer (`PPSSPPHeadless --install-firmware`), requires a complete tree, then swaps it in with rollback. It only deletes a directory that carries its marker or is empty.

@@ -38,7 +38,7 @@ Hardcore for DS and DSi now runs in RetroArch's approved melonDS DS core, not in
 
 ## DS and DSi hardcore in RetroArch
 
-Kyle 2026-12-16, option (a) of `ra-hardcore.md`. Pinned core: melonDS DS (JesseTG/melonds-ds) v1.4.0, commit `f394adbacb5722ee97c1b37c8064da9a25818310`, GPL-3.0-or-later, unmodified (no patches; approval is per upstream core). Its cmake fetches eleven libraries; each is pinned by full commit in `retroarch/deps/melondsds/<name>.pin` (melonDS fork GPL-3.0+, libretro-common/fmt/glm/yamc/date/embed-binaries MIT, libslirp BSD-3-Clause, pntr and zlib Zlib, span-lite BSL-1.0) and built with `FETCHCONTENT_FULLY_DISCONNECTED=ON`, so nothing else is fetched. Build options only: OpenGL, tests, sccache and tracy off. All pins are in `licences/source-pins.toml`, so the source release carries them.
+Decided: option (a) of `ra-hardcore.md`. Pinned core: melonDS DS (JesseTG/melonds-ds) v1.4.0, commit `f394adbacb5722ee97c1b37c8064da9a25818310`, GPL-3.0-or-later, unmodified (no patches; approval is per upstream core). Its cmake fetches eleven libraries; each is pinned by full commit in `retroarch/deps/melondsds/<name>.pin` (melonDS fork GPL-3.0+, libretro-common/fmt/glm/yamc/date/embed-binaries MIT, libslirp BSD-3-Clause, pntr and zlib Zlib, span-lite BSL-1.0) and built with `FETCHCONTENT_FULLY_DISCONNECTED=ON`, so nothing else is fetched. Build options only: OpenGL, tests, sccache and tracy off. All pins are in `licences/source-pins.toml`, so the source release carries them.
 
 **Launch decision** (`dshardcore.engine_for`): RetroArch when `ra.hardcore` is True, `ra.enabled` is on, a valid RA token is stored, `RA_HARDCORE_ALLOWED` is True, and the launch names a real DS or DSi file. Everything else is patched melonDS. The mode stays `ds`/`dsi`; homes, the Games cart, the settings applets, the firmware menu and TWiLight stay on melonDS.
 
@@ -87,7 +87,7 @@ Fast forward stays allowed. In-game the DSi core has no save states anyway (core
 
 ## PSP (the PSP home on PPSSPP)
 
-Kyle 2026-12-17: the PSP home has RetroAchievements too, with the same sign-in and the same rules as DS and DSi. PPSSPP has its own rcheevos client (`Core/RetroAchievements.cpp`, v2.0.1); we do not add a second one. Patch `ppsspp/patches/0004-eternalos-psp-retroachievements.patch` and `ppsspp/eternalos/ra.h` (pure, host-tested), `ra_host.{h,cpp}` (the PPSSPP side). Nothing here contacts RetroAchievements; PPSSPP's client does that, as upstream.
+Decided: the PSP home has RetroAchievements too, with the same sign-in and the same rules as DS and DSi. PPSSPP has its own rcheevos client (`Core/RetroAchievements.cpp`, v2.0.1); we do not add a second one. Patch `ppsspp/patches/0004-eternalos-psp-retroachievements.patch` and `ppsspp/eternalos/ra.h` (pure, host-tested), `ra_host.{h,cpp}` (the PPSSPP side). Nothing here contacts RetroAchievements; PPSSPP's client does that, as upstream.
 
 **One sign-in.** `modes/common/psphome.py` `ra_env` puts three variables in PPSSPP's environment: `ETERNALOS_RA_DIR` (the shared `<storage>/eternalos/ra`), `ETERNALOS_RA_ENABLED` (`ra.enabled`) and `ETERNALOS_RA_HARDCORE` (`ra.hardcore`, and only when `ra.enabled` is on, `RA_HARDCORE_ALLOWED` is True and the shared file holds a valid sign-in). The user name and token are never in the environment, an argument or a config: PPSSPP reads `token.json` itself (`RaInit`, before `Achievements::Initialize`) and never asks for a password. The achievements, hardcore and user-name settings are marked do-not-save in PPSSPP's config, so `ppsspp.ini` carries no copy of them.
 

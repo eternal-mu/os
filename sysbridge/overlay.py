@@ -9,7 +9,7 @@ Row fields: id, kind (primary|slots|cheats|toggle|action|slider|choice), label, 
 
 from schema import VOLUME_STEP
 
-# Screen mode and resolution are shown in the overlay (Kyle 12-15 approved list) although the schema does not flag them `quick`.
+# Screen mode and resolution are shown in the overlay (approved list) although the schema does not flag them `quick`.
 # Drop this set once schema.py flags them.
 EXTRA_QUICK = ("screen.top.mode", "screen.bottom.mode", "gfx.resolution")
 

@@ -17,7 +17,7 @@ class DeviceTarget(Target):
     name = "device"
     sdmc = "/storage/roms/3ds/azahar/sdmc"
     boot_max_s = 45
-    fps_min = 30          # speed is not the goal on the RG DS (Kyle 12-15): slow renderers are fine, so the bar is "playable"
+    fps_min = 30          # speed is not the goal on the RG DS: slow renderers are fine, so the bar is "playable"
 
     def __init__(self):
         super().__init__()

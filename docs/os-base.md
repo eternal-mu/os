@@ -1,7 +1,7 @@
 # OS base: our own OS, or build on another handheld OS? (research 2026-12-15)
 
 Read-only research: web and source reading, no device, no build. Primary target the Retroid Pocket Duo; then the
-Anbernic RG DDS, AYN Thor and RG DS (Kyle 12-15: several dual-screen devices later, so porting cost weighs heavily).
+Anbernic RG DDS, AYN Thor and RG DS (several dual-screen devices later, so porting cost weighs heavily).
 Earlier Duo research (SoC, Lineage 24 support, why mainline is far off) is `/tmp/duo-linux-report.md`; its findings are
 reused, not repeated. Anything unsourced is marked **(guess)** or **(inference)**. "Unverified" = I could not read the
 page or it does not say.

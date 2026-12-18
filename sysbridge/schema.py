@@ -105,7 +105,7 @@ KEYS = {
     "classic.resume": (bool, None, None, True),
 }
 
-# RetroAchievements hardcore for DS and DSi (Kyle 2026-12-16, option a of docs/ra-hardcore.md): a DS or DSi game started with `ra.hardcore` on and a signed-in
+# RetroAchievements hardcore for DS and DSi (option a of docs/ra-hardcore.md): a DS or DSi game started with `ra.hardcore` on and a signed-in
 # account runs in RetroArch with the RA-approved libretro melonDS DS core (modes/common/dshardcore.py); our patched melonDS stays softcore. `ra.hardcore_allowed`
 # (this constant, mirrored in modes/common/modelib.py; a test keeps them equal): False removes the row and makes eternalos-mode ignore a stored `ra.hardcore`.
 # 3DS has no RetroAchievements hardcore (the console is unsupported), so the 3DS applet only carries the setting for the DS and DSi games it can launch.

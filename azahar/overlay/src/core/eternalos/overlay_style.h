@@ -40,7 +40,7 @@ struct Style {
     int rowFont, primaryFont, valueFont, tabFont, tabH;
     int focusRing;  ///< focus outline thickness
     int pressScale; ///< percent
-    bool sounds;    ///< the 3DS applets are quiet in this overlay: no cues (Kyle 12-15: "sounds off")
+    bool sounds;    ///< the 3DS applets are quiet in this overlay: no cues: "sounds off"
 };
 
 inline const Palette& OsPalette(bool dark) {

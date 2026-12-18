@@ -107,7 +107,7 @@ Launch on release day: create the public repo `eternal-mu/os` fresh (no slug swa
 3. Settings, Environments: create **`release`** (required reviewer = the release owner, deployment tags `v*`) and add secret `OTA_SIGNING_KEY`
    (`gh secret set OTA_SIGNING_KEY --env release -R <source-repo> < ~/.config/eternalos-secrets/ota-signing-key`). Do **not** create `release-test` or the variables
    `SOURCE_REPO`, `SOURCE_REF`, `ALLOW_CITEST` there, and no `ETERNALOS_SOURCE_KEY` (the real repo builds itself with the built-in token).
-4. Devices already point at the real repo (Kyle 12-17): beta.1, the first public image, ships an `ota.json` whose `manifest_url` is `updates.eternal.mu/os/beta|stable` (redirects to `eternal-mu/os` `ch-beta`/`ch-stable`)
+4. Devices already point at the real repo (decided): beta.1, the first public image, ships an `ota.json` whose `manifest_url` is `updates.eternal.mu/os/beta|stable` (redirects to `eternal-mu/os` `ch-beta`/`ch-stable`)
    (`docs/ota.md` "Hosting"), so no old-channel hop is needed. Docs staging builds and tags beta.1 only; every later release is cut on `eternal-mu/os` after this move.
    Until the first release exists (and while it is private) a card's check gets 404/401 and reports no update right now, without an error.
 5. Clean up staging (cards never follow docs, so this is safe once beta.1 is built): delete the deploy key (`gh repo deploy-key delete <id> -R <source-repo>`), `gh secret delete ETERNALOS_SOURCE_KEY -R eternal-mu/docs`, the docs variables,

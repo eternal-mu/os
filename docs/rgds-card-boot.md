@@ -137,7 +137,7 @@ For every GPL/LGPL binary in the `.img.xz` and the OTA payload (boot piece + sys
 - Publish `<channel>/<version>/source/` next to the image on the same R2 bucket and custom domain (the OTA layout in `docs/release.md`): `eternalos-<ver>-source.tar.zst` (our patches, build scripts, configs, pins: small, 5-50 MB), `third-party-sources.tar` (upstream tarballs we built from: kernel ~150 MB, U-Boot ~20 MB, Azahar ~200 MB with submodules, melonDS ~10 MB, Debian sources ~1-2 GB), and `SOURCES.txt` (name, version, licence, URL, sha256 of every GPL component). Sign `SOURCES.txt` with the release key and list its sha256 in the manifest. Cost is storage only (R2 has no egress fee).
 - Why not a public mirror repo: the repo is private and stays private; a public repo would mean publishing a second tree, pushing on every release, and keeping it in sync, and a mirror of just patches does not satisfy GPL by itself if the upstream tarball later vanishes. Tarballs next to the binary satisfy GPLv2 section 3(a) ("accompany it") and GPLv3 section 6 ("a physical product ... accompanied by"): the source is available from the same place as the binary for as long as the binary is. They also work for OTA: a device that updates fetches only the binary; users find source from the release page and Settings > About > Licences (link only, no download from the device).
 - Fallback if size/retention becomes a problem: GPL's written-offer route (3(b)): keep the upstream tarballs for at least three years and put the offer text in Licences, but hosting alongside the release is simpler and safer; do that first.
-- Do **not** create any public repo (Kyle decides). If Kyle wants one later, it can be a read-only mirror made from the same source tarball; nothing in this plan blocks it.
+- Do **not** create any public repo (not decided). If one is wanted later, it can be a read-only mirror made from the same source tarball; nothing in this plan blocks it.
 - Retention: keep the source set for every version ever published (same bucket, never deleted when an image is pruned).
 - Process fit: add a `tools/release-sources` step to `docs/release.md` that builds the three files and fails if any binary in the image lacks an entry (checklist row 8).
 
@@ -192,9 +192,9 @@ Pure host checks on the `.img` (loop device or `mtools`/`debugfs` with offsets, 
 
 ## 5. Open questions (only those that change what gets built)
 
-**Decided by Kyle 2026-12-15:** questions 1 and 2 are yes: the public image ships the Rockchip DDR blob and libmali, each with its licence/notice text. The "fetch at install time" note in `devices/rgds.md` is superseded.
+**Decided:** questions 1 and 2 are yes: the public image ships the Rockchip DDR blob and libmali, each with its licence/notice text. The "fetch at install time" note in `devices/rgds.md` is superseded.
 
-1. **Rockchip DDR blob**: ship it (every RK3568 distro does, no written grant), or first test on the device whether the stock eMMC loader runs from a card, in which case the card needs only a marker idblock? Recommend ship + test; Kyle decides the risk.
+1. **Rockchip DDR blob**: ship it (every RK3568 distro does, no written grant), or first test on the device whether the stock eMMC loader runs from a card, in which case the card needs only a marker idblock? Recommend ship + test; the owner decides the risk.
 2. **libmali**: OK to ship the Arm EULA blob in the public image with notice (recommended, text read)? Reverses the "fetch at install time" note in `devices/rgds.md`.
 3. **Kernel pin**: tag `20261202` says 7.1.2, the image says 7.3.5. The builder resolves this from the image; if the RK3566 patches only apply to one, which is acceptable? (Answer by the builder's dry run; only ask if neither applies.)
-4. **Data partition growth** to the card size is not in `image/` yet: in the builder's scope (needs an initramfs step), no decision needed unless Kyle wants a fixed-size data partition instead.
+4. **Data partition growth** to the card size is not in `image/` yet: in the builder's scope (needs an initramfs step), no decision needed unless a fixed-size data partition instead.

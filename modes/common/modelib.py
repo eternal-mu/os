@@ -239,7 +239,7 @@ def azahar_view_ini(screens, n_outputs, profile):
 
 def azahar_device_ini(profile):
     """qt-config.ini fragment from the device profile's `azahar` block ({section: {key: value}}): per-device Azahar defaults, e.g. the RG DS's
-    background shader building and fast shader math (Kyle 2026-12-16: HOME lagged). Bools become true/false; a bad section, key or value is skipped."""
+    background shader building and fast shader math (HOME lagged). Bools become true/false; a bad section, key or value is skipped."""
     blk = profile.get("azahar") if isinstance(profile, dict) else None
     if not isinstance(blk, dict): return ""
     out = []

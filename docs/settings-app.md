@@ -51,7 +51,7 @@ keys, ranges, defaults, labels and page layout is `sysbridge/schema.py`; `tools/
 
 Boot mode (DSi/DS) is hidden until those modes exist. `screen.swap` (panel swap) exists as a store key for the overlay and has no row here.
 
-- **Screen modes** (Kyle 2026-12-16). **Fit** (was "Original"): the largest size that keeps the system's shape, centred, bars elsewhere (Azahar's own
+- **Screen modes.** **Fit** (was "Original"): the largest size that keeps the system's shape, centred, bars elsewhere (Azahar's own
   layout on 3DS). **Fill** stretches to the panel. **Matched**: both screens use ONE physical scale (mm per emulated pixel), the largest that fits
   both panels, so the pictures keep the console's relative size (DS: both 256x192 identical; 3DS: 400x240 and 320x240 share one pixel size). It needs
   each panel's physical size (`size_mm` in `devices/*.screens.toml` -> `/etc/eternalos/screens.json` -> sysbridge `display.panels`); without it Matched is Fit.

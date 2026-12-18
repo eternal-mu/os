@@ -364,7 +364,7 @@ class SharedFieldsInterface(Shared):
 
 
 class OnlyWhatTheUserSet(Shared):
-    """Kyle 12-17: the values come only from the user (a home's first-run or settings screen, or EternalOS Settings). The store is a relay."""
+    """The values come only from the user (a home's first-run or settings screen, or EternalOS Settings). The store is a relay."""
     def test_a_default_is_never_written_into_a_home(self):                                   # (a)
         self.put(self.cfg_path(), cfg3ds("Ada", (3, 14), 3), 100); h = self.make(); h.sync("3ds")
         self.assertEqual(self.store.user_set(), [])

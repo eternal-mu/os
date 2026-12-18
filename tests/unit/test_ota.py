@@ -129,7 +129,7 @@ class CheckTest(Base):
         i = e.check()
         self.assertFalse(i["available"]); self.assertEqual(i["blocked"], "too_old")
 
-    # ---- Kyle 12-17: beta.1 cards look on eternal-mu/os, private until 17:00 and without a ch-beta release until the first eternalos release.
+    # ---- beta.1 cards look on eternal-mu/os, private until 17:00 and without a ch-beta release until the first eternalos release.
     # Not published yet (404), not allowed yet (401/403), a server error or no network at all: "no update right now", no error shown, the next check tries again.
     def status_server(self, code):
         import http.server, threading

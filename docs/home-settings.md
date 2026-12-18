@@ -1,6 +1,6 @@
 # Home settings: one set for the handheld and every home, both ways
 
-**The rule (Kyle 2026-12-17, binding).** A value comes only from the user: a home's own first-run or settings screen, or EternalOS Settings when the user changed it there. The store is a relay, nothing more.
+**The rule (binding).** A value comes only from the user: a home's own first-run or settings screen, or EternalOS Settings when the user changed it there. The store is a relay, nothing more.
 - Nothing the user never set is ever written into a home. A home with no shared value yet runs its own native onboarding, as before. An EternalOS default (the nickname `EternalOS`, birthday `1-1`, language `en`, no colour) never reaches a home and never replaces a value that came from one.
 - Writing into a home before it starts is only how a home that did not see a change learns it: the DS and DSi firmware user settings and the 3DS config are read when the home boots.
 - Once one home's onboarding has set name, birthday or language, the other homes are given those values at their next start, so the user is asked once (`docs/native-onboarding.md`).

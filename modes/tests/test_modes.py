@@ -219,7 +219,7 @@ class FastForward(unittest.TestCase):
 
     def test_azahar_device_ini(self):
         """A device profile's `azahar` block (section -> key -> value) becomes non-default qt-config.ini keys; the RG DS turns on background
-        shader building and turns off accurate shader math (Kyle 2026-12-16: HOME lagged)."""
+        shader building and turns off accurate shader math (HOME lagged)."""
         t = ml.azahar_device_ini({"azahar": {"Renderer": {"async_shader_compilation": True, "shaders_accurate_mul": False}}})
         self.assertIn("[Renderer]\nasync_shader_compilation\\default=false\nasync_shader_compilation=true\n", t)
         self.assertIn("shaders_accurate_mul\\default=false\nshaders_accurate_mul=false\n", t)

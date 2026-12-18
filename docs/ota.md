@@ -133,7 +133,7 @@ sysbridge store and the engine state (`/var/lib/eternalos`), Azahar user data, t
 those paths except its own `ota/` directory and the one-file store backup above.
 
 ## Hosting
-**Where a card looks (Kyle 12-17): `https://updates.eternal.mu/os/<channel>/<file>`**, one stable address that names no repo (the updates Worker, `site/updates/`
+**Where a card looks: `https://updates.eternal.mu/os/<channel>/<file>`**, one stable address that names no repo (the updates Worker, `site/updates/`
 in the CL repo, table `projects.json`; later projects are more entries). It answers 302 to the file in GitHub release `ch-<channel>` of `eternal-mu/os`
 (`os-staging` does the same for `eternal-mu/docs`, for tests); anything else is 404, GET/HEAD only, nothing logged. Beta.1 is the first public image and
 already carries these URLs, so where the files live can change without touching a card. Today `eternal-mu/os` is private and has no `ch-beta` release (it appears with the first release cut there, after the 17:00 move), so

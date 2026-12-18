@@ -1,6 +1,6 @@
 # Hotfix runbook: a serious bug in a published release
 
-Use this when a release (say `v0.1.0-beta.1`) has a bug that loses data, stops a card booting, or breaks updates. Kyle decides whether it's serious. The reviewer on the `release` environment approves the signing run.
+Use this when a release (say `v0.1.0-beta.1`) has a bug that loses data, stops a card booting, or breaks updates. The owner decides whether it is serious. The reviewer on the `release` environment approves the signing run.
 
 What a card does: it reads `ch-beta` (or `ch-stable`) on `eternal-mu/os`, and installs only a manifest with a higher `build` than the one it runs, signed with the key in its `ota-pubkeys`. The new image goes into the inactive slot. If it never boots to a healthy HOME, the boot script falls back to the old slot after 3 tries. A user can also roll back from Settings. See `docs/ota.md` "Flow".
 
