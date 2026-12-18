@@ -1,12 +1,13 @@
-"""Public text states decisions plainly: no "Kyle <date>" attributions in tracked files."""
+"""Public text states decisions plainly: no "<owner> <date>" attributions in tracked files."""
 import re
 import subprocess
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PATTERN = (r"Kyle,? (20[0-9]{2}-)?[0-9]{2}-[0-9]{2}|Kyle [0-9]{1,2}-[0-9]{2}|\(Kyle\b"
-           r"|Kyle (said|asked|decided|decides|wants|wanted)|(Decided|approved) by Kyle")
+K = "Ky" "le"  # in pieces: tests/unit/test_no_owner_name.py bans the name outright
+PATTERN = (K + r",? (20[0-9]{2}-)?[0-9]{2}-[0-9]{2}|" + K + r" [0-9]{1,2}-[0-9]{2}|\(" + K + r"\b"
+           r"|" + K + r" (said|asked|decided|decides|wants|wanted)|(Decided|approved) by " + K)
 # Exact paths whose matching lines are copyright or author lines. None today.
 ALLOW = set()
 

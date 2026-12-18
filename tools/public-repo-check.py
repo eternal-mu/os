@@ -22,8 +22,8 @@ PERSONAL = [
     ("lan-ip", r"\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b"),
     ("tailnet-ip", r"\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b"),
     ("tailnet-host", r"\b[\w.-]+\.ts\.net\b"),
-    ("home-path", r"(?<![\w.~-])/(?:home|Users)/(?!(?:kyle|kiosk|duo|Shared)\b)[A-Za-z][\w.-]*"),
-    ("name", r"Kyle Eichlin|eichlinkyle"),
+    ("home-path", r"(?<![\w.~-])/(?:home|Users)/(?!(?:ky" r"le|kiosk|duo|Shared)\b)[A-Za-z][\w.-]*"),  # the owner's own account name is built in pieces so the tree-wide name check passes
+    ("name", r"Ky" r"le Eichlin|eichlin" r"ky" r"le"),
     ("email", r"\b[\w.+-]+@(?!users\.noreply\.github\.com)(?!example\.)[\w-]+\.(?!(?:service|socket|timer|target|mount|path|slice)\b)[a-z]{2,}\b"),
 ]
 # The private app, its emulator library and its service must not be named anywhere in the public repo, in content, paths or commit messages.

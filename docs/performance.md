@@ -1,6 +1,6 @@
 # Performance review: EternalOS on the RG DS
 
-Measured 2026-12-16 on Kyle's rc0 card over `ssh rgds-rocknix`, read-only, HOME idle (the Azahar HOME Menu, no game), 14-25 min after boot,
+Measured 2026-12-16 on the maintainer's rc0 card over `ssh rgds-rocknix`, read-only, HOME idle (the Azahar HOME Menu, no game), 14-25 min after boot,
 4 cores (policy0 `performance`, max 1.608 GHz), 70 C, 1.4 GB available, no swap use. Plus code reading and the host unit tests. Boot/HOME/mode-switch
 numbers below the boot row are single samples.
 
@@ -112,9 +112,9 @@ Card built from main plus `eternalos-rgds-e2e-main` (clean pinned Azahar tree, p
 | sysbridge motion | the DSU stream ran at 100 Hz and found no IMU (sysbridge 30% at HOME idle before): fixed with the split accel/gyro IIO devices, cached fds, a 5 s rescan and a 60 Hz tick: 18% then (own 15%). `docs/input.md` said nothing runs outside a motion game: untrue, Azahar always subscribes. Open: gate the stream on a motion game, or use IIO buffer mode |
 | `firstframe` | on a device with no `splash.conf` it probed the wrong grim output forever (24% of a core with the fade-marker fix, 1.9% before); with the RG DS `splash.conf` (DSI-2/DSI-1) it writes `home-frame` once and exits |
 
-## 8. DSi Menu and DS/DSi games on the RG DS (2026-12-17, melonDS; single runs on Kyle's card)
+## 8. DSi Menu and DS/DSi games on the RG DS (2026-12-17, melonDS; single runs on the maintainer's card)
 
-Kyle: the DSi Menu and DS/DSi games feel slow. Measured on the running card (HOME = DSi Menu, 4 cores `performance` at 1.992 GHz, 61-68 C, no throttling). fps is melonDS's own window-title counter (`[fps/60]`), EmuThread % from `/proc/<pid>/task/*/stat`, PCs sampled with a ptrace sampler on an unstripped cross build of the pinned melonDS (same patches) and symbolized offline.
+Report: the DSi Menu and DS/DSi games feel slow. Measured on the running card (HOME = DSi Menu, 4 cores `performance` at 1.992 GHz, 61-68 C, no throttling). fps is melonDS's own window-title counter (`[fps/60]`), EmuThread % from `/proc/<pid>/task/*/stat`, PCs sampled with a ptrace sampler on an unstripped cross build of the pinned melonDS (same patches) and symbolized offline.
 The DSi Menu runs 57-60 fps for its first minute, then settles into a heavier scene (the same screen, the carousel idle) at **26-27 fps** with EmuThread at 100%. Everything below is that scene.
 
 | # | Cause | Evidence | Fix | Gain |
@@ -184,11 +184,11 @@ Making DSperate itself hardcore would need two separate things:
 2. **Approval from RetroAchievements, which is the long pole and is not ours to give** (`docs/ra-hardcore.md` "Getting a client approved"): the emulator's author asks RA's admins (DM on the RA site) with a public download and **6 months of public availability** (betas do not count), a unique User-Agent and minimum version, a privacy policy, a feature matrix and the tests of sections A-G. DSperate was created 2026-08-20 and has 1,245 commits in four months, so the earliest it could be submitted is about **late February 2027**, and RA also treats unofficial forks and recompilations as unsupported for hardcore, so a fork of ours would not qualify. Until approval RA marks the client "Unknown Emulator" and **downgrades hardcore unlocks to casual**.
 Conclusion: do not build hardcore into DSperate here. Keep hardcore on the existing RetroArch route (it stays correct whichever emulator runs the home), and revisit only if upstream DSperate adds and gets approved for it.
 
-**Recommendation: both, by home.** Run the DSi home on DSperate behind the existing home switch (a third emulator, DSi Menu only at first), and keep melonDS for the DS home, the Games cart, the settings applets, TWiLight and every launch that needs our overlay and RA rows, until b5016e54's melonDS 2D work and a DSperate device pass say which should hold more. Why: the DSi Menu is the heavy scene and DSperate does it in 6.4 ms (68% of a core, 59.8 fps) against melonDS's 23.5 ms (pegged, 42 fps). Why not a full swap: about 6-8 runs of wiring in total (four on the critical path), a four-month-old mostly AI-written codebase nobody here has reviewed, two NAND ownership models, a supervisor-socket shim we have to write, no hardcore (RetroArch covers it), and our Wi-Fi gate, overlay and DSi launch hook are all melonDS-shaped. Decision for Kyle: a DSperate DSi-home prototype (one agent, 2-3 runs: home switch + control shim + NAND overlay) is the cheapest way to get a 60 fps DSi Menu now.
+**Recommendation: both, by home.** Run the DSi home on DSperate behind the existing home switch (a third emulator, DSi Menu only at first), and keep melonDS for the DS home, the Games cart, the settings applets, TWiLight and every launch that needs our overlay and RA rows, until b5016e54's melonDS 2D work and a DSperate device pass say which should hold more. Why: the DSi Menu is the heavy scene and DSperate does it in 6.4 ms (68% of a core, 59.8 fps) against melonDS's 23.5 ms (pegged, 42 fps). Why not a full swap: about 6-8 runs of wiring in total (four on the critical path), a four-month-old mostly AI-written codebase nobody here has reviewed, two NAND ownership models, a supervisor-socket shim we have to write, no hardcore (RetroArch covers it), and our Wi-Fi gate, overlay and DSi launch hook are all melonDS-shaped. Decision for the maintainer: a DSperate DSi-home prototype (one agent, 2-3 runs: home switch + control shim + NAND overlay) is the cheapest way to get a 60 fps DSi Menu now.
 
 Prototype: the DSperate DSi home behind a switch is built, see docs/dsperate-home.md.
 
-## 9. 3DS play on the RG DS: thermal throttling (2026-12-17 22:25-22:55 CT, Kyle playing, game not recorded, single runs)
+## 9. 3DS play on the RG DS: thermal throttling (2026-12-17 22:25-22:55 CT, maintainer playing, game not recorded, single runs)
 
 Uptime 4.5 h, mode 3ds, `mali_kbase` with devfreq (GPU `simple_ondemand`), CPU policy0 `performance`. Sampled over `ssh rgds-rocknix`, read-only except the candidate runs below. Baseline: 31 samples, 10 s apart.
 
@@ -212,4 +212,4 @@ Uptime 4.5 h, mode 3ds, `mali_kbase` with devfreq (GPU `simple_ondemand`), CPU p
 - **B stops the throttling but costs more than it gives**: `EmuThread` falls to 60% because it waits on the GPU, and the present rate drops 24%. Do not ship it.
 - All three restored (`max_freq` 800000000, governor `performance`); the device ends as it started.
 
-**Conclusion.** No setting of the three removes the freezes; the heat of CPU + GPU together is above what the passive trip allows with an emulator thread that has no headroom (95% of a core even at 1.6 GHz). Open, untested here: raise `trip_point_0_temp` (70 -> 75-78 C; the SoC's critical trip is 95 C, the cost is a warmer handheld, needs Kyle's say); sway's 16% (5.4 above); an Azahar-side cap for the bottom screen's present rate. The 1,992 MHz of yesterday is not a goal: it needed the GPU at 99 MHz.
+**Conclusion.** No setting of the three removes the freezes; the heat of CPU + GPU together is above what the passive trip allows with an emulator thread that has no headroom (95% of a core even at 1.6 GHz). Open, untested here: raise `trip_point_0_temp` (70 -> 75-78 C; the SoC's critical trip is 95 C, the cost is a warmer handheld, needs the maintainer's say); sway's 16% (5.4 above); an Azahar-side cap for the bottom screen's present rate. The 1,992 MHz of yesterday is not a goal: it needed the GPU at 99 MHz.

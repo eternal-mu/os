@@ -118,7 +118,7 @@ Rule for the whole repo: nothing Nintendo. Everything below is a *system* compon
 | **ewdb** (`ewdbd`) | **Apache-2.0** (not GPL: checklist row 8 lists it with the GPL items) | OK to ship with `LICENSE` + `NOTICE`; publishing its source is not required, but our patch `0001-ffs-ms-os-winusb.patch` should go in the source bundle anyway (cheap, keeps one rule) | `third_party/ewdb/LICENSE`, `NOTICE` |
 | Debian userland in `system_*` (bash, coreutils, systemd, glibc, util-linux, Qt, Mesa, ...) | mixed: GPL-2.0/3.0, LGPL, MIT, others | OK; **GPL packages also need corresponding source** (section 3). LGPL (Qt, glibc): link dynamically (already the case), keep the licence text. | `/usr/share/doc/<pkg>/copyright` (already in the image if not stripped: check `image/build-system.sh`) |
 | Our own code (sysbridge, settings-app, overlay) | ours | Not required to publish; but anything GPL-derived stays GPL | |
-| Kyle's system files / games / BIOS / firmware of any Nintendo console | Nintendo | **Never in the image or repo** (unchanged) | |
+| The user's system files / games / BIOS / firmware of any Nintendo console | Nintendo | **Never in the image or repo** (unchanged) | |
 
 Ordering of risk for launch: libmali (ship with notice, text read, revocable) < Rockchip DDR blob (no written grant, widely redistributed) < `extra-firmware` (do not use).
 

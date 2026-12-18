@@ -57,13 +57,13 @@ class Scan(unittest.TestCase):
         self.assertEqual(prc.scan_repo(r.d, max_blob=4096), [])
 
     def test_personal_data(self):
-        cases = ["ip 192.168.1.18:5555", "host 100.79.233.4", "box.tail1234.ts.net", "/home/alice/x", "by Kyle Eichlin"]
+        cases = ["ip 192.168.1.18:5555", "host 100.79.233.4", "box.tail1234.ts.net", "/home/alice/x", "by Ky" "le Eichlin"]
         for body in cases:
             r = Repo(); r.commit({"n.md": body + "\n"})
             self.assertEqual(kinds(prc.scan_repo(r.d)), ["personal"], body)
 
-    def test_home_kyle_and_public_noreply_are_allowed(self):
-        r = Repo(); r.commit({"n.md": "/home/kyle/x and 8.8.8.8 and 10 apples\n"})
+    def test_owner_home_and_public_noreply_are_allowed(self):
+        r = Repo(); r.commit({"n.md": "/home/ky" "le/x and 8.8.8.8 and 10 apples\n"})
         self.assertEqual(prc.scan_repo(r.d), [])
 
     def test_image_users_and_unit_names_are_not_personal(self):

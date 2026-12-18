@@ -35,7 +35,7 @@ id from the GitHub API; **asset licences were read from README/CREDITS only, not
 | 15 | Box (Garhoogin/Box) | DS | Garhoogin | BSD-2-Clause | yes | v1.0.0.0, 2021-08-16 | 435 KB | ? | **fails**: same as Gravity |
 | 16 | 3DEins (Universal-Team/3DEins) | 3DS | Universal-Team | GPL-3.0 | yes, GPL duties | v0.2.0, 2020-06-20 | 1.4 MB | nothing | **fails** in Azahar: "Undefined Instruction" exception in the game thread. Its DS build `DSEins.nds` also fails in DS mode: `fatInitDefault() failed` (needs an SD card) |
 | 17 | 3dsdod (pyroticinsanity/3dsdod) | 3DS | pyroticinsanity | GPL-3.0 + the original author's written grant | yes with the grant file | 1.1, 2020-06-05 | 4 MB | nothing | **fails**: valid 3DSX header, but Azahar returns to its game list without a message (no log line) |
-| 18 | word-guess clone (repo by Epicpkmn11; name omitted because it is a commercial title) | DS/DSi | Pk11 | GPL-3.0 | yes, GPL duties; **repo name carries a commercial title: skip unless Kyle says otherwise** | v3.2.3, 2026-06-10 | 955 KB | nothing | **works** (how-to screen) |
+| 18 | word-guess clone (repo by Epicpkmn11; name omitted because it is a commercial title) | DS/DSi | Pk11 | GPL-3.0 | yes, GPL duties; **repo name carries a commercial title: skip unless the maintainer says otherwise** | v3.2.3, 2026-06-10 | 955 KB | nothing | **works** (how-to screen) |
 
 (Row 18 is listed for completeness only; ask me for the repo if wanted.)
 
@@ -69,7 +69,7 @@ Source: `devkitPro/3ds-hbmenu`, v2.4.4 (2026-11-01), release zip 316 KB with `bo
 **Run check (unpatched Azahar): it starts and draws** ("the homebrew launcher v2.4.4", "No applications found" on an empty card), because its loader probe falls through to the old Ninjhax2 loader (`amInit` succeeds).
 **Launching from it cannot work unpatched**, from its source (`source/launch.c`, `loaders/rosalina.c`, `loaders/hax2.c`): it tries the loader service `hb:ldr` first (`svcConnectToPort("hb:ldr")`, then two IPC calls: `SetTarget(path)` = cmd 0x0002 with a static buffer, `SetArgv(buf,size)` = cmd 0x0003, then it exits). Azahar has no `hb:ldr` named port, so it picks the Ninjhax2 path, which jumps through a bootloader stub that does not exist in Azahar. I did not run a launch: this is from reading the source.
 
-**Route (a), Azahar patch (recommended, Kyle's lean).** Smallest clean patch, `azahar/patches/0008-hbldr.patch`:
+**Route (a), Azahar patch (recommended, the maintainer's lean).** Smallest clean patch, `azahar/patches/0008-hbldr.patch`:
 | Piece | What | Lines |
 |---|---|---|
 | `core/hle/service/hbldr/hbldr.{h,cpp}` | HLE named port `hb:ldr` (as `ServiceFramework` installed with `InstallAsNamedPort`; `service.cpp:146` already does `kernel.AddNamedPort`): cmd 2 stores the target path, cmd 3 stores the argv blob and arms a pending chain; both reply `ResultSuccess` | ~110 |
@@ -122,7 +122,7 @@ Facts checked (curl with an `Origin` header, 2026-12-16):
 
 Recommendation: **B**, with D as a later reuse of the same manifest. Connect gets two unchecked steps after the system-file step: "Add free homebrew (9 titles, 45 MB)" and "Use an alternative menu" (the latter lists the 3DS-apps launcher and TWiLight Menu++ as extra homes in the switcher, never replacing the stock homes). hbmenu is not in the mirror: the image carries it and the signed manifest updates it (section 2.1).
 
-## Open questions for Kyle
+## Open questions for the maintainer
 1. ~~hbmenu licence~~ resolved: its README permits use with credit (section 2.1); we ship the release unmodified and credit the authors.
 2. Does DS mode give games an SD/DLDI folder (Blimp Chicken saves, `fatInitDefault`-style titles fail without one)? melonDS has `DLDI.FolderSync`.
 3. Card layout: `sdmc:/3ds` is mapped to `games/3ds` (section 2.1); where `.nds` homebrew goes versus games is still open.
