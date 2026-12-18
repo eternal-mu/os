@@ -343,13 +343,29 @@ def games_names(dirs, limit=3000):
     return sorted(out)
 
 
+def _nmcli_first_field(line):
+    """The first field of a `nmcli -t` line: fields end at an unescaped `:`, and `\\:` and `\\\\` stand for a colon and a backslash in the name itself."""
+    out, i = [], 0
+    while i < len(line):
+        c = line[i]
+        if c == "\\" and i + 1 < len(line):
+            out.append(line[i + 1])
+            i += 2
+        elif c == ":":
+            break
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
 def wifi_names(run=subprocess.run):
     """Saved and visible Wi-Fi network names (nmcli), to be removed from any text."""
     out = set()
     for argv in (["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"], ["nmcli", "-t", "-f", "SSID", "device", "wifi", "list"]):
         try:
             for ln in run(argv, capture_output=True, text=True, timeout=8).stdout.splitlines():
-                n = ln.replace("\\:", "\0").split(":")[0].replace("\0", ":")
+                n = _nmcli_first_field(ln)
                 if n:
                     out.add(n)
         except (OSError, subprocess.SubprocessError):

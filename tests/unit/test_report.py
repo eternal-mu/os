@@ -62,6 +62,64 @@ class Scrub(unittest.TestCase):
         self.assertEqual(R.scrub_note("   "), "")
 
 
+class NameLists(unittest.TestCase):
+    """The lists of names a report removes from every log line: the library's titles and the Wi-Fi networks."""
+
+    @staticmethod
+    def nmcli(connections, scan):
+        """A fake `nmcli -t`: the saved connections for `connection show`, the scan for `device wifi list`."""
+        def run(argv, **kw):
+            out = connections if "connection" in argv else scan
+            return type("P", (), {"stdout": out})()
+        return run
+
+    def test_wifi_names_come_from_saved_and_visible_networks(self):
+        names = R.wifi_names(self.nmcli("Home:802-11-wireless\nWired connection 1:802-3-ethernet\n", "Cafe\nHome\n\n"))
+        self.assertEqual(names, ["Cafe", "Home", "Wired connection 1"])
+
+    def test_wifi_name_with_a_colon_or_a_backslash_is_unescaped_so_the_scrubber_finds_it(self):
+        """nmcli -t writes `:` and `\\` escaped; the report must scrub the real name, not the escaped one."""
+        run = self.nmcli("Net\\:Two:802-11-wireless\nBack\\\\slash:802-11-wireless\n", "Net\\:Two\nBack\\\\slash\n")
+        names = R.wifi_names(run)
+        self.assertEqual(names, ["Back\\slash", "Net:Two"])
+        t = R.scrub("joined Net:Two then Back\\slash", ssids=names)
+        self.assertNotIn("Net:Two", t)
+        self.assertNotIn("Back\\slash", t)
+
+    def test_no_nmcli_means_no_names(self):
+        def run(argv, **kw):
+            raise FileNotFoundError("nmcli")
+        self.assertEqual(R.wifi_names(run), [])
+
+    def test_games_names_walk_files_and_folders_without_extensions(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "ds", "Some Folder"))
+            for f in ("ds/First Game.nds", "ds/Some Folder/Second Game.nds", "Third.3ds"):
+                open(os.path.join(d, f), "w").close()
+            names = R.games_names([d, os.path.join(d, "missing")])
+        self.assertEqual(names, ["First Game", "Second Game", "Some Folder", "Third", "ds"])
+
+    def test_games_names_stop_after_the_limit(self):
+        with tempfile.TemporaryDirectory() as d:
+            for i in range(50):
+                open(os.path.join(d, "game%02d.nds" % i), "w").close()
+            names = R.games_names([d], limit=10)
+        self.assertTrue(10 < len(names) <= 50)
+
+    def test_screens_come_from_the_device_file_and_are_empty_when_it_is_missing(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(R.load_screens(d, {"device": "RG DS"}), [])
+            with open(os.path.join(d, "rg-ds.screens.toml"), "w") as f:
+                f.write('[top]\noutput = "DSI-1"\n[bottom]\noutput = "DSI-2"\n')
+            self.assertEqual(R.load_screens(d, {"device": "RG DS"}), [("top", "DSI-1"), ("bottom", "DSI-2")])
+            with open(os.path.join(d, "rg-ds.screens.toml"), "w") as f:
+                f.write("[top]\n")
+            self.assertEqual(R.load_screens(d, {"device": "RG DS"}), [])
+            with open(os.path.join(d, "rg-ds.screens.toml"), "w") as f:
+                f.write("not = [toml")
+            self.assertEqual(R.load_screens(d, {"device": "RG DS"}), [])
+
+
 class ScrubRetroAchievements(unittest.TestCase):
     """docs/retroachievements.md: the RetroAchievements token and password never reach a bug report."""
     TOKEN = "ApiTokenXYZ123"
