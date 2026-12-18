@@ -142,6 +142,8 @@ A general priority scheduler (strict priority on a few cores) would be the broad
 
 So the gate after this run is not "the database is empty". It is between "icon files opened" and "bubble drawn". Not yet checked: whether the icon textures decode (the PNG decode path), whether the bubble draw is clipped or hidden by a state flag the shell sets from an AppMgr answer, and the SQL the home runs (the shell does not import `sqlite3_prepare_v2` / `_v16` / `prepare16_v2` by their public NIDs, so the queries go through `dbutil`).
 
+Checked and ruled out: the one `sceAppMgrLaunchAppByName` call (about 7 s in) is the remote-download system app with the `RemoteDownload` argument, not a bubble; `sceAppMgrIsNonGameProgram` runs about once per app thread start with arguments that are not an app id, and forcing its result to 1 leaves the frame pixel-identical. The shell's sqlite imports (100 of them, from `SceSqliteVsh`) have no public names, so the home's SQL cannot be read by name yet.
+
 Unimplemented imports the home still calls (all return 0 from the stub): `sceAppMgrGetStatusByName`, `sceAppMgrGetStatusByAppId`, `sceAppMgrIsNonGameProgram`, `sceAppMgrGetAppIdByAppId`, `sceAppMgrGetSystemDataFile`, `sceAppMgrLaunchAppByName` (needed for the tap, step 3), `sceTouchActivateRegion`, `sceSharedFbGetShellRenderPort`, `scePvf*`. Each ran 1-3 times, so none is a per-bubble check.
 
 ### Next gate (in order)
@@ -150,7 +152,7 @@ Unimplemented imports the home still calls (all return 0 from the stub): `sceApp
 2. Then add one `ux0:app` homebrew title (own build) with its rows in `tbl_appinfo_icon`, `tbl_appinfo` and `tbl_livearea` (copy the shape of a system app's rows), or find the AppMgr call that makes the shell run the promoter.
 3. The tap: `sceAppMgrLaunchAppByName` to a Vita3K relaunch (needs the stub implemented), input via `sceTouchActivateRegion`/`sceTouchPeekRegion` and the existing aids.
 
-New env vars (debug only, patch `0010`): `V3K_CRASHDUMP=1`, `V3K_LOGFREE=1`, `V3K_TRACE_NAME=<text>`, `V3K_LOG_LINK=0xNID`, `V3K_HOOKSTR=<reg>`; `V3K_THREADS` also prints priority and affinity. `V3K_JOBGATE` belongs to `0009`.
+New env vars (debug only, patch `0010`): `V3K_CRASHDUMP=1`, `V3K_LOGFREE=1`, `V3K_TRACE_NAME=<text>`, `V3K_LOG_LINK=0xNID`, `V3K_LOG_LIB=<text>`, `V3K_HOOKSTR=<reg>`, `V3K_NONGAME=<n>`; `V3K_THREADS` also prints priority and affinity. `V3K_JOBGATE` belongs to `0009`.
 
 ## Estimate to a usable LiveArea
 

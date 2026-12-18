@@ -1,21 +1,24 @@
-From 62672d751b3fefc03d81c79cdc501ad3fcec4b58 Mon Sep 17 00:00:00 2001
+From 17780216b982cc2611eec18c1a6d5e28c6609c5f Mon Sep 17 00:00:00 2001
 From: EternalOS <noreply@example.invalid>
 Date: Fri, 18 Dec 2026 00:07:08 -0600
 Subject: [PATCH 10/10] Shell gate 4: debug aids V3K_CRASHDUMP, V3K_LOGFREE,
- V3K_TRACE_NAME, V3K_LOG_LINK, V3K_HOOKSTR
+ V3K_TRACE_NAME, V3K_LOG_LINK, V3K_LOG_LIB, V3K_HOOKSTR, V3K_NONGAME
 
 V3K_CRASHDUMP=1 dumps the stack and the words the pointer registers point at when the guest jumps to unmapped code.
 V3K_LOGFREE=1 keeps every guest write to the shell heap in a ring (fastmem off) and prints the writes to the crashing objects.
 V3K_TRACE_NAME=<text> limits V3K_TRACE_IMPORTS to threads whose name contains the text.
-V3K_LOG_LINK=0xNID logs where that import's stub points.
+V3K_LOG_LINK=0xNID and V3K_LOG_LIB=<text> log where import stubs point.
 V3K_HOOKSTR=<reg> prints the C string a register points at on each V3K_HOOKPC hit.
+sceAppMgrLaunchAppByName and sceAppMgrIsNonGameProgram log their arguments; V3K_NONGAME=<n> stores n through the last pointer.
 V3K_THREADS also prints priority and affinity.
 ---
- vita3k/cpu/src/dynarmic_cpu.cpp     | 95 ++++++++++++++++++++++++++++-
- vita3k/kernel/src/load_self.cpp     |  5 ++
- vita3k/modules/module_parent.cpp    | 11 +++-
- vita3k/sdl-frontend/src/session.cpp |  2 +-
- 4 files changed, 109 insertions(+), 4 deletions(-)
+ vita3k/cpu/src/dynarmic_cpu.cpp               | 95 ++++++++++++++++++-
+ vita3k/kernel/src/load_self.cpp               | 12 +++
+ vita3k/modules/SceAppMgr/SceAppMgr.cpp        |  8 +-
+ .../modules/SceDriverUser/SceAppMgrUser.cpp   |  6 +-
+ vita3k/modules/module_parent.cpp              | 11 ++-
+ vita3k/sdl-frontend/src/session.cpp           |  2 +-
+ 6 files changed, 126 insertions(+), 8 deletions(-)
 
 diff --git a/vita3k/cpu/src/dynarmic_cpu.cpp b/vita3k/cpu/src/dynarmic_cpu.cpp
 index 6d4078a..b8e9f7c 100644
@@ -167,7 +170,7 @@ index 6d4078a..b8e9f7c 100644
      }
      config.hook_hint_instructions = true;
 diff --git a/vita3k/kernel/src/load_self.cpp b/vita3k/kernel/src/load_self.cpp
-index 581c42c..2a1a846 100644
+index 581c42c..f3f0922 100644
 --- a/vita3k/kernel/src/load_self.cpp
 +++ b/vita3k/kernel/src/load_self.cpp
 @@ -183,6 +183,10 @@ static bool is_unlinked(const uint32_t *stub) {
@@ -181,14 +184,57 @@ index 581c42c..2a1a846 100644
      if (!address) {
          stub[0] = arm::ARM_SVC; // Call our interrupt hook.
          stub[1] = arm::ARM_MOV_PC_LR; // Return to the caller.
-@@ -226,6 +230,7 @@ static void link_stub(KernelState &kernel, MemState &mem, uint32_t nid, FuncBind
+@@ -226,6 +230,14 @@ static void link_stub(KernelState &kernel, MemState &mem, uint32_t nid, FuncBind
          address = it != kernel.export_nids_by_lib.end() ? it->second : 0;
      } else if (const auto it = kernel.export_nids.find(nid); it != kernel.export_nids.end() && !kernel.export_nid_owners.contains(nid))
          address = it->second;
 +    // our own debug aid (spike): V3K_LOG_LINK=0xNID logs where that import's stub points (0 means the HLE function)
++    // our own debug aid (spike): V3K_LOG_LIB=<text> logs each import of a library whose name contains the text, with the address its stub points at
++    static const char *const log_lib = std::getenv("V3K_LOG_LIB");
++    if (log_lib) {
++        const std::string lib_name = Ptr<const char>(import.library_name).get(mem);
++        if (lib_name.find(log_lib) != std::string::npos)
++            LOG_INFO("LIBLINK {} {} ({}) -> {}", lib_name, log_hex(nid), import_name(nid), log_hex(address));
++    }
      write_stub(Ptr<uint32_t>(import.entry_address).get(mem), nid, address);
      kernel.invalidate_jit_cache(import.entry_address, 3 * sizeof(uint32_t));
  }
+diff --git a/vita3k/modules/SceAppMgr/SceAppMgr.cpp b/vita3k/modules/SceAppMgr/SceAppMgr.cpp
+index 58eed08..bcde876 100644
+--- a/vita3k/modules/SceAppMgr/SceAppMgr.cpp
++++ b/vita3k/modules/SceAppMgr/SceAppMgr.cpp
+@@ -908,8 +908,12 @@ EXPORT(int, sceAppMgrIsGameProgram) {
+     return 0;
+ }
+ 
+-EXPORT(int, sceAppMgrIsNonGameProgram) {
+-    TRACY_FUNC(sceAppMgrIsNonGameProgram);
++EXPORT(int, sceAppMgrIsNonGameProgram, SceInt32 first, Ptr<const char> second, Ptr<SceInt32> third) {
++    TRACY_FUNC(sceAppMgrIsNonGameProgram, first, second, third);
++    // our own debug aid (spike): the home asks this once per app; show the arguments, V3K_NONGAME=<n> stores n through the last pointer
++    LOG_INFO("ISNONGAME first {:#x} second {:#x} '{}' third {:#x}", first, second.address(), is_valid_addr_len(emuenv.mem, second.address(), 1) ? second.get(emuenv.mem) : "?", third.address());
++    if (const char *forced = std::getenv("V3K_NONGAME"); forced && is_valid_addr_len(emuenv.mem, third.address(), 4))
++        *third.get(emuenv.mem) = std::atoi(forced);
+     return UNIMPLEMENTED();
+ }
+ 
+diff --git a/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp b/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
+index 6be4f00..98b208d 100644
+--- a/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
++++ b/vita3k/modules/SceDriverUser/SceAppMgrUser.cpp
+@@ -462,8 +462,10 @@ EXPORT(int, sceAppMgrIsCameraActive) {
+     return UNIMPLEMENTED();
+ }
+ 
+-EXPORT(int, sceAppMgrLaunchAppByName) {
+-    TRACY_FUNC(sceAppMgrLaunchAppByName);
++EXPORT(int, sceAppMgrLaunchAppByName, SceUInt32 first, Ptr<const char> name, Ptr<const char> arg) {
++    TRACY_FUNC(sceAppMgrLaunchAppByName, first, name, arg);
++    // our own debug aid (spike): the shell launches a title by name at boot; show what it asks for
++    LOG_INFO("LAUNCHBYNAME first {:#x} name '{}' arg '{}'", first, is_valid_addr_len(emuenv.mem, name.address(), 1) ? name.get(emuenv.mem) : "?", is_valid_addr_len(emuenv.mem, arg.address(), 1) ? arg.get(emuenv.mem) : "?");
+     return UNIMPLEMENTED();
+ }
+ 
 diff --git a/vita3k/modules/module_parent.cpp b/vita3k/modules/module_parent.cpp
 index 77d39a8..c55c1aa 100644
 --- a/vita3k/modules/module_parent.cpp
