@@ -4,7 +4,9 @@ BLOCKSDS ?= /opt/wonderful/thirdparty/blocksds/core
 VARIANT ?= ds
 NAME := eternalos-settings-$(VARIANT)
 GAME_TITLE := EternalOS Settings
-GAME_SUBTITLE := $(VARIANT)
+# Banner lines on the DS/DSi home: name, what it does, and no author line (BlocksDS would print its own URL there). tests/unit/test_applet_banners.py pins them.
+GAME_SUBTITLE := Screen, sound, updates
+GAME_AUTHOR :=
 GAME_ICON := icon.gif
 SOURCEDIRS := source
 INCLUDEDIRS := source

@@ -83,7 +83,8 @@
     "binary": "/opt/melonds/melonDS", "app_id": "net.kuribo64.melonDS", "process": "melonDS",
     "title_top": "^\\[w1\\]", "title_bottom": "^\\[w2\\]",
     "state_slot": 8,
-    "render": {"renderer": "software", "gl_scale": 1}
+    "render": {"renderer": "software", "gl_scale": 1},
+    "jit": true
   },
   "retroarch": {
     "_note": "RetroArch for the older consoles (retroarch/, docs/classic-consoles.md): one core per console, the same set on every device. aspect = RetroArch aspect_ratio_index for the core-provided and the Full choice (verify in the arm64 VM).",
