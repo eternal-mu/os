@@ -7,7 +7,7 @@ kernel `.config`, panel driver) are fetched one by one from a pinned commit (`ro
 ```
 devices/rgds/card/build.sh                # all steps; --no-nonfree leaves out the Rockchip DDR blob and libmali
 devices/rgds/card/build.sh kernel gpu wsi  # some steps
-SYSTEM_IMG=/path/system-arm64.img devices/rgds/card/build.sh assemble sources preflight
+SYSTEM_IMG=/path/system-arm64.img devices/rgds/card/build.sh sources assemble preflight
 devices/rgds/card/build.sh clean          # remove the build volume and out/rgds-card/{build,cache,ksrc}
 tests/preflight/pincheck.sh               # pin check tests (host only)
 tests/preflight/run.sh                    # preflight tests on a fixture image (runs in the builder image)

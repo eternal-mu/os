@@ -119,6 +119,37 @@ jobs:
           pattern: part-*
           merge-multiple: true
           path: ${{ runner.temp }}/parts
+      - name: Build the system image and the card's kernel, firmware and SOURCES.txt
+        # First half of the image job (full builds). It ends the moment the source bundle's inputs exist (the image's dpkg status and the kernel config), and the
+        # next step uploads them, so the `source` job starts ~12 min before the card is assembled and compressed instead of after the whole job (docs/ci.md).
+        if: needs.plan.outputs.mode == 'full'
+        env:   # public client config (the project's anon key), set as Actions *variables*, not secrets; a release build refuses to run without them
+          ETERNALOS_REPORT_URL: ${{ vars.ETERNALOS_REPORT_URL }}
+          ETERNALOS_REPORT_ANON_KEY: ${{ vars.ETERNALOS_REPORT_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/rc-work"; mkdir -p "$W"; sudo apt-get install -y -qq zstd >/dev/null
+          for p in azahar melonds cores ppsspp apps; do
+            [ -f "$RUNNER_TEMP/parts/part-$p.tar.zst" ] || { echo "missing part $p: the parts job did not deliver it"; exit 1; }
+            tar -I zstd -xf "$RUNNER_TEMP/parts/part-$p.tar.zst" -C "$W"
+          done
+          find "$RUNNER_TEMP/parts" -mindepth 1 -delete; df -h / | tail -1 | sed 's/^/disk with the parts: /'
+          # quiet on purpose: the log of a public repo is public; step markers always, the log's tail only when the build fails
+          t0=$(date +%s)
+          if ! RC_WORK="$W" RC_STAGE="$RUNNER_TEMP/stage" tools/rc-build.sh build "$V" --release --native --steps "system card" >"$RUNNER_TEMP/build.log" 2>&1; then
+            grep -E '^(== |PASS|FAIL|rc-build:)' "$RUNNER_TEMP/build.log" | tail -30; echo '--- tail of the build log ---'; tail -n 60 "$RUNNER_TEMP/build.log" | cut -c1-240; exit 1
+          fi
+          grep -E '^== .* done in' "$RUNNER_TEMP/build.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -E '^=== .* done in' "$W/logs/card.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "image job, first half: $(( $(date +%s) - t0 )) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/source-inputs" && cp "$W"/source-inputs/* "$RUNNER_TEMP/source-inputs/"   # what the strict source bundle needs: the image's dpkg status and the kernel config
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.plan.outputs.mode == 'full'
+        with:
+          name: source-inputs
+          path: ${{ runner.temp }}/source-inputs
+          retention-days: 1
+          if-no-files-found: error
       - name: Build the card image and the OTA pieces
         env:   # public client config (the project's anon key), set as Actions *variables*, not secrets; a release build refuses to run without them
           ETERNALOS_REPORT_URL: ${{ vars.ETERNALOS_REPORT_URL }}
@@ -130,19 +161,15 @@ jobs:
             echo "::warning::TEST-ONLY fixture build (release-test environment): tiny stand-in files, not the product"
             tools/ci-release fixture --out "$STAGE" --version "$V" >/dev/null
           else
-            W="$RUNNER_TEMP/rc-work"; mkdir -p "$W"; sudo apt-get install -y -qq zstd >/dev/null
-            for p in azahar melonds cores ppsspp apps; do
-              [ -f "$RUNNER_TEMP/parts/part-$p.tar.zst" ] || { echo "missing part $p: the parts job did not deliver it"; exit 1; }
-              tar -I zstd -xf "$RUNNER_TEMP/parts/part-$p.tar.zst" -C "$W"
-            done
-            find "$RUNNER_TEMP/parts" -mindepth 1 -delete; df -h / | tail -1 | sed 's/^/disk with the parts: /'
-            # quiet on purpose: the log of a public repo is public; step markers always, the log's tail only when the build fails
+            W="$RUNNER_TEMP/rc-work"
+            export XZ_THREADS=$(nproc)   # the arm64 runner has 4 cores and 16 GB: xz -9 takes ~700 MB a thread (the 3-thread default is for the 12 GB colima Mac)
             t0=$(date +%s)
-            if ! RC_WORK="$W" RC_STAGE="$STAGE" tools/rc-build.sh build "$V" --release --native --steps "system card stage" >"$RUNNER_TEMP/build.log" 2>&1; then
+            if ! RC_WORK="$W" RC_STAGE="$STAGE" tools/rc-build.sh build "$V" --release --native --steps "cardimg stage" >>"$RUNNER_TEMP/build.log" 2>&1; then
               grep -E '^(== |PASS|FAIL|rc-build:)' "$RUNNER_TEMP/build.log" | tail -30; echo '--- tail of the build log ---'; tail -n 60 "$RUNNER_TEMP/build.log" | cut -c1-240; exit 1
             fi
-            grep -E '^== .* done in' "$RUNNER_TEMP/build.log" | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "image job build: $(( $(date +%s) - t0 )) s" | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -E '^== (cardimg|stage) done in' "$RUNNER_TEMP/build.log" | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -E '^=== (assemble|preflight) done in|xz done in' "$W/logs/card.log" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "image job, second half: $(( $(date +%s) - t0 )) s" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           tools/rc-build.sh check "$V" --release --stage "$STAGE"
       - name: Prepare the unsigned channel manifest
@@ -160,8 +187,6 @@ jobs:
               --channel "$CHANNEL" --channel-tag "$CTAG" --notes "$TITLE" --extra "$S/rgds-card-$V.img.xz" --extra "$S/rgds-card-$V.img.xz.sha256"
             echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
           cp "$S/eternalos-settings.manifest.json" "$RUNNER_TEMP/ota/"   # the publish job's content check needs the same applet manifest
-          mkdir -p "$RUNNER_TEMP/source-inputs"   # what the strict source bundle needs from this build: the image's dpkg status and the kernel config (full builds only)
-          [ "$MODE" = fixture ] || cp "$S/system-arm64.img.dpkg-status" "$S/kernel.config.card" "$RUNNER_TEMP/source-inputs/"
           mkdir -p "$RUNNER_TEMP/card" && cp "$S/rgds-card-$V.img.xz" "$S/rgds-card-$V.img.xz.sha256" "$RUNNER_TEMP/card/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -177,13 +202,6 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.plan.outputs.mode == 'full'
-        with:
-          name: source-inputs
-          path: ${{ runner.temp }}/source-inputs
-          retention-days: 1
-          if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: card
           path: ${{ runner.temp }}/card
@@ -192,13 +210,17 @@ jobs:
           if-no-files-found: error
 
   source:
+    # Starts with the image job, not after it: the strict bundle needs the image's dpkg status and the kernel config, which the image job uploads as `source-inputs` as soon
+    # as they exist (the card's xz is still ahead of it). This job prefetches the upstream tarballs meanwhile, then waits for that artifact (a strict build) and builds.
+    # `build` is NOT in `needs` on purpose; `sign` and `publish` still need both, and this job stops waiting if the image job ends without the artifact.
     # `parts` is skipped in a fixture build, and GitHub skips everything downstream of a skipped job unless `if` says otherwise: name the results that matter
-    needs: [plan, build]
-    if: needs.plan.outputs.kind != 'ignore' && !cancelled() && needs.build.result == 'success'
+    needs: [plan, parts]
+    if: needs.plan.outputs.kind != 'ignore' && !cancelled() && (needs.parts.result == 'success' || needs.parts.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
       contents: read
+      actions: read   # lists this run's artifacts and jobs while it waits for source-inputs
     env:
       V: ${{ needs.plan.outputs.version }}
       STRICT: ${{ needs.plan.outputs.strict }}
@@ -209,16 +231,36 @@ jobs:
           ref: ${{ env.SRC_REF }}
           ssh-key: ${{ secrets.ETERNALOS_SOURCE_KEY }}
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.plan.outputs.strict == '1'
-        with:
-          name: source-inputs
-          path: ${{ runner.temp }}/source-inputs
       - name: Download cache (upstream tarballs; public content, keyed by the pin files)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/source-cache
           key: source-${{ hashFiles('devices/rgds/card/pins.txt', 'azahar/PIN', 'melonds/PIN', 'ppsspp/PIN', 'third_party/ewdb/PIN', 'licences/source-pins.toml', 'image/debian-snapshot') }}
+      - name: Prefetch the upstream sources (while the image job builds)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source-cache" "$RUNNER_TEMP/src"
+          # no --strict, no image list: this only fills the cache (every file is checked against its pinned sha256); the strict build below is the one that counts
+          python3 -I tools/source-release.py build --version "$V" --out "$RUNNER_TEMP/src" --cache "$RUNNER_TEMP/source-cache" --prefetch 2>&1 | tail -n 3 | cut -c1-200
+      - name: Wait for the image job's source inputs
+        if: needs.plan.outputs.strict == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          R="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          for i in $(seq 1 240); do   # up to 60 min; the image job has them about 8 min after the parts finish
+            if [ "$(gh api "$R/artifacts?name=source-inputs" --jq '.total_count')" -gt 0 ]; then echo "source-inputs is there after $(( (i - 1) * 15 )) s of waiting"; exit 0; fi
+            st=$(gh api "$R/jobs" --paginate --jq '.jobs[] | select(.name == "build") | .status')
+            if [ "$st" = completed ]; then echo "the image job ended without source-inputs: nothing to pin the Debian sources against"; exit 1; fi
+            sleep 15
+          done
+          echo "source-inputs did not appear within 60 minutes"; exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.strict == '1'
+        with:
+          name: source-inputs
+          path: ${{ runner.temp }}/source-inputs
       - name: GPL source bundle
         run: |
           set -euo pipefail
@@ -228,16 +270,24 @@ jobs:
             FLAGS=(--strict --image-packages "$RUNNER_TEMP/source-inputs/system-arm64.img.dpkg-status" --kernel-config "$RUNNER_TEMP/source-inputs/kernel.config.card")
           else echo "::warning::TEST-ONLY non-strict source bundle (test tags only: their fixture build has no image to pin); every beta and stable tag builds with --strict"; fi
           mkdir -p "$RUNNER_TEMP/source-cache" "$RUNNER_TEMP/src" "$RUNNER_TEMP/source-out"
+          t0=$(date +%s); lap() { echo "source bundle: $1 $(( $(date +%s) - t0 )) s" | tee -a "$GITHUB_STEP_SUMMARY"; t0=$(date +%s); }
           if ! python3 -I tools/source-release.py build --version "$V" --out "$RUNNER_TEMP/src" --cache "$RUNNER_TEMP/source-cache" "${FLAGS[@]}" >"$RUNNER_TEMP/src.log" 2>&1; then
             tail -n 8 "$RUNNER_TEMP/src.log" | cut -c1-200; echo "source bundle failed"; exit 1
           fi
+          lap "fetch and assemble"
           D="$RUNNER_TEMP/src/eternalos-source-$V"
           (cd "$D" && sha256sum -c --quiet sha256sums)     # the bundle verifies itself
           # one tar.xz, cut into parts under GitHub's 2 GiB asset limit (1.9 GiB each) + SOURCES.sha256 + a README (docs/source-release.md)
-          tar -C "$RUNNER_TEMP/src" -cf - "eternalos-source-$V" | xz -T0 -6 > "$RUNNER_TEMP/eternalos-source-$V.tar.xz"
+          # -0, not -6: the bundle is almost all upstream tarballs that are already xz/gz/bz2, which xz cannot shrink (measured on 857 MB of xz output, 4 threads: -6 118 s, -0 71 s, size +0.004%); docs/ci.md "Times"
+          IN=$(du -sb "$RUNNER_TEMP/src/eternalos-source-$V" | cut -f1)
+          tar -C "$RUNNER_TEMP/src" -cf - "eternalos-source-$V" | xz -T0 -0 > "$RUNNER_TEMP/eternalos-source-$V.tar.xz"
+          echo "source bundle: $IN B of files -> $(stat -c %s "$RUNNER_TEMP/eternalos-source-$V.tar.xz") B xz" | tee -a "$GITHUB_STEP_SUMMARY"
+          lap "tar and xz"
           python3 -I tools/source-release.py split --archive "$RUNNER_TEMP/eternalos-source-$V.tar.xz" --version "$V" --out "$RUNNER_TEMP/source-out"
           find "$RUNNER_TEMP/eternalos-source-$V.tar.xz" -delete
+          lap "split"
           python3 -I tools/source-release.py verify "$RUNNER_TEMP/source-out" --deep
+          lap "deep verify"
           (cd "$RUNNER_TEMP/source-out" && ls -l | awk 'NR>1{print $5, $9}')
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

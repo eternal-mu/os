@@ -13,7 +13,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 NATIVE=0   # --native: the arm64 Linux host IS the builder (CI runner): no colima, no builder VM; image/build-all.sh runs here with sudo
-STEPS_ALL="clean azahar melonds retroarch mupen64plus ppsspp ctrapp ndsapps forwarder firstboot ewdb twilight system card stage"
+STEPS_ALL="clean azahar melonds retroarch mupen64plus ppsspp ctrapp ndsapps forwarder firstboot ewdb twilight system card cardimg stage"
 die() { echo "rc-build: $*" >&2; exit 1; }
 say() { echo "== $*"; }
 
@@ -67,9 +67,16 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
         [ -s "$W/input/system-arm64.img" ] || die "the system step pulled no image (builder VM up/ssh failed?): see the log above"
       fi;;
     card)
+      # first half of the card: everything that needs no assembled image (kernel build, firmware, SOURCES.txt). It ends by writing what the strict source bundle needs
+      # to $W/source-inputs, so CI can upload it and start the source job while `cardimg` assembles and compresses the card (docs/ci.md).
       mkdir -p out/rgds-card/input && cp "$W/input/system-arm64.img" out/rgds-card/input/system-arm64.img
       cp "$W/app/eternalos-settings.manifest.json" out/rgds-card/input/system-arm64.img.applets.json   # preflight accepts our settings-app CIA only by this same-build manifest
-      JOBS=${JOBS:-$(n=$(nproc 2>/dev/null || sysctl -n hw.ncpu); echo $(( n < 6 ? n : 6 )))} VERSION=$RC devices/rgds/card/build.sh 2>&1 | tee "$W/logs/card.log" | tail -5
+      JOBS=${JOBS:-$(n=$(nproc 2>/dev/null || sysctl -n hw.ncpu); echo $(( n < 6 ? n : 6 )))} VERSION=$RC devices/rgds/card/build.sh fetch uboot kernel gpu wsi firmware sources 2>&1 | tee "$W/logs/card.log" | tail -5
+      [ -s out/rgds-card/kernel.config.card ] && [ -s "$W/input/system-arm64.img.dpkg-status" ] || die "the card's first half left no kernel.config.card or the system image no dpkg status (the source bundle needs both)"
+      mkdir -p "$W/source-inputs" && cp "$W/input/system-arm64.img.dpkg-status" out/rgds-card/kernel.config.card "$W/source-inputs/";;
+    cardimg)
+      # second half: assemble the card (xz) and run the preflight on it
+      JOBS=${JOBS:-$(n=$(nproc 2>/dev/null || sysctl -n hw.ncpu); echo $(( n < 6 ? n : 6 )))} VERSION=$RC devices/rgds/card/build.sh assemble preflight 2>&1 | tee -a "$W/logs/card.log" | tail -5
       grep -E '^(PASS|FAIL)  |^preflight:' "$W/logs/card.log" > "$W/logs/preflight.txt" || true
       grep -q '^preflight: all selected checks passed' "$W/logs/preflight.txt" && ! grep -q '^FAIL' "$W/logs/preflight.txt" || die "card preflight did not pass (see $W/logs/card.log)";;
     stage)

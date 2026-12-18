@@ -84,6 +84,7 @@ put "$A/esp.img" $P1; put "$A/boot.img" $P2; put "$SYSTEM_IMG" $P4; put "$A/data
 [ "$ONE_CARD" = 1 ] && put "$A/rp5boot.img" $P8
 log "partitions (sectors): esp $P1 boot_a $P2 boot_b $P3 system_a $P4 system_b $P5 data $P6 games $P7; image $((TOTAL/2048)) MiB"
 find "${A:?}" -mindepth 1 -delete
-log "xz -9 with ${XZ_THREADS:-3} threads (about 700 MB RAM each; a bigger count was OOM-killed in the 12 GB colima VM)"
-rm -f "$IMG.xz"; xz -T"${XZ_THREADS:-3}" -9 -k -f "$IMG"; (cd "$OUT" && sha256sum "$CARDNAME-$TAG.img.xz" > "$CARDNAME-$TAG.img.xz.sha256")
+log "xz -9 with ${XZ_THREADS:-3} threads (about 700 MB RAM each; a bigger count was OOM-killed in the 12 GB colima VM; CI on the 16 GB arm64 runner sets XZ_THREADS=nproc)"
+X0=$(date +%s); rm -f "$IMG.xz"; XB=(); [ -n "${XZ_THREADS:-}" ] && XB=(--block-size=48MiB)   # with the thread count set (CI) cut blocks of 48 MiB, not the default 192: the 4 threads stay busy to the end (measured 277 -> 224 s, +1.5% size)
+xz -T"${XZ_THREADS:-3}" -9 "${XB[@]}" -k -f "$IMG"; (cd "$OUT" && sha256sum "$CARDNAME-$TAG.img.xz" > "$CARDNAME-$TAG.img.xz.sha256"); log "xz done in $(( $(date +%s) - X0 )) s"
 ls -l "$IMG" "$IMG.xz" | awk '{print "[assemble.sh] " $5, $NF}'

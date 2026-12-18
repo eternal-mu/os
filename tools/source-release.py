@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """source-release: build the per-version GPL source bundle (GPL section 3: the corresponding source next to the binary).
 
-  tools/source-release.py build --version X --out DIR [--cache DIR] [--offline] [--dry-run] [--strict] [--repo PATH]
+  tools/source-release.py build --version X --out DIR [--cache DIR] [--offline] [--dry-run] [--prefetch] [--strict] [--repo PATH]
     [--image-packages DPKG_STATUS] [--kernel-config kernel.config.card]
   tools/source-release.py split --archive eternalos-source-X.tar.xz --version X --out DIR [--max-part-bytes N]   the release assets: numbered parts, SOURCES.sha256, README
   tools/source-release.py verify DIR [--deep]                                                              check the parts against SOURCES.sha256 (--deep: they join into one xz tar)
@@ -320,6 +320,13 @@ def build(a):
         print("source-release: problems:", file=sys.stderr)
         for p in problems: print("  " + p, file=sys.stderr)
         return 1
+    if a.prefetch:   # only fill --cache with the pinned upstream tarballs and git trees (CI does it while the image job still builds the dpkg status the strict run needs); no bundle, no --strict checks
+        if not a.cache: print("source-release: --prefetch needs --cache", file=sys.stderr); return 1
+        os.makedirs(a.cache, exist_ok=True); got = set()
+        for cid, srcs in man.items():
+            for s in srcs:
+                if s["kind"] in ("tarball", "git") and s["name"] not in got: (fetch_tarball if s["kind"] == "tarball" else fetch_git)(s, a.cache, a.offline); got.add(s["name"])
+        print("source-release: prefetched %d upstream sources into %s" % (len(got), a.cache)); return 0
     if a.strict and unpinned:
         print("source-release: --strict: no sha256 for the Debian sources of: " + ", ".join(unpinned) + " (pass --image-packages: the image's dpkg status)", file=sys.stderr); return 1
     if a.dry_run:
@@ -474,6 +481,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0]); sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build"); b.add_argument("--version", required=True); b.add_argument("--out")
     b.add_argument("--cache"); b.add_argument("--offline", action="store_true"); b.add_argument("--dry-run", action="store_true")
+    b.add_argument("--prefetch", action="store_true", help="only fill --cache with the pinned upstream sources, build nothing")
     b.add_argument("--strict", action="store_true"); b.add_argument("--repo", default=REPO)
     b.add_argument("--image-packages", help="dpkg status of the system image (image/build-system.sh writes system-ARCH.img.dpkg-status): pins the Debian sources")
     b.add_argument("--kernel-config", help="kernel.config.card from the card build (devices/rgds/card/sources.sh copies it to out/rgds-card/)")
