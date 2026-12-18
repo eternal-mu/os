@@ -1,7 +1,7 @@
 # StreetPass between EternalOS devices: design (no code yet)
 
 Azahar has no StreetPass exchange to hook into (survey in `docs/local-play.md` section 1, files below), so this is a design for the relay EternalOS would add. Written 2026-12-16;
-stopped here on purpose (spec step 4). Nothing in it needs a Nintendo file or a game name.
+stopped here on purpose (step 4). Nothing in it needs a Nintendo file or a game name.
 
 ## 1. What Azahar has today (pin `2127.1.1`)
 - `src/core/hle/service/cecd/cecd.cpp` (HLE `cecd:u/s/ndm`): keeps each title's StreetPass **message boxes** in the CEC system save (`data:/CEC/<box id>/InBox___/_<msg id>`,
@@ -44,6 +44,6 @@ stopped here on purpose (spec step 4). Nothing in it needs a Nintendo file or a 
 - Azahar bug #2832 must be fixed (or patched: create `OutBox__` on first write) before any of this is testable.
 - The CEC save layout is the emulator's; a pin bump needs a re-check (`cecd.h` `CecDataPathType`).
 
-## 6. Effort (work step)
+## 6. Effort
 1. Patch: `cec.*` HLE commands + the `OutBox__` fix (1). 2. `sysbridge/streetpass.py`: pairing, HMAC, exchange, `seen.json`, tests with fakes (1-2). 3. Settings rows and overlay
 indicator (1). 4. libctru CEC homebrew proof on two Azahar instances (1). Order: after local play's Azahar room hookup (`docs/local-play.md` 5), since both need the same Azahar patch work.

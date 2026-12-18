@@ -206,10 +206,12 @@ def main():
         cleanup.callback(os.close, out_fd)
         fcntl.flock(out_fd, fcntl.LOCK_EX)
         if args.device or args.backend == "rgds":
-            lock = cleanup.enter_context(open("/tmp/device.lock", "a"))
-            subprocess.run(["flock", "-w", "1800", str(lock.fileno())], pass_fds=(lock.fileno(),), check=True)
+            device_lock = os.environ.get("SHOTS_DEVICE_LOCK")   # a lock file shared with whatever else uses the device; none by default
+            lock = cleanup.enter_context(open(device_lock, "a")) if device_lock else None
+            if lock:
+                subprocess.run(["flock", "-w", "1800", str(lock.fileno())], pass_fds=(lock.fileno(),), check=True)
             deny = shots_rgds.denylist()
-            if args.backend != "rgds":
+            if lock and args.backend != "rgds":
                 lock.close()
         else:
             deny = None

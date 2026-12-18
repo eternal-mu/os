@@ -1,6 +1,6 @@
 #!/bin/bash
 # The Mac's shared VM harness (docs/mac.md "VM on the Mac"). One build of the system image, Azahar, melonDS, the applets and the helper binaries lives in
-# $ETERNALOS_SHARED (default ~/eternalos/work/shared, under the colima mount). It is SHARED: agents never rebuild or delete it by hand, they call this script.
+# $ETERNALOS_SHARED (default ~/eternalos/work/shared, under the colima mount). It is SHARED: nobody rebuilds or deletes it by hand, everything calls this script.
 #   tools/vm-ready.sh                    print the shared build's source ref + input hash; rebuild only when the inputs on REF changed (lock: two callers never build at once); exit 0 when ready
 #   tools/vm-ready.sh --check            only say fresh/stale (exit 0 fresh, 3 stale); never builds
 #   tools/vm-ready.sh --private NAME     ready first, then make the private work dir ~/eternalos/work/NAME (APFS clones, no copy cost) and print the exports the tests need:
@@ -25,7 +25,7 @@ say() { echo "vm-ready: $* (REF $REF = $(git -C "$HERE" rev-parse --short "$REF"
 build() {
   local L=$SHARED/.lock t0=$SECONDS
   mkdir -p "$SHARED"
-  until mkdir "$L" 2>/dev/null; do          # teammate is building: wait for it (a dead owner's lock is taken over)
+  until mkdir "$L" 2>/dev/null; do          # another run is building: wait for it (a dead owner's lock is taken over)
     local o; o=$(cat "$L/pid" 2>/dev/null || true)
     if [ -n "$o" ] && ! kill -0 "$o" 2>/dev/null; then find "$L" -mindepth 1 -delete; rmdir "$L" 2>/dev/null || true; continue; fi
     [ $((SECONDS - t0)) -gt "${VM_BUILD_WAIT:-5400}" ] && { echo "vm-ready: waited too long for the build by pid ${o:-?}" >&2; exit 4; }

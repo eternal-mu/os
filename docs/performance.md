@@ -1,8 +1,8 @@
 # Performance review: EternalOS on the RG DS
 
 Measured 2026-12-16 on Kyle's rc0 card over `ssh rgds-rocknix`, read-only, HOME idle (the Azahar HOME Menu, no game), 14-25 min after boot,
-4 cores (policy0 `performance`, max 1.608 GHz), 70 C, 1.4 GB available, no swap use. Plus code reading and the host unit tests. The device was handed
-to the teammate mid-review: boot/HOME/mode-switch numbers below the boot row are single samples, and the teammate may add its own rows here.
+4 cores (policy0 `performance`, max 1.608 GHz), 70 C, 1.4 GB available, no swap use. Plus code reading and the host unit tests. Boot/HOME/mode-switch
+numbers below the boot row are single samples.
 
 ## 1. Where the CPU goes (HOME idle, per second, one core = 100%)
 
@@ -97,7 +97,7 @@ Thread wake rates are from `voluntary_ctxt_switches` deltas over 20 s; the hot-t
 | D12 | Linked-aware scan and rfkill (2.9, 2.10): while connected, no `--rescan yes` for 5 min and no `rfkill` execs from sysbridge; open the 3DS Internet settings, the list appears at once; switch Wi-Fi off and on in Settings: status follows | 2.9, 2.10 |
 | D13 | `preflight` case R (qemu) with the new `eternalos-usbnet.sh`: the rescue listener and ssh on the USB link still answer, and `usbnet: ssh also on fe80:0:0:0:...%usb0` is in the serial log (needs the Mac, `devices/rgds/preflight.sh`) | 2.6 |
 
-## 7. e2e device measurements (2026-12-17, RG DS, teammate; single samples)
+## 7. e2e device measurements (2026-12-17, RG DS; single samples)
 
 Card built from main plus `eternalos-rgds-e2e-main` (clean pinned Azahar tree, preflight PASS 125), HOME idle after 60 s, Wi-Fi not joined.
 
@@ -130,7 +130,7 @@ The DSi Menu runs 57-60 fps for its first minute, then settles into a heavier sc
 DS homebrew title (our own Settings applet, DS mode, capped): 60/60 interpreted and JIT; EmuThread 35% -> 32% of a core. A 2D-only applet is not an ARM-bound load, so this says nothing about games.
 
 ### DSperate (github.com/beebono/DSperate, GPLv3, C++, created 2026-08-20, last push 2026-12-13, 1,245 commits, 74 stars, 0 open issues)
-A new DS and DSi emulator written from scratch for the RG DS (RK3566, 4x A55), not a melonDS fork: ARM-to-AArch64 and ARMv7 JITs, NEON 2D and 3D rasterizers, idle-loop skip, lazy 2D from a write journal, three 3D worker threads, optional Vulkan 3D, per-screen windows, local Wi-Fi, DSi NAND boot, rcheevos. Written with heavy AI assistance (its README says so); verified against melonDS by frame dumps. Its docs describe DraStic's techniques, independent.
+A new DS and DSi emulator written from scratch for the RG DS (RK3566, 4x A55), not a melonDS fork: ARM-to-AArch64 and ARMv7 JITs, NEON 2D and 3D rasterizers, idle-loop skip, lazy 2D from a write journal, three 3D worker threads, optional Vulkan 3D, per-screen windows, local Wi-Fi, DSi NAND boot, rcheevos. Written with heavy AI assistance (its README says so); verified against melonDS by frame dumps. Its docs describe DraStic's techniques.
 Measured here, cross-built for aarch64 (`-mcpu=cortex-a55`, 3 min in a container; only `dsperate-headless` linked: the SDL frontend was not built), run from `/tmp` on the card and removed:
 
 | Scene | melonDS interpreter | melonDS JIT | DSperate (headless: no screen blit, no audio) |
@@ -166,7 +166,7 @@ So the real frontend is not slower than the headless harness (screen blit and au
 | Lid | Reads `/dev/input/event9` (`gpio-keys-hall`) itself |
 | Crash/hang watchdog | **Gotcha:** sysbridge restarts the whole session when `app.beat` stops for 45 s (patched melonDS and `agent.py` send it). A run without a beat was killed at 40 s. The test sent `app.beat` from a loop; a real integration needs DSperate or a shim to beat from its frame loop |
 
-**What it takes to wire our pieces into DSperate** (an work step is one spec, ~1-2 h median):
+**What it takes to wire our pieces into DSperate** :
 | Piece | What exists in DSperate | Work |
 |---|---|---|
 | Home switch (mailbox, `eternalos-mode`, `modes.json`) | exits 70/72 and `$OSPERATE_RUN/next` under a supervisor | A third emulator in `modes.json`/`modelib` (binary, config generation to `dsperate.ini` and `games/*.ini`, BIOS/NAND paths, NAND overlay), the launch command with `crashwatch`, the origin/return flow. Our mailbox is melonDS-specific code (`melonds/eternalos/mailbox*.h`); DSperate needs a small control shim instead. **~2 runs** |
@@ -176,9 +176,9 @@ So the real frontend is not slower than the headless harness (screen blit and au
 | DSi launch hook (our DSi Menu to Games cart, TWiLight, `DsiNandCli`) | It boots the NAND itself, lists games from its loader card, installs DSiWare | Reading the NAND block hook that melonDS patch 0004 uses has no counterpart; the launch would go through DSperate's own game list or a patched `--dsi-menu` entry. **~1-2 runs** |
 | Device pass | | one ~2 h session (sound, touch by hand, sleep/wake, lid, Wi-Fi, saves) |
 
-Estimate for the DSi home on DSperate with the pieces above: about **6 h at median, 14 h worst case** of agent time (critical chain about four runs plus one rework and a device session; the pieces touch different files and run in parallel). Hinges on the overlay choice and on whether the NAND is owned by one side.
+The DSi home on DSperate with the pieces above hinges on the overlay choice and on whether the NAND is owned by one side.
 
-**Hardcore RetroAchievements** (added on the maintainer's note). DSperate has none, by design: the client is hardwired to Casual, and it keeps the features RA's hardcore rules ban switched on (save states with 10 slots, cheats, fast forward/speed 25-400%, frameskip, an auto-state resume). Correction to the premise: **our patched melonDS is not a hardcore client either.** `docs/ra-hardcore.md` and `docs/retroachievements.md` already route every hardcore DS/DSi game (only from the Games list) to RetroArch with the RA-approved libretro melonDS DS core, and `ETERNALOS_RA_HARDCORE*` is always "0" for our melonDS. The DSi Menu and DS menu are never hardcore. So putting DSperate on the DSi home costs hardcore nothing: the hardcore launch path stays the same.
+**Hardcore RetroAchievements**. DSperate has none, by design: the client is hardwired to Casual, and it keeps the features RA's hardcore rules ban switched on (save states with 10 slots, cheats, fast forward/speed 25-400%, frameskip, an auto-state resume). Correction to the premise: **our patched melonDS is not a hardcore client either.** `docs/ra-hardcore.md` and `docs/retroachievements.md` already route every hardcore DS/DSi game (only from the Games list) to RetroArch with the RA-approved libretro melonDS DS core, and `ETERNALOS_RA_HARDCORE*` is always "0" for our melonDS. The DSi Menu and DS menu are never hardcore. So putting DSperate on the DSi home costs hardcore nothing: the hardcore launch path stays the same.
 Making DSperate itself hardcore would need two separate things:
 1. **Code in DSperate** (~2 runs): `rc_client_set_hardcore_enabled(1)`, the `rc_libretro_get_disallowed_settings`-style checks, and a hardcore session mode that refuses what RA tests (state load and auto-load, cheats, rewind/slow motion/frame advance, speeds below 1x, a game reset ends the hardcore session) and unbinds those hotkeys, on top of the work above. DSperate's own pause menu and `games/<rom>.ini` overrides would need the same refusals (each is a way to cheat unless gated). A patch we would carry against a project we do not control.
 2. **Approval from RetroAchievements, which is the long pole and is not ours to give** (`docs/ra-hardcore.md` "Getting a client approved"): the emulator's author asks RA's admins (DM on the RA site) with a public download and **6 months of public availability** (betas do not count), a unique User-Agent and minimum version, a privacy policy, a feature matrix and the tests of sections A-G. DSperate was created 2026-08-20 and has 1,245 commits in four months, so the earliest it could be submitted is about **late February 2027**, and RA also treats unofficial forks and recompilations as unsupported for hardcore, so a fork of ours would not qualify. Until approval RA marks the client "Unknown Emulator" and **downgrades hardcore unlocks to casual**.

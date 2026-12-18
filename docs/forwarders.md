@@ -1,6 +1,6 @@
 # Forwarders: DS, DSi and .3dsx games as tiles on 3DS HOME
 
-Design: `docs//specs/2026-12-16-homes-and-games-design.md` (part 2, D3, D5). Code: `games/forwarder.py`, `forwarder/` (the 3DS app), `tools/home_layout.py` (folders),
+Design: `docs/homes-and-games-design.md` (part 2, D3, D5). Code: `games/forwarder.py`, `forwarder/` (the 3DS app), `tools/home_layout.py` (folders),
 `sysbridge/sysbridge.py` (`mode.switch {game}`), `modes/` (a `.3dsx` in 3DS mode). Tests: `tests/unit/test_games_forwarder.py`, `test_home_layout.py`, `test_forwarder_switch.py`, `modes/tests/test_modes.py`.
 
 ## What the user sees
@@ -35,7 +35,7 @@ Saves (`data/`) are never touched. **Limit:** HOME shows 360 icons (`HOME_SLOTS`
 built and its game id is listed in `over_limit` in `forwarders.json` for Settings > Storage (the DS Games cart still lists every game). The earliest-added games get the tiles.
 
 ## Folders (`tools/home_layout.py`, `python3 -m games folders`, `eternalos-games-folders.service`)
-**Format** (3dbrew "Home Menu"; the spec expected it in SaveData.dat, it is not: the folder table is in **Launcher.dat**, SaveData.dat only holds each SD title's folder id):
+**Format** (3dbrew "Home Menu"; it was expected in SaveData.dat, it is not: the folder table is in **Launcher.dat**, SaveData.dat only holds each SD title's folder id):
 | File | Offset | What |
 |---|---|---|
 | both | SaveData 0xF80 / Launcher 0x106A | 360 x s8: the folder a title is in, -1 = top level (parallel to the title-id slots) |

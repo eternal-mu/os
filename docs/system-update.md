@@ -11,7 +11,7 @@ ds-os settings app ---------------------(eos:sb, update.*)-------------/        
                                                                       reboot: update.reboot / power.reboot -> guarded systemctl reboot
 ```
 
-Files: `sysbridge/update_bridge.py` (glue, error map), `azahar/patches/0007-system-update.patch` (HLE; the spec called it 0002, but main
+Files: `sysbridge/update_bridge.py` (glue, error map), `azahar/patches/0007-system-update.patch` (HLE; the plan called it 0002, but main
 already has 0001 sysbridge-hle, 0002 eternalos-sb-display and 0003 audio and this patch is generated on top of all three), `tests/unit/test_update_bridge.py`,
 `tests/system-update.sh` (VM), `tests/guest/ota-vm-fixture.py` (VM release server and fake A/B bootloader), `tools/imgsync-mac.sh` (Mac twin of imgsync).
 
@@ -122,7 +122,7 @@ update. `seq` increases with each new run. `update.dismiss` clears a shown error
   1 up to date, 2 no network (error dialog, real reboot), 3 download progress, 4 a second menu joining, 5 complete dialog, real reboot into slot b, `boot_ok`
   from the boot-health step, "up to date" on 0.2.0 through the same menu, 6 a release whose slot never gets healthy (the fake bootloader runs out of tries,
   falls back to the old slot, marks the new one bad; `ota.status` and `update.status` report `rolled_back`), 7 low battery (below). In every scenario the update
-  was started by Nintendo's menu (owner `nim`), never by sysbridge. The run count is in the task report, not here.
+  was started by Nintendo's menu (owner `nim`), never by sysbridge.
 - **Low battery (7) has two layers, and Nintendo's is the stricter.** On battery the applet needs level 3 before it calls the NIM service (Azahar maps
   the percentage linearly, level = pct*4+1, so 50 % and up; probed in the VM: 55 % goes on, 40 % and 30 % stop). Below that it shows its own "Battery power is
   running low ... the update will begin automatically" dialog and starts nothing, so sysbridge sees nothing (7a). sysbridge's pre-check (below 30 % and not

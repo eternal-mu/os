@@ -30,12 +30,12 @@ top and bottom, no stacked layout. Single-screen homes (the PSP home) use the pa
 3. Power the RP5 off. Insert the card.
 4. Power on while holding **Vol+** until the small-text boot menu shows. Pick the **Retroid Pocket 5** entry. (Per the rp5-dualboot guide Android stays the default; the Retro Game Corps guide says the card always wins. **Unverified** which applies to this unit: note what happens.)
 5. Let ROCKNIX do its first boot (it splits the card into a small FAT `ROCKNIX` and an ext4 `STORAGE`; this takes a few minutes). If the screen is dark or sideways, say so: it is a panel-variant or transform question (section 3).
-6. Connect it to Wi-Fi (ROCKNIX settings) and turn SSH on, then tell the keeper the IP. Leave the pad idle until asked to press things.
+6. Connect it to Wi-Fi (ROCKNIX settings) and turn SSH on, then note its IP. Leave the pad idle until a step asks for presses.
 7. To go back to Android: hold power, reboot, do not hold Vol+. Pull the card.
 
-the keeper does **not** touch the RP5 over adb in this run: Android's storage is not part of any step here.
+This run does **not** touch the RP5 over adb in this run: Android's storage is not part of any step here.
 
-## 3. What the keeper reads (over SSH on ROCKNIX; read-only except the last line)
+## 3. What gets read (over SSH on ROCKNIX; read-only except the last line)
 | Read | Command | Fills in |
 |---|---|---|
 | Kernel | `uname -r` | which kernel the card's userland must match |
@@ -49,10 +49,10 @@ the keeper does **not** touch the RP5 over adb in this run: Android's storage is
 | Audio | `aplay -l`, `amixer`, `evtest` on the jack switch | `audio.mixer.card`, `audio.jack.name` |
 | Suspend | one `systemctl suspend` (ask Kyle first; note whether the screen, pad and sound come back) | the sleep hook's behavior (`docs/sleep.md`) |
 
-Then the keeper corrects `devices/rp5/device.json`, `devices/rp5.screens.toml` and `devices/rp5/buttons.toml` (dropping `verified = false` only for what was read), and records the answers in `docs/rp5.md`.
+Then correct `devices/rp5/device.json`, `devices/rp5.screens.toml` and `devices/rp5/buttons.toml` (dropping `verified = false` only for what was read), and records the answers in `docs/rp5.md`.
 
 ## 4. How EternalOS gets onto the card without writing Android's storage
-Everything lands on the spare card. The internal storage and Android's partitions are never mounted by the keeper. The plan, in order, each step **unverified** until tried:
+Everything lands on the spare card. The internal storage and Android's partitions are never mounted. The plan, in order, each step **unverified** until tried:
 
 1. **Where it can live.** After ROCKNIX's first boot the card holds a FAT `ROCKNIX` partition (kernel, DTB and the squashfs `SYSTEM`) and an ext4 `STORAGE` partition (ROCKNIX's `/storage`). The FAT partition is readable and writable from the Mac; the ext4 one is not.
 2. **Stage the files on the card's `STORAGE`** over SSH/rsync from the build host: the EternalOS system image (`system-arm64`, the shared image) and the RP5 device layer (`devices/rp5/device.json` as `/etc/eternalos/device.json`, the screen map, the buttons profile) in `/storage/eternalos-test/`. Nothing replaces ROCKNIX yet; it still boots as shipped.

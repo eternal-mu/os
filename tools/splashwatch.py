@@ -2,7 +2,7 @@
 """Watch a booting VM from the host over QMP screendump (both heads). Records the first time each head shows the splash background
 and keeps the frames at given times. usage: splashwatch.py <qmp.sock> <outdir> <t0 epoch|-> [seconds=40] [save_at,...]
 t0 '-' starts the timer now. Reports first splash, any all-black gaps after it, and the longest sample interval.
-A gap is measured from the first blank sample to the first nonblank one. Brief blanks between samples can be missed.
+A gap is measured from the first blank sample to the first nonblank one. Short blanks between samples can be missed.
 A sampled frame with more than MAXBLACK (default 0.5) of its pixels black (every channel < 8) after the first splash pixel is a
 black sample; black for MINSECS (default 0.1 s) on one head is a "BLACK-GAP" and the script exits 1. Shorter blips (40-50 ms, a fresh
 swapchain buffer scanned out before llvmpipe has drawn it) are reported but tolerated; the kernel modeset is caught by the handoff check. The splash background 0C0C12 is not black and real frames have under 25% black.

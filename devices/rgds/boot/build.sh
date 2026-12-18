@@ -1,5 +1,5 @@
 #!/bin/bash
-# Boot piece for the Anbernic RG DS (RK3568, U-Boot + extlinux). NOT FLASHED: tester holding the device is another one; built here, untested on hardware.
+# Boot piece for the Anbernic RG DS (RK3568, U-Boot + extlinux). NOT FLASHED: built here, untested on hardware.
 # Kernel, modules, firmware, device tree, U-Boot and libmali all come from ROCKNIX's RK3566 "Specific" image (RG DS is in it): libmali
 # (the only working Vulkan on the RG DS, docs/gpu.md) needs ROCKNIX's out-of-tree mali_kbase.ko, which is built for ROCKNIX's own kernel
 # (7.3.5), so the kernel comes from there too, not from Debian (Debian's 7.3.4 has the DTB but not that module).

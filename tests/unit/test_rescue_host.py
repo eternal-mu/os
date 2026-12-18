@@ -38,16 +38,22 @@ class Host(unittest.TestCase):
         return p, calls
 
     def test_status_uses_port_2222_unpinned_and_the_device_lock(self):
-        p, calls = self.run_it("status")
+        p, calls = self.run_it("status", env={"RESCUE_LOCK": "/tmp/example-device.lock"})
         self.assertEqual(p.returncode, 0)
         self.assertIn("reply", p.stdout)
         self.assertEqual(len(calls), 1)
         for s in ("-p 2222", "StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null", "HostKeyAlias=rgds-rescue", "BatchMode=yes", "rgds-rocknix status"):
             self.assertIn(s, calls[0])
-        self.assertIn("/tmp/device.lock", open(self.log + ".lock").read())
+        self.assertIn("/tmp/example-device.lock", open(self.log + ".lock").read())
+
+    def test_no_lock_unless_one_is_named(self):
+        p, calls = self.run_it("status")
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(os.path.exists(self.log + ".lock"))
 
     def test_logs_args_pass_through_and_nolock(self):
-        p, calls = self.run_it("logs", "50", "kiosk", env={"RESCUE_NOLOCK": "1"})
+        p, calls = self.run_it("logs", "50", "kiosk", env={"RESCUE_NOLOCK": "1", "RESCUE_LOCK": "/tmp/example-device.lock"})
         self.assertTrue(calls[0].endswith("rgds-rocknix logs 50 kiosk"))
         self.assertFalse(os.path.exists(self.log + ".lock"))
 

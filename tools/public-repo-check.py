@@ -154,9 +154,11 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=(), process=()):
                 add(kind, rule, path0, commit, tree)
     proc.stdin.close(); proc.stdout.close(); proc.wait()
     # commit metadata: messages and author/committer emails
-    meta = git(repo, "log", "--all", "--format=%x00%H%x01%ae%x01%ce%x01%B").decode("utf-8", "replace")
+    meta = git(repo, "log", "--all", "--format=%x00%H%x01%ae%x01%ce%x01%an%x01%cn%x01%B").decode("utf-8", "replace")
     for rec in meta.split("\0")[1:]:
-        h, ae, ce, body = rec.split("\x01", 3)
+        h, ae, ce, an, cn, body = rec.split("\x01", 5)
+        if any(rx.search(n) for rx in proc_rx for n in (an, cn, ae, ce)):
+            add("process", "process", "(commit metadata)", h, False, "author")
         for e in (ae, ce):
             if e and not NOREPLY.search(e):
                 add("personal", "commit-email", "(commit metadata)", h, False, e)

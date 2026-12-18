@@ -52,6 +52,14 @@ class Both(unittest.TestCase):
         self.assertEqual(git(out, "show", "main:docs/n.md"), " it\n")
         self.assertEqual(git(out, "log", "--format=%s", "main").splitlines(), ["second", "decisions on x"])
 
+    def test_author_and_committer_names_are_rewritten(self):
+        f = self.fx()
+        f.commit({"a.txt": "a\n"}, "by a bot", author=("zorblax bot", "1+zorblax-bot@users.noreply.github.com"))
+        f.commit({"a.txt": "b\n"}, "by a person")
+        out = self.build_ok(f)
+        self.assertEqual(git(out, "log", "--format=%an <%ae> | %cn <%ce>", "main").splitlines(),
+                         ["t <1+t@users.noreply.github.com> | t <1+t@users.noreply.github.com>", "Public Author <1+t@users.noreply.github.com> | Public Author <1+t@users.noreply.github.com>"])
+
     def test_refuses_a_term_left_in_a_path(self):
         f = self.fx()
         f.commit({"zorblax/a.md": "x\n"}, "first")

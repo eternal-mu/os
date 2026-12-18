@@ -101,7 +101,7 @@ LBA 32768; sfdisk `first-lba: 34` and an explicit `start=32768` for `esp` keeps 
 
 ## 2. Licences and redistribution
 
-Rule from Kyle (repo) and the spec: nothing Nintendo. Everything below is a *system* component, not a Nintendo one.
+Rule for the whole repo: nothing Nintendo. Everything below is a *system* component, not a Nintendo one.
 "Ship with notice" = ship, and put the licence text and copyright notices where the user can read them (Settings > About > Licences) plus in the source release (section 3).
 
 | Piece | Licence | Verdict | Licence text |
@@ -115,7 +115,7 @@ Rule from Kyle (repo) and the spec: nothing Nintendo. Everything below is a *sys
 | Realtek `rtw8821c_fw.bin`, `rtl8821cs_fw.bin`/`_config.bin` from `linux-firmware.git` | Realtek redistribution licence (`LICENCE.rtlwifi_firmware.txt`, `LICENCE.rtlbt`) | OK to ship, with notice, **unmodified**, licence text next to the files | in `linux-firmware.git` |
 | Azahar (our build + patches) | GPL-2.0-or-later | OK to ship; **source release required**, including our patches | `LICENSE.txt` in the source |
 | melonDS (our build + patches) | GPL-3.0 | OK to ship; **source release required**, including patches. GPL-2.0-or-later (Azahar) and GPL-3.0 (melonDS) are separate programs in one image, no linking, fine. | `LICENSE` in the source |
-| **ewdb** (`ewdbd`) | **Apache-2.0** (not GPL: the spec and checklist row 8 list it with GPL items) | OK to ship with `LICENSE` + `NOTICE`; publishing its source is not required, but our patch `0001-ffs-ms-os-winusb.patch` should go in the source bundle anyway (cheap, keeps one rule) | `third_party/ewdb/LICENSE`, `NOTICE` |
+| **ewdb** (`ewdbd`) | **Apache-2.0** (not GPL: checklist row 8 lists it with the GPL items) | OK to ship with `LICENSE` + `NOTICE`; publishing its source is not required, but our patch `0001-ffs-ms-os-winusb.patch` should go in the source bundle anyway (cheap, keeps one rule) | `third_party/ewdb/LICENSE`, `NOTICE` |
 | Debian userland in `system_*` (bash, coreutils, systemd, glibc, util-linux, Qt, Mesa, ...) | mixed: GPL-2.0/3.0, LGPL, MIT, others | OK; **GPL packages also need corresponding source** (section 3). LGPL (Qt, glibc): link dynamically (already the case), keep the licence text. | `/usr/share/doc/<pkg>/copyright` (already in the image if not stripped: check `image/build-system.sh`) |
 | Our own code (sysbridge, settings-app, overlay) | ours | Not required to publish; but anything GPL-derived stays GPL | |
 | Kyle's system files / games / BIOS / firmware of any Nintendo console | Nintendo | **Never in the image or repo** (unchanged) | |
@@ -143,7 +143,7 @@ For every GPL/LGPL binary in the `.img.xz` and the OTA payload (boot piece + sys
 
 ## 4. Build plan: `devices/rgds/card/`
 
-Hand-off to a teammate (below). The architecture is chosen to run on the Linux build host with no root on the host:
+The architecture is chosen to run on the Linux build host with no root on the host:
 a pinned **Debian 13 container** (`devices/rgds/card/Dockerfile`, `podman` or `docker`) that has `gcc-aarch64-linux-gnu`, `bison`, `flex`,
 `swig`, `python3-pyelftools`, `libgnutls28-dev`, `device-tree-compiler`, `squashfs-tools`, `dosfstools`, `mtools`, `e2fsprogs`, `fdisk`/`sfdisk`, `xz-utils`, `u-boot-tools`,
 `meson`/`ninja` (for libmali), `kmod`. Outputs into `out/rgds-card/`.
@@ -165,7 +165,7 @@ a pinned **Debian 13 container** (`devices/rgds/card/Dockerfile`, `podman` or `d
 4. `kernel.sh`: unpack the pinned kernel, apply the patch set in order (`patch -p1 --dry-run` first), copy the DTS/DTSI, use the pinned `.config`, `make olddefconfig` (must produce no diff against the pinned config: fail otherwise), `make Image dtbs modules`, build `mali_kbase`, `generic-dsi` against it, `modules_install` into a staging dir. Outputs `Image`, `rk3568-anbernic-rg-ds.dtb`, modules. Record `KVER`.
 5. `gpu.sh`: build libmali `g29p1` (Wayland variant) from the pinned mirror, matching ROCKNIX's meson options, `-Dwrappers=true`; package `libmali.so.1`, `libMaliVulkan.so.1`, the ICD json and `END_USER_LICENCE_AGREEMENT.txt` into `devpack`. Check: `readelf -d` shows `libwayland-client` needed; `nm -D` has `vkCreateWaylandSurfaceKHR`.
 6. `firmware.sh`: copy the Realtek firmware files from the pinned `linux-firmware` with their licence files; list the files in `devpack/firmware.lst`.
-7. Reuse `devices/rgds/boot/build.sh`'s steps 4 and 5 unchanged (`screens_conf.py`, `make_devpack`, `mkinitramfs.sh`, `boot-lib.sh`'s `make_fat`) but feed them from steps 3-6 instead of a ROCKNIX image. **Do not edit `devices/rgds/` while 48dc owns it**: put the card variant in `devices/rgds/card/` and call into the shared `image/` helpers; merge the two recipes only after that agent lands.
+7. Reuse `devices/rgds/boot/build.sh`'s steps 4 and 5 unchanged (`screens_conf.py`, `make_devpack`, `mkinitramfs.sh`, `boot-lib.sh`'s `make_fat`) but feed them from steps 3-6 instead of a ROCKNIX image. Put the card variant in `devices/rgds/card/` and call into the shared `image/` helpers; merge the two recipes later.
 8. `assemble.sh`: `sfdisk` GPT with `first-lba:34`, `esp` at LBA 32768, then the six partitions per `docs/image.md` with GPT names `esp boot_a boot_b system_a system_b data`; `dd` the loader at 64; fill `esp` (`boot.scr`, `eternalos/env.txt` with `boot_slot=a boot_try=3 boot_ok=1`), `boot_a` (and `boot_b` empty, never copy: the OTA copies it), `system_a` (the shared squashfs from `image/build-system.sh`), `data` (`mkfs.ext4 -L eternalos-data`), no Nintendo files anywhere. `xz -T0 -9` into `rgds-card-<version>.img.xz` plus `.sha256`.
 9. `sources.sh`: write the source set of section 3 (`SOURCES.txt` with sha256 per pin) for the same version. Fail the build if a pin used in steps 3-6 is not listed.
 10. `preflight.sh` (see below) runs on the unpacked image before anything touches a device.
@@ -180,30 +180,6 @@ Pure host checks on the `.img` (loop device or `mtools`/`debugfs` with offsets, 
 - `system_a`: squashfs magic `hsqs`, `unsquashfs -ll` finds `/usr/lib/eternalos-gpu/libMaliVulkan.so.1` (in the devpack in `boot_a`, check there), the EULA text, `/etc/eternalos/device` = `rgds`, and **no forbidden file** (reuse the forbidden-files check in `image/build-system.sh`; list: any Nintendo firmware/key/title file name patterns already defined there). `data`: ext4 label `eternalos-data`.
 - Licences: `devpack` has `LES-PRE-20769.txt`, the Realtek licence files, and `SOURCES.txt` has an entry for every component (cross-check with step 9).
 - Prints one line per check and exits non-zero on the first failure. A failing preflight means no card is made.
-
-### Ready-to-dispatch spec (copy as a new spec file;  high)
-
-```
-# eternalos-rgds-card-build: build the standalone RG DS card image (checklist row 1)
-
-Repo eternal-mu/os, base origin/main (or newer, after the eternalos-rgds-card-boot branch lands). Read docs/rgds-card-boot.md
-(sections 1, 2 and 4 are your spec) and docs/image.md. Rules as in docs/release-rgds.md: no Nintendo code/assets/file names,
-never name a game; Kyle's own system files only from /mnt/build/eternalos/private/ and never in the image. No RG DS device runs: host only.
-Push your branch; no landing.
-
-Do (tests first for scripts that decide things: preflight.sh and the pin check):
-1. devices/rgds/card/: Dockerfile, pins.txt (every URL + sha256 from the doc), fetch.sh, uboot.sh, kernel.sh, gpu.sh, firmware.sh,
-   assemble.sh, sources.sh, preflight.sh, README.md. Run steps through `the build wrapper`. Never download a ROCKNIX release image.
-2. Reconcile the kernel pin first (doc section 1): take the version from the ROCKNIX 20261201 image's modules dir, fetch the same
-   kernel.org tarball, and check the RK3566 patches apply with --dry-run. If they do not, stop and report which patch fails.
-3. Make preflight.sh pass on the produced .img (it is the spec in the doc), and write tests/preflight (a tiny fixture image
-   built with sfdisk/mkfs, one passing and one failing case per check: bad GPT names, loader inside esp, missing magic, module vermagic mismatch).
-4. Output out/rgds-card/rgds-card-<version>.img.xz, .sha256, SOURCES.txt. Sizes in the report.
-5. Update docs/release-rgds.md row 1 Status -> "doing (<branch>)", then "done (<sha>)" only when preflight is green and
-   the image exists. Do not touch devices/rgds/ other files (48dc), modes/, melonds/, settings-app/.
-time limit 2 h of wall time, then commit, push and report. Report: preflight output, sizes, pins that did not match, what is left.
-Clean build outputs when done (find <dir> -mindepth 1 -delete on rust/target, build/, .gradle/, .cxx/, out/ caches).
-```
 
 ### Corrections found by the first build (2026-12-16, `devices/rgds/card/`)
 - **rkbin pin:** `74213af...` (the generic `packages/tools/rkbin`) has no `rk3568_ddr_1560MHz_v1.26.bin`, only v1.23. ROCKNIX's RK3566 project overrides it

@@ -1,5 +1,5 @@
 """The virtual handheld: the fake microSD booted in the arm64 VM (tools/run-arm64.sh: qemu virt + HVF, edk2, two 640x480 heads, virtio input), driven over
-its serial console (tools/gx.py) and QMP, and the checks the spec lists. What differs from the RG DS is in docs/testing-virtual-handheld.md."""
+its serial console (tools/gx.py) and QMP, and the checks listed in docs/testing-virtual-handheld.md. What differs from the RG DS is in docs/testing-virtual-handheld.md."""
 import json
 import os
 import re

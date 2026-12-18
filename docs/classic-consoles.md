@@ -137,7 +137,7 @@ not indexed. A `.zip` is read for the cartridge systems only. PSP `EBOOT.PBP` fi
 refused. The games index gets `system`, `needs_bios`; titles, ids and paths never reach a log.
 
 Open item: the gamemeta library (the maintainers' private game-metadata repo) already has readers for system detection, cart titles, disc ids, grouping
-(multi-disc, cue/bin) and PSP art. Kyle asked to use it instead of these checks; see "Follow-ups" in the task report. Today's code is the self-contained
+(multi-disc, cue/bin) and PSP art. It is meant to replace these checks. Today's code is the self-contained
 version and keeps working without it.
 
 ## BIOS

@@ -2,7 +2,7 @@
 
 Measured 2026-12-16. Device numbers are ROCKNIX's own Azahar (`/usr/bin/azahar`, Vulkan, libmali, `resolution_factor=1`, new-3DS) started by
 `start_azahar.sh` inside `systemd-run --scope -p MemoryMax=2300M -p MemorySwapMax=0`, essway stopped, by `devices/rgds/azahar-mem.sh`
-(run it under `flock -w 1800 /tmp/device.lock`; it never touches the boot, eMMC or `/flash`). VM numbers are the Mac VM (arm64, llvmpipe
+(it never touches the boot, eMMC or `/flash`). VM numbers are the Mac VM (arm64, llvmpipe
 software GL, `graphics_api=1`) from `tests/home-cycle.sh` before this branch.
 
 | State | VM VmHWM | Device VmHWM | Device RssAnon / RssFile | Device system MemAvailable (of 2979 MB) |
@@ -40,6 +40,6 @@ titles); resolution factor stays 1 (already the default); disk shader cache stay
 ## Not done
 
 - The VM side (HOME/game/HOME-over-game peaks with smaps, zram proof in the VM, `tests/home-cycle.sh` at `VM_MEM=3072`): needs the Mac as user `kyle`
-  (`ssh to the Mac` is `bench` and cannot read `~/eternalos/work`), and the launch hook here refuses the Mac server (not in `maintainer-dispatch/projects.toml`).
+  (run from a user that can read `~/eternalos/work`).
   Commands: `host/mac/build.sh` (image picks up the zram unit), `ETERNALOS_WORK=~/eternalos/work tests/zram-vm.sh`, `VM_MEM=3072 tests/home-cycle.sh`; then read `$S/hc-mem.txt`.
 - OpenGL (`graphics_api=1`) vs Vulkan on the device: Panfrost GL is a dead end on the RG DS (docs/gpu.md), so only Vulkan was run.

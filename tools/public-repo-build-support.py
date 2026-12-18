@@ -137,6 +137,10 @@ class Scrubber:
         data = self.rename.rename_text(data.decode("latin-1")).encode("latin-1")
         return self.process(replace(data, self.rules))
 
+    def ident(self, data):
+        """An author, committer or tagger name or email: the literal rules, then the process terms."""
+        return self.process(replace(data, self.rules))
+
     def blob(self, data):
         if self.rename.is_binary(data):
             return replace(data, self.rules)   # binaries are never renamed; the summary lists the ones that still hold a name
@@ -149,6 +153,15 @@ class Scrubber:
 
     def message(self, data):
         return self.text(clean_message(data, self.trailer))
+
+
+def rewrite_env():
+    """filter-branch --env-filter helper: print the export lines for the four identity variables."""
+    import shlex
+    scrubber = Scrubber.from_env()
+    for var in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+        value = os.environ.get(var, "").encode("utf-8", "surrogateescape")
+        print(f"export {var}={shlex.quote(scrubber.ident(value).decode('utf-8', 'surrogateescape'))}")
 
 
 def git(*args, data=None):
@@ -237,6 +250,9 @@ def report(path):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["rewrite-env"]:
+        rewrite_env()
+        sys.exit(0)
     command, filename, *extra = sys.argv[1:]
     path = Path(filename)
     if command == "report":

@@ -2,7 +2,7 @@
 
 One read-only **system image** for every device, one small **boot piece** per device. Decided 12-15 (Kyle) on top of
 `docs/os-base.md` (own Debian userland on the OpenABL/ROCKNIX/Armada device layer). Compatible with the A/B plan in
-`docs/ota.md` (written by the teammate; the names below are the ones it uses: `system_a/b`, `boot_a/b`, one slot flag).
+`docs/ota.md` (the names below are the ones it uses: `system_a/b`, `boot_a/b`, one slot flag).
 
 ## What was built and proven (arm64 VM, Apple silicon, hvf)
 `tools/build-vm.sh image arm64` builds in a Debian 13 arm64 VM under qemu (no Docker, no root on the host):
@@ -56,7 +56,7 @@ boot together, as `docs/ota.md` says, so a kernel/modules/firmware change and a 
 
 ## The system image (`image/build-system.sh`)
 Debian 13 (`image/packages.txt` + Azahar's runtime libraries) with sway/cage, Azahar at `/opt/azahar/usr/bin/azahar`, the
-kiosk session and the repo's `stage/overlay/` (taken by path; teammate edits it), then `image/overlay/` (fstab).
+kiosk session and the repo's `stage/overlay/` (taken by path), then `image/overlay/` (fstab).
 **No kernel, no boot loader, no firmware, no device files**: `/usr/lib/modules`, `/usr/lib/firmware`,
 `/usr/lib/eternalos-gpu` and `/data` are empty mount points. Read-only: nothing writes to it at run time.
 Run time writable state: `/tmp` tmpfs; `/var` and `/home` are bind mounts of `/data/var`, `/data/home` (seeded from the

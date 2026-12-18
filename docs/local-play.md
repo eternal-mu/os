@@ -1,6 +1,6 @@
 # Local play: DS and 3DS wireless between two EternalOS devices
 
-Survey of the pinned emulators (Azahar `2127.1.1` / `5f88522`, melonDS `068ef39`), what EternalOS adds, and what is built. Written before the code (spec 12-16).
+Survey of the pinned emulators (Azahar `2127.1.1` / `5f88522`, melonDS `068ef39`), what EternalOS adds, and what is built. Written before the code (12-16).
 Sources read: both emulators' source trees at the pins (paths below are inside those trees), public GitHub issue/PR pages for Azahar. No game, account or
 Nintendo file is involved anywhere. Online services (WFC, Pretendo) are `docs/online-play.md`; StreetPass is `docs/streetpass.md`.
 
@@ -70,7 +70,7 @@ Order (survey result): **DS + 3DS local play first, StreetPass after.** StreetPa
 - **Service**: `localplay.Service` opens the UDP socket only while the setting is on, sends a `who` probe when idle (every 10 s) so hosts answer at once, and runs from `sysbridge.main()`.
 - The emulator hookup is a callback pair `(start, stop)` the sysbridge wires to the control line / HLE command; here a fake. That seam is the next slice.
 
-## 3b. Built in this slice: the emulator hookups (spec 12-16, `eternalos-localplay-emu-hooks`)
+## 3b. Built in this slice: the emulator hookups (12-16, `eternalos-localplay-emu-hooks`)
 
 - **melonDS** (`melonds/eternalos/ctl.h`, `eternalos_hooks.cpp`): control line `lan host NAME N` (N 2..16), `lan join IPV4 NAME`, `lan leave`, `lan status` -> `{"ok":true,"lan":{"mode":"off|host|client","players":N,"max":M}}`
   (also in `melonds-status.json`). NAME is `[A-Za-z0-9_-]{1,31}` and the address dotted IPv4 without leading zeros, checked by the parser; anything else is `bad_command`. The interface swap
@@ -94,16 +94,16 @@ Order (survey result): **DS + 3DS local play first, StreetPass after.** StreetPa
 - **melonDS, two processes on one host** (`tests/melonds/headless-lan.sh`, Qt offscreen, our own homebrew .nds, driven by sysbridge's `lpemu.MelondsLink`): A hosts, B joins 127.0.0.1, each reports two players in its own LAN session, B leaves (A back to one), rejoin, A leaves (B notices), a join to nobody fails and leaves B off. This is the emulator's own session, not a game: DS wireless traffic between games is the game's.
 - **Azahar, two processes on one host** (`tests/azahar/headless-room.sh`, Xvfb + llvmpipe, scratch user dirs, no 3DS system files, our own `tests/homebrew/lptest` homebrew; a stand-in sysbridge serves `app.poll`/`app.ack` through the real `sleep.EmuLink`, driven by `lpemu.AzaharLink`): A hosts a room, B joins 127.0.0.1, each emulator's own room lists two members (`room:{host,2}` / `room:{member,2}` in their polls), B leaves (A back to one), rejoins, A closes the room (B is out too), a join to nobody fails and leaves B without a room. The proof caught two crashes in the first cut, both Azahar internals the Qt dialogs avoid: `Room::Create` needs a verify backend (`VerifyUser::NullBackend`) or the server thread dereferences null on the first join, and `RoomMember::Leave()` / `Room::Destroy()` join threads that exist only after a successful join / Create. The glue now passes the backend and guards both.
 - **Not proven**: an actual DS or 3DS game session. No homebrew test ROM exists in the repo that exercises local wireless (`tests/guest/mkhomebrew.py` builds stubs for the mailbox and boot, not
-  Wi-Fi), and the spec forbids commercial games. The two-instance run needs (a) the melonDS control-line patch, (b) a libnds homebrew that opens a local wireless session
+  Wi-Fi), and the repo rules forbid commercial games. The two-instance run needs (a) the melonDS control-line patch, (b) a libnds homebrew that opens a local wireless session
   (DSWifi's `Wifi_MultiplayerHost`-style API; not written), then both instances in one host with `LAN` mode on 127.0.0.1. For 3DS, a homebrew using `udsInit` / `udsCreateNetwork` / `udsConnectNetwork`
   (libctru) in two Azahar processes joined through a room on 127.0.0.1. Both are follow-up slices, listed in section 5.
 
-## 5. Left (work step, measured by the `estimate` skill's velocity)
+## 5. Left
 
 1. ~~melonDS `lan` control line~~ and the two-instance run: done (3b). Left: the same with a libnds homebrew that really uses local wireless (below).
-2. libnds local-wireless homebrew (host + client, prints a counter over the session) and a libctru UDS one, built from our own source (1 run each).
+2. libnds local-wireless homebrew (host + client, prints a counter over the session) and a libctru UDS one, built from our own source.
 3. ~~Azahar room host/join~~: done (3b); the proof status is in section 4.
-4. Overlay "Nearby" rows and the firewall rule (1 run).
+4. Overlay "Nearby" rows and the firewall rule.
 
 ## 6. Risks
 - melonDS LAN is lockstep: Wi-Fi jitter shows as stutter on both sides; `MP.RecvTimeout` may need raising per device.

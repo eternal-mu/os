@@ -118,7 +118,7 @@ Errors (USB: `BAD_REQUEST`/`NOT_FOUND`/`NO_SPACE`/`BAD_STATE`/`IO` with message 
 `bad_package` (detail `missing_body`, `bad_body`, `body_too_big`, `bad_bgm`, `bgm_too_big`, `bad_archive`, `too_big`), `library_full`, `no_space`,
 `busy`, `game_running`, `no_home`, `no_theme_extdata`, `io`.
 
-## 5. Connect screens (for the teammate)
+## 5. Connect screens (for the site)
 
 **Built** (Connect `src/scripts/os/themes.ts`, `src/lib/os/themes.ts`; the same page over WebUSB and in `connect/`, served by the device): the five screens below, shown only when INFO says `themes: true`. A package whose folder or `.zip` name has characters outside `[A-Za-z0-9._ -]` is staged under a cleaned name. Shuffle needs 2 to 10 ticked themes; a `ready:false` reason is a notice, the Use, shuffle and default actions are off, add and remove still work. Preview pages: `?fake=usb&themes=busy|no_home|no_theme_extdata`.
 

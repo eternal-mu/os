@@ -168,6 +168,11 @@ class ProcessRule(unittest.TestCase):
         self.assertEqual(kinds(self.hits(msg="Merge remote-tracking branch 'origin/gizmo/topic' into HEAD")), ["process"])
         self.assertEqual(self.hits(msg="Merge topic"), [])
 
+    def test_author_and_committer_names(self):
+        r = Repo()
+        r.git("commit", "-q", "--allow-empty", "-m", "e", "--author=zorblax bot <1+x@users.noreply.github.com>")
+        self.assertEqual(kinds(prc.scan_repo(r.d, process=self.TERMS)), ["process"])
+
     def test_history_only_when_removed_later(self):
         r = Repo(); r.commit({"n.md": "zorblax\n"}); r.commit({"n.md": "clean\n"})
         h = prc.scan_repo(r.d, process=self.TERMS)

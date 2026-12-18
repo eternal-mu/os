@@ -5,7 +5,7 @@
 # goes to $SHOTS, and HOME (the B key) returns to the 3DS home. Systems whose core is not in the image are skipped, not failed. The BIOS consoles (PlayStation, Saturn)
 # are also launched once with no BIOS, which must answer bios_missing and start nothing.
 #   ETERNALOS_WORK=<dir> DISK=<disk-qemu-arm64.qcow2> SHOTS=<private dir outside the repo> tests/classic-vm.sh
-# NOT RUN yet: written on an x86 Linux host with no arm64 image (the maintainer runs it on the Mac); the unit tests cover the logic, the aspect indexes in
+# NOT RUN yet: written on an x86 Linux host with no arm64 image (run it on the Mac); the unit tests cover the logic, the aspect indexes in
 # modes/modes.json (retroarch.aspect) and the HOME key name below still need a real run.
 cd "$(dirname "$0")/.." && HERE=$PWD; source host/mac/env.sh
 : "${DISK:?DISK=disk-qemu-arm64.qcow2}" "${SHOTS:?SHOTS=<private dir outside the repo>}"

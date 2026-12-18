@@ -1,6 +1,6 @@
 # PSP home: PPSSPP booting the real XMB (spike, 2026-12-17)
 
-**Verdict: YES on x86 (Deck).** PPSSPP v2.0.1 boots the real PSP system menu (XMB, `vshmain.prx`) from a flash0 that it installs itself from the user's own official updater. It is not HLE: the firmware's own shell, fonts, icons, wallpaper, Game list and Saved Data Utility run. A game launched from the XMB runs and, when it exits, the XMB comes back. **Product mode: 3 work step plus 1 hardware run** (small to medium; no deep emulator patch needed, only the same mode-manager seams the Other home uses). ARM64 is plausible but not run here.
+**Verdict: YES on x86 (Deck).** PPSSPP v2.0.1 boots the real PSP system menu (XMB, `vshmain.prx`) from a flash0 that it installs itself from the user's own official updater. It is not HLE: the firmware's own shell, fonts, icons, wallpaper, Game list and Saved Data Utility run. A game launched from the XMB runs and, when it exits, the XMB comes back. **Product mode: three build steps plus one hardware run** (small to medium; no deep emulator patch needed, only the same mode-manager seams the Other home uses). ARM64 is plausible but not run here.
 
 Files used: the user's own updater EBOOT.PBP (firmware 6.61), from `~/private/psp-vita/`. Nothing from it is in this repo, a commit, a log or a screenshot in the repo. Captures live in `~/private/psp-spike-shots/` only. Scratch copies were deleted at the end.
 
@@ -49,7 +49,7 @@ The XMB has no touch UI (the PSP had none) so there is no "front screen" questio
 | Control, Close, overlay | M | One-line control socket and liveness like the melonDS/Azahar patches; Close = stop the process and return to the mode manager (the XMB exit/return loop is already native, so only the cross-mode Close needs a hook). Single-screen overlay for Resume/Close/switch home. Touch→button zones. |
 | ARM64 / devices | ? | PPSSPP has an arm64 JIT and an official Flathub aarch64 build. The VSH path is generic core code, so it should carry over, but it was not run here (Deck only). **RG DS class** (low-end ARM) is unproven: the XMB cost 15–18% of one Deck core, so likely fine; verify on hardware. **Duo on Android**: PPSSPP's Android port needs the same `--vsh`/NAND provisioning through its own file layout. |
 
-Estimate: **3 work step** (provision+mode, tiles+index, control/overlay/touch), then one hardware run per device class. About 6 h median / 10 h slow case on the critical path using the Other spike's per-run planning numbers (139 min median, 244 min slow case).
+Estimate: **three steps** (provision+mode, tiles+index, control/overlay/touch), then one hardware run per device class.
 
 ## Not done / open
 

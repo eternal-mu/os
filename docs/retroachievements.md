@@ -51,7 +51,7 @@ Kyle 2026-12-16, option (a) of `ra-hardcore.md`. Pinned core: melonDS DS (JesseT
 | Door | In a hardcore RetroArch session |
 |---|---|
 | RetroArch load/save state, rewind, slow motion, frame advance, cheats, state slot, menu, network and stdin commands | hotkeys set to `nul`, features off in the cfg |
-| keeper `save_state` / `load_state` (overlay, resume) | refused (`hardcore_blocked`); `eternalos-mode state` refuses |
+| Keeper `save_state` / `load_state` (overlay, resume) | refused (`hardcore_blocked`); `eternalos-mode state` refuses |
 | Sleep-resume (state keeper) | not asked for: sysbridge `Sleeper` writes no marker; timer/manual deep-off stays up, battery/critical still powers off |
 | Input injection | only the keeper's HOME/V key taps exist; no replay, macro or memory-peek path exists in this repo (audited) |
 | Overlay | `overlay.rows(hardcore=True)`: reply carries `"badge":"Hardcore"`; the rows RA forbids show "Off in hardcore" |

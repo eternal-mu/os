@@ -4,7 +4,7 @@
 # round-trips, `exec-out screencap -p` is a PNG (skipped without a DRM/fb device), turning it off removes the adb device while NCM stays.
 # The dummy UDC loops the gadget back into this machine's own host controller, so adb runs where the gadget runs.
 #   sudo tests/adb.sh [path/to/ewdbd]      (default: builds third_party/ewdb/build.sh into a temp dir, amd64)
-# NOT run on macOS (no dummy_hcd in colima's kernel): the maintainer runs it on Linux. Stops with exit 77 when a prerequisite is missing.
+# NOT run on macOS (no dummy_hcd in colima's kernel): run it on Linux. Stops with exit 77 when a prerequisite is missing.
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d); FAILED=0
 check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; FAILED=1; fi; }

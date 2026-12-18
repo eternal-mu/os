@@ -3,7 +3,7 @@
 Research only. Nothing was written to the RP5. Web reading only; nothing downloaded, built or booted. Claims are tagged with their source; **unverified** means a single community source or a gap.
 
 ## 0. Device state (task 2)
-`adb devices` listed nothing (the RP5 was not connected to adb from this Mac), so the read-only `getprop` was **skipped**. Still to read (under `flock -w 600 /tmp/device.lock`, from a host that reaches it): `ro.boot.verifiedbootstate`, `ro.boot.flash.locked`, `ro.boot.slot_suffix`, `ro.product.board`, `ro.build.fingerprint`. The OTA build matters: see §1.
+`adb devices` listed nothing (the RP5 was not connected to adb from this Mac), so the read-only `getprop` was **skipped**. Still to read (from a host that reaches it): `ro.boot.verifiedbootstate`, `ro.boot.flash.locked`, `ro.boot.slot_suffix`, `ro.product.board`, `ro.build.fingerprint`. The OTA build matters: see §1.
 
 ## 1. Boot path (task 1)
 ROCKNIX supports the RP5 as an SD865/SM8250 device: mainline kernel, freedreno GL, Turnip Vulkan, Sway + EmulationStation ([ROCKNIX RP5 page](https://rocknix.org/devices/retroid/retroid-pocket-5/)). Two community paths exist; they differ in what touches internal storage.
@@ -56,7 +56,7 @@ Carries over from the RP5: the OpenABL-vs-SD boot approach, the BLS/UKI entry wo
 2. Is flashing OpenABL (Option B, replaces the device's ABL) ever acceptable on this unit, given it holds his ROMs, apps and data? Recommended answer: not for the first step; only after a full backup of internal storage, and only if Option A's boot menu cannot load our own boot entries. Note an OTA can revert the ABL.
 3. Should the home use a stacked layout, a swap button, or both on one screen?
 
-**Sized steps (work step; device runs need Kyle to insert the card and confirm the menu):**
+**Sized steps (device runs need the card inserted and the menu confirmed):**
 1. Read-only `getprop` + record OTA/slot (1 short run).
 2. Flash spare SD with ROCKNIX SM8250 and capture the probes above (1 run, with Kyle present for the Vol+ menu).
 3. Write `devices/rp5/` metadata and the single-screen `rp5.screens.toml` (1 run, no device).

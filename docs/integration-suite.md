@@ -25,8 +25,8 @@ Output: `results/<backend>-<date>.json` and `.md` (test, area, pass/fail/not run
 | Has | sysbridge, display, input, fake battery, Wi-Fi fixture (hwsim+hostapd), suspend (needs S3 in QEMU) | display, input, mixer, backlight, real SD, real hardware; sysbridge once our image runs there | sysbridge, fake battery |
 | Not run | USB power, mixer, backlight, camera, second device, button pusher, real SD/hardware | button pusher, second device, camera scene, bench AP, USB power (until `ETERNALOS_*` set), anything needing sysbridge/our image (today ROCKNIX's Azahar runs, not our image) | everything needing a display, input, hardware |
 
-**Device**: `ETERNALOS_DEVICE_CMD` is the ssh prefix (default `ssh rgds-rocknix`; from another host
-`remote ssh rgds-rocknix -- ssh -F "$BENCH_SSH_CONFIG" rgds-rocknix`, which takes the lock `/tmp/device.lock`). Azahar is started with
+**Device**: `ETERNALOS_DEVICE_CMD` is the ssh prefix (default `ssh rgds-rocknix`; from another host a forwarded
+`ssh -F "$BENCH_SSH_CONFIG" rgds-rocknix`). Azahar is started with
 `/storage/azahar-home.sh`. The mixer is set to 0 before anything else (no audio ever) and both panels are blanked and Azahar killed by its recorded pid at the end.
 Never fastboot, never writes a block device. Optional fixtures: `ETERNALOS_UHUBCTL='uhubctl -l 1-1 -p 2'` (charge on/off), `ETERNALOS_BUTTON_PUSHER=1`,
 `ETERNALOS_SECOND_DEVICE=1`, `ETERNALOS_CAMERA_SCENE=1`, `ETERNALOS_BENCH_AP=1`. Deliberately not implemented: reaching Android by blanking the SD idblock
@@ -37,7 +37,7 @@ Azahar writes `/run/eternalos/state.json` about 4 times a second:
 `{"applet":"home|game|power_menu|settings|...","title":"<title id>","suspended_title":"<id or null>","frame":N,"fps":F,"touch":{"x":..,"y":..}|null,"error":null|"sd_full","pid":P}`
 (`frame` = presented frames, `touch` = last touch in native bottom-screen pixels, `error` = the user-visible error shown).
 
-## Other contracts the red tests expect (each is a to-do for the teammate)
+## Other contracts the red tests expect (each is a to-do for the hookups)
 `motion.read` -> `{accel:[x,y,z] m/s2, gyro:[x,y,z] rad/s}`; `led.set {name, brightness}` / `led.get {name}` -> `{on}` (names `notif`, `charging`);
 held power button (KEY_POWER >= 1 s) opens the power menu (applet `power_menu`; Power Off / Restart taps at `ui.py` constants, a guess until built);
 HOME button bound (VM: key `home`; device pad: BTN_MODE); `logind` must not act on KEY_POWER itself.

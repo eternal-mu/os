@@ -1,7 +1,7 @@
 #!/bin/bash
 # Two-screen VM test: cold boot reaches HOME with the top screen on output 1 and the bottom on output 2; a tap on the bottom
 # panel's touch device lands on the matching 3DS touch point; a tap on the top panel's does nothing. Screenshots go to $S.
-#   R=<build root> [IMG=<image>] [S=<shots dir>] tools/test-two-screens.sh        (run through the build wrapper)
+#   R=<build root> [IMG=<image>] [S=<shots dir>] tools/test-two-screens.sh
 # HOME targets: the selected title sits mid-row; the System Settings icon is its left neighbour (0.24,0.69 of the bottom
 # panel), the title's icon sits at 0.5,0.69 (the row does not scroll) (0.5,0.69). Selecting an icon
 # changes the speech bubble above the row (box 130,90..510,230 of the 640x480 panel).

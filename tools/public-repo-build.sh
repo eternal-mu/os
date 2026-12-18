@@ -68,6 +68,7 @@ if s is None:
     git -C "$source" filter-repo --paths-from-file "$drops" --invert-paths \
         --blob-callback "${loader}blob.data = s.blob(blob.data)" \
         --message-callback "${loader}return s.message(message)" \
+        --name-callback "${loader}return s.ident(name)" --email-callback "${loader}return s.ident(email)" \
         --filename-callback "${loader}return None if filename is None else s.path(filename)" \
         --prune-empty never --prune-degenerate never > "$stage/git.log" 2>&1 ||
         fail 'git filter-repo could not rewrite main'
@@ -83,6 +84,7 @@ else
     FILTER_BRANCH_SQUELCH_WARNING=1 git -C "$source" filter-branch \
         --index-filter 'python3 "$ETERNALOS_BUILD_SUPPORT" rewrite-index "$ETERNALOS_BUILD_RULES" "$ETERNALOS_BUILD_DROPS"' \
         --msg-filter 'python3 "$ETERNALOS_BUILD_SUPPORT" rewrite-message "$ETERNALOS_BUILD_RULES"' \
+        --env-filter 'eval "$(python3 "$ETERNALOS_BUILD_SUPPORT" rewrite-env)"' \
         -- refs/heads/main > "$stage/git.log" 2>&1 || fail 'git filter-branch could not rewrite main'
 fi
 

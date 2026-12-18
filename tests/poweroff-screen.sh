@@ -2,7 +2,7 @@
 # Power-off screen proof: boot the two-screen VM to HOME, then power off (and, second run, reboot) while sampling both heads over QMP.
 # Passes when every sample is desktop, logo or black (tools/poweroffwatch.py: no console text), the logo is seen, and the guest's shutdown
 # really went through eternalos-poweroff.service. Frame strip: $S/<verb>/strip.webp.
-#   [R=<work dir>] [VERBS="poweroff"] tests/poweroff-screen.sh     (needs QEMU: Mac, or Linux through like the other VM tests)
+#   [R=<work dir>] [VERBS="poweroff"] tests/poweroff-screen.sh     (needs QEMU: Mac, or Linux like the other VM tests)
 set -uo pipefail
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); [ "$(uname)" = Darwin ] && . $HERE/../host/mac/env.sh
 R=${R:-/mnt/build/eternalos}; S=${S:-$R/shots/poweroff-screen}; rc=0
