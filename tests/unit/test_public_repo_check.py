@@ -51,6 +51,13 @@ class Scan(unittest.TestCase):
             r = Repo(); r.commit({name: b"\0\0"})
             self.assertEqual(kinds(prc.scan_repo(r.d)), ["nintendo-file"], name)
 
+    def test_a_bad_path_renamed_away_is_history_but_a_bad_path_still_there_is_tree(self):
+        bad = "g" + ".nds"
+        r = Repo(); r.commit({bad: b"\0\0", "keep" + bad: b"\0\0"})
+        r.git("mv", bad, "ok.txt"); r.git("commit", "-q", "-m", "rename")
+        got = {h.path: h.in_tree for h in prc.scan_repo(r.d)}
+        self.assertEqual(got, {bad: False, "keep" + bad: True})
+
     def test_large_blob_threshold(self):
         r = Repo(); r.commit({"big.dat": os.urandom(2048)})
         self.assertEqual(kinds(prc.scan_repo(r.d, max_blob=1024)), ["large-blob"])

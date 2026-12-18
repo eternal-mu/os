@@ -90,6 +90,14 @@ def head_blobs(repo):
     return {l.split()[2] for l in out.splitlines() if l.split()[1] == "blob"}
 
 
+def head_paths(repo):
+    try:
+        out = git(repo, "ls-tree", "-r", "--name-only", "HEAD").decode("utf-8", "replace")
+    except subprocess.CalledProcessError:
+        return set()
+    return set(out.splitlines())
+
+
 def read_blobs(repo, shas):
     """sha -> (size, bytes or None when over max handled by caller)."""
     inp = ("\n".join(shas) + "\n").encode()
@@ -101,6 +109,7 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=(), process=()):
     terms = terms or {}
     blobs = first_blob_commits(repo)
     intree = head_blobs(repo)
+    inpaths = head_paths(repo)
     sizes = read_blobs(repo, list(blobs)) if blobs else {}
     found = collections.OrderedDict()
 
@@ -134,12 +143,13 @@ def scan_repo(repo, max_blob=5 * 1024 * 1024, terms=None, allow=(), process=()):
         tree = sha in intree
         for path in sorted(paths.get(sha, {path0})):
             ext = os.path.splitext(path.lower())[1]
+            ptree = tree and path in inpaths  # a path rule is in the tree only while that path is; a renamed file keeps its blob, not its old name
             if ext in NINTENDO_EXT or NINTENDO_NAMES.search(path):
-                add("nintendo-file", "name", path, commit, tree)
+                add("nintendo-file", "name", path, commit, ptree)
             if LIB_TERMS.search(path):
-                add("private-ref", "private-ref", path, commit, tree, "path")
+                add("private-ref", "private-ref", path, commit, ptree, "path")
             if any(rx.search(path) for rx in proc_rx):
-                add("process", "process", path, commit, tree, "path")
+                add("process", "process", path, commit, ptree, "path")
         if sizes[sha] > max_blob:
             add("large-blob", "size", path0, commit, tree, f"{sizes[sha]} bytes")
             continue
