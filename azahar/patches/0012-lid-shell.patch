@@ -162,10 +162,11 @@ diff --git a/src/core/hle/service/ptm/ptm.h b/src/core/hle/service/ptm/ptm.h
 index 183447f..97e9de8 100644
 --- a/src/core/hle/service/ptm/ptm.h
 +++ b/src/core/hle/service/ptm/ptm.h
-@@ -160,10 +160,19 @@ public:
+@@ -160,10 +160,20 @@ public:
           */
          void GetSystemTime(Kernel::HLERequestContext& ctx);
  
++    public:
 +        std::shared_ptr<Module> GetModule() const {
 +            return ptm;
 +        }
@@ -182,7 +183,7 @@ index 183447f..97e9de8 100644
  private:
      Core::System& system;
  
-@@ -180,6 +189,9 @@ private:
+@@ -180,6 +190,9 @@ private:
      friend class boost::serialization::access;
  };
  
