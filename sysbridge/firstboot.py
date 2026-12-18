@@ -513,6 +513,8 @@ class FirstBoot:
         # native onboarding (docs/native-onboarding.md): hooks sysbridge fills in (the clock, Wi-Fi) and the DSi NAND tool
         self.on_clock, self.on_wifi, self.nand_cli = None, None, self._nand_cli
         self.melonds, self.log = MELONDS, (lambda m: print(m, file=sys.stderr))
+        # root writes into the session user's tree (the homes' work copies): what it creates or replaces there is handed to the tree's owner, never left root's
+        self.owner, self.chown, self.fchown = None, os.lchown, os.fchown   # owner: (uid, gid) or None = the owner of the nearest existing folder above the file
         self.wifi_put, self.wifi_drop, self._card_tries = None, None, 0  # sysbridge's Wi-Fi slot 1: wifi_put(ssid, security, psk, hidden) / wifi_drop()
 
     def _load(self):
@@ -670,11 +672,15 @@ class FirstBoot:
     def _write_work(self, path, data, original):
         if os.path.islink(path) or (original and os.path.exists(original) and os.path.realpath(path) == os.path.realpath(original)):
             raise OSError("the work copy is the user's own file")
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        owner = self.tree_owner(path)   # Azahar and melonDS run as the session user: asked before the folders are made, while the tree above still says who that is
+        safeio.makedirs_owned(os.path.dirname(path), owner, chown=self.chown)
         new = not os.path.exists(path)
-        safeio.write_atomic(path, data, mode=0o644 if new else None)   # a full card leaves no half file; a planted link at the temp name is never followed (SR-16)
-        if new:
-            _give(os.path.dirname(path), None, os.lchown)  # Azahar and melonDS run as the session user
+        # a full card leaves no half file; a planted link at the temp name is never followed (SR-16); the file is the session user's, root-owned or not before
+        safeio.write_atomic(path, data, mode=0o644 if new else None, owner=owner, chown=self.fchown)
+
+    def tree_owner(self, path):
+        """Who a root write at `path` is handed to: `self.owner`, else the owner of the nearest existing folder above it (None when that is root)."""
+        return self.owner or safeio.tree_owner(path)
 
     def _twl(self, write=None):
         import tempfile
