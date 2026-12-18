@@ -1,0 +1,34 @@
+From e0be7be39ef640f49e7c8335b8180c829c184690 Mon Sep 17 00:00:00 2001
+From: EternalOS <noreply@example.invalid>
+Date: Fri, 18 Dec 2026 08:52:04 -0600
+Subject: [PATCH 1/2] End the stub IPMI server run loop when its thread is
+ removed
+
+---
+ vita3k/modules/SceIpmi/SceIpmi.cpp | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/vita3k/modules/SceIpmi/SceIpmi.cpp b/vita3k/modules/SceIpmi/SceIpmi.cpp
+index 86e6494..f6a48b6 100644
+--- a/vita3k/modules/SceIpmi/SceIpmi.cpp
++++ b/vita3k/modules/SceIpmi/SceIpmi.cpp
+@@ -121,10 +121,13 @@ EXPORT(int, _ZN4IPMI6Server6createEPPS0_PKNS0_6ConfigEPvS6_, Ptr<void> *server,
+     return 0;
+ }
+ 
+-// The server's run loop never returns while the process lives
++// The server's run loop never returns while the process lives; a delay that ends early means the thread is
++// being removed (the process ends), and the loop returns so the thread can finish
+ EXPORT(int, SceIpmiServer_run) {
+-    for (;;)
+-        CALL_EXPORT(sceKernelDelayThread, 1000 * 1000);
++    for (;;) {
++        if (const int res = CALL_EXPORT(sceKernelDelayThread, 1000 * 1000); res != 0)
++            return res;
++    }
+     return 0;
+ }
+ 
+-- 
+2.55.0
+
