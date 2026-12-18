@@ -213,3 +213,19 @@ Uptime 4.5 h, mode 3ds, `mali_kbase` with devfreq (GPU `simple_ondemand`), CPU p
 - All three restored (`max_freq` 800000000, governor `performance`); the device ends as it started.
 
 **Conclusion.** No setting of the three removes the freezes; the heat of CPU + GPU together is above what the passive trip allows with an emulator thread that has no headroom (95% of a core even at 1.6 GHz). Open, untested here: raise `trip_point_0_temp` (70 -> 75-78 C; the SoC's critical trip is 95 C, the cost is a warmer handheld, needs Kyle's say); sway's 16% (5.4 above); an Azahar-side cap for the bottom screen's present rate. The 1,992 MHz of yesterday is not a goal: it needed the GPU at 99 MHz.
+
+## 9b. Passive trip 70 C vs 75 C in 3DS play (2026-12-18, RG DS, 3DS mode, a real title played by a virtual pad, ABAB, 5 min each, 5 s samples)
+
+Kyle chose "test 75 C first". Device up 13 h on a pre-fulltest.25 build (`eternalos-mode 3ds`, GPU `simple_ondemand` at 700-800 MHz, CPU `performance`). The title ran from a private copy of Azahar's user dir (`XDG_DATA_HOME` on `/data`, deleted after), not the card's saves; a uinput twin of the clone pad (`eternalos-clone gpio-keys-control`: same ids and button numbers, so the same SDL profile) kept Mario running right with jumps through 1-1, the map and the transitions, so the scene is the same kind of play each run, not the same frames (`emu` swings 40-95% per sample in every run). The 75 C runs write `trip_point_0_temp` = 75000 on **both** thermal zones (cpu, gpu; volatile sysfs, restored to 70000 on any exit by a trap plus a dead-man timer; read back 70000 after every run). `trip_point_1` is also a passive trip at 75 C, `trip_point_2` the critical one at 95 C.
+
+| Run | CPU C mean (max) | GPU C mean | CPU MHz mean (min) | cooling state mean | GPU MHz mean | emu | present/s |
+|---|---|---|---|---|---|---|---|
+| control A, trip 70 C | 70.9 (73.3) | 70.0 | 1598 (1416) | 2.0 | 747 | 80.3% | 446 |
+| 75 C, B | 73.9 (75.0) | 72.4 | 1854 (1416) | 0.7 | 707 | 74.9% | 496 |
+| control A2, trip 70 C | 70.4 (72.8) | 69.3 | 1568 (1104) | 2.2 | 723 | 79.3% | 445 |
+| 75 C, B2 | 73.8 (75.0) | 72.4 | 1826 (1416) | 0.9 | 722 | 76.4% | 482 |
+
+- **Result:** raising the first passive trip to 75 C gives **+16% CPU clock (mean 1,583 -> 1,840 MHz)**, the cooling state falls from about 2.1 to 0.8, `present/s` is **+8%** (446 -> 489), and the CPU runs **3.4 C hotter on average**; it never passed 75.0 C (the trip holds), 20 C under the 95 C critical trip. The two runs of each arm agree within 2%, and the order (ABAB) did not matter. `emu` is lower at 75 C because the game is frame-capped: the same work takes less of the thread at a higher clock (more headroom, fewer dropped frames), not less emulation.
+- **Not measured:** the case temperature. The board has no sensor for it (`hwmon` lists only `battery`, `charger`, `cpu_thermal`, `gpu_thermal`; the battery node has no `temp`). A 75 C die is a warmer grip than a 70 C one; nobody has held it. The GPU also runs 2.4 C hotter and its clock is unchanged (the 800 MHz ceiling, not the trip, sets it).
+- **Not tested:** a heavier title than a 2D-in-3D platformer (the HOME Menu alone holds `emu` at 94%, section 9, so a 3D title can be saturated at 70 C and gain more), and a session longer than 5 min (the soak was already warm: the device had run HOME for 10 h).
+- **Recommendation: ship 75 C** (both zones, as a device-layer setting that writes `trip_point_0_temp` at boot; a tmpfiles line or the existing kiosk drop-in), because the gain is large for the cost, the margin to critical is 20 C, and the cooling still steps in at 75. Not 78 C: untested here, and the 2 C hysteresis plus the second passive trip at 75 C already limit what more would do. Kyle decides; nothing in the image changed in this run.
