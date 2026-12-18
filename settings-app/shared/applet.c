@@ -26,7 +26,7 @@ static const Item menus[][10] = {
     [OVERLAY] = {
         {"Overlay","Allow the overlay to open during games.",0},
         {"Hotkey","Press these buttons together during a game to open the overlay.",1},
-        {"Lid Closes Game","Closing the handheld puts the game in sleep mode, as on a real DS, DSi or 3DS.",2},
+        {"Sleep on Lid Close","Closing the lid puts the game to sleep, as on a real DS, DSi or 3DS.",2},
         {"Account","Your RetroAchievements account and progress in the running game.",3},
         {"Sign In","Sign in once with your RetroAchievements username and password.\nOnly a login token is kept, never the password.",4},
         {"Sign Out","Forget this account on this card.",5},
@@ -39,7 +39,7 @@ static const Item menus[][10] = {
         {"Lower Screen","How the lower screen's picture fits the panel.",1},
         {"Integer scale","Round the size down to a whole number of pixels per game pixel, for sharp edges.\nWith Fill on one screen it applies to the other screen only.",2},
         {"Appearance","Choose a color theme for Settings and the overlay.",3}},
-    [RESOLUTION] = {{"Internal Resolution","Render resolution.",0}},
+    [RESOLUTION] = {{"Internal Resolution","How sharp 3D games look. Auto picks 1x to 4x from live frame times.",0}},
     [REPORT] = {
         {"Send Report","Describe the problem and send the report.\nGame names, Wi-Fi names and addresses are removed first.",0},
         {"Category","What kind of problem this is.",1},
@@ -50,7 +50,7 @@ static const Item menus[][10] = {
         {"SSH over Wi-Fi","Also allow SSH on the Wi-Fi network. Off by default.",1},
         {"USB Debugging (adb)","Let adb on a computer use the cable. No sign-in: anyone with the cable gets root. Off by default.",2},
         {"adb Status","Whether adb is running. It has no sign-in, so turn it off when you are done.",3},
-        {"Addresses","Where to connect: ssh root@ the USB or Wi-Fi address.",4},
+        {"Addresses","Addresses for SSH. Connect as root to one of these.",4},
         {"Show Password","Reveal this device's SSH password. Keys in /storage/.ssh also work.",5},
         {"New Password","Make a new random password. The old one stops working.",6},
         {"Host Key","Check this fingerprint the first time you connect.",7},

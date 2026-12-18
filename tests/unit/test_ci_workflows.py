@@ -113,6 +113,13 @@ class WorkflowDrift(unittest.TestCase):
         self.assertIn('XZ_THREADS:-3', read("devices", "rgds", "card", "assemble.sh"))
         self.assertIn('XZ_THREADS', read("devices", "rgds", "card", "build.sh"), "the variable must reach the builder container")
 
+    def test_ci_runs_every_host_test_script_of_the_system_apps(self):
+        ci = read("ci", "github", "ci.yml")
+        for script in ("tests/settings-app/run.sh", "tests/settings-app/nds/run.sh", "tests/gamescart/run.sh", "tests/firstboot/run.sh",
+                       "tests/azahar/run.sh", "tests/melonds/run.sh"):
+            self.assertTrue(os.path.isfile(os.path.join(REPO, script)), script + " is missing")
+            self.assertIn("bash " + script, ci, script + " is not run by ci.yml: the first-start wizard's model test ran only by hand")
+
     def test_every_workflow_is_valid_yaml(self):
         try:
             import yaml

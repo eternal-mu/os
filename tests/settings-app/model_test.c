@@ -22,7 +22,7 @@ static char ra_user[40], ra_pass[40], ra_seen_user[40], ra_seen_pass[40];
 static int ra_logins, ra_logouts, ra_fail;
 static int rep_shots = 1, rep_begins, rep_queued, rep_offline;
 static int hb_new = 1, hb_updates, hb_missing;
-static int install_requests, reboot_requests, check_unreachable;
+static int install_requests, reboot_requests, check_unreachable, rollback_ok;
 static const char *install_phase = "downloading";
 static char home_cur[8] = "3ds", switched[8];   /* mode.current / the last mode.switch */
 static int home_dsi_on = 0, home_other = 0, switches, switch_fail;   /* home_other: homes.status lists the Other home (a device with the other-home capability) */
@@ -97,6 +97,7 @@ static int fake(void *ctx, const char *req, size_t n, char *reply, size_t cap)
     else if (!strcmp(cmd, "hbmenu.status"))
         snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"installed\": \"v2.4.4\", \"summary\": \"%s\"}}", hb_new ? "v2.4.4, v2.4.5 ready" : "v2.4.5");
     else if (!strcmp(cmd, "hbmenu.update")) { hb_updates++; hb_new = 0; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"installed\": \"v2.4.5\", \"message\": \"Homebrew Launcher is now v2.4.5.\"}}"); }
+    else if (!strcmp(cmd, "ota.rollback") && rollback_ok) snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {}}");
     else if (!strcmp(cmd, "ota.rollback")) snprintf(reply, cap, "{\"v\": 1, \"ok\": false, \"error\": \"no_previous\"}");
     else if (!strcmp(cmd, "report.begin")) { rep_begins++; snprintf(reply, cap, "{\"v\": 1, \"ok\": true, \"result\": {\"shots\": 2}}"); }
     else if (!strcmp(cmd, "report.status"))
@@ -543,6 +544,7 @@ int main(void)
     CHECK(!strcmp(sbm_row_value(&m, row_index(p, "Homebrew Launcher")), "v2.4.5"));
     r = row_index(p, "Roll back"); answer_confirm = 0; calls = 0; sbm_activate(&m, r); CHECK(calls == 0 && !strcmp(sbm_status(&m), "Canceled"));
     answer_confirm = 1; sbm_activate(&m, r); CHECK(!strcmp(sbm_status(&m), "No earlier version is saved. Keep using this version."));
+    rollback_ok = 1; sbm_activate(&m, r); CHECK(!m.failed && !strcmp(sbm_status(&m), "Rolled back: restart to finish")); rollback_ok = 0;
 
     p = page_index("report"); rep_begins = 0; sbm_open_page(&m, p);
     CHECK(rep_begins == 1);                                                   /* screenshots are taken once, when the page opens */
@@ -561,7 +563,7 @@ int main(void)
     /* RetroAchievements on the 3DS applet: the same schema rows as the DS applets, after the overlay rows on the Overlay page (then Microphone and Motion controls); the Hardcore row (ra.hardcore, DS/DSi) and the classic one (ra.classic.hardcore) follow Achievements */
     sbm_init(&m, tr, ui); sbm_connect(&m);
     p = page_index("overlay"); sbm_open_page(&m, p);
-    CHECK(sb_pages[p].nrows == 12);                                            /* Overlay, Hotkey, Lid closes the game's lid, then the rest */
+    CHECK(sb_pages[p].nrows == 12);                                            /* Overlay, Hotkey, Sleep on lid close, then the rest */
     { const char *want[] = { "Account", "Sign in", "Sign out", "Achievements", "Hardcore", "Hardcore (classic)" }; int k;
       for (k = 0; k < 6; k++) CHECK(row_index(p, want[k]) == 3 + k); }
     { int q, n = 0; for (q = 0; q < sb_pages[p].nrows; q++) if (sb_pages[p].rows[q].key && !strcmp(sb_pages[p].rows[q].key, "ra.hardcore")) n++; CHECK(n == 1); }

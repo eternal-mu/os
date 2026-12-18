@@ -1,5 +1,5 @@
 """3DS applet RetroAchievements sign-in (sysbridge/ra.py + ra_login.py). Only ever talks to a local HTTP stub: never the real RetroAchievements server."""
-import json, os, re, stat, sys, tempfile, threading, unittest
+import json, os, re, stat, sys, tempfile, threading, time, unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "sysbridge"))
@@ -119,6 +119,41 @@ class RaTest(unittest.TestCase):
                 self.ra.login(u, p)
             self.assertEqual((cm.exception.code, cm.exception.message), ("bad_value", ra.ERROR_TEXT["bad_value"]))
         self.assertEqual(Stub.seen, [])
+
+    def test_a_helper_that_hangs_is_killed_and_reads_as_unreachable(self):
+        hang = os.path.join(self.d, "hang.py")
+        with open(hang, "w") as f: f.write("import time\ntime.sleep(30)\n")
+        slow = ra.Ra(os.path.join(self.d, "ra"), host=self.host, timeout=1, helper=hang)
+        t0 = time.time()
+        with self.assertRaises(WifiError) as cm:
+            slow.login("Guest", "pw")
+        self.assertEqual(cm.exception.code, "ra_unreachable")
+        self.assertLess(time.time() - t0, 10)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "ra", "token.json")))
+
+    def test_a_helper_that_cannot_start_reads_as_a_failed_sign_in(self):
+        real = ra.subprocess.Popen
+        def boom(*a, **kw): raise OSError("no python")
+        ra.subprocess.Popen = boom
+        try:
+            with self.assertRaises(WifiError) as cm:
+                self.ra.login("Guest", "pw")
+        finally:
+            ra.subprocess.Popen = real
+        self.assertEqual((cm.exception.code, cm.exception.message), ("ra_failed", ra.ERROR_TEXT["ra_failed"]))
+
+    def test_a_token_file_that_cannot_be_removed_says_so_and_keeps_signed_in(self):
+        self.ra.login("Guest", "pw!&=% x")
+        real = ra.os.unlink
+        def deny(p): raise PermissionError("read-only")
+        ra.os.unlink = deny
+        try:
+            with self.assertRaises(WifiError) as cm:
+                self.ra.logout()
+        finally:
+            ra.os.unlink = real
+        self.assertEqual(cm.exception.code, "ra_failed")
+        self.assertEqual(self.ra.status()["state"], "signed_in")
 
     def test_logout_deletes_the_token_and_is_safe_when_signed_out(self):
         self.ra.login("Guest", "pw!&=% x")

@@ -433,6 +433,22 @@ class Zone(unittest.TestCase):
             raise OSError("offline")
         self.assertIsNone(fb.detect_zone(boom))
 
+    def test_a_clock_entered_in_the_wizard_becomes_a_fixed_zone_with_posix_signs(self):
+        """Etc/GMT+5 is five hours BEHIND UTC; whole hours only, -12 to +14, anything else is not a zone."""
+        z = fb.zone_from_offset
+        self.assertEqual((z(0), z(3600), z(-5 * 3600), z(14 * 3600), z(-12 * 3600)), ("UTC", "Etc/GMT-1", "Etc/GMT+5", "Etc/GMT-14", "Etc/GMT+12"))
+        self.assertEqual((z(15 * 3600), z(-13 * 3600), z(True), z(3600.0), z(None), z("3600")), (None,) * 6)
+
+    def test_a_zones_offset_follows_its_daylight_saving_at_the_given_time(self):
+        try:
+            import zoneinfo
+            zoneinfo.ZoneInfo("America/Chicago")
+        except Exception:  # noqa: BLE001
+            self.skipTest("no tzdata")
+        winter, summer = 1704067200, 1719792000   # 2024-01-01 and 2024-07-01, UTC
+        self.assertEqual((fb.zone_offset("America/Chicago", winter), fb.zone_offset("America/Chicago", summer)), (-6 * 3600, -5 * 3600))
+        self.assertIsNone(fb.zone_offset("Mars/Base", winter))
+
     def test_second_url_is_tried_when_the_first_fails(self):
         seen = []
 

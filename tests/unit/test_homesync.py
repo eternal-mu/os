@@ -251,6 +251,53 @@ class Fields(Base):
         with self.assertRaises(ValueError): self.make().sync("../x")
 
 
+class ZeroRtc(Base):
+    """melonDS keeps a guest clock change as `[Instance0.RTC] Offset`; the handheld's clock already carries it, so it is zeroed before the home starts."""
+    TOML = "[Instance0]\nFoo = 1\n[Instance0.RTC]\nOffset = 3600\nOther = 5\n[Instance1.RTC]\nOffset = 99\n"
+
+    def run_zero(self, text, running=None, home="ds"):
+        h = self.make()
+        h.running = lambda: running
+        path = h._toml(home)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f: f.write(text)
+        res = {"wrote": []}
+        h._zero_rtc(home, res)
+        with open(path) as f: return f.read(), res
+
+    def test_the_offset_of_the_first_instance_is_zeroed_and_nothing_else_changes(self):
+        out, res = self.run_zero(self.TOML)
+        self.assertEqual(out, self.TOML.replace("Offset = 3600", "Offset = 0"))
+        self.assertEqual(res["wrote"], ["ds.rtc"])
+
+    def test_a_zero_offset_and_a_missing_file_write_nothing(self):
+        out, res = self.run_zero(self.TOML.replace("3600", "0"))
+        self.assertEqual((out, res["wrote"]), (self.TOML.replace("3600", "0"), []))
+        res = {"wrote": []}
+        self.make()._zero_rtc("dsi", res)
+        self.assertEqual(res["wrote"], [])
+
+    def test_the_home_that_runs_now_and_a_linked_file_are_left_alone(self):
+        out, res = self.run_zero(self.TOML, running="ds")
+        self.assertEqual((out, res["wrote"]), (self.TOML, []))
+        h = self.make()
+        real = self.tmp + "/real.toml"
+        with open(real, "w") as f: f.write(self.TOML)
+        path = h._toml("dsi")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.symlink(real, path)
+        res = {"wrote": []}
+        h._zero_rtc("dsi", res)
+        with open(real) as f: self.assertEqual(f.read(), self.TOML)
+        self.assertEqual(res["wrote"], [])
+
+    def test_a_negative_offset_is_zeroed_and_a_non_number_is_kept(self):
+        out, _ = self.run_zero("[Instance0.RTC]\nOffset = -90\n")
+        self.assertEqual(out, "[Instance0.RTC]\nOffset = 0\n")
+        out, res = self.run_zero("[Instance0.RTC]\nOffset = soon\n")
+        self.assertEqual((out, res["wrote"]), ("[Instance0.RTC]\nOffset = soon\n", []))
+
+
 class WifiFromTheMenus(Base):
     def setUp(self):
         super().setUp()
