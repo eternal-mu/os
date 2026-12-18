@@ -299,6 +299,22 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(open(self.p).read(), doc)
 
 
+class NoHomeSync(unittest.TestCase):
+    """A bridge without first-start state (no card, a bare test rig) answers the home commands with a plain refusal, never a crash."""
+    def setUp(self):
+        self.b = Bridge(FakeWifi({}))
+
+    def test_nothing_changed_and_no_baseline(self):
+        self.assertEqual(self.b.handle({"cmd": "homes.sync"}), {"changed": [], "wifi": None, "baseline": False})
+        self.assertEqual(self.b.handle({"cmd": "homes.cfg"}), {})
+
+    def test_writes_and_the_home_list_are_refused(self):
+        for r in ({"cmd": "homes.apply", "home": "psp", "values": {}}, {"cmd": "homes.cfg_put", "nickname": "x"}, {"cmd": "homes.status"}):
+            with self.assertRaises(WifiError, msg=r["cmd"]) as e:
+                self.b.handle(r)
+            self.assertEqual(e.exception.code, "firstboot_unavailable")
+
+
 class ApiTest(unittest.TestCase):
     def setUp(self):
         d = tempfile.mkdtemp(); self.path = d + "/s.sock"

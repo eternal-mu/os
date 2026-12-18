@@ -841,6 +841,21 @@ class Commands(unittest.TestCase):
         self.assertEqual(out["state"], "queued")
         self.assertIn("Wi-Fi", out["message"])
 
+    def test_flush_sends_what_waited_for_the_network_and_then_nothing(self):
+        self.g.net_down = True
+        self.assertEqual(self.call("report.send", note="")["state"], "queued")
+        self.assertEqual(self.call("report.flush"), {"sent": 0})   # still offline: it stays queued
+        self.g.net_down = False
+        self.assertEqual(self.call("report.flush"), {"sent": 1})
+        self.assertEqual(self.call("report.flush"), {"sent": 0})
+
+    def test_without_the_reporter_every_report_command_says_so(self):
+        b = Bridge(FakeWifi({}))
+        for cmd in ("report.begin", "report.status", "report.category", "report.screenshots", "report.send", "report.flush"):
+            with self.assertRaises(ValueError, msg=cmd) as e:
+                b.handle({"cmd": cmd, "category": "bug", "enabled": True})
+            self.assertEqual(str(e.exception), "report_unavailable")
+
     def test_report_page_in_schema(self):
         from schema import PAGES
         cmds = [r.get("cmd") for p in PAGES if p["id"] == "report" for r in p["rows"]]
