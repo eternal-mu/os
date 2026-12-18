@@ -31,6 +31,11 @@ class Fixture:
             f.write("SYNTHETIC-DEVICE-SERIAL-416==>DEVICE-SERIAL\n/srv/eternalos-private==>/srv/public\n")
         with open(os.path.join(sec, "history-drop-paths.txt"), "w") as f:
             f.write("dropdir\n")
+        self.sec = sec
+        with open(os.path.join(sec, "process-terms.txt"), "w") as f:   # synthetic: the real list is private
+            f.write("# process terms\n\\bzorblax\n\\bquuxify\\b\n(?m)^Merge .*\\bgizmo/\n")
+        with open(os.path.join(sec, "process-replace.txt"), "w") as f:
+            f.write("zorblax decisions==>decisions\n")
         self.src = os.path.join(self.t, "src")
         git(self.t, "init", "-q", "-b", "main", self.src)
         self.origin = os.path.join(self.t, "origin.git")

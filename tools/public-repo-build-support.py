@@ -40,6 +40,58 @@ def read_drops(path):
     return drops
 
 
+def read_process(terms_path, replace_path=None):
+    """(terms, specific): the process regexes (public-repo-check's list; the last-resort deletions) and the optional
+    REGEX==>REPLACEMENT rewrites that run first. Both are private files. ValueError on a bad regex or an empty list."""
+    check = load_check()
+    terms = [t.encode("latin-1") for t in check.load_process_terms(terms_path)]
+    specific = []
+    if replace_path:
+        for line in Path(replace_path).read_text(encoding="utf-8").splitlines():
+            if line.strip() and not line.lstrip().startswith("#"):
+                pattern, sep, repl = line.partition("==>")
+                if not sep or not pattern:
+                    raise ValueError("Expected REGEX==>REPLACEMENT")
+                specific.append((re.compile(pattern.encode("latin-1"), re.I), repl.encode("latin-1")))
+    return [re.compile(t, re.I) for t in terms], specific
+
+
+def load_check():
+    spec = importlib.util.spec_from_file_location("eternalos_public_check", Path(__file__).resolve().with_name("public-repo-check.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+MERGE_QUOTED = re.compile(rb"^Merge (?:remote-tracking )?(branch|branches|commit|commits|tag) '([^']+)'(?: of \S+)?(?: into (\S+))?(.*)$")
+MERGE_REF = re.compile(rb"\borigin/(?:[^/\s]+/)*")
+
+
+def merge_subject(line):
+    """'Merge remote-tracking branch 'origin/<host>/<topic>' into HEAD' -> 'Merge <topic>': no remote, no host prefix, no 'into HEAD'."""
+    m = MERGE_QUOTED.match(line)
+    if m:
+        kind, ref, target, rest = m.groups()
+        topic = ref.rsplit(b"/", 1)[-1]
+        if kind.startswith((b"commit", b"tag")) or re.fullmatch(rb"[0-9a-f]{7,40}", topic):
+            topic = b"changes"
+        out = b"Merge " + topic
+        if target and target != b"HEAD":
+            out += b" into " + target.rsplit(b"/", 1)[-1]
+        return out + rest
+    if line.startswith(b"Merge "):
+        return re.sub(rb"(?<= into )(?:[^/\s]+/)+", b"", MERGE_REF.sub(b"", line))
+    return line
+
+
+def clean_message(data, trailer):
+    """Strip commit trailers (co-author, generator, reviewer lines) and tidy the merge subject."""
+    body = trailer.sub(b"", data)
+    first, nl, rest = body.partition(b"\n")
+    body = merge_subject(first) + nl + rest
+    return body.rstrip() + b"\n" if body != data else data
+
+
 def replace(data, rules):
     for old, new in rules:
         data = data.replace(old, new)
@@ -60,19 +112,30 @@ def load_rename():
 class Scrubber:
     """The literal OLD==>NEW rules first, then the rename table, over blobs, paths and messages (bytes in, bytes out)."""
 
-    def __init__(self, rules, rename):
+    def __init__(self, rules, rename, process=None):
         self.rules = rules
         self.rename = rename
+        self.process_terms, self.process_specific = process if process is not None else ([], [])
+        self.trailer = re.compile(load_check().TRAILER.pattern.encode("latin-1") + rb".*\n?", re.I)
 
     @classmethod
     def from_env(cls):
-        return cls(read_rules(Path(os.environ["ETERNALOS_BUILD_RULES"])), load_rename())
+        process = read_process(os.environ["ETERNALOS_BUILD_PROCESS_TERMS"], os.environ.get("ETERNALOS_BUILD_PROCESS_REPLACE"))
+        return cls(read_rules(Path(os.environ["ETERNALOS_BUILD_RULES"])), load_rename(), process)
+
+    def process(self, data):
+        """Specific rewrites first, then whatever term is still left is deleted (the build then re-checks the result)."""
+        for rx, repl in self.process_specific:
+            data = rx.sub(repl, data)
+        for rx in self.process_terms:
+            data = rx.sub(b"", data)
+        return data
 
     def text(self, data):
         """Literal rules, the rename table, then the literal rules again: the rename can produce a string a literal rule names."""
         data = replace(data, self.rules)
         data = self.rename.rename_text(data.decode("latin-1")).encode("latin-1")
-        return replace(data, self.rules)
+        return self.process(replace(data, self.rules))
 
     def blob(self, data):
         if self.rename.is_binary(data):
@@ -85,7 +148,7 @@ class Scrubber:
         return replace(name, self.rules)
 
     def message(self, data):
-        return self.text(data)
+        return self.text(clean_message(data, self.trailer))
 
 
 def git(*args, data=None):
@@ -189,6 +252,11 @@ if __name__ == "__main__":
         for name in binaries:
             print(f"Binary with old name: {name}")
         sys.exit(1 if contents or bad_paths or messages else 0)
+    elif command == "process-terms":
+        try:
+            read_process(filename, extra[0] if extra else None)
+        except (OSError, ValueError, re.error):
+            sys.exit(1)
     elif command == "rename-table":
         try:
             load_rename()
@@ -199,6 +267,6 @@ if __name__ == "__main__":
         if command == "terms":
             print(json.dumps({"personal": [old.decode("utf-8") for old, _ in rules]}))
         elif command == "rewrite-index":
-            rewrite_index(Scrubber(rules, load_rename()), read_drops(Path(extra[0])))
+            rewrite_index(Scrubber.from_env(), read_drops(Path(extra[0])))
         elif command == "rewrite-message":
-            sys.stdout.buffer.write(Scrubber(rules, load_rename()).message(sys.stdin.buffer.read()))
+            sys.stdout.buffer.write(Scrubber.from_env().message(sys.stdin.buffer.read()))
