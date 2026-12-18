@@ -49,6 +49,17 @@ kind = "repo"
 paths = ["ppsspp"]
 
 [[source]]
+component = "other"
+kind = "git"
+pinfile = "other/PIN"
+submodules = true
+
+[[source]]
+component = "other"
+kind = "repo"
+paths = ["other"]
+
+[[source]]
 component = "dsperate"
 kind = "git"
 pinfile = "dsperate/PIN"

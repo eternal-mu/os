@@ -197,7 +197,7 @@ The "3DS apps" home (`hb`) boots upstream's `boot.3dsx`; the card copy (`<card>/
 ## First boot (`firstboot.*`, `sysbridge/firstboot.py`, design in `docs/firstboot.md`)
 `hello` reports `"firstboot": true`. Without `/etc/eternalos/firstboot.json` the defaults apply (`/storage/eternalos`, `need_mount` true).
 `firstboot.status` -> `{phase: install|missing|home, done, installed, home_app, ready, storage, language_pending, progress, install}` ·
-`firstboot.files` -> `{ready (at least one home complete), storage, items:[{id, mode, label, required (always false), found}], modes:{id:{ok, missing}}, homes}` (ids `3ds.home 3ds.keys ds.files dsi.files dsi.nand`;
+`firstboot.files` -> `{ready (at least one home complete), storage, items:[{id, mode, label, required (always false), found}], modes:{id:{ok, missing}}, homes}` (ids `3ds.home 3ds.keys ds.files dsi.files dsi.nand`, and `other.mlc` ("Other system files": the user's own mlc01 folder with the Other Menu and its version data title) only on a device whose profile lists `other-home`, found when that home is enabled, so Connect shows its step only there;
 also creates the card folder tree when the volume is mounted) · `firstboot.options` -> `{languages, zones}` · `firstboot.detect_zone` -> `{zone}`
 (one HTTP request to a public IP service; empty when offline) · `firstboot.complete {language, zone}` (`bad_value`) · `firstboot.language_take`
 -> `{language}` once, then `null` (Azahar, patch 0005) · `firstboot.install` (background; poll `firstboot.status`; `files_missing`) ·

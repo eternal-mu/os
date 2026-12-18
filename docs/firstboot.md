@@ -47,7 +47,7 @@ never a crash or an empty list.
 ```
 
 `"time_zone"` (optional, a tz name such as `"Europe/Paris"`) is the zone the native first-runs cannot ask for; read once, when the start home's
-answers are synced (`docs/native-onboarding.md`). `start_home` is a home id: `3ds`, `ds`, `dsi`, `hb` (3DS apps) or `twilight`. Connect's install flow writes it when the user picks a home; the manual
+answers are synced (`docs/native-onboarding.md`). `start_home` is a home id: `3ds`, `ds`, `dsi`, `hb` (3DS apps), `twilight`, or on a device that offers them `psp` or `other` (a home still without its files waits, like the others). Connect's install flow writes it when the user picks a home; the manual
 install steps tell the user to create or edit it. Absent, unreadable, not a JSON object, over 64 KB, a symlink, or naming a home that is off: ignored, and the
 default stands, **the first enabled home** (3DS, DS, DSi order). Other keys are ignored.
 

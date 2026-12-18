@@ -9,7 +9,7 @@ CHECK=0; [ "${1:-}" = --check ] && { CHECK=1; shift; }
 T=${1:?usage: sync.sh [--check] TARGET_REPO_DIR [--release-only]}; shift || true
 ONLY=0; [ "${1:-}" = --release-only ] && ONLY=1
 [ -d "$T/.git" ] || { echo "sync: $T is not a git checkout" >&2; exit 2; }
-files=(release.yml parts.yml warm.yml); [ $ONLY = 1 ] || files+=(ci.yml)
+files=(release.yml parts.yml warm.yml other.yml); [ $ONLY = 1 ] || files+=(ci.yml)
 rc=0
 for f in "${files[@]}"; do
   d=$T/.github/workflows/$f

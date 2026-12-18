@@ -77,7 +77,7 @@ a root is refused (`BAD_PATH`) and never followed out of it; symlinks and device
 | 0x24 ART | `{offset?, limit?, all?}` | JSON `{games:[{id, system, title, missing:["icon","banner"]}], total, slots}`: the games that lack art slots (all with `all:true`), for Connect's art fill; the art goes in with PUT into the `art` root (`<game id>/icon.png` or `banner.png`). Only when INFO says `art: true`, else `UNSUPPORTED`. Full rules: `docs/usb-bridge.md` |
 
 **Start home (Connect's install flow).** The `system` root (`/storage/eternalos/system`, the user's own system files) also carries `setup.json`: PUT `{"start_home": "<id>"}`
-there (`overwrite`), id one of `3ds ds dsi hb twilight`. The first boot starts in that home; absent or invalid means the first enabled home. Written once at install
+there (`overwrite`), id one of `3ds ds dsi hb twilight`, or `psp` or `other` on a device that offers that home. The first boot starts in that home; absent or invalid means the first enabled home. Written once at install
 time; the device reads it once (`docs/firstboot.md`, "Card setup file"). Not a game or system file: HOMES (0x1A) and the file checks ignore it.
 
 **Music.** Files go to the `music` root with the ordinary verbs; a put is checked like a game (`GAME_REFUSED`, reasons `unknown_format`, `mismatch`, `bad_name`, `too_deep`, `no_space`). Accepted: `.mp3 .m4a .mp4 .3gp`.

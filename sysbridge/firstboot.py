@@ -102,6 +102,7 @@ MIB = 1024 * 1024
 ITEMS = [("3ds.home", "3ds", "HOME Menu data", False), ("3ds.keys", "3ds", "Console keys", False), ("ds.files", "ds", "DS BIOS and firmware", False),
          ("dsi.files", "dsi", "DSi BIOS and firmware", False), ("dsi.nand", "dsi", "DSi NAND image", False)]
 MODES = {"3ds": ["3ds.home", "3ds.keys"], "ds": ["ds.files"], "dsi": ["dsi.files", "dsi.nand"]}
+OTHER_HOME, OTHER_ITEM = "other", "other.mlc"   # not in ITEMS: scan() adds it when the Other home is listed (its files are a whole mlc01 folder, checked by homes.missing)
 
 
 # ---- the card volume ----
@@ -197,6 +198,9 @@ def scan(roots, modes=None):
     ok = {i["id"]: i["found"] for i in items}
     three = [r for r, i in (("home", "3ds.home"), ("keys", "3ds.keys")) if not ok[i]]
     hs = homes.status(modes, roots, three)
+    w = next((h for h in hs if h["id"] == OTHER_HOME), None)     # Connect's Other step: there only where the device offers the home (modes.json `requires`: other-home), never on the RG DS
+    if w is not None:
+        items.append({"id": OTHER_ITEM, "mode": OTHER_HOME, "label": "Other system files", "required": False, "found": w["enabled"]})
     return {"ready": homes.ready(hs, modes), "items": items, "homes": hs,
             "modes": {h["id"]: {"ok": h["enabled"], "missing": h["missing"]} for h in hs}}
 
