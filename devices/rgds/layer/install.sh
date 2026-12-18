@@ -90,7 +90,7 @@ printf '[Unit]\nDescription=EternalOS: ROCKNIX Azahar state under the kiosk user
 ln -sf /etc/systemd/system/eternalos-state.service "$L/etc/systemd/system/multi-user.target.wants/eternalos-state.service"
 # cores of azahar/sway go to /etc/eternalos/corehook.sh (bench only: up to 400 MB each on /data; a release card writes none); azahar-run.sh is the older bench wrapper (kept for the bench tests)
 mkdir -p "$L/etc/sysctl.d"; echo 'kernel.core_pattern=|/etc/eternalos/corehook.sh %p %e %s %t' > "$L/etc/sysctl.d/99-eternalos-core.conf"
-printf '[Service]\nLimitCORE=infinity\n' > "$L/etc/systemd/system/kiosk.service.d/zz-bench-core.conf"
+printf '[Service]\nLimitCORE=infinity\nExecStartPre=+/etc/eternalos/state.sh own\n' > "$L/etc/systemd/system/kiosk.service.d/zz-bench-core.conf"
 # bench tries: /flash/eternalos/bench-mute (a flag file tryboot.sh creates, never built into the card) mutes every playback control before the session and for 2 minutes after
 cp "$D/eternalos-bench-mute.sh" "$L/etc/eternalos/bench-mute.sh"; chmod 755 "$L/etc/eternalos/bench-mute.sh"
 printf '[Unit]\nDescription=EternalOS: bench tries mute every playback control (flag /flash/eternalos/bench-mute)\nAfter=local-fs.target\nBefore=sysbridge.service kiosk.service\nConditionPathExists=/run/eternalos/boot/eternalos/bench-mute\n[Service]\nType=simple\nExecStart=/etc/eternalos/bench-mute.sh\nKillMode=process\n[Install]\nWantedBy=multi-user.target\n' > "$L/etc/systemd/system/eternalos-bench-mute.service"

@@ -190,5 +190,62 @@ class FailsafeIsBenchOnly(unittest.TestCase):
         self.assertEqual(users, ["devices/rgds/boot/tryboot.sh"])
 
 
+class KeyDirIsNotUnderTheSharedRunDir(unittest.TestCase):
+    """2026-12-17 (rgds-home-for-kyle): dropbear refuses key auth when a directory above its -D dir is group/other-writable. The layer's tmpfiles
+    rule makes /run/eternalos 0777 (the kiosk user writes there), so the key dir under it ("/run/eternalos must be owned by root, and not writable by
+    group or others") locked port 22 out on a booted card. The key dir lives under a root-only parent instead."""
+
+    def test_authorized_keys_dir_is_outside_run_eternalos(self):
+        text = SCRIPT.read_text()
+        self.assertNotRegex(text, r"/run/eternalos/ssh\b")
+        dirs = re.findall(r"dropbear\b[^\n]*?-D\s+(\S+)", text)
+        self.assertTrue(dirs)
+        for d in dirs:
+            self.assertFalse(d.startswith("/run/eternalos/"), d)
+
+    def test_the_shared_run_dir_is_still_world_writable(self):
+        rule = (SCRIPT.parent.parent / "layer/etc/tmpfiles.d/eternalos-runtime.conf").read_text()
+        self.assertRegex(rule, r"d /run/eternalos 0777")   # why the key dir cannot live there
+
+
+class StateScriptOwnsTheStorageDirs(unittest.TestCase):
+    """2026-12-17 (rgds-home-for-kyle): in file mode /storage is ext4 and first boot made saves/, games/<system>/ and the rest as root, so eternalos-mode
+    (kiosk user) died with PermissionError on /storage/eternalos/saves/dsi and the session fell back to Azahar. `state.sh own` (kiosk ExecStartPre, as root)
+    chowns the root-owned directories down to depth 2 to the kiosk user, never data/ or system/ (our private tree and the user's firmware) and never a file."""
+    STATE = SCRIPT.parent / "eternalos-state.sh"
+
+    def run_own(self, tree):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "eternalos"
+            for rel in tree:
+                (root / rel).mkdir(parents=True)
+            (root / "system-arm64.img").write_text("x")
+            bindir = Path(d) / "bin"; bindir.mkdir()
+            log = Path(d) / "calls"
+            (bindir / "chown").write_text('#!/bin/sh\necho "$@" >> %s\n' % log)
+            (bindir / "chown").chmod(0o755)
+            env = {"PATH": f"{bindir}:{os.environ['PATH']}", "ETERNALOS_OWN_ROOT": str(root), "ETERNALOS_OWN_UID": "4242"}
+            r = subprocess.run(["/bin/sh", str(self.STATE), "own"], env=env, capture_output=True, text=True, timeout=10)
+            calls = log.read_text().splitlines() if log.exists() else []
+            return r, calls, root
+
+    def test_chowns_the_dirs_to_depth_2_but_not_data_system_or_files(self):
+        r, calls, root = self.run_own(["saves", "games/dsi", "games/3ds", "data/azahar", "system/ds", "art/deep/er"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = sorted(c.split()[-1].replace(str(root), "") for c in calls)
+        self.assertEqual(got, ["/art", "/art/deep", "/games", "/games/3ds", "/games/dsi", "/saves"])
+        for c in calls:
+            self.assertTrue(c.startswith("4242:4242 "), c)
+
+    def test_a_missing_root_changes_nothing_and_exits_clean(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run(["/bin/sh", str(self.STATE), "own"], env={"PATH": os.environ["PATH"], "ETERNALOS_OWN_ROOT": f"{d}/absent"}, capture_output=True, text=True, timeout=10)
+            self.assertEqual(r.returncode, 0)
+
+    def test_the_kiosk_unit_runs_it_as_root_before_the_session(self):
+        inst = (SCRIPT.parent.parent / "layer" / "install.sh").read_text()
+        self.assertRegex(inst, r"ExecStartPre=\+/etc/eternalos/state\.sh own")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -21,8 +21,8 @@ busybox udhcpd -S /run/udhcpd.conf
 case " $(cat /proc/cmdline) " in *" eternalos.testnet=1 "*) # preflight only (qemu -M virt has no USB gadget): the first NIC at slirp's guest address; ssh below is the same dropbear path
   for n in /sys/class/net/*; do [ "$(basename "$n")" = lo ] || { TIF=$(basename "$n"); break; }; done
   ip address add 10.0.2.15/24 dev "$TIF"; ip link set "$TIF" up; echo "usbnet: test net on $TIF" > /dev/kmsg;; esac
-# ssh: root, key only, authorized_keys copied from ROCKNIX's root; host key persists in /data
-mkdir -p /run/eternalos/ssh /data/ssh; chmod 700 /run/eternalos/ssh; cp $ST/.ssh/authorized_keys /run/eternalos/ssh/authorized_keys 2>/dev/null; chmod 600 /run/eternalos/ssh/authorized_keys
+# ssh: root, key only, authorized_keys copied from ROCKNIX's root; host key persists in /data  # the key dir is outside /run/eternalos: that dir is 0777 (kiosk writes there) and dropbear refuses keys under a group/other-writable parent
+mkdir -p /run/eternalos-usbssh /data/ssh; chmod 700 /run/eternalos-usbssh; cp $ST/.ssh/authorized_keys /run/eternalos-usbssh/authorized_keys 2>/dev/null; chmod 600 /run/eternalos-usbssh/authorized_keys
 [ -f /data/ssh/host_ed25519 ] || dropbearkey -t ed25519 -f /data/ssh/host_ed25519 >/dev/null
 # boot_ok: marker on the ROCKNIX /storage side (the one-shot flag itself was consumed by U-Boot before the kernel started)
 echo "boot_ok $(date -u +%FT%TZ) uptime $(cut -d. -f1 /proc/uptime)s kernel $(uname -r)" > $ST/eternalos/boot_ok; sync
@@ -71,7 +71,7 @@ ensure_ll6_listeners() {
     [ -f "$pf" ] && read -r _pid < "$pf"
     { [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null; } && continue
     v6 "$a"
-    dropbear -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -P "$pf" -p "[$V6%$UIF]:22" 2>/dev/kmsg && echo "usbnet: ssh also on $V6%$UIF" > /dev/kmsg
+    dropbear -E -s -D /run/eternalos-usbssh -r /data/ssh/host_ed25519 -P "$pf" -p "[$V6%$UIF]:22" 2>/dev/kmsg && echo "usbnet: ssh also on $V6%$UIF" > /dev/kmsg
   done < "$PNET/if_inet6"
 }
 # --- no-fork checks end
@@ -86,7 +86,7 @@ while :; do
     _pid=; [ -f /run/eternalos/dropbear.pid ] && read -r _pid < /run/eternalos/dropbear.pid
     if [ $bad -ge 4 ] && ! { [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null; }; then
       echo "usbnet: nothing listens on $USBA:22 after 20 s (ssh unit: $(systemctl is-active eternalos-ssh.service 2>&1)): own dropbear" > /dev/kmsg
-      dropbear -E -s -D /run/eternalos/ssh -r /data/ssh/host_ed25519 -P /run/eternalos/dropbear.pid -p "$USBA:22" 2>/dev/kmsg
+      dropbear -E -s -D /run/eternalos-usbssh -r /data/ssh/host_ed25519 -P /run/eternalos/dropbear.pid -p "$USBA:22" 2>/dev/kmsg
     fi
   fi
   sleep 5
