@@ -9,8 +9,11 @@ common/otherhome.py) lists a tile for it, launches it and keeps its saves where 
 
 Title id 00050000 dc<first 6 hex of the game id>: the same file is the same title wherever it sits, so its saves follow it. The icon and boot
 textures are generated (flat colour from the id): the sizes and formats are the ones the menu insists on (docs/spikes/other-other-menu.md). Nothing here
-reads or writes the firmware: only usr/title/00050000/<low> of a title this module installed, found by its owner file. Only .rpx (an .wuhb needs its
-RomFS unpacked first: not supported yet, the entry is indexed with install.state "unsupported"). Tests: tests/unit/test_games_other.py."""
+reads or writes the firmware: only usr/title/00050000/<low> of a title this module installed, found by its owner file.
+
+An .wuhb (games/wuhb.py reads the bundle) is unpacked into the same layout: its code/ (root.rpx is required) and content/ as they are, the tile's icon and
+boot textures from its meta/ when they have the sizes the menu insists on (else generated), the name from meta/meta.ini; our own app.xml, cos.xml
+(argstr root.rpx) and meta.xml always win over any the bundle carries. Tests: tests/unit/test_games_other.py, test_games_wuhb.py."""
 import hashlib
 import os
 import re
@@ -19,11 +22,16 @@ import socket
 import struct
 from xml.sax.saxutils import escape
 
+from . import wuhb as B
+
 HI = "00050000"
 OWNER = "eternalos-owner"
 LANGS = ("ja", "en", "fr", "de", "it", "es", "zhs", "ko", "nl", "pt", "ru", "zht")
 SAFE = re.compile(r"[^A-Za-z0-9._ -]")
 MAX_RPX = 256 << 20
+MAX_UNPACKED = 4 << 30                     # a .wuhb's files together
+TGA_FOOTER = bytes(8) + b"TRUEVISION-XFILE.\0"
+TEXTURES = (("iconTex.tga", 128, 128, 32), ("bootTvTex.tga", 1280, 720, 24), ("bootDrcTex.tga", 854, 480, 24), ("bootLogoTex.tga", 170, 42, 32))
 
 
 class OtherError(Exception):
@@ -33,8 +41,13 @@ class OtherError(Exception):
         super().__init__(message or reason)
 
 
+def is_rpx_bytes(h):
+    """True when `h` starts with an RPX's ELF identification: big-endian 32-bit, OSABI 0xCA, ABI version 0xFE."""
+    return len(h) >= 9 and h[:4] == b"\x7fELF" and h[4] == 1 and h[5] == 2 and h[7] == 0xCA and h[8] == 0xFE
+
+
 def is_rpx(path):
-    """True for a regular, non-symlink file whose ELF identification is an RPX's: big-endian 32-bit, OSABI 0xCA, ABI version 0xFE."""
+    """True for a regular, non-symlink file whose ELF identification is an RPX's."""
     try:
         if os.path.islink(path) or not os.path.isfile(path):
             return False
@@ -42,7 +55,7 @@ def is_rpx(path):
             h = f.read(9)
     except OSError:
         return False
-    return len(h) == 9 and h[:4] == b"\x7fELF" and h[4] == 1 and h[5] == 2 and h[7] == 0xCA and h[8] == 0xFE
+    return len(h) == 9 and is_rpx_bytes(h)
 
 
 def title_id(gid):
@@ -117,7 +130,7 @@ def tga(w, h, bpp, rgb):
     """An uncompressed true-colour TGA of one flat colour (bpp 24 or 32; 32 carries 8 alpha bits, origin bottom-left), ending in the TGA 2.0 footer like
     the system titles' textures: the menu shows a "?" tile for an icon without it (observed on the Deck)."""
     px = bytes((rgb[2], rgb[1], rgb[0])) + (b"\xff" if bpp == 32 else b"")
-    return struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, bpp, 8 if bpp == 32 else 0) + px * (w * h) + bytes(8) + b"TRUEVISION-XFILE.\0"
+    return struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, bpp, 8 if bpp == 32 else 0) + px * (w * h) + TGA_FOOTER
 
 
 def colour(gid):
@@ -125,21 +138,74 @@ def colour(gid):
     return (60 + h[0] % 120, 60 + h[1] % 120, 60 + h[2] % 120)
 
 
+def _title_files(gid, title, name, tex=None):
+    """Every file of a title but its program -> {relative path: bytes}. `tex` {texture file name: bytes} stands in for the generated textures."""
+    tid, c, tex = title_id(gid), colour(gid), tex or {}
+    gen = {"iconTex.tga": lambda: tga(128, 128, 32, c), "bootTvTex.tga": lambda: tga(1280, 720, 24, (16, 16, 24)),
+           "bootDrcTex.tga": lambda: tga(854, 480, 24, (16, 16, 24)), "bootLogoTex.tga": lambda: tga(170, 42, 32, c)}
+    files = {"code/app.xml": app_xml(tid).encode(), "code/cos.xml": cos_xml(name).encode(), "meta/meta.xml": meta_xml(tid, title).encode(),
+             OWNER: ("eternalos-game-v1 %s\n" % gid).encode()}
+    files.update(("meta/" + n, tex.get(n) or g()) for n, g in gen.items())
+    return files
+
+
+def _put(root, rel, data):
+    os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+    with open(os.path.join(root, rel), "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def write_title(root, gid, title, name, data):
-    """Write the whole title into `root` (an empty or new directory)."""
-    tid = title_id(gid)
+    """Write the whole title of an .rpx into `root` (an empty or new directory)."""
     for d in ("code", "content", "meta"):
         os.makedirs(os.path.join(root, d), exist_ok=True)
-    c = colour(gid)
-    files = {"code/app.xml": app_xml(tid).encode(), "code/cos.xml": cos_xml(name).encode(), "code/" + name: data,
-             "meta/meta.xml": meta_xml(tid, title).encode(), "meta/iconTex.tga": tga(128, 128, 32, c),
-             "meta/bootTvTex.tga": tga(1280, 720, 24, (16, 16, 24)), "meta/bootDrcTex.tga": tga(854, 480, 24, (16, 16, 24)),
-             "meta/bootLogoTex.tga": tga(170, 42, 32, c), OWNER: ("eternalos-game-v1 %s\n" % gid).encode()}
+    files = _title_files(gid, title, name)
+    files["code/" + name] = data
     for rel, b in files.items():
-        with open(os.path.join(root, rel), "wb") as f:
-            f.write(b)
-            f.flush()
-            os.fsync(f.fileno())
+        _put(root, rel, b)
+
+
+def _texture(bundle, name, w, h, bpp):
+    """The bundle's meta/<name> when it is an uncompressed true-colour TGA of exactly this size and depth, cut to its pixels and given the TGA 2.0 footer
+    the menu wants (else None: a generated texture stands in)."""
+    d = bundle.read("meta/" + name, 16 << 20)
+    need = 18 + w * h * bpp // 8
+    if d is None or len(d) < need or d[0] != 0 or d[1] != 0 or d[2] != 2 or struct.unpack_from("<HHHH", d, 8) != (0, 0, w, h) or d[16] != bpp:
+        return None
+    return d[:need] + TGA_FOOTER
+
+
+def check_bundle(bundle):
+    """OtherError(bad_file) unless the bundle has a code/root.rpx that is an RPX and is not too large to unpack."""
+    root_rpx = bundle.files.get("code/root.rpx")
+    if root_rpx is None or root_rpx[1] > MAX_RPX or not is_rpx_bytes((bundle.read("code/root.rpx", 16 << 20) or b"")[:9]):
+        raise OtherError("bad_file", "no code/root.rpx")
+    if sum(sz for _o, sz in bundle.files.values()) > MAX_UNPACKED:
+        raise OtherError("bad_file", "too large")
+
+
+def write_bundle_title(root, gid, title, bundle):
+    """Unpack the .wuhb `bundle` into the title `root`: code/ and content/ as they are (our own app.xml and cos.xml win), textures from meta/ when they
+    fit. -> sha256 of code/root.rpx. A bundle without a real root.rpx raises OtherError(bad_file)."""
+    check_bundle(bundle)
+    for d in ("code", "content", "meta"):
+        os.makedirs(os.path.join(root, d), exist_ok=True)
+    tex = {n: _texture(bundle, n, w, h, bpp) for n, w, h, bpp in TEXTURES}
+    for rel, b in _title_files(gid, title, "root.rpx", tex).items():
+        _put(root, rel, b)
+    sha = None
+    for rel in sorted(bundle.files):
+        top, _, tail = rel.partition("/")
+        if top not in ("code", "content") or (rel in ("code/app.xml", "code/cos.xml")):
+            continue
+        dst = os.path.join(root, *rel.split("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        h = bundle.copy(rel, dst)
+        if rel == "code/root.rpx":
+            sha = h
+    return sha
 
 
 def _owner(root):
@@ -159,35 +225,76 @@ def _sha(path):
 
 
 def install(mlc, src, gid, title):
-    """Install `src` (an .rpx) as the title of game `gid` -> record {title_id, name, sha256}. Writes a staging directory next to it and renames it in, so a
-    half-written title is never visible to the menu. A title directory this module did not write (no matching owner file) is a conflict: left alone."""
+    """Install `src` (an .rpx, or an .wuhb unpacked) as the title of game `gid` -> record {title_id, name, sha256}. Writes a staging directory next to it
+    and renames it in, so a half-written title is never visible to the menu. A title directory this module did not write (no matching owner file) is a
+    conflict: left alone."""
     if not has_store(mlc):
         raise OtherError("io", "no Other firmware store")
-    if not is_rpx(src):
-        raise OtherError("bad_file")
+    bundle, data = None, None
     try:
-        if os.path.getsize(src) > MAX_RPX:
-            raise OtherError("bad_file", "too large")
-        with open(src, "rb") as f:
-            data = f.read()
+        if B.is_wuhb(src):
+            bundle = B.Bundle(src)
+            check_bundle(bundle)
+        elif is_rpx(src):
+            if os.path.getsize(src) > MAX_RPX:
+                raise OtherError("bad_file", "too large")
+            with open(src, "rb") as f:
+                data = f.read()
+        else:
+            raise OtherError("bad_file")
+    except B.WuhbError as e:
+        raise OtherError("bad_file", str(e))
     except OSError as e:
         raise OtherError("io", str(e))
-    tid, name = title_id(gid), rpx_name(src)
+    tid, name = title_id(gid), ("root.rpx" if bundle else rpx_name(src))
     dest = title_dir(mlc, tid)
     if os.path.lexists(dest):
         if _owner(dest) != "eternalos-game-v1 " + gid:
             raise OtherError("conflict")
-        shutil.rmtree(dest)                                # ours (same game): replace it
     stage = os.path.join(os.path.dirname(dest), ".eternalos-stage-" + tid[8:])
     try:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
         if os.path.lexists(stage):
             shutil.rmtree(stage)
-        write_title(stage, gid, title, name, data)
+        if bundle:
+            sha = write_bundle_title(stage, gid, title, bundle)
+        else:
+            write_title(stage, gid, title, name, data)
+            sha = hashlib.sha256(data).hexdigest()
+        if os.path.lexists(dest):
+            shutil.rmtree(dest)                            # ours (same game): replace it
         os.replace(stage, dest)
-    except OSError as e:
+    except (OSError, B.WuhbError) as e:
         shutil.rmtree(stage, ignore_errors=True)
         raise OtherError("io", str(e))
-    return {"title_id": tid, "name": name, "sha256": hashlib.sha256(data).hexdigest()}
+    except OtherError:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    return {"title_id": tid, "name": name, "sha256": sha}
+
+
+def bundle_info(path):
+    """-> (title or None, PNG bytes or None) of an .wuhb for the library's list: its meta.ini name and its icon texture (a 128x128 TGA) as a 48x48 PNG."""
+    try:
+        b = B.Bundle(path)
+        m = b.meta()
+        tga_ = _texture(b, "iconTex.tga", 128, 128, 32)
+    except (B.WuhbError, OSError):
+        return None, None
+    title = m.get("longname") or m.get("shortname")
+    if not tga_:
+        return title, None
+    from . import fmt
+    top = bool(tga_[17] & 0x20)                            # descriptor bit 5: the first row is the top one
+    rows = [tga_[18 + 512 * r:18 + 512 * (r + 1)] for r in range(128)]
+    rows = rows if top else rows[::-1]
+    out = bytearray()
+    for y in range(48):
+        row = rows[y * 128 // 48]
+        for x in range(48):
+            bl, g, r_, a = row[x * 128 // 48 * 4:x * 128 // 48 * 4 + 4]
+            out += bytes((r_, g, bl, a))
+    return title, fmt.png(48, 48, bytes(out))
 
 
 def verify(mlc, gid, rec):

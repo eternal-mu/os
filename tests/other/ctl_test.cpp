@@ -1,5 +1,8 @@
 // Host test of other/patches/0006's pure control header (src/eternalos/ctl.h): the parser and the status object. Prints the status JSON for the Python side.
 #include <cstdio>
+#include <unistd.h>
+#include <filesystem>
+#include <fstream>
 #include <cstdlib>
 #include <string>
 #include <thread>
@@ -175,6 +178,45 @@ int main(int argc, char** argv)
 	s.overlay_open = false, s.suspended = false, s.overlay_focus = -1, s.overlay_rows.clear();
 	CHECK(j.find(R"("title_id":"0005001010040100")") != std::string::npos);
 	CHECK(j.front() == '{' && j.back() == '}' && j.find('\n') == std::string::npos);
+	{ // SeedMenuAccounts (patch 0010): the menu's launch counter is set to 3 in the right file only
+		namespace fs = std::filesystem;
+		const fs::path root = fs::temp_directory_path() / ("ctl_test_seed_" + std::to_string(::getpid()));
+		fs::remove_all(root);
+		auto put = [&](const fs::path& f, size_t size, int counter) {
+			fs::create_directories(f.parent_path());
+			std::string b(size, '\x5a');
+			if (size > kBaristaCounter) b[kBaristaCounter] = static_cast<char>(counter);
+			std::ofstream(f, std::ios::binary).write(b.data(), static_cast<std::streamsize>(b.size()));
+		};
+		auto counter = [&](const fs::path& f) { std::ifstream i(f, std::ios::binary); i.seekg(static_cast<std::streamoff>(kBaristaCounter)); char c = 0; i.read(&c, 1); return static_cast<int>(static_cast<unsigned char>(c)); };
+		const fs::path u = root / "usr/save/00050010/10040100/user";
+		put(u / "80000001" / "BaristaAccountSaveFile.dat", kBaristaSize, 1);
+		put(u / "80000002" / "BaristaAccountSaveFile.dat", kBaristaSize, 3);              // already asked: untouched
+		put(u / "80000003" / "BaristaAccountSaveFile.dat", kBaristaSize, 0xFE);           // beyond 3: untouched
+		put(u / "80000004" / "BaristaAccountSaveFile.dat", kBaristaSize - 1, 1);          // another firmware's layout: untouched
+		put(u / "common" / "BaristaAccountSaveFile.dat", kBaristaSize, 0);                // not an account directory
+		put(root / "usr/save/00050010/10040200/user/80000001/BaristaAccountSaveFile.dat", kBaristaSize, 0);   // another region's menu
+		CHECK(SeedMenuAccounts(root, 0x0005001010040100ull) == 1);
+		CHECK(counter(u / "80000001" / "BaristaAccountSaveFile.dat") == 3);
+		CHECK(counter(u / "80000002" / "BaristaAccountSaveFile.dat") == 3);
+		CHECK(counter(u / "80000003" / "BaristaAccountSaveFile.dat") == 0xFE);
+		CHECK(counter(u / "80000004" / "BaristaAccountSaveFile.dat") == 1 && fs::file_size(u / "80000004" / "BaristaAccountSaveFile.dat") == kBaristaSize - 1);
+		CHECK(counter(u / "common" / "BaristaAccountSaveFile.dat") == 0);
+		CHECK(counter(root / "usr/save/00050010/10040200/user/80000001/BaristaAccountSaveFile.dat") == 0);
+		CHECK(SeedMenuAccounts(root, 0x0005001010040100ull) == 0);                          // idempotent
+		{   // only that byte changes
+			std::ifstream i(u / "80000001" / "BaristaAccountSaveFile.dat", std::ios::binary); std::string b((std::istreambuf_iterator<char>(i)), {});
+			size_t other = 0; for (size_t k = 0; k < b.size(); ++k) if (k != kBaristaCounter && b[k] != '\x5a') ++other;
+			CHECK(other == 0);
+		}
+		fs::create_symlink(u / "80000002", u / "80000009");                                // a symlinked account directory is not followed
+		put(root / "elsewhere" / "BaristaAccountSaveFile.dat", kBaristaSize, 0);
+		fs::remove_all(u / "80000009"); fs::create_directory_symlink(root / "elsewhere", u / "80000009");
+		CHECK(SeedMenuAccounts(root, 0x0005001010040100ull) == 0 && counter(root / "elsewhere" / "BaristaAccountSaveFile.dat") == 0);
+		CHECK(SeedMenuAccounts(root / "missing", 0x0005001010040100ull) == 0);              // no store: nothing, no throw
+		fs::remove_all(root);
+		Status d2; CHECK(StatusJson(d2).find(R"("first_run_dismissed":0,"menu_seeded":0)") != std::string::npos);
+	}
 	if (argc > 1 && std::string(argv[1]) == "print") std::printf("%s\n", j.c_str());
 	if (!fails) std::fprintf(stderr, "ok\n");
 	return fails ? 1 : 0;
