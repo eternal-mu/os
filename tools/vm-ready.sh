@@ -14,7 +14,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd); source "$HERE/host/mac/env.sh"
 SHARED=${ETERNALOS_SHARED:-$HOME/eternalos/work/shared}; REF=${REF:-origin/main}; MODE=ready; NAME=
 while [ $# -gt 0 ]; do case $1 in --check) MODE=check;; --force) MODE=force;; --stamp) MODE=stamp;; --private) MODE=private; NAME=${2:?--private NAME}; shift;; *) echo "unknown $1" >&2; exit 2;; esac; shift; done
-INPUTS="azahar melonds sysbridge modes games saves usbbridge ota image stage devices profiles settings-app gamescart forwarder firstboot installer third_party host/mac licences assets tests/guest tools/build-vm.sh tools/decrypt_cia.py tools/install_cias.py tools/install_app.py tools/install_applets.py tools/make_title.py tools/userdata.sh tools/screens_conf.py tools/splash_render.py"
+INPUTS="azahar melonds retroarch sysbridge modes games saves usbbridge ota image stage devices profiles settings-app gamescart forwarder firstboot installer third_party host/mac licences assets tests/guest tools/build-vm.sh tools/decrypt_cia.py tools/install_cias.py tools/install_app.py tools/install_applets.py tools/make_title.py tools/userdata.sh tools/screens_conf.py tools/splash_render.py"
 case "$SHARED" in "$HOME"/eternalos/work/*) ;; *) echo "ETERNALOS_SHARED must sit under ~/eternalos/work (the colima mount)" >&2; exit 2;; esac
 git -C "$HERE" fetch -q origin 2>/dev/null || true
 inputs_hash() { for p in $INPUTS; do echo "$p $(git -C "$HERE" rev-parse -q --verify "$REF:$p" 2>/dev/null || echo none)"; done | shasum | cut -c1-16; }
@@ -42,6 +42,7 @@ build() {
     mkdir -p "$SHARED/primed"; [ -n "${PRIMED_SRC:-}" ] && [ -d "$PRIMED_SRC" ] && /bin/cp -c -R "$PRIMED_SRC/." "$SHARED/primed/"
     host/mac/build.sh --azahar-only                                   # azahar-out (all patches)
     melonds/build.sh && melonds/extra-libs.sh                         # melonds-out
+    RA_WORK="$SHARED/retroarch" retroarch/build.sh || echo "vm-ready: retroarch build failed: the image gets none and classic-vm skips" >&2   # RetroArch + the pinned cores -> retroarch/out (optional for the image)
     mkdir -p "$SHARED/app" "$SHARED/applets-out" "$SHARED/fwd-out" "$SHARED/ewdb-out"
     settings-app/3ds/build.sh "$SHARED/app" && settings-app/nds/build.sh "$SHARED/applets-out" && gamescart/build.sh "$SHARED/applets-out"
     forwarder/build.sh "$SHARED/fwd-out" && firstboot/build.sh
@@ -50,6 +51,7 @@ build() {
     export WORK=$SHARED/builder SSH_PORT=${SSH_PORT:-2244} OUT=$SHARED/img-out
     export AZAHAR_OUT=$SHARED/azahar-out MELONDS_OUT=$SHARED/melonds-out APP_CIA=$SHARED/app/eternalos-settings.cia EWDB_OUT=$SHARED/ewdb-out APPLETS_OUT=$SHARED/applets-out \
            FWD_OUT=$SHARED/fwd-out FIRSTBOOT_BIN=$SHARED/firstboot-build/eternalos-firstboot.stripped PRIVATE_SRC=$ETERNALOS_PRIVATE PRIMED_OUT=$SHARED/primed
+    [ -x "$SHARED/retroarch/out/retroarch" ] && export RETROARCH_OUT=$SHARED/retroarch/out   # tools/build-vm.sh sync puts it at /work/retroarch-arm64, where image/build-system.sh looks
     mkdir -p "$OUT"; [ -f "$WORK/base-arm64.qcow2" ] || { mkdir -p "$WORK"; [ -f "$HOME/.cache/eternalos-build-vm/base-arm64.qcow2" ] && /bin/cp -c "$HOME/.cache/eternalos-build-vm/base-arm64.qcow2" "$WORK/"; }
     tools/build-vm.sh up && tools/build-vm.sh sync && tools/build-vm.sh run "ARCH=arm64 DEVICES=qemu-arm64 image/build-all.sh" && tools/build-vm.sh pull /work/out/ "$OUT/"
     tools/build-vm.sh down || true

@@ -77,7 +77,8 @@ check "sysbridge's mode file /run/eternalos/mode says ds" '[ "$(gx "cat /run/ete
 echo "== switch ds -> dsi"; T0=$(now); gx -t 180 "$DM dsi" | tail -1; D=$(both_up $T0); BOOT_DSI=$D
 echo "DSi Menu on both panels: ${D}s"; check "DSi mode reaches its menu on both panels within ${MENU_WAIT}s" '[ "$D" != 999 ]'; shotpair dsi
 check "ds -> dsi stopped the DS emulator (one melonDS, ConsoleType 1 config in use)" '[ "$(gx "pgrep -u kiosk -x melonDS | wc -l" | tail -1 | tr -d "\r")" = 1 ] && gx "grep -q \"ConsoleType = 1\" /storage/eternalos/run/dsi/xdg/melonDS/melonDS.toml"'
-LOGERR=$(gx 'grep -iE "could not|not found|failed|error" /storage/eternalos/log/melonds.log | grep -v ALSA | grep -vE "rtc.bin|firmware.mch" | head -3'); [ -n "$LOGERR" ] && echo "melonDS log: $LOGERR"
+LOGERR=$(gx 'grep -iE "could not|not found|failed|error" /storage/eternalos/log/melonds.log | grep -v ALSA | grep -vE "rtc.bin|firmware.mch" | grep -vE "Failed to open .*/saves/(ds|dsi)/[^ ]*[.]sav" | head -3'); [ -n "$LOGERR" ] && echo "melonDS log: $LOGERR"
+# a game cart's save is created on its first run: melonDS tries to open it read-only first and logs that (the Games cart is DS mode's home)
 check "melonDS did not report a missing file or a failed load" '[ -z "$LOGERR" ]'
 echo "== HOME in DSi mode (key B -> DSi power button hotkey -> guest reset to the DSi Menu)"
 PID_A=$(gx 'pgrep -u kiosk -x melonDS | head -1' | tail -1 | tr -d '\r'); sleep 5; R1=$(panel Virtual-1 "0 0 200 60"); python3 tools/qmp.py $R/qmp.sock key b 150; sleep 3; R2=$(panel Virtual-1 "0 0 640 480")

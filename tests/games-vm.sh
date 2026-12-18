@@ -52,4 +52,4 @@ PY
 )
 echo "red fraction on HOME's bottom panel: $RED"
 check "HOME shows the red tile" '[ "$(python3 -c "print(1 if $RED > 0.002 else 0)")" = 1 ]'
-[ $FAILED = 0 ] && echo "games-vm: ALL PASS" || echo "games-vm: FAILURES"
+[ $FAILED = 0 ] && echo "games-vm: ALL PASS" || { echo "games-vm: FAILURES"; exit 1; }

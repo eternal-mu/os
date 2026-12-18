@@ -9,6 +9,8 @@ install -D -m755 /out/azahar $ROOT/opt/azahar/usr/bin/azahar
 mkdir -p $ROOT/home/kiosk/.local/share
 SRC=/userdata/azahar-emu; [ -d /primed/azahar-emu ] && SRC=/primed/azahar-emu   # hand-primed HOME state wins (host/mac/save-primed.sh)
 cp -a $SRC $ROOT/home/kiosk/.local/share/azahar-emu
+# sysbridge/firstboot.py INSTALL_MARKER (image/build-data.sh does the same): without this empty file `home-app` is empty and Azahar opens with no HOME title
+: > $ROOT/home/kiosk/.local/share/azahar-emu/.firstboot-installed
 # the settings app (settings-app/3ds, built by host/mac/build.sh) as an installed title: shows as an icon on HOME
 if [ -f /app/eternalos-settings.cia ]; then python3 /repotools/install_app.py $ROOT/home/kiosk/.local/share/azahar-emu /app/eternalos-settings.cia "${APP_MEDIA:-sd}"; fi
 chown -R 1000:1000 $ROOT/home/kiosk
