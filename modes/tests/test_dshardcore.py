@@ -10,6 +10,7 @@ import modelib as ml, retro, dshardcore as dh
 
 MODES = ml.load_modes()
 TOKEN = "tok-SECRET-0123456789"
+PASSWORD = "hunter2-PASSWORD-9876"
 ON = {"ra.hardcore": True, "ra.enabled": True}
 FILES = {"bios9": b"9" * 16, "bios7": b"7" * 16, "firmware": b"F" * 16, "bios9i": b"I9", "bios7i": b"I7", "nand": b"NAND-ORIGINAL"}
 
@@ -26,7 +27,8 @@ class Base(unittest.TestCase):
         shutil.rmtree(self.d, ignore_errors=True)
 
     def sign_in(self, user="alice", token=TOKEN):
-        with open(self.ra + "/token.json", "w") as f: json.dump({"user": user, "token": token}, f)
+        # a password beside the token in the file (RetroArch's own file never has one): the config must not copy it
+        with open(self.ra + "/token.json", "w") as f: json.dump({"user": user, "token": token, "password": PASSWORD}, f)
 
     def put_files(self, mode):
         """The user's own system files and the work copies, as modelib.file_path / workcopy_path name them."""
@@ -138,7 +140,7 @@ class Config(Base):
         self.assertEqual((c["cheevos_enable"], c["cheevos_hardcore_mode_enable"]), ("true", "true"))
         self.assertEqual((c["cheevos_username"], c["cheevos_token"]), ("alice", TOKEN))
         self.assertFalse([k for k in c if "password" in k])
-        self.assertNotIn("pw", " ".join(map(str, c.values())))
+        self.assertNotIn(PASSWORD, " ".join(map(str, c.values())))    # (was the substring "pw": a random temp dir name like tmpw94 contains it)
 
     def test_leaderboards_and_rich_presence_stay_on_in_hardcore(self):
         self.sign_in(); c = self.cfg()
