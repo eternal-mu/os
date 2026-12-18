@@ -1,0 +1,54 @@
+# The Other home's emulator for an x86-64 device image (docs/ci.md "Other"). The release card is arm64 and its RG DS has no Other home, so release.yml does not
+# call this: run it by hand (Actions, other, Run workflow), or call it from a job that builds an amd64 image for a device that lists `other-home`
+# (devices/deck/device.json). The pinned Other has no AArch64 recompiler, so there is no arm64 variant. Publishes nothing, signs nothing; the artifact is
+# `other-x86_64`: bin/Other, share/Other/ and runtime-packages.txt, the OTHER_DIR image/build-system.sh installs (ARCH=amd64, IMAGE_DEVICE=<that device>).
+name: other
+on:
+  workflow_dispatch:
+  workflow_call:
+permissions: {}
+defaults:
+  run:
+    shell: bash
+env:
+  SRC_REPO: ${{ vars.SOURCE_REPO || github.repository }}
+  SRC_REF: ${{ vars.SOURCE_REF || github.ref }}
+
+jobs:
+  other:
+    name: other (x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ env.SRC_REF }}
+          ssh-key: ${{ secrets.ETERNALOS_SOURCE_KEY }}
+          persist-credentials: false
+      - name: Build
+        run: |
+          set -euo pipefail
+          for d in /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL; do
+            [ -d "$d" ] && sudo find "$d" -mindepth 1 -delete 2>/dev/null || true
+          done
+          L="$RUNNER_TEMP/other.log"; t0=$(date +%s)
+          # quiet on purpose: the log of a public repo is public; the log's tail only when the build fails
+          if ! OTHER_WORK="$RUNNER_TEMP/other" other/container-build.sh --jobs "$(nproc)" >"$L" 2>&1; then
+            echo '--- tail of the build log ---'; tail -n 60 "$L" | cut -c1-240; exit 1
+          fi
+          echo "other: $(( $(date +%s) - t0 )) s wall" | tee -a "$GITHUB_STEP_SUMMARY"
+          for f in bin/Other runtime-packages.txt; do [ -s "$RUNNER_TEMP/other/dist/$f" ] || { echo "other: missing $f"; exit 1; }; done
+      - name: Pack the outputs
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out"; tar -C "$RUNNER_TEMP/other/dist" -cf "$RUNNER_TEMP/out/other-x86_64.tar" .
+          ls -l "$RUNNER_TEMP/out" | awk 'NR>1{print $5, $9}'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: other-x86_64
+          path: ${{ runner.temp }}/out/other-x86_64.tar
+          retention-days: 7
+          if-no-files-found: error

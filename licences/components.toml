@@ -233,6 +233,17 @@ texts = ["gpl-2.0.txt"]
 note = "Source, including our patches, is offered with each release. It bundles libraries under their own licences (ffmpeg LGPL, among others); their notices are in the upstream tree"
 
 [[component]]
+id = "other"
+label = "Other"
+tag = "MPL-2.0"
+name = "Other (Other emulator)"
+version = "2f49c07 (see other/PIN)"
+licence = "MPL-2.0"
+source = "https://github.com/other-project/Other ; patches: other/patches in the EternalOS source"
+texts = ["mpl-2.0.txt"]
+note = "Source, including our patches, is offered with each release. Installed only on an x86-64 device that lists other-home (never the RG DS). It links static libraries built by vcpkg (Boost, fmt, zstd, libpng and others) under their own licences; their notices are in the upstream tree. No Nintendo file is installed: the Other system files are the user's own"
+
+[[component]]
 id = "dsperate"
 label = "DSperate"
 tag = "GPL-3.0"

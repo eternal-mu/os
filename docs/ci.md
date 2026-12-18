@@ -34,6 +34,13 @@ Devices follow `https://updates.eternal.mu/os/<channel>/manifest.json`, which re
 release and named relatively in the manifest; release `<tag>` holds the card image and the source parts.
 The OTA piece set is the system image plus the `rgds` boot piece (the card's `boot_a`), as `docs/release-rgds.md` "Release candidates".
 
+### Other (`other.yml`, not part of the release)
+The Other home's emulator is x86-64 only (the pinned Other has no AArch64 recompiler), and the release card is arm64 for the RG DS, which has no Other home. So `other.yml` is its own
+workflow on `ubuntu-24.04`: Actions, other, Run workflow (or `workflow_call` from a job that builds an amd64 image). It runs `other/container-build.sh` (the builder image `other/Dockerfile`,
+`other/build.sh` at the `other/PIN` commit with `other/patches` applied strictly) and uploads `other-x86_64`: `bin/Other`, `share/Other/` and `runtime-packages.txt` (the Debian packages the binary links
+against). Unpack it as `/work/other-amd64` (or set `OTHER_DIR`) and build the image with `ARCH=amd64 IMAGE_DEVICE=<a device whose device.json lists other-home> image/build-system.sh`: the gate
+installs it into `/opt/other` and adds its runtime packages and licence only then (`ARCH=arm64`, or a device without the capability, drops it). `tests/unit/test_other_ci.py` checks all of it.
+
 ### Safety rules in the workflow
 - Triggers: **tag push only** for `release.yml`; `ci.yml` (push to main, pull requests) uses no secrets and a read-only token. No `pull_request_target`.
 - `permissions: {}` at the top, each job names only what it needs. Actions pinned to commit SHAs (comment has the tag). The two environments only
