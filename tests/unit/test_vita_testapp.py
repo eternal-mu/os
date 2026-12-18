@@ -142,12 +142,19 @@ class PackageTests(unittest.TestCase):
         n = struct.unpack(">I", png[idat - 4:idat])[0]
         self.assertEqual(len(zlib.decompress(png[idat + 4:idat + 4 + n])), 128 * (1 + 128 * 3))
 
-    def test_vpk_has_the_three_files(self):
+    def test_live_area_pictures_have_the_sizes_the_template_needs(self):
+        f = mk.files()
+        for name, size in (("bg0.png", (840, 500)), ("gate.png", (280, 158))):
+            png = f["sce_sys/livearea/contents/" + name]
+            self.assertEqual(struct.unpack(">II", png[16:24]), size)
+            self.assertIn(name, f["sce_sys/livearea/contents/template.xml"].decode())
+
+    def test_vpk_has_the_files(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "a.vpk")
             mk.write_vpk(path)
             with zipfile.ZipFile(path) as z:
-                self.assertEqual(sorted(z.namelist()), ["eboot.bin", "sce_sys/icon0.png", "sce_sys/param.sfo"])
+                self.assertEqual(sorted(z.namelist()), sorted(mk.files()))
 
     def test_dir_output_matches_files(self):
         with tempfile.TemporaryDirectory() as d:

@@ -127,24 +127,42 @@ def build_self(elf):
     return bytes(out + data)
 
 
-def build_png(size=128, rgb=(0x1E, 0x6F, 0xD9)):
-    """A plain square icon with a lighter inner square."""
-    rows = []
-    lo, hi = size // 4, size - size // 4
-    for y in range(size):
-        row = bytearray([0])
-        for x in range(size):
-            inner = lo <= x < hi and lo <= y < hi
-            row += bytes(min(255, c + 90) if inner else c for c in rgb)
-        rows.append(bytes(row))
+def build_png(size=128, rgb=(0x1E, 0x6F, 0xD9), height=None):
+    """A plain picture with a lighter inner rectangle; square unless a height is given."""
+    height = height or size
+    light = bytes(min(255, c + 90) for c in rgb)
+    plain = bytes(rgb)
+    x0, x1 = size // 4, size - size // 4
+    edge = b"\0" + plain * size
+    mid = b"\0" + plain * x0 + light * (x1 - x0) + plain * (size - x1)
+    rows = [mid if height // 4 <= y < height - height // 4 else edge for y in range(height)]
     raw = zlib.compress(b"".join(rows), 9)
 
     def chunk(kind, data):
         body = kind + data
         return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
 
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, height, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", raw) + chunk(b"IEND", b""))
+
+
+TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
+<livearea style="a1" format-ver="01.00" content-rev="1">
+  <livearea-background>
+    <image>bg0.png</image>
+  </livearea-background>
+  <gate>
+    <startup-image>gate.png</startup-image>
+  </gate>
+  <frame id="frame1">
+    <liveitem default="on">
+      <text valign="top" width="800">
+        <str size="22" color="#c0c0c0">%s</str>
+      </text>
+    </liveitem>
+  </frame>
+</livearea>
+""" % TITLE
 
 
 def files():
@@ -154,7 +172,10 @@ def files():
         "CONTENT_ID": "IV0000-%s_00-0000000000000000" % TITLE_ID,
         "PSP2_SYSTEM_VER": 0x03600000, "STITLE": TITLE, "TITLE": TITLE, "TITLE_ID": TITLE_ID,
     })
-    return {"eboot.bin": build_self(build_elf()), "sce_sys/param.sfo": sfo, "sce_sys/icon0.png": build_png()}
+    return {"eboot.bin": build_self(build_elf()), "sce_sys/param.sfo": sfo, "sce_sys/icon0.png": build_png(),
+            "sce_sys/livearea/contents/template.xml": TEMPLATE.encode("utf-8"),
+            "sce_sys/livearea/contents/bg0.png": build_png(840, (0x0B, 0x2A, 0x5C), 500),
+            "sce_sys/livearea/contents/gate.png": build_png(280, (0x1E, 0x6F, 0xD9), 158)}
 
 
 def write_dir(dest):
