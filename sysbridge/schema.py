@@ -177,7 +177,7 @@ META = {
     "ra.classic.hardcore": {"label": "Hardcore (classic)", "page": None,
                             "help": "For classic console games: no loading saved states, cheats, rewind or slow motion while you play. Turning it on restarts the game. Off by default."},
     "ra.hardcore": {"label": "Hardcore", "page": None,
-                    "help": "DS and DSi games from the Games list and PSP games: no loading states, cheats, rewind or slow motion, and points count as hardcore. Games started from a DS or DSi menu stay normal. Off by default."},
+                    "help": "DS and DSi games from the Games list (in RetroArch) and PSP games: no loading states, cheats, rewind or slow motion. DS and DSi menus stay normal. Off by default."},
 }
 CHOICE_LABELS = {"melonds": "melonDS", "dsperate": "DSperate", "bug": "Bug", "display": "Screens or picture", "controller": "Controller", "wont_start": "Game won't start",
                  "crash": "Crash", "other": "Something else",

@@ -28,7 +28,7 @@ static const Item menus[][10] = {
         {"Sign In","Sign in once with your RetroAchievements username and password. Only a login token is kept, never the password.",4},
         {"Sign Out","Forget this account on this card.",5},
         {"Achievements","Track RetroAchievements in DS, DSi, PSP and classic console games. Takes effect when the game starts.",6},
-        {"Hardcore","DS and DSi games from the Games list and PSP games: no loading states, cheats, rewind or slow motion, and points count as hardcore. Games started from a DS or DSi menu stay normal. Off by default.",7},
+        {"Hardcore","DS and DSi games from the Games list (in RetroArch) and PSP games: no loading states, cheats, rewind or slow motion. DS and DSi menus stay normal. Off by default.",7},
         {"Hardcore (classic)","For classic console games: no loading saved states, cheats, rewind or slow motion while you play. Turning it on restarts the game. Off by default.",8},
         {"Classic Consoles","Settings for older console games: screen, smoothing and saving.",11}},
     [SCREEN] = {
