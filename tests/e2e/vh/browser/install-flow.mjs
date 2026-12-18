@@ -56,10 +56,19 @@ try {
   await page.fill("input[name=handheld-psk]", cfg.psk);
   step("language and Wi-Fi entered", true, `language ${cfg.language}, network "${cfg.ssid}"`, await rec.shot(page, "handheld", { full: true }));
   // ---- 3. games ----
-  if (cfg.games.length) {
+  if (cfg.gamesDir) {
+    // One games folder (the browser's folder dialog; Chromium's own input here): gamemeta sorts the files by system and the page shows one summary.
+    await page.setInputFiles("#classic-folder", cfg.gamesDir);
+    await page.waitForSelector("#intake-summary", { timeout: 60000 }).catch(() => {});
+    const sum = await text(page, "#intake-summary");
+    const per = await page.locator("#intake-summary [data-system]").evaluateAll((els) => els.map((e) => e.getAttribute("data-system") + ": " + e.textContent.trim()));
+    const wantSys = (cfg.gamesExpect ?? []).filter((w) => !per.some((p) => p.includes(w)));
+    step("choose a games folder: Connect sorts the games by system and shows one summary", per.length > 0 && wantSys.length === 0, wantSys.length ? "missing " + wantSys.join(", ") + " in " + per.join("; ") : per.join("; "));
+    step("the summary leaves the non-game file out", /not games|not a game/i.test(sum), sum.slice(0, 200));
+  } else if (cfg.games.length) {
     await page.setInputFiles("#classic-files", cfg.games);
-    await page.waitForFunction(() => /game/i.test(document.getElementById("classic")?.innerText || ""), null, { timeout: 15000 });
-    step("choose games", /\d+ (classic game|DS)/i.test(await text(page, "#classic")), (await text(page, "#classic")).slice(0, 160));
+    await page.waitForSelector("#intake-summary", { timeout: 60000 }).catch(() => {});
+    step("choose games", /\d+ .*games?/i.test(await text(page, "#intake-summary")), (await text(page, "#intake-summary")).slice(0, 160));
   }
   await rec.shot(page, "games", { full: true });
   // ---- 4. device, method, instructions ----

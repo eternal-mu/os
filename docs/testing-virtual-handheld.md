@@ -2,6 +2,7 @@
 
 One command runs what a person does before the first start: the real Connect install pages in a browser, a fake microSD, and the card booted in the arm64 VM.
 Run it before the first device check.
+On a Linux host the whole install flow (Connect with a games folder, a real exFAT card, the x86 VM) is `tests/install-flow-e2e.sh`; see `docs/install-flow-e2e.md`.
 
 ```
 tests/e2e/virtual-handheld.sh [--card <release tag | rgds-card-*.img.xz>] [--real-files <private dir>] [--site <Connect site source>] [--viewport 390x844] [--skip-vm] [--keep]
