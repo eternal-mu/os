@@ -1,0 +1,21 @@
+diff --git a/SDL/SDLMain.cpp b/SDL/SDLMain.cpp
+index 4d158ca..ec7e978 100644
+--- a/SDL/SDLMain.cpp
++++ b/SDL/SDLMain.cpp
+@@ -67,6 +67,7 @@ SDLJoystick *joystick = NULL;
+ #include "Common/Input/KeyCodes.h"
+ #include "Common/Data/Collections/ConstMap.h"
+ #include "Common/Data/Encoding/Utf8.h"
++#include "UI/eternalos/display.h"
+ #include "Common/Thread/ThreadUtil.h"
+ #include "Common/StringUtils.h"
+ #include "Core/HW/Camera.h"
+@@ -2212,7 +2213,7 @@ int main(int argc, char *argv[]) {
+ 	}
+ 	g_DesktopWidth = displayMode->w;
+ 	g_DesktopHeight = displayMode->h;
+-	g_RefreshRate = displayMode->refresh_rate;
++	g_RefreshRate = EternalOS::SaneRefreshRate(displayMode->refresh_rate);   // EternalOS: a display that reports 0 stalled the menu throttle on arm64 (ppsspp/eternalos/display.h)
+ 	SDL_free(displayIDs);
+ 
+ 	// TODO: Should only call this if we actually intend to use OpenGL.
