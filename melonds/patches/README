@@ -17,5 +17,9 @@ pin rebases by fixing a few lines.
   0009-eternalos-parallel-2d  soft 2D renderer: engine B (scanline, composite, next line's sprites) runs on a helper thread (new src/Worker2D.h) while the emulation
                           thread does engine A; one hand-off per scanline, joined by DrawSprites (last line: at once). Display capture lines stay serial.
                           ETERNALOS_MELONDS_2D_THREAD=0 turns it off; it needs 3+ cores. DSi Menu heavy scene on the RG DS: 41.5 -> 46.5 ticks/s (docs/performance.md 8)
+  0010-eternalos-pipelined-2d  soft 2D renderer: both engines on their own helper thread, up to 32 scanlines behind the emulation thread (Worker2D.h becomes a ring). Per line the
+                               emulation thread snapshots the registers (GPU2D::SaveRegs), the engine's palette/OAM half and the 3D line, and brings the VRAM flat copies up to date (draining the
+                               helpers first when they change); lines with display capture or VRAM/FIFO display mode stay serial. Joins before 3D rendering starts and before the buffers swap.
+                               ETERNALOS_MELONDS_2D_THREAD=0 turns both patches' threading off; needs 4 cores.
 Local play (`lan host|join|leave|status` on the control line) needed no patch: LAN/MPInterface are public API and the code is in eternalos/ (docs/local-play.md 3b).
 Design, wire formats and the test: docs/melonds-patch.md.

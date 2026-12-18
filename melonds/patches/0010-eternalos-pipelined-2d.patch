@@ -1,0 +1,1309 @@
+diff --git a/src/GPU2D.h b/src/GPU2D.h
+index 939320f..4ec2af7 100644
+--- a/src/GPU2D.h
++++ b/src/GPU2D.h
+@@ -49,6 +49,12 @@ public:
+     void Write16(u32 addr, u16 val);
+     void Write32(u32 addr, u32 val);
+ 
++    // EternalOS (patch 0010): the registers a 2D renderer reads, as bytes (DispCnt .. EVY are one run of public members) plus Enabled
++    static constexpr size_t RegsMax = 256;
++    size_t RegsSize() const { return (size_t)((const u8*)(&EVY + 1) - (const u8*)&DispCnt); }
++    void SaveRegs(u8* out, bool& enabled) const { memcpy(out, (const void*)&DispCnt, RegsSize()); enabled = Enabled; }
++    void LoadRegs(const u8* in, bool enabled) { memcpy((void*)&DispCnt, in, RegsSize()); Enabled = enabled; }
++
+     void UpdateRegistersPreDraw(bool reset);
+     void UpdateRegistersPostDraw(bool reset);
+     void UpdateWindows(u32 line);
+@@ -122,6 +128,9 @@ public:
+     virtual bool Init() = 0;
+     virtual void Reset() = 0;
+ 
++    // EternalOS (patch 0010): see GPU2D_Soft.h. The default (OpenGL) renderers need none of it.
++    virtual void Prepare() {}
++
+     virtual void DrawScanline(u32 line) = 0;
+     virtual void DrawSprites(u32 line) = 0;
+ 
+diff --git a/src/GPU2D_Soft.cpp b/src/GPU2D_Soft.cpp
+index 5adc545..64b8472 100644
+--- a/src/GPU2D_Soft.cpp
++++ b/src/GPU2D_Soft.cpp
+@@ -23,8 +23,16 @@ namespace melonDS
+ {
+ 
+ SoftRenderer2D::SoftRenderer2D(melonDS::GPU2D& gpu2D, SoftRenderer& parent)
+-    : Renderer2D(gpu2D), Parent(parent)
++    : Renderer2D(gpu2D), Parent(parent),
++      Shadow(std::make_unique<melonDS::GPU2D>(gpu2D.Num, GPU)), Cur(*Shadow)
+ {
++    // the register run Take/Load copy must fit a Snapshot: stop at once if a melonDS update grows GPU2D past it
++    if (gpu2D.RegsSize() > GPU2D::RegsMax) abort();
++    memset(PalSnap, 0, sizeof(PalSnap));
++    memset(OAMSnap, 0, sizeof(OAMSnap));
++    memset(&SerialSnap, 0, sizeof(SerialSnap));
++    Take(SerialSnap);
++    Load(SerialSnap);
+     // mosaic table is initialized at compile-time
+ }
+ 
+@@ -50,7 +58,7 @@ u32 SoftRenderer2D::ColorComposite(int i, u32 val1, u32 val2) const
+     u32 flag1 = val1 >> 24;
+     u32 flag2 = val2 >> 24;
+ 
+-    u32 blendCnt = GPU2D.BlendCnt;
++    u32 blendCnt = Cur.BlendCnt;
+ 
+     u32 target2;
+     if      (flag2 & 0x80) target2 = 0x1000;
+@@ -70,8 +78,8 @@ u32 SoftRenderer2D::ColorComposite(int i, u32 val1, u32 val2) const
+         }
+         else
+         {
+-            eva = GPU2D.EVA;
+-            evb = GPU2D.EVB;
++            eva = Cur.EVA;
++            evb = Cur.EVB;
+         }
+     }
+     else if ((flag1 & 0x40) && (blendCnt & target2))
+@@ -93,8 +101,8 @@ u32 SoftRenderer2D::ColorComposite(int i, u32 val1, u32 val2) const
+             {
+                 if (blendCnt & target2)
+                 {
+-                    eva = GPU2D.EVA;
+-                    evb = GPU2D.EVB;
++                    eva = Cur.EVA;
++                    evb = Cur.EVB;
+                 }
+                 else
+                     coloreffect = 0;
+@@ -106,30 +114,111 @@ u32 SoftRenderer2D::ColorComposite(int i, u32 val1, u32 val2) const
+     {
+         case 0: return val1;
+         case 1: return ColorBlend4(val1, val2, eva, evb);
+-        case 2: return ColorBrightnessUp(val1, GPU2D.EVY, 0x8);
+-        case 3: return ColorBrightnessDown(val1, GPU2D.EVY, 0x7);
++        case 2: return ColorBrightnessUp(val1, Cur.EVY, 0x8);
++        case 3: return ColorBrightnessDown(val1, Cur.EVY, 0x7);
+         case 4: return ColorBlend5(val1, val2);
+     }
+ 
+     return val1;
+ }
+ 
++void SoftRenderer2D::Take(Snapshot& s)
++{
++    GPU2D.SaveRegs(s.Regs, s.Enabled);
++    // only this engine's half of the palette and OAM is read (the layout of the arrays stays the full 2 KB)
++    const u32 off = GPU2D.Num ? 0x400 : 0;
++    memcpy(s.Pal + off, (const u8*)GPU.Palette + off, 0x400);
++    memcpy(s.OAM + off, (const u8*)GPU.OAM + off, 0x400);
++    s.Out3D = Parent.Output3D;
++}
++
++void SoftRenderer2D::Load(const Snapshot& s)
++{
++    Cur.LoadRegs(s.Regs, s.Enabled);
++    const u32 off = GPU2D.Num ? 0x400 : 0;
++    memcpy(PalSnap + off, s.Pal + off, 0x400);
++    memcpy(OAMSnap + off, s.OAM + off, 0x400);
++    Out3D = s.Out3D;
++}
++
++void SoftRenderer2D::Prepare()
++{
++    SyncVRAM(nullptr, nullptr);
++    Take(SerialSnap);
++    Load(SerialSnap);
++}
++
++// The VRAM flat copies, brought up to date exactly where DrawSprites and DrawScanline used to do it. Lines still queued on the helper read these
++// arrays, so when a copy is due (a VRAM write or a remap reached this engine's data) the queue is drained first.
++void SoftRenderer2D::SyncVRAM(void (*drain)(void*), void* ctx)
++{
++    if (!GPU2D.Enabled) return;
++    const bool bg = !GPU2D.ForcedBlank;     // the BG and extended palette copies are skipped in forced blank, as before
++
++    if (GPU2D.Num == 0)
++    {
++        auto objDirty = GPU.VRAMDirty_AOBJ.DeriveState(GPU.VRAMMap_AOBJ, GPU);
++        decltype(GPU.VRAMDirty_ABG.DeriveState(GPU.VRAMMap_ABG, GPU)) bgDirty;
++        decltype(GPU.VRAMDirty_ABGExtPal.DeriveState(GPU.VRAMMap_ABGExtPal, GPU)) bgExtPalDirty;
++        decltype(GPU.VRAMDirty_AOBJExtPal.DeriveState(&GPU.VRAMMap_AOBJExtPal, GPU)) objExtPalDirty;
++        if (bg)
++        {
++            bgDirty = GPU.VRAMDirty_ABG.DeriveState(GPU.VRAMMap_ABG, GPU);
++            bgExtPalDirty = GPU.VRAMDirty_ABGExtPal.DeriveState(GPU.VRAMMap_ABGExtPal, GPU);
++            objExtPalDirty = GPU.VRAMDirty_AOBJExtPal.DeriveState(&GPU.VRAMMap_AOBJExtPal, GPU);
++        }
++        if (drain && (objDirty.Begin() != objDirty.End() || bgDirty.Begin() != bgDirty.End() ||
++                      bgExtPalDirty.Begin() != bgExtPalDirty.End() || objExtPalDirty.Begin() != objExtPalDirty.End()))
++            drain(ctx);
++        GPU.MakeVRAMFlat_AOBJCoherent(objDirty);
++        if (bg)
++        {
++            GPU.MakeVRAMFlat_ABGCoherent(bgDirty);
++            GPU.MakeVRAMFlat_ABGExtPalCoherent(bgExtPalDirty);
++            GPU.MakeVRAMFlat_AOBJExtPalCoherent(objExtPalDirty);
++        }
++    }
++    else
++    {
++        auto objDirty = GPU.VRAMDirty_BOBJ.DeriveState(GPU.VRAMMap_BOBJ, GPU);
++        decltype(GPU.VRAMDirty_BBG.DeriveState(GPU.VRAMMap_BBG, GPU)) bgDirty;
++        decltype(GPU.VRAMDirty_BBGExtPal.DeriveState(GPU.VRAMMap_BBGExtPal, GPU)) bgExtPalDirty;
++        decltype(GPU.VRAMDirty_BOBJExtPal.DeriveState(&GPU.VRAMMap_BOBJExtPal, GPU)) objExtPalDirty;
++        if (bg)
++        {
++            bgDirty = GPU.VRAMDirty_BBG.DeriveState(GPU.VRAMMap_BBG, GPU);
++            bgExtPalDirty = GPU.VRAMDirty_BBGExtPal.DeriveState(GPU.VRAMMap_BBGExtPal, GPU);
++            objExtPalDirty = GPU.VRAMDirty_BOBJExtPal.DeriveState(&GPU.VRAMMap_BOBJExtPal, GPU);
++        }
++        if (drain && (objDirty.Begin() != objDirty.End() || bgDirty.Begin() != bgDirty.End() ||
++                      bgExtPalDirty.Begin() != bgExtPalDirty.End() || objExtPalDirty.Begin() != objExtPalDirty.End()))
++            drain(ctx);
++        GPU.MakeVRAMFlat_BOBJCoherent(objDirty);
++        if (bg)
++        {
++            GPU.MakeVRAMFlat_BBGCoherent(bgDirty);
++            GPU.MakeVRAMFlat_BBGExtPalCoherent(bgExtPalDirty);
++            GPU.MakeVRAMFlat_BOBJExtPalCoherent(objExtPalDirty);
++        }
++    }
++}
++
+ void SoftRenderer2D::DrawScanline(u32 line)
+ {
+-    u32* dst = Parent.Output2D[GPU2D.Num];
++    u32* dst = Parent.Output2D[Cur.Num];
+ 
+-    if (!GPU2D.Enabled)
++    if (!Cur.Enabled)
+     {
+         // if this 2D unit is disabled in POWCNT, the output is a fixed color
+         // (black for unit A, white for unit B)
+-        u32 fillcolor = (GPU2D.Num == 0) ? 0xFF000000 : 0xFF3F3F3F;
++        u32 fillcolor = (Cur.Num == 0) ? 0xFF000000 : 0xFF3F3F3F;
+         for (int i = 0; i < 256; i++)
+             dst[i] = fillcolor;
+ 
+         return;
+     }
+ 
+-    if (GPU2D.ForcedBlank)
++    if (Cur.ForcedBlank)
+     {
+         // forced blank
+         for (int i = 0; i < 256; i++)
+@@ -138,25 +227,6 @@ void SoftRenderer2D::DrawScanline(u32 line)
+         return;
+     }
+ 
+-    if (GPU2D.Num == 0)
+-    {
+-        auto bgDirty = GPU.VRAMDirty_ABG.DeriveState(GPU.VRAMMap_ABG, GPU);
+-        GPU.MakeVRAMFlat_ABGCoherent(bgDirty);
+-        auto bgExtPalDirty = GPU.VRAMDirty_ABGExtPal.DeriveState(GPU.VRAMMap_ABGExtPal, GPU);
+-        GPU.MakeVRAMFlat_ABGExtPalCoherent(bgExtPalDirty);
+-        auto objExtPalDirty = GPU.VRAMDirty_AOBJExtPal.DeriveState(&GPU.VRAMMap_AOBJExtPal, GPU);
+-        GPU.MakeVRAMFlat_AOBJExtPalCoherent(objExtPalDirty);
+-    }
+-    else
+-    {
+-        auto bgDirty = GPU.VRAMDirty_BBG.DeriveState(GPU.VRAMMap_BBG, GPU);
+-        GPU.MakeVRAMFlat_BBGCoherent(bgDirty);
+-        auto bgExtPalDirty = GPU.VRAMDirty_BBGExtPal.DeriveState(GPU.VRAMMap_BBGExtPal, GPU);
+-        GPU.MakeVRAMFlat_BBGExtPalCoherent(bgExtPalDirty);
+-        auto objExtPalDirty = GPU.VRAMDirty_BOBJExtPal.DeriveState(&GPU.VRAMMap_BOBJExtPal, GPU);
+-        GPU.MakeVRAMFlat_BOBJExtPalCoherent(objExtPalDirty);
+-    }
+-
+     // render BG layers and sprites
+     DrawScanline_BGOBJ(line, dst);
+ }
+@@ -164,7 +234,7 @@ void SoftRenderer2D::DrawScanline(u32 line)
+ #define DoDrawBG(type, line, num) \
+     do \
+     { \
+-        if ((bgCnt[num] & (1<<6)) && (GPU2D.BGMosaicSize[0] > 0)) \
++        if ((bgCnt[num] & (1<<6)) && (Cur.BGMosaicSize[0] > 0)) \
+         { \
+             DrawBG_##type<true>(line, num); \
+         } \
+@@ -177,7 +247,7 @@ void SoftRenderer2D::DrawScanline(u32 line)
+ #define DoDrawBG_Large(line) \
+     do \
+     { \
+-        if ((bgCnt[2] & (1<<6)) && (GPU2D.BGMosaicSize[0] > 0)) \
++        if ((bgCnt[2] & (1<<6)) && (Cur.BGMosaicSize[0] > 0)) \
+         { \
+             DrawBG_Large<true>(line); \
+         } \
+@@ -190,13 +260,13 @@ void SoftRenderer2D::DrawScanline(u32 line)
+ template<u32 bgmode>
+ void SoftRenderer2D::DrawScanlineBGMode(u32 line)
+ {
+-    u32 dispCnt = GPU2D.DispCnt;
+-    u16* bgCnt = GPU2D.BGCnt;
++    u32 dispCnt = Cur.DispCnt;
++    u16* bgCnt = Cur.BGCnt;
+     for (int i = 3; i >= 0; i--)
+     {
+         if ((bgCnt[3] & 0x3) == i)
+         {
+-            if (GPU2D.LayerEnable & (1<<3))
++            if (Cur.LayerEnable & (1<<3))
+             {
+                 if (bgmode >= 3)
+                     DoDrawBG(Extended, line, 3);
+@@ -208,7 +278,7 @@ void SoftRenderer2D::DrawScanlineBGMode(u32 line)
+         }
+         if ((bgCnt[2] & 0x3) == i)
+         {
+-            if (GPU2D.LayerEnable & (1<<2))
++            if (Cur.LayerEnable & (1<<2))
+             {
+                 if (bgmode == 5)
+                     DoDrawBG(Extended, line, 2);
+@@ -220,22 +290,22 @@ void SoftRenderer2D::DrawScanlineBGMode(u32 line)
+         }
+         if ((bgCnt[1] & 0x3) == i)
+         {
+-            if (GPU2D.LayerEnable & (1<<1))
++            if (Cur.LayerEnable & (1<<1))
+             {
+                 DoDrawBG(Text, line, 1);
+             }
+         }
+         if ((bgCnt[0] & 0x3) == i)
+         {
+-            if (GPU2D.LayerEnable & (1<<0))
++            if (Cur.LayerEnable & (1<<0))
+             {
+-                if (!GPU2D.Num && (dispCnt & 0x8))
++                if (!Cur.Num && (dispCnt & 0x8))
+                     DrawBG_3D();
+                 else
+                     DoDrawBG(Text, line, 0);
+             }
+         }
+-        if ((GPU2D.LayerEnable & (1<<4)) && NumSprites)
++        if ((Cur.LayerEnable & (1<<4)) && NumSprites)
+         {
+             InterleaveSprites(i);
+         }
+@@ -245,26 +315,26 @@ void SoftRenderer2D::DrawScanlineBGMode(u32 line)
+ 
+ void SoftRenderer2D::DrawScanlineBGMode6(u32 line)
+ {
+-    u32 dispCnt = GPU2D.DispCnt;
+-    u16* bgCnt = GPU2D.BGCnt;
++    u32 dispCnt = Cur.DispCnt;
++    u16* bgCnt = Cur.BGCnt;
+     for (int i = 3; i >= 0; i--)
+     {
+         if ((bgCnt[2] & 0x3) == i)
+         {
+-            if (GPU2D.LayerEnable & (1<<2))
++            if (Cur.LayerEnable & (1<<2))
+             {
+                 DoDrawBG_Large(line);
+             }
+         }
+         if ((bgCnt[0] & 0x3) == i)
+         {
+-            if (GPU2D.LayerEnable & (1<<0))
++            if (Cur.LayerEnable & (1<<0))
+             {
+-                if ((!GPU2D.Num) && (dispCnt & 0x8))
++                if ((!Cur.Num) && (dispCnt & 0x8))
+                     DrawBG_3D();
+             }
+         }
+-        if ((GPU2D.LayerEnable & (1<<4)) && NumSprites)
++        if ((Cur.LayerEnable & (1<<4)) && NumSprites)
+         {
+             InterleaveSprites(i);
+         }
+@@ -273,30 +343,30 @@ void SoftRenderer2D::DrawScanlineBGMode6(u32 line)
+ 
+ void SoftRenderer2D::DrawScanlineBGMode7(u32 line)
+ {
+-    u32 dispCnt = GPU2D.DispCnt;
+-    u16* bgCnt = GPU2D.BGCnt;
++    u32 dispCnt = Cur.DispCnt;
++    u16* bgCnt = Cur.BGCnt;
+     // mode 7 only has text-mode BG0 and BG1
+ 
+     for (int i = 3; i >= 0; i--)
+     {
+         if ((bgCnt[1] & 0x3) == i)
+         {
+-            if (GPU2D.LayerEnable & (1<<1))
++            if (Cur.LayerEnable & (1<<1))
+             {
+                 DoDrawBG(Text, line, 1);
+             }
+         }
+         if ((bgCnt[0] & 0x3) == i)
+         {
+-            if (GPU2D.LayerEnable & (1<<0))
++            if (Cur.LayerEnable & (1<<0))
+             {
+-                if (!GPU2D.Num && (dispCnt & 0x8))
++                if (!Cur.Num && (dispCnt & 0x8))
+                     DrawBG_3D();
+                 else
+                     DoDrawBG(Text, line, 0);
+             }
+         }
+-        if ((GPU2D.LayerEnable & (1<<4)) && NumSprites)
++        if ((Cur.LayerEnable & (1<<4)) && NumSprites)
+         {
+             InterleaveSprites(i);
+         }
+@@ -306,10 +376,10 @@ void SoftRenderer2D::DrawScanlineBGMode7(u32 line)
+ void SoftRenderer2D::DrawScanline_BGOBJ(u32 line, u32* dst)
+ {
+     u64 backdrop;
+-    if (GPU2D.Num)
+-        backdrop = *(u16*)&GPU.Palette[0x400];
++    if (Cur.Num)
++        backdrop = *(u16*)&PalSnap[0x400];
+     else
+-        backdrop = *(u16*)&GPU.Palette[0];
++        backdrop = *(u16*)&PalSnap[0];
+ 
+     {
+         u8 r = (backdrop & 0x001F) << 1;
+@@ -325,15 +395,15 @@ void SoftRenderer2D::DrawScanline_BGOBJ(u32 line, u32* dst)
+             *(u64*)&BGOBJLine[i] = 0;
+     }
+ 
+-    if (GPU2D.DispCnt & 0xE000)
+-        GPU2D.CalculateWindowMask(WindowMask, OBJWindow);
++    if (Cur.DispCnt & 0xE000)
++        Cur.CalculateWindowMask(WindowMask, OBJWindow);
+     else
+         memset(WindowMask, 0xFF, 256);
+ 
+     ApplySpriteMosaicX();
+-    CurBGXMosaicTable = MosaicTable[GPU2D.BGMosaicSize[0]].data();
++    CurBGXMosaicTable = MosaicTable[Cur.BGMosaicSize[0]].data();
+ 
+-    switch (GPU2D.DispCnt & 0x7)
++    switch (Cur.DispCnt & 0x7)
+     {
+         case 0: DrawScanlineBGMode<0>(line); break;
+         case 1: DrawScanlineBGMode<1>(line); break;
+@@ -372,7 +442,7 @@ void SoftRenderer2D::DrawBG_3D()
+ {
+     for (int i = 0; i < 256; i++)
+     {
+-        u32 c = Parent.Output3D[i];
++        u32 c = Out3D[i];
+ 
+         if ((c >> 24) == 0) continue;
+         if (!(WindowMask[i] & 0x01)) continue;
+@@ -388,48 +458,48 @@ void SoftRenderer2D::DrawBG_Text(u32 line, u32 bgnum)
+     // workaround for backgrounds missing on aarch64 with lto build
+     asm volatile ("" : : : "memory");
+ 
+-    u16 bgcnt = GPU2D.BGCnt[bgnum];
++    u16 bgcnt = Cur.BGCnt[bgnum];
+ 
+     u32 tilesetaddr, tilemapaddr;
+     u16* pal;
+     u32 extpal, extpalslot;
+ 
+-    u16 xoff = GPU2D.BGXPos[bgnum];
+-    u16 yoff = GPU2D.BGYPos[bgnum];
++    u16 xoff = Cur.BGXPos[bgnum];
++    u16 yoff = Cur.BGYPos[bgnum];
+ 
+     if (bgcnt & (1<<6))
+-        yoff += GPU2D.BGMosaicLine;
++        yoff += Cur.BGMosaicLine;
+     else
+         yoff += line;
+-    /*u16 yoff = GPU2D.BGYPos[bgnum] + line;
++    /*u16 yoff = Cur.BGYPos[bgnum] + line;
+ 
+     if (bgcnt & (1<<6))
+     {
+         // vertical mosaic
+-        yoff -= GPU2D.BGMosaicY;
++        yoff -= Cur.BGMosaicY;
+     }*/
+ 
+     u32 widexmask = (bgcnt & (1<<14)) ? 0x100 : 0;
+ 
+-    extpal = (GPU2D.DispCnt & (1<<30));
++    extpal = (Cur.DispCnt & (1<<30));
+     if (extpal) extpalslot = ((bgnum<2) && (bgcnt&0x2000)) ? (2+bgnum) : bgnum;
+ 
+     u8* bgvram;
+     u32 bgvrammask;
+-    GPU2D.GetBGVRAM(bgvram, bgvrammask);
+-    if (GPU2D.Num)
++    Cur.GetBGVRAM(bgvram, bgvrammask);
++    if (Cur.Num)
+     {
+         tilesetaddr = ((bgcnt & 0x003C) << 12);
+         tilemapaddr = ((bgcnt & 0x1F00) << 3);
+ 
+-        pal = (u16*)&GPU.Palette[0x400];
++        pal = (u16*)&PalSnap[0x400];
+     }
+     else
+     {
+-        tilesetaddr = ((GPU2D.DispCnt & 0x07000000) >> 8) + ((bgcnt & 0x003C) << 12);
+-        tilemapaddr = ((GPU2D.DispCnt & 0x38000000) >> 11) + ((bgcnt & 0x1F00) << 3);
++        tilesetaddr = ((Cur.DispCnt & 0x07000000) >> 8) + ((bgcnt & 0x003C) << 12);
++        tilemapaddr = ((Cur.DispCnt & 0x38000000) >> 11) + ((bgcnt & 0x1F00) << 3);
+ 
+-        pal = (u16*)&GPU.Palette[0];
++        pal = (u16*)&PalSnap[0];
+     }
+ 
+     // adjust Y position in tilemap
+@@ -457,7 +527,7 @@ void SoftRenderer2D::DrawBG_Text(u32 line, u32 bgnum)
+         {
+             curtile = *(u16*)&bgvram[(tilemapaddr + ((xoff & 0xF8) >> 2) + ((xoff & widexmask) << 3)) & bgvrammask];
+ 
+-            if (extpal) curpal = GPU2D.GetBGExtPal(extpalslot, curtile>>12);
++            if (extpal) curpal = Cur.GetBGExtPal(extpalslot, curtile>>12);
+             else        curpal = pal;
+ 
+             pixelsaddr = tilesetaddr + ((curtile & 0x03FF) << 6)
+@@ -478,7 +548,7 @@ void SoftRenderer2D::DrawBG_Text(u32 line, u32 bgnum)
+                 // load a new tile
+                 curtile = *(u16*)&bgvram[(tilemapaddr + ((xpos & 0xF8) >> 2) + ((xpos & widexmask) << 3)) & bgvrammask];
+ 
+-                if (extpal) curpal = GPU2D.GetBGExtPal(extpalslot, curtile>>12);
++                if (extpal) curpal = Cur.GetBGExtPal(extpalslot, curtile>>12);
+                 else        curpal = pal;
+ 
+                 pixelsaddr = tilesetaddr + ((curtile & 0x03FF) << 6)
+@@ -558,7 +628,7 @@ void SoftRenderer2D::DrawBG_Text(u32 line, u32 bgnum)
+ template<bool mosaic>
+ void SoftRenderer2D::DrawBG_Affine(u32 line, u32 bgnum)
+ {
+-    u16 bgcnt = GPU2D.BGCnt[bgnum];
++    u16 bgcnt = Cur.BGCnt[bgnum];
+ 
+     u32 tilesetaddr, tilemapaddr;
+     u16* pal;
+@@ -577,29 +647,29 @@ void SoftRenderer2D::DrawBG_Affine(u32 line, u32 bgnum)
+     if (bgcnt & (1<<13)) overflowmask = 0;
+     else                 overflowmask = ~(coordmask | 0x7FF);
+ 
+-    s16 rotA = GPU2D.BGRotA[bgnum-2];
+-    s16 rotC = GPU2D.BGRotC[bgnum-2];
++    s16 rotA = Cur.BGRotA[bgnum-2];
++    s16 rotC = Cur.BGRotC[bgnum-2];
+ 
+-    s32 rotX = GPU2D.BGXRefInternal[bgnum-2];
+-    s32 rotY = GPU2D.BGYRefInternal[bgnum-2];
++    s32 rotX = Cur.BGXRefInternal[bgnum-2];
++    s32 rotY = Cur.BGYRefInternal[bgnum-2];
+ 
+     u8* bgvram;
+     u32 bgvrammask;
+-    GPU2D.GetBGVRAM(bgvram, bgvrammask);
++    Cur.GetBGVRAM(bgvram, bgvrammask);
+ 
+-    if (GPU2D.Num)
++    if (Cur.Num)
+     {
+         tilesetaddr = ((bgcnt & 0x003C) << 12);
+         tilemapaddr = ((bgcnt & 0x1F00) << 3);
+ 
+-        pal = (u16*)&GPU.Palette[0x400];
++        pal = (u16*)&PalSnap[0x400];
+     }
+     else
+     {
+-        tilesetaddr = ((GPU2D.DispCnt & 0x07000000) >> 8) + ((bgcnt & 0x003C) << 12);
+-        tilemapaddr = ((GPU2D.DispCnt & 0x38000000) >> 11) + ((bgcnt & 0x1F00) << 3);
++        tilesetaddr = ((Cur.DispCnt & 0x07000000) >> 8) + ((bgcnt & 0x003C) << 12);
++        tilemapaddr = ((Cur.DispCnt & 0x38000000) >> 11) + ((bgcnt & 0x1F00) << 3);
+ 
+-        pal = (u16*)&GPU.Palette[0];
++        pal = (u16*)&PalSnap[0];
+     }
+ 
+     u16 curtile;
+@@ -647,7 +717,7 @@ void SoftRenderer2D::DrawBG_Affine(u32 line, u32 bgnum)
+ template<bool mosaic>
+ void SoftRenderer2D::DrawBG_Extended(u32 line, u32 bgnum)
+ {
+-    u16 bgcnt = GPU2D.BGCnt[bgnum];
++    u16 bgcnt = Cur.BGCnt[bgnum];
+ 
+     u32 tilesetaddr, tilemapaddr;
+     u16* pal;
+@@ -655,15 +725,15 @@ void SoftRenderer2D::DrawBG_Extended(u32 line, u32 bgnum)
+ 
+     u8* bgvram;
+     u32 bgvrammask;
+-    GPU2D.GetBGVRAM(bgvram, bgvrammask);
++    Cur.GetBGVRAM(bgvram, bgvrammask);
+ 
+-    extpal = (GPU2D.DispCnt & (1<<30));
++    extpal = (Cur.DispCnt & (1<<30));
+ 
+-    s16 rotA = GPU2D.BGRotA[bgnum-2];
+-    s16 rotC = GPU2D.BGRotC[bgnum-2];
++    s16 rotA = Cur.BGRotA[bgnum-2];
++    s16 rotC = Cur.BGRotC[bgnum-2];
+ 
+-    s32 rotX = GPU2D.BGXRefInternal[bgnum-2];
+-    s32 rotY = GPU2D.BGYRefInternal[bgnum-2];
++    s32 rotX = Cur.BGXRefInternal[bgnum-2];
++    s32 rotY = Cur.BGYRefInternal[bgnum-2];
+ 
+     if (bgcnt & (1<<7))
+     {
+@@ -733,8 +803,8 @@ void SoftRenderer2D::DrawBG_Extended(u32 line, u32 bgnum)
+         {
+             // 256-color bitmap
+ 
+-            if (GPU2D.Num) pal = (u16*)&GPU.Palette[0x400];
+-            else           pal = (u16*)&GPU.Palette[0];
++            if (Cur.Num) pal = (u16*)&PalSnap[0x400];
++            else           pal = (u16*)&PalSnap[0];
+ 
+             u8 color;
+ 
+@@ -787,19 +857,19 @@ void SoftRenderer2D::DrawBG_Extended(u32 line, u32 bgnum)
+         if (bgcnt & (1<<13)) overflowmask = 0;
+         else                 overflowmask = ~(coordmask | 0x7FF);
+ 
+-        if (GPU2D.Num)
++        if (Cur.Num)
+         {
+             tilesetaddr = ((bgcnt & 0x003C) << 12);
+             tilemapaddr = ((bgcnt & 0x1F00) << 3);
+ 
+-            pal = (u16*)&GPU.Palette[0x400];
++            pal = (u16*)&PalSnap[0x400];
+         }
+         else
+         {
+-            tilesetaddr = ((GPU2D.DispCnt & 0x07000000) >> 8) + ((bgcnt & 0x003C) << 12);
+-            tilemapaddr = ((GPU2D.DispCnt & 0x38000000) >> 11) + ((bgcnt & 0x1F00) << 3);
++            tilesetaddr = ((Cur.DispCnt & 0x07000000) >> 8) + ((bgcnt & 0x003C) << 12);
++            tilemapaddr = ((Cur.DispCnt & 0x38000000) >> 11) + ((bgcnt & 0x1F00) << 3);
+ 
+-            pal = (u16*)&GPU.Palette[0];
++            pal = (u16*)&PalSnap[0];
+         }
+ 
+         u16 curtile;
+@@ -829,7 +899,7 @@ void SoftRenderer2D::DrawBG_Extended(u32 line, u32 bgnum)
+                 {
+                     curtile = *(u16*)&bgvram[(tilemapaddr + (((((finalY & coordmask) >> 11) << yshift) + ((finalX & coordmask) >> 11)) << 1)) & bgvrammask];
+ 
+-                    if (extpal) curpal = GPU2D.GetBGExtPal(bgnum, curtile>>12);
++                    if (extpal) curpal = Cur.GetBGExtPal(bgnum, curtile>>12);
+                     else        curpal = pal;
+ 
+                     // draw pixel
+@@ -855,7 +925,7 @@ void SoftRenderer2D::DrawBG_Extended(u32 line, u32 bgnum)
+ template<bool mosaic>
+ void SoftRenderer2D::DrawBG_Large(u32 line) // BG is always BG2
+ {
+-    u16 bgcnt = GPU2D.BGCnt[2];
++    u16 bgcnt = Cur.BGCnt[2];
+ 
+     u16* pal;
+ 
+@@ -886,20 +956,20 @@ void SoftRenderer2D::DrawBG_Large(u32 line) // BG is always BG2
+         ofymask = ~ymask;
+     }
+ 
+-    s16 rotA = GPU2D.BGRotA[0];
+-    s16 rotC = GPU2D.BGRotC[0];
++    s16 rotA = Cur.BGRotA[0];
++    s16 rotC = Cur.BGRotC[0];
+ 
+-    s32 rotX = GPU2D.BGXRefInternal[0];
+-    s32 rotY = GPU2D.BGYRefInternal[0];
++    s32 rotX = Cur.BGXRefInternal[0];
++    s32 rotY = Cur.BGYRefInternal[0];
+ 
+     u8* bgvram;
+     u32 bgvrammask;
+-    GPU2D.GetBGVRAM(bgvram, bgvrammask);
++    Cur.GetBGVRAM(bgvram, bgvrammask);
+ 
+     // 256-color bitmap
+ 
+-    if (GPU2D.Num) pal = (u16*)&GPU.Palette[0x400];
+-    else           pal = (u16*)&GPU.Palette[0];
++    if (Cur.Num) pal = (u16*)&PalSnap[0x400];
++    else           pal = (u16*)&PalSnap[0];
+ 
+     u8 color;
+ 
+@@ -950,7 +1020,7 @@ void SoftRenderer2D::ApplySpriteMosaicX()
+      * - the current BG-relative priority value is lower than the previous one
+      */
+ 
+-    u8 mosw = GPU2D.OBJMosaicSize[0];
++    u8 mosw = Cur.OBJMosaicSize[0];
+     if (mosw == 0) return;
+ 
+     u8 mosx = 0;
+@@ -984,8 +1054,8 @@ void SoftRenderer2D::ApplySpriteMosaicX()
+ void SoftRenderer2D::InterleaveSprites(u32 prio)
+ {
+     u32 attrmask = (prio << 16) | OBJ_IsOpaque;
+-    u16* pal = (u16*)&GPU.Palette[GPU2D.Num ? 0x600 : 0x200];
+-    u16* extpal = GPU2D.GetOBJExtPal();
++    u16* pal = (u16*)&PalSnap[Cur.Num ? 0x600 : 0x200];
++    u16* extpal = Cur.GetOBJExtPal();
+ 
+     for (u32 i = 0; i < 256; i++)
+     {
+@@ -1024,28 +1094,17 @@ void SoftRenderer2D::InterleaveSprites(u32 prio)
+ void SoftRenderer2D::DrawSprites(u32 line)
+ {
+     // the OBJ buffers don't get updated at all if the 2D engine is disabled
+-    if (!GPU2D.Enabled)
++    if (!Cur.Enabled)
+         return;
+ 
+-    if (GPU2D.Num == 0)
+-    {
+-        auto objDirty = GPU.VRAMDirty_AOBJ.DeriveState(GPU.VRAMMap_AOBJ, GPU);
+-        GPU.MakeVRAMFlat_AOBJCoherent(objDirty);
+-    }
+-    else
+-    {
+-        auto objDirty = GPU.VRAMDirty_BOBJ.DeriveState(GPU.VRAMMap_BOBJ, GPU);
+-        GPU.MakeVRAMFlat_BOBJCoherent(objDirty);
+-    }
+-
+     NumSprites = 0;
+     memset(OBJLine, 0, sizeof(OBJLine));
+     memset(OBJWindow, 0, sizeof(OBJWindow));
+ 
+-    if (!GPU2D.OBJEnable)
++    if (!Cur.OBJEnable)
+         return;
+ 
+-    u16* oam = (u16*)&GPU.OAM[GPU2D.Num ? 0x400 : 0];
++    u16* oam = (u16*)&OAMSnap[Cur.Num ? 0x400 : 0];
+ 
+     const s32 spritewidth[16] =
+     {
+@@ -1099,7 +1158,7 @@ void SoftRenderer2D::DrawSprites(u32 line)
+             // (sprite mosaic does not apply to OBJ-window sprites)
+             // a ypos greater than the sprite height means we underflowed, due to OBJMosaicLine being
+             // latched before the sprite's top, so we clamp it to 0
+-            ypos = (GPU2D.OBJMosaicLine - ypos) & 0xFF;
++            ypos = (Cur.OBJMosaicLine - ypos) & 0xFF;
+             if (ypos >= boundheight) ypos = 0;
+         }
+         else
+@@ -1144,7 +1203,7 @@ void SoftRenderer2D::DrawSpritePixel(int color, u32 pixelattr, s32 xpos)
+ template<bool window>
+ void SoftRenderer2D::DrawSprite_Rotscale(u32 num, u32 boundwidth, u32 boundheight, u32 width, u32 height, s32 xpos, s32 ypos)
+ {
+-    u16* oam = (u16*)&GPU.OAM[GPU2D.Num ? 0x400 : 0];
++    u16* oam = (u16*)&OAMSnap[Cur.Num ? 0x400 : 0];
+     u16* attrib = &oam[num * 4];
+     u16* rotparams = &oam[(((attrib[1] >> 9) & 0x1F) * 16) + 3];
+ 
+@@ -1156,7 +1215,7 @@ void SoftRenderer2D::DrawSprite_Rotscale(u32 num, u32 boundwidth, u32 boundheigh
+ 
+     u8* objvram;
+     u32 objvrammask;
+-    GPU2D.GetOBJVRAM(objvram, objvrammask);
++    Cur.GetOBJVRAM(objvram, objvrammask);
+ 
+     s32 centerX = boundwidth >> 1;
+     s32 centerY = boundheight >> 1;
+@@ -1202,9 +1261,9 @@ void SoftRenderer2D::DrawSprite_Rotscale(u32 num, u32 boundwidth, u32 boundheigh
+         pixelattr |= (0xC0000000 | (alpha << 24));
+ 
+         u32 pixelsaddr;
+-        if (GPU2D.DispCnt & 0x40)
++        if (Cur.DispCnt & 0x40)
+         {
+-            if (GPU2D.DispCnt & 0x20)
++            if (Cur.DispCnt & 0x20)
+             {
+                 // 'reserved'
+                 // draws nothing
+@@ -1213,13 +1272,13 @@ void SoftRenderer2D::DrawSprite_Rotscale(u32 num, u32 boundwidth, u32 boundheigh
+             }
+             else
+             {
+-                pixelsaddr = tilenum << (7 + ((GPU2D.DispCnt >> 22) & 0x1));
++                pixelsaddr = tilenum << (7 + ((Cur.DispCnt >> 22) & 0x1));
+                 ytilefactor = ((width >> 8) * 2);
+             }
+         }
+         else
+         {
+-            if (GPU2D.DispCnt & 0x20)
++            if (Cur.DispCnt & 0x20)
+             {
+                 pixelsaddr = ((tilenum & 0x01F) << 4) + ((tilenum & 0x3E0) << 7);
+                 ytilefactor = (256 * 2);
+@@ -1249,9 +1308,9 @@ void SoftRenderer2D::DrawSprite_Rotscale(u32 num, u32 boundwidth, u32 boundheigh
+     else
+     {
+         u32 pixelsaddr = tilenum;
+-        if (GPU2D.DispCnt & (1<<4))
++        if (Cur.DispCnt & (1<<4))
+         {
+-            pixelsaddr <<= ((GPU2D.DispCnt >> 20) & 0x3);
++            pixelsaddr <<= ((Cur.DispCnt >> 20) & 0x3);
+             ytilefactor = (width >> 11) << ((attrib[0] & 0x2000) ? 1:0);
+         }
+         else
+@@ -1271,7 +1330,7 @@ void SoftRenderer2D::DrawSprite_Rotscale(u32 num, u32 boundwidth, u32 boundheigh
+ 
+             if (!window)
+             {
+-                if (!(GPU2D.DispCnt & (1<<31)))
++                if (!(Cur.DispCnt & (1<<31)))
+                     pixelattr |= OBJ_StandardPal;
+                 else
+                     pixelattr |= ((attrib[2] & 0xF000) >> 4);
+@@ -1326,7 +1385,7 @@ void SoftRenderer2D::DrawSprite_Rotscale(u32 num, u32 boundwidth, u32 boundheigh
+ template<bool window>
+ void SoftRenderer2D::DrawSprite_Normal(u32 num, u32 width, u32 height, s32 xpos, s32 ypos)
+ {
+-    u16* oam = (u16*)&GPU.OAM[GPU2D.Num ? 0x400 : 0];
++    u16* oam = (u16*)&OAMSnap[Cur.Num ? 0x400 : 0];
+     u16* attrib = &oam[num * 4];
+ 
+     u32 pixelattr = ((attrib[2] & 0x0C00) << 6) | OBJ_IsSprite | OBJ_IsOpaque;
+@@ -1343,7 +1402,7 @@ void SoftRenderer2D::DrawSprite_Normal(u32 num, u32 width, u32 height, s32 xpos,
+ 
+     u8* objvram;
+     u32 objvrammask;
+-    GPU2D.GetOBJVRAM(objvram, objvrammask);
++    Cur.GetOBJVRAM(objvram, objvrammask);
+ 
+     // yflip
+     if (attrib[1] & (1<<13))
+@@ -1376,9 +1435,9 @@ void SoftRenderer2D::DrawSprite_Normal(u32 num, u32 width, u32 height, s32 xpos,
+         pixelattr |= (0xC0000000 | (alpha << 24));
+ 
+         u32 pixelsaddr = tilenum;
+-        if (GPU2D.DispCnt & 0x40)
++        if (Cur.DispCnt & 0x40)
+         {
+-            if (GPU2D.DispCnt & 0x20)
++            if (Cur.DispCnt & 0x20)
+             {
+                 // 'reserved'
+                 // draws nothing
+@@ -1387,13 +1446,13 @@ void SoftRenderer2D::DrawSprite_Normal(u32 num, u32 width, u32 height, s32 xpos,
+             }
+             else
+             {
+-                pixelsaddr <<= (7 + ((GPU2D.DispCnt >> 22) & 0x1));
++                pixelsaddr <<= (7 + ((Cur.DispCnt >> 22) & 0x1));
+                 pixelsaddr += (ypos * width * 2);
+             }
+         }
+         else
+         {
+-            if (GPU2D.DispCnt & 0x20)
++            if (Cur.DispCnt & 0x20)
+             {
+                 pixelsaddr = ((tilenum & 0x01F) << 4) + ((tilenum & 0x3E0) << 7);
+                 pixelsaddr += (ypos * 256 * 2);
+@@ -1434,9 +1493,9 @@ void SoftRenderer2D::DrawSprite_Normal(u32 num, u32 width, u32 height, s32 xpos,
+     else
+     {
+         u32 pixelsaddr = tilenum;
+-        if (GPU2D.DispCnt & (1<<4))
++        if (Cur.DispCnt & (1<<4))
+         {
+-            pixelsaddr <<= ((GPU2D.DispCnt >> 20) & 0x3);
++            pixelsaddr <<= ((Cur.DispCnt >> 20) & 0x3);
+             pixelsaddr += ((ypos >> 3) * (width >> 3)) << ((attrib[0] & 0x2000) ? 1:0);
+         }
+         else
+@@ -1456,7 +1515,7 @@ void SoftRenderer2D::DrawSprite_Normal(u32 num, u32 width, u32 height, s32 xpos,
+ 
+             if (!window)
+             {
+-                if (!(GPU2D.DispCnt & (1<<31)))
++                if (!(Cur.DispCnt & (1<<31)))
+                     pixelattr |= OBJ_StandardPal;
+                 else
+                     pixelattr |= ((attrib[2] & 0xF000) >> 4);
+diff --git a/src/GPU2D_Soft.h b/src/GPU2D_Soft.h
+index 548efe1..bc72d5d 100644
+--- a/src/GPU2D_Soft.h
++++ b/src/GPU2D_Soft.h
+@@ -18,6 +18,7 @@
+ 
+ #pragma once
+ 
++#include <memory>
+ #include "GPU2D.h"
+ 
+ namespace melonDS
+@@ -32,6 +33,23 @@ public:
+     bool Init() override { return true; }
+     void Reset() override;
+ 
++    // EternalOS (patch 0010): DrawScanline and DrawSprites can run on a helper thread, up to Worker2D::Depth lines behind the emulation thread.
++    // Everything they read from state the guest changes is taken per line on the emulation thread: Take() the registers, palette and OAM into a
++    // Snapshot, SyncVRAM() the VRAM flat copies (it drains the helper first when VRAM changed, the one case that rewrites what queued lines read);
++    // the helper Load()s the snapshot before it draws that line. Prepare() = all three in a row, for the serial path.
++    struct Snapshot
++    {
++        u8 Regs[GPU2D::RegsMax];
++        bool Enabled;
++        alignas(8) u8 Pal[2*1024];
++        alignas(8) u8 OAM[2*1024];
++        const u32* Out3D;
++    };
++    void Take(Snapshot& s);
++    void Load(const Snapshot& s);
++    void SyncVRAM(void (*drain)(void*), void* ctx);
++    void Prepare() override;
++
+     void DrawScanline(u32 line) override;
+     void DrawSprites(u32 line) override;
+     void VBlank() override {}
+@@ -39,6 +57,12 @@ public:
+ 
+ private:
+     SoftRenderer& Parent;
++    std::unique_ptr<melonDS::GPU2D> Shadow;     // the registers of the line being drawn (Load)
++    melonDS::GPU2D& Cur;
++    alignas(8) u8 PalSnap[2*1024];
++    alignas(8) u8 OAMSnap[2*1024];
++    const u32* Out3D = nullptr;
++    Snapshot SerialSnap;
+ 
+     enum
+     {
+diff --git a/src/GPU_Soft.cpp b/src/GPU_Soft.cpp
+index 369d052..4ca7409 100644
+--- a/src/GPU_Soft.cpp
++++ b/src/GPU_Soft.cpp
+@@ -37,18 +37,23 @@ SoftRenderer::SoftRenderer(melonDS::NDS& nds)
+     Rend2D_B = std::make_unique<SoftRenderer2D>(GPU.GPU2D_B, *this);
+     Rend3D = std::make_unique<SoftRenderer3D>(GPU.GPU3D, *this);
+ 
+-    // EternalOS: ETERNALOS_MELONDS_2D_THREAD=0 turns the helper thread off; it needs a third core
++    Soft2D[0] = static_cast<SoftRenderer2D*>(Rend2D_A.get());
++    Soft2D[1] = static_cast<SoftRenderer2D*>(Rend2D_B.get());
++
++    // EternalOS: ETERNALOS_MELONDS_2D_THREAD=0 turns the helper threads off; they need a fourth core
+     const char* env = getenv("ETERNALOS_MELONDS_2D_THREAD");
+-    if ((!env || env[0] != '0') && std::thread::hardware_concurrency() >= 3)
++    if ((!env || env[0] != '0') && std::thread::hardware_concurrency() >= 4)
+     {
+-        Helper2D.Start();
++        Helper2D[0].Start();
++        Helper2D[1].Start();
+         Parallel2D = true;
+     }
+ }
+ 
+ SoftRenderer::~SoftRenderer()
+ {
+-    Helper2D.Stop();
++    Helper2D[0].Stop();
++    Helper2D[1].Stop();
+     delete[] Framebuffer[0][0];
+     delete[] Framebuffer[0][1];
+     delete[] Framebuffer[1][0];
+@@ -57,7 +62,7 @@ SoftRenderer::~SoftRenderer()
+ 
+ void SoftRenderer::Reset()
+ {
+-    JoinHelper();
++    JoinHelpers();
+     const size_t len = 256 * 192 * sizeof(u32);
+     memset(Framebuffer[0][0], 0, len);
+     memset(Framebuffer[0][1], 0, len);
+@@ -71,7 +76,7 @@ void SoftRenderer::Reset()
+ 
+ void SoftRenderer::Stop()
+ {
+-    JoinHelper();
++    JoinHelpers();
+     // clear framebuffers to black
+     const size_t len = 256 * 192 * sizeof(u32);
+     memset(Framebuffer[0][0], 0, len);
+@@ -83,7 +88,7 @@ void SoftRenderer::Stop()
+ 
+ void SoftRenderer::PreSavestate()
+ {
+-    JoinHelper();
++    JoinHelpers();
+     auto rend3d = dynamic_cast<SoftRenderer3D*>(Rend3D.get());
+     if (rend3d->IsThreaded())
+         rend3d->SetupRenderThread();
+@@ -104,24 +109,28 @@ void SoftRenderer::SetRenderSettings(RendererSettings& settings)
+ }
+ 
+ 
+-void SoftRenderer::FinishLine(u32* dst)
++void SoftRenderer::FinishLine(u32* dst, bool screensOn)
+ {
+-    if (GPU.ScreensEnabled)
++    if (screensOn)
+         ExpandColor(dst);
+     else
+         for (int i = 0; i < 256; i++)
+             dst[i] = 0xFF000000;
+ }
+ 
+-// the engine B half of a scanline, on the helper thread: same steps, same order as the serial path
+-void SoftRenderer::RunB(void* self, u32 line, u32* dstB)
++// one engine's scanline on its helper thread: same steps, same order as the serial path
++void SoftRenderer::RunJob(void* p)
+ {
+-    SoftRenderer* r = (SoftRenderer*)self;
+-    r->Rend2D_B->DrawScanline(line);
+-    r->DrawScanlineB(line, dstB);
+-    r->FinishLine(dstB);
+-    if (r->BSpritesLine != ~0u)
+-        r->Rend2D_B->DrawSprites(r->BSpritesLine);
++    Job2D* j = (Job2D*)p;
++    SoftRenderer* r = j->Self;
++    SoftRenderer2D* e = r->Soft2D[j->Engine];
++    e->Load(j->Snap);
++    e->DrawScanline(j->Line);
++    if (j->Engine == 0) r->DrawScanlineA(j->Line, j->Dst, j->DispCnt, j->Bright);
++    else                r->DrawScanlineB(j->Line, j->Dst, j->DispCnt, j->Bright);
++    r->FinishLine(j->Dst, j->ScreensOn);
++    if (j->SpriteLine != ~0u)
++        e->DrawSprites(j->SpriteLine);
+ }
+ 
+ void SoftRenderer::DrawScanline(u32 line)
+@@ -143,26 +152,39 @@ void SoftRenderer::DrawScanline(u32 line)
+     // the position used for drawing operations is based on VCOUNT
+     line = GPU.VCount;
+ 
+-    // EternalOS: engine B on the helper thread. Display capture writes VRAM that either engine might read: serial then.
+-    if (Parallel2D && line < 192 && !GPU.CaptureEnable)
++    // EternalOS: both engines on their helper threads. Display capture writes VRAM, and the VRAM and FIFO display modes read live state:
++    // those lines run serially, after the helpers are done.
++    if (Parallel2D && line < 192 && !GPU.CaptureEnable &&
++        (((GPU.GPU2D_A.DispCnt >> 16) & 3) < 2) && (GPU.GPU2D_B.DispCnt & (1<<16)) )
+     {
+         Output3D = Rend3D->GetLine(line);
+ 
+-        // GPU::StartHBlank calls DrawSprites(line+1) right after this for every line below 191: engine B does that one in the same job
+-        BSpritesLine = (gpuline < 191) ? gpuline + 1 : ~0u;
+-        Helper2D.Wait();    // nothing is pending here when GPU::StartHBlank behaves; Post() must never overlap a job
+-        Helper2D.Post(&SoftRenderer::RunB, this, line, dstB);
+-
+-        Rend2D_A->DrawScanline(line);
+-        DrawScanlineA(line, dstA);
+-        FinishLine(dstA);
++        // GPU::StartHBlank calls DrawSprites(line+1) right after this for every line below 191: the jobs do that one too
++        const u32 spr = (gpuline < 191) ? gpuline + 1 : ~0u;
++        u32* dsts[2] = {dstA, dstB};
++        for (u32 e = 0; e < 2; e++)
++        {
++            const u32 slot = Helper2D[e].Reserve();
++            Job2D& j = Jobs[e][slot];
++            Soft2D[e]->SyncVRAM(&SoftRenderer::DrainHelpers, this);
++            Soft2D[e]->Take(j.Snap);
++            j.Self = this;
++            j.Engine = e;
++            j.Line = line;
++            j.SpriteLine = spr;
++            j.Dst = dsts[e];
++            j.DispCnt = e ? GPU.GPU2D_B.DispCnt : GPU.GPU2D_A.DispCnt;
++            j.Bright = e ? GPU.MasterBrightnessB : GPU.MasterBrightnessA;
++            j.ScreensOn = GPU.ScreensEnabled;
++            Helper2D[e].Post(&SoftRenderer::RunJob, &j);
++        }
++        SpritesPostedLine = spr;
+ 
+-        if (BSpritesLine == ~0u)
+-            Helper2D.Wait();    // no DrawSprites call follows the last line
++        // the helpers run on: JoinHelpers() happens before 3D rendering starts and before the buffers swap
+         return;
+     }
+-    JoinHelper();
+-    BSpritesLine = ~0u;
++    JoinHelpers();
++    SpritesPostedLine = ~0u;
+ 
+     if (line < 192)
+     {
+@@ -170,12 +192,14 @@ void SoftRenderer::DrawScanline(u32 line)
+         Output3D = Rend3D->GetLine(line);
+ 
+         // draw BG/OBJ layers
++        Rend2D_A->Prepare();
+         Rend2D_A->DrawScanline(line);
++        Rend2D_B->Prepare();
+         Rend2D_B->DrawScanline(line);
+ 
+         // draw the final screen output
+-        DrawScanlineA(line, dstA);
+-        DrawScanlineB(line, dstB);
++        DrawScanlineA(line, dstA, GPU.GPU2D_A.DispCnt, GPU.MasterBrightnessA);
++        DrawScanlineB(line, dstB, GPU.GPU2D_B.DispCnt, GPU.MasterBrightnessB);
+ 
+         // perform display capture if enabled
+         if (GPU.CaptureEnable)
+@@ -195,42 +219,27 @@ void SoftRenderer::DrawScanline(u32 line)
+         }
+     }
+ 
+-    if (GPU.ScreensEnabled)
+-    {
+-        // expand the color from 6-bit to 8-bit
+-        ExpandColor(dstA);
+-        ExpandColor(dstB);
+-    }
+-    else
+-    {
+-        // if the screens are disabled: fill the framebuffer black
+-        for (int i = 0; i < 256; i++)
+-        {
+-            dstA[i] = 0xFF000000;
+-            dstB[i] = 0xFF000000;
+-        }
+-    }
++    FinishLine(dstA, GPU.ScreensEnabled);
++    FinishLine(dstB, GPU.ScreensEnabled);
+ }
+ 
+ void SoftRenderer::DrawSprites(u32 line)
+ {
+-    Rend2D_A->DrawSprites(line);
+-    if (BSpritesLine == line)
++    if (SpritesPostedLine == line)
+     {
+-        // engine B's sprites for this line were part of the posted job
+-        BSpritesLine = ~0u;
+-        Helper2D.Wait();
+-    }
+-    else
+-    {
+-        JoinHelper();
+-        Rend2D_B->DrawSprites(line);
++        // both engines' sprites for this line were part of the posted jobs
++        SpritesPostedLine = ~0u;
++        return;
+     }
++    JoinHelpers();
++    Rend2D_A->Prepare();
++    Rend2D_A->DrawSprites(line);
++    Rend2D_B->Prepare();
++    Rend2D_B->DrawSprites(line);
+ }
+ 
+-void SoftRenderer::DrawScanlineA(u32 line, u32* dst)
++void SoftRenderer::DrawScanlineA(u32 line, u32* dst, u32 dispcnt, u16 bright)
+ {
+-    u32 dispcnt = GPU.GPU2D_A.DispCnt;
+     switch ((dispcnt >> 16) & 0x3)
+     {
+     case 0: // screen off
+@@ -288,12 +297,11 @@ void SoftRenderer::DrawScanlineA(u32 line, u32* dst)
+         break;
+     }
+ 
+-    ApplyMasterBrightness(GPU.MasterBrightnessA, dst);
++    ApplyMasterBrightness(bright, dst);
+ }
+ 
+-void SoftRenderer::DrawScanlineB(u32 line, u32* dst)
++void SoftRenderer::DrawScanlineB(u32 line, u32* dst, u32 dispcnt, u16 bright)
+ {
+-    u32 dispcnt = GPU.GPU2D_B.DispCnt;
+     switch ((dispcnt >> 16) & 0x1)
+     {
+     case 0: // screen off
+@@ -311,7 +319,7 @@ void SoftRenderer::DrawScanlineB(u32 line, u32* dst)
+         break;
+     }
+ 
+-    ApplyMasterBrightness(GPU.MasterBrightnessB, dst);
++    ApplyMasterBrightness(bright, dst);
+ }
+ 
+ void SoftRenderer::DoCapture(u32 line)
+diff --git a/src/GPU_Soft.h b/src/GPU_Soft.h
+index 42ebe8d..44ea875 100644
+--- a/src/GPU_Soft.h
++++ b/src/GPU_Soft.h
+@@ -44,6 +44,12 @@ public:
+     void DrawScanline(u32 line) override;
+     void DrawSprites(u32 line) override;
+ 
++    // EternalOS: the helpers' queued scanlines must be done before the 3D renderer reuses its line buffers and before the buffers swap
++    void Start3DRendering() override { JoinHelpers(); Renderer::Start3DRendering(); }
++    void Finish3DRendering() override { JoinHelpers(); Renderer::Finish3DRendering(); }
++    void Restart3DRendering() override { JoinHelpers(); Renderer::Restart3DRendering(); }
++    void SwapBuffers() override { JoinHelpers(); Renderer::SwapBuffers(); }
++
+     void VBlank() override {};
+     void VBlankEnd() override {};
+ 
+@@ -61,19 +67,35 @@ private:
+     u32* Output3D;
+     alignas(8) u32 Output2D[2][256];
+ 
+-    void DrawScanlineA(u32 line, u32* dst);
+-    void DrawScanlineB(u32 line, u32* dst);
++    void DrawScanlineA(u32 line, u32* dst, u32 dispcnt, u16 bright);
++    void DrawScanlineB(u32 line, u32* dst, u32 dispcnt, u16 bright);
+ 
+     void DoCapture(u32 line);
+ 
+-    // EternalOS: engine B (scanline, composite, next line's sprites) on a helper thread while this one does engine A.
+-    // Posted by DrawScanline, joined by DrawSprites (or at the last line); see Worker2D.h.
+-    Worker2D Helper2D;
++    // EternalOS (patch 0010): the two engines render on their own helper thread, up to Worker2D::Depth scanlines behind the emulation thread.
++    // Each job carries everything the line reads from state the guest can change (Snapshot, framebuffer line, brightness, ...), see
++    // SoftRenderer2D::Take. Lines that need live state (display capture, VRAM or FIFO display modes) go the serial way, after a join.
++    struct Job2D
++    {
++        SoftRenderer* Self;
++        u32 Engine;
++        u32 Line;           // the line to draw
++        u32 SpriteLine;     // the sprite line to render afterwards (the next scanline's), ~0u for none
++        u32* Dst;
++        u32 DispCnt;
++        u16 Bright;
++        bool ScreensOn;
++        SoftRenderer2D::Snapshot Snap;
++    };
++    Worker2D Helper2D[2];
++    Job2D Jobs[2][Worker2D::Depth];
++    SoftRenderer2D* Soft2D[2] = {nullptr, nullptr};
+     bool Parallel2D = false;
+-    u32 BSpritesLine = ~0u;                 // the sprite line the posted job also renders for engine B
+-    void FinishLine(u32* dst);              // 6-bit to 8-bit colour, or black with the screens off
+-    static void RunB(void* self, u32 line, u32* dstB);
+-    void JoinHelper() { if (Parallel2D) Helper2D.Wait(); }
++    u32 SpritesPostedLine = ~0u;            // DrawSprites(this line) is already part of the jobs
++    static void RunJob(void* job);
++    static void DrainHelpers(void* self) { ((SoftRenderer*)self)->JoinHelpers(); }
++    void FinishLine(u32* dst, bool screensOn);  // 6-bit to 8-bit colour, or black with the screens off
++    void JoinHelpers() { if (Parallel2D) { Helper2D[0].Wait(); Helper2D[1].Wait(); } }
+ 
+     void ApplyMasterBrightness(u16 regval, u32* dst);
+     void ExpandColor(u32* dst);
+diff --git a/src/Worker2D.h b/src/Worker2D.h
+index 712b233..d666811 100644
+--- a/src/Worker2D.h
++++ b/src/Worker2D.h
+@@ -1,14 +1,15 @@
+ /*
+-    EternalOS: one helper thread for the soft 2D renderer (melonds/patches/0009-eternalos-parallel-2d.patch).
++    EternalOS: helper threads for the soft 2D renderer (melonds/patches/0009 and 0010).
+ 
+     melonDS is free software under the GNU GPL v3 (see the headers of the other files in this directory).
+-    The idea (the two 2D engines are independent per scanline, so engine B can render while engine A does) is
++    The idea (the two 2D engines are independent per scanline, so they can render away from the emulation thread) is
+     from the scanline pipeline notes of DSperate (github.com/beebono/DSperate, GPLv3,
+     docs/techniques/03-2d-engines-and-scanline-pipeline.md); no DSperate code is used here.
+ 
+-    A job is posted once per scanline (every ~63 us at full speed), so the worker spins between jobs and only
+-    sleeps on a condition variable when no job came for a while (VBlank, pause): a futex wake per scanline would
+-    cost more than the work it moves.
++    One producer (the emulation thread) posts jobs into a ring of Depth slots, one consumer runs them in post order.
++    A job is posted every scanline (~63 us at full speed), so the consumer spins between jobs and only sleeps on a
++    condition variable when no job came for a while (VBlank, pause): a futex wake per scanline would cost more than
++    the work it moves.
+ */
+ 
+ #ifndef WORKER2D_H
+@@ -28,8 +29,8 @@ namespace melonDS
+ class Worker2D
+ {
+ public:
+-    // The job: Fn(ctx, a, b). Posted jobs run in post order; Post() must not be called while a job is pending.
+-    using Fn = void (*)(void* ctx, u32 a, u32* b);
++    static constexpr u32 Depth = 32;
++    using Fn = void (*)(void* ctx);
+ 
+     Worker2D() = default;
+     ~Worker2D() { Stop(); }
+@@ -57,10 +58,20 @@ public:
+         Thread.join();
+     }
+ 
+-    void Post(Fn fn, void* ctx, u32 a, u32* b)
++    // The slot the next Post() will use, once it is free (its previous job has finished): the producer keeps the job's payload in an
++    // array of Depth entries indexed by this number. Reserve(), fill payload[slot], Post().
++    u32 Reserve() noexcept
+     {
+-        Job = fn; JobCtx = ctx; JobA = a; JobB = b;
+-        Posted.fetch_add(1, std::memory_order_seq_cst);
++        const u32 p = Posted.load(std::memory_order_relaxed);
++        while (p - Done.load(std::memory_order_acquire) >= Depth) Relax();
++        return p % Depth;
++    }
++
++    void Post(Fn fn, void* ctx)
++    {
++        const u32 p = Posted.load(std::memory_order_relaxed);
++        Ring[p % Depth] = {fn, ctx};
++        Posted.store(p + 1, std::memory_order_seq_cst);
+         if (Sleeping.load(std::memory_order_seq_cst))
+         {
+             std::lock_guard<std::mutex> lk(Mtx);
+@@ -81,6 +92,8 @@ public:
+     }
+ 
+ private:
++    struct Slot { Fn Run; void* Ctx; };
++
+     static void Relax() noexcept
+     {
+ #if defined(__aarch64__) || defined(__arm__)
+@@ -92,7 +105,7 @@ private:
+ 
+     void Loop()
+     {
+-        u32 seen = 0;
++        u32 seen = Done.load(std::memory_order_acquire);   // a restarted worker continues where Stop() left off
+         while (true)
+         {
+             // spin for a while, then sleep until the next post
+@@ -111,9 +124,14 @@ private:
+                     break;
+                 }
+             }
+-            if (Quit && Posted.load(std::memory_order_acquire) == seen) return;
+-            seen = Posted.load(std::memory_order_acquire);
+-            Job(JobCtx, JobA, JobB);
++            if (Posted.load(std::memory_order_acquire) == seen)
++            {
++                if (Quit) return;
++                continue;
++            }
++            const Slot s = Ring[seen % Depth];
++            s.Run(s.Ctx);
++            seen++;
+             Done.store(seen, std::memory_order_release);
+         }
+     }
+@@ -126,7 +144,7 @@ private:
+ 
+     alignas(64) std::atomic<u32> Posted {0};
+     alignas(64) std::atomic<u32> Done {0};
+-    Fn Job = nullptr; void* JobCtx = nullptr; u32 JobA = 0; u32* JobB = nullptr;
++    Slot Ring[Depth] {};
+ };
+ 
+ }
