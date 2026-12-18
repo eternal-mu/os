@@ -1,0 +1,294 @@
+diff --git a/src/GPU_Soft.cpp b/src/GPU_Soft.cpp
+index 861c1a6..369d052 100644
+--- a/src/GPU_Soft.cpp
++++ b/src/GPU_Soft.cpp
+@@ -36,10 +36,19 @@ SoftRenderer::SoftRenderer(melonDS::NDS& nds)
+     Rend2D_A = std::make_unique<SoftRenderer2D>(GPU.GPU2D_A, *this);
+     Rend2D_B = std::make_unique<SoftRenderer2D>(GPU.GPU2D_B, *this);
+     Rend3D = std::make_unique<SoftRenderer3D>(GPU.GPU3D, *this);
++
++    // EternalOS: ETERNALOS_MELONDS_2D_THREAD=0 turns the helper thread off; it needs a third core
++    const char* env = getenv("ETERNALOS_MELONDS_2D_THREAD");
++    if ((!env || env[0] != '0') && std::thread::hardware_concurrency() >= 3)
++    {
++        Helper2D.Start();
++        Parallel2D = true;
++    }
+ }
+ 
+ SoftRenderer::~SoftRenderer()
+ {
++    Helper2D.Stop();
+     delete[] Framebuffer[0][0];
+     delete[] Framebuffer[0][1];
+     delete[] Framebuffer[1][0];
+@@ -48,6 +57,7 @@ SoftRenderer::~SoftRenderer()
+ 
+ void SoftRenderer::Reset()
+ {
++    JoinHelper();
+     const size_t len = 256 * 192 * sizeof(u32);
+     memset(Framebuffer[0][0], 0, len);
+     memset(Framebuffer[0][1], 0, len);
+@@ -61,6 +71,7 @@ void SoftRenderer::Reset()
+ 
+ void SoftRenderer::Stop()
+ {
++    JoinHelper();
+     // clear framebuffers to black
+     const size_t len = 256 * 192 * sizeof(u32);
+     memset(Framebuffer[0][0], 0, len);
+@@ -72,6 +83,7 @@ void SoftRenderer::Stop()
+ 
+ void SoftRenderer::PreSavestate()
+ {
++    JoinHelper();
+     auto rend3d = dynamic_cast<SoftRenderer3D*>(Rend3D.get());
+     if (rend3d->IsThreaded())
+         rend3d->SetupRenderThread();
+@@ -92,6 +104,26 @@ void SoftRenderer::SetRenderSettings(RendererSettings& settings)
+ }
+ 
+ 
++void SoftRenderer::FinishLine(u32* dst)
++{
++    if (GPU.ScreensEnabled)
++        ExpandColor(dst);
++    else
++        for (int i = 0; i < 256; i++)
++            dst[i] = 0xFF000000;
++}
++
++// the engine B half of a scanline, on the helper thread: same steps, same order as the serial path
++void SoftRenderer::RunB(void* self, u32 line, u32* dstB)
++{
++    SoftRenderer* r = (SoftRenderer*)self;
++    r->Rend2D_B->DrawScanline(line);
++    r->DrawScanlineB(line, dstB);
++    r->FinishLine(dstB);
++    if (r->BSpritesLine != ~0u)
++        r->Rend2D_B->DrawSprites(r->BSpritesLine);
++}
++
+ void SoftRenderer::DrawScanline(u32 line)
+ {
+     u32 *dstA, *dstB;
+@@ -107,8 +139,31 @@ void SoftRenderer::DrawScanline(u32 line)
+         dstB = &Framebuffer[BackBuffer][0][dstoffset];
+     }
+ 
++    const u32 gpuline = line;
+     // the position used for drawing operations is based on VCOUNT
+     line = GPU.VCount;
++
++    // EternalOS: engine B on the helper thread. Display capture writes VRAM that either engine might read: serial then.
++    if (Parallel2D && line < 192 && !GPU.CaptureEnable)
++    {
++        Output3D = Rend3D->GetLine(line);
++
++        // GPU::StartHBlank calls DrawSprites(line+1) right after this for every line below 191: engine B does that one in the same job
++        BSpritesLine = (gpuline < 191) ? gpuline + 1 : ~0u;
++        Helper2D.Wait();    // nothing is pending here when GPU::StartHBlank behaves; Post() must never overlap a job
++        Helper2D.Post(&SoftRenderer::RunB, this, line, dstB);
++
++        Rend2D_A->DrawScanline(line);
++        DrawScanlineA(line, dstA);
++        FinishLine(dstA);
++
++        if (BSpritesLine == ~0u)
++            Helper2D.Wait();    // no DrawSprites call follows the last line
++        return;
++    }
++    JoinHelper();
++    BSpritesLine = ~0u;
++
+     if (line < 192)
+     {
+         // retrieve 3D output
+@@ -160,7 +215,17 @@ void SoftRenderer::DrawScanline(u32 line)
+ void SoftRenderer::DrawSprites(u32 line)
+ {
+     Rend2D_A->DrawSprites(line);
+-    Rend2D_B->DrawSprites(line);
++    if (BSpritesLine == line)
++    {
++        // engine B's sprites for this line were part of the posted job
++        BSpritesLine = ~0u;
++        Helper2D.Wait();
++    }
++    else
++    {
++        JoinHelper();
++        Rend2D_B->DrawSprites(line);
++    }
+ }
+ 
+ void SoftRenderer::DrawScanlineA(u32 line, u32* dst)
+diff --git a/src/GPU_Soft.h b/src/GPU_Soft.h
+index d6396af..42ebe8d 100644
+--- a/src/GPU_Soft.h
++++ b/src/GPU_Soft.h
+@@ -22,6 +22,7 @@
+ #include "GPU.h"
+ #include "GPU2D_Soft.h"
+ #include "GPU3D_Soft.h"
++#include "Worker2D.h"
+ 
+ namespace melonDS
+ {
+@@ -65,6 +66,15 @@ private:
+ 
+     void DoCapture(u32 line);
+ 
++    // EternalOS: engine B (scanline, composite, next line's sprites) on a helper thread while this one does engine A.
++    // Posted by DrawScanline, joined by DrawSprites (or at the last line); see Worker2D.h.
++    Worker2D Helper2D;
++    bool Parallel2D = false;
++    u32 BSpritesLine = ~0u;                 // the sprite line the posted job also renders for engine B
++    void FinishLine(u32* dst);              // 6-bit to 8-bit colour, or black with the screens off
++    static void RunB(void* self, u32 line, u32* dstB);
++    void JoinHelper() { if (Parallel2D) Helper2D.Wait(); }
++
+     void ApplyMasterBrightness(u16 regval, u32* dst);
+     void ExpandColor(u32* dst);
+ };
+diff --git a/src/Worker2D.h b/src/Worker2D.h
+new file mode 100644
+index 0000000..712b233
+--- /dev/null
++++ b/src/Worker2D.h
+@@ -0,0 +1,134 @@
++/*
++    EternalOS: one helper thread for the soft 2D renderer (melonds/patches/0009-eternalos-parallel-2d.patch).
++
++    melonDS is free software under the GNU GPL v3 (see the headers of the other files in this directory).
++    The idea (the two 2D engines are independent per scanline, so engine B can render while engine A does) is
++    from the scanline pipeline notes of DSperate (github.com/beebono/DSperate, GPLv3,
++    docs/techniques/03-2d-engines-and-scanline-pipeline.md); no DSperate code is used here.
++
++    A job is posted once per scanline (every ~63 us at full speed), so the worker spins between jobs and only
++    sleeps on a condition variable when no job came for a while (VBlank, pause): a futex wake per scanline would
++    cost more than the work it moves.
++*/
++
++#ifndef WORKER2D_H
++#define WORKER2D_H
++
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <mutex>
++#include <thread>
++
++#include "types.h"
++
++namespace melonDS
++{
++
++class Worker2D
++{
++public:
++    // The job: Fn(ctx, a, b). Posted jobs run in post order; Post() must not be called while a job is pending.
++    using Fn = void (*)(void* ctx, u32 a, u32* b);
++
++    Worker2D() = default;
++    ~Worker2D() { Stop(); }
++    Worker2D(const Worker2D&) = delete;
++    Worker2D& operator=(const Worker2D&) = delete;
++
++    bool Running() const noexcept { return Thread.joinable(); }
++
++    void Start()
++    {
++        if (Running()) return;
++        Quit = false;
++        Thread = std::thread([this] { Loop(); });
++    }
++
++    void Stop()
++    {
++        if (!Running()) return;
++        Wait();
++        {
++            std::lock_guard<std::mutex> lk(Mtx);
++            Quit = true;
++        }
++        Cv.notify_one();
++        Thread.join();
++    }
++
++    void Post(Fn fn, void* ctx, u32 a, u32* b)
++    {
++        Job = fn; JobCtx = ctx; JobA = a; JobB = b;
++        Posted.fetch_add(1, std::memory_order_seq_cst);
++        if (Sleeping.load(std::memory_order_seq_cst))
++        {
++            std::lock_guard<std::mutex> lk(Mtx);
++            Cv.notify_one();
++        }
++    }
++
++    bool Pending() const noexcept
++    {
++        return Done.load(std::memory_order_acquire) != Posted.load(std::memory_order_relaxed);
++    }
++
++    // returns when every posted job has finished (and its writes are visible to the caller)
++    void Wait() noexcept
++    {
++        const u32 target = Posted.load(std::memory_order_relaxed);
++        while (Done.load(std::memory_order_acquire) != target) Relax();
++    }
++
++private:
++    static void Relax() noexcept
++    {
++#if defined(__aarch64__) || defined(__arm__)
++        asm volatile("yield" ::: "memory");
++#elif defined(__x86_64__) || defined(__i386__)
++        asm volatile("pause" ::: "memory");
++#endif
++    }
++
++    void Loop()
++    {
++        u32 seen = 0;
++        while (true)
++        {
++            // spin for a while, then sleep until the next post
++            auto start = std::chrono::steady_clock::now();
++            u32 spins = 0;
++            while (Posted.load(std::memory_order_acquire) == seen)
++            {
++                Relax();
++                if ((++spins & 0x3FF) == 0 &&
++                    std::chrono::steady_clock::now() - start > std::chrono::microseconds(300))
++                {
++                    std::unique_lock<std::mutex> lk(Mtx);
++                    Sleeping.store(true, std::memory_order_seq_cst);
++                    Cv.wait(lk, [&] { return Quit || Posted.load(std::memory_order_seq_cst) != seen; });
++                    Sleeping.store(false, std::memory_order_seq_cst);
++                    break;
++                }
++            }
++            if (Quit && Posted.load(std::memory_order_acquire) == seen) return;
++            seen = Posted.load(std::memory_order_acquire);
++            Job(JobCtx, JobA, JobB);
++            Done.store(seen, std::memory_order_release);
++        }
++    }
++
++    std::thread Thread;
++    std::mutex Mtx;
++    std::condition_variable Cv;
++    std::atomic<bool> Sleeping {false};
++    bool Quit = false;
++
++    alignas(64) std::atomic<u32> Posted {0};
++    alignas(64) std::atomic<u32> Done {0};
++    Fn Job = nullptr; void* JobCtx = nullptr; u32 JobA = 0; u32* JobB = nullptr;
++};
++
++}
++
++#endif
