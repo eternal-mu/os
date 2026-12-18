@@ -78,6 +78,7 @@ build_step() { # name -> commands (run from the repo root, env prepared by cmd_b
       # second half: assemble the card (xz) and run the preflight on it
       JOBS=${JOBS:-$(n=$(nproc 2>/dev/null || sysctl -n hw.ncpu); echo $(( n < 6 ? n : 6 )))} VERSION=$RC devices/rgds/card/build.sh assemble preflight 2>&1 | tee -a "$W/logs/card.log" | tail -5
       grep -E '^(PASS|FAIL)  |^preflight:' "$W/logs/card.log" > "$W/logs/preflight.txt" || true
+      grep -E '^=== (assemble|preflight) done in|xz done in' "$W/logs/card.log" || true   # timings to stdout: `stage` wipes the work dir, logs included (CI reads them from its build log)
       grep -q '^preflight: all selected checks passed' "$W/logs/preflight.txt" && ! grep -q '^FAIL' "$W/logs/preflight.txt" || die "card preflight did not pass (see $W/logs/card.log)";;
     stage)
       local S=$RC_STAGE O=out/rgds-card

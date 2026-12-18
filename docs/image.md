@@ -1,6 +1,6 @@
 # Shared system image and per-device boot pieces (2026-12-16)
 
-One read-only **system image** for every device, one small **boot piece** per device. Decided 12-15 (Kyle) on top of
+One read-only **system image** for every device, one small **boot piece** per device. Built on top of
 `docs/os-base.md` (own Debian userland on the OpenABL/ROCKNIX/Armada device layer). Compatible with the A/B plan in
 `docs/ota.md` (the names below are the ones it uses: `system_a/b`, `boot_a/b`, one slot flag).
 

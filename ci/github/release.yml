@@ -168,7 +168,7 @@ jobs:
               grep -E '^(== |PASS|FAIL|rc-build:)' "$RUNNER_TEMP/build.log" | tail -30; echo '--- tail of the build log ---'; tail -n 60 "$RUNNER_TEMP/build.log" | cut -c1-240; exit 1
             fi
             grep -E '^== (cardimg|stage) done in' "$RUNNER_TEMP/build.log" | tee -a "$GITHUB_STEP_SUMMARY"
-            grep -E '^=== (assemble|preflight) done in|xz done in' "$W/logs/card.log" | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -E '^=== (assemble|preflight) done in|xz done in' "$RUNNER_TEMP/build.log" | tee -a "$GITHUB_STEP_SUMMARY" || true   # stage wipes the work dir; cardimg echoes these
             echo "image job, second half: $(( $(date +%s) - t0 )) s" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           tools/rc-build.sh check "$V" --release --stage "$STAGE"

@@ -1,6 +1,6 @@
 # Web installer research (2026-12-15)
 
-Goal (Kyle): easiest possible install, no zip + Etcher, no custom installer program. The site asks for the user's own
+Goal: easiest possible install, no zip + Etcher, no custom installer program. The site asks for the user's own
 3DS files and installs them with the OS. A browser without WebUSB is asked to switch.
 Status labels: **[src]** = read in a linked source this session, **[mem]** = from memory, check before building,
 **[dev]** = measured on our device (`devices/rgds.md`).
