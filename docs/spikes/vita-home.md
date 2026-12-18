@@ -1,6 +1,6 @@
 # Vita home: Vita3K and the real LiveArea / SceShell (spike, 2026-12-17)
 
-**Verdict (updated after the libpaf shim run): the real SceShell now boots in Vita3K and draws, but it does not reach the home yet. Still no for "usable LiveArea today".** The estimate drops from XL (10+) to about 8 build steps. The first spike's wall was one missing kernel export, not the whole PAF stack: with `libpaf` run as the real module (LLE) and `ksceKernelMemcpyKernelToUser` implemented (the real `sysmodule.skprx` returns its load result through it), the real firmware 3.74 shell gets through the PAF loader, GXM setup, its IPMI server thread and database init, and draws its real cold-boot logos at 60 fps. Then it goes idle in its main loop and never opens the home or LiveArea resources. The gate after the logos is unidentified, so the wall list below is a lower bound. Patches (our code only, pinned Vita3K commit) are in `vita3k/`. **Fallback unchanged: product mode as "Vita3K, styled by us, launching Vita games": 4 steps plus hardware, heavy for low-end ARM.**
+**Verdict (updated after the shell gate 3 run): the real SceShell boots in Vita3K and now draws its real LiveArea home (empty, no app bubbles yet, 5 of 8 runs; the rest end on a libpaf job crash). Still no for "usable LiveArea today".** *Older text follows.* **Earlier verdict (libpaf shim run): the real SceShell boots and draws but does not reach the home.** The estimate drops from XL (10+) to about 8 build steps. The first spike's wall was one missing kernel export, not the whole PAF stack: with `libpaf` run as the real module (LLE) and `ksceKernelMemcpyKernelToUser` implemented (the real `sysmodule.skprx` returns its load result through it), the real firmware 3.74 shell gets through the PAF loader, GXM setup, its IPMI server thread and database init, and draws its real cold-boot logos at 60 fps. Then it goes idle in its main loop and never opens the home or LiveArea resources. The gate after the logos is unidentified, so the wall list below is a lower bound. Patches (our code only, pinned Vita3K commit) are in `vita3k/`. **Fallback unchanged: product mode as "Vita3K, styled by us, launching Vita games": 4 steps plus hardware, heavy for low-end ARM.**
 
 Files used: the user's own PSVUPDAT.PUP (firmware 3.74) and PSP2UPDAT.PUP (3.73) from `~/private/psp-vita/`. Nothing from them is in the repo. The shim run used scratch data under `~/private/vita-spike/` (source, build, firmware, screenshots); it stays private. No screenshots are in the repo.
 
@@ -93,6 +93,29 @@ Next gate (in order):
 3. Still unnamed imports hit on the way: `SceNetCtl 0xAC326DB7`, `SceShellUtil 0xBB54D049 / 0xD71D8245`, `SceNetInternal 0xA9F2277C`, `SceCommonGuiDialog` (now LLE).
 
 New env vars in `0007`: `V3K_TRACE_LW` (include LwMutex and TLS calls in the import trace), `V3K_FULL_FAULT` (registers at every invalid access; the pc in the normal fault line is the last synced one, not the faulting instruction, use the registers and `V3K_COVER`).
+
+## Shell gate 3 run (3 h box)
+
+Patch `0008` (debug aids only) plus two config entries. Result: **the real LiveArea home is drawn.** Status bar with battery, the empty home page with its page curl and the notification icon, held steady. One screenshot kept in `~/private/vita-spike-shots/` (private, not in the repo). There are no app bubbles yet.
+
+The "main thread reads the plugin holder too early" reading in gate 2 was wrong. The real cause:
+
+| # | Gate | What the shell wants | What we did |
+| --- | --- | --- | --- |
+| 8 | **`activity_db` as LLE** | The singleton factory (job thread, the one the main thread later reads) calls `SceLsdb` (`livespace_db.suprx`), whose wrapper calls `SceActivityDb 0x82B45E74`. That import was an HLE stub returning 0, and Lsdb turns 0 into `0x80101003`. The factory then takes its error path and never stores the global. The main thread's init callback (libpaf calls it right after framework init) takes that global and dereferences it with no null check, so it read 0x10 and 0x14. It was never a timing race: the global stays 0 for the whole run. | `activity_db` added to `lle-modules`. Nothing else. After it the shell opens `ur0:shell/db/app.db` and dbrecovery starts filling it from the installed apps. |
+| 9 | **`bXCe` as LLE** | dbrecovery parses each app's `livearea/contents/template.xml` through `ScebXCe` (NIDs `0x181EA0A6`, `0x5E4DEC29`), stubbed. The first call faulted the dbrecovery thread (read at `0xFFFFFFFB`). | `bXCe` added to `lle-modules`. dbrecovery finishes, then the shell loads `applauncher`, `topmenu` and `livearea` plugin resources and draws. |
+
+How it was found: a hook at the factory showed it entered and left by the error path (`V3K_HOOKPC`, `V3K_COVER`); the only writer of the global is the factory's success path; the error value came back from a lib call into the Lsdb module, which returns its error when an import returns 0. `V3K_WAITMEM` (hold the main thread until the global is set) showed it never is, so waiting was not the fix. SceShellUtil `0xD71D8245` and `sceAppMgrReceiveNotificationRequestForShell` were not involved.
+
+Where it stops now: the flaky libpaf job crash (gate 4 below) ends 3 of 8 runs about 6 s in; the other 5 of 8 reach the home and stay up for the whole 25 s. The home has no bubbles: `app.db` is created and opened, but the shell lists no installed apps (the preinstalled `vs0/app` entries are not registered as launchable, and `ux0/app` has none besides the scratch title). Unnamed imports still hit on the way: `SceShellUtil 0xD71D8245 / 0xBB54D049`, `SceNetInternal 0xA9F2277C`, `SceNetCtl 0xAC326DB7`, `0xE45E4003`, `0xCFAEB050`.
+
+Next gate (in order):
+1. The libpaf job use-after-free: it is now the main blocker for reliability. Thread `SceImeSetupJobQueue` (and its siblings) runs a job whose owner is freed (`PC 0x4` with `r3 = 0xDEADBEEF`, or a jump into `0xAFAFAFxx`, the guest allocator's freed-block fill). 3 of 8 runs, always on that thread class. Find who frees the job's owner and whether a missing wait in an HLE function (event flag, semaphore, thread delete) lets it happen.
+2. App bubbles: what fills the home from `app.db`. Install a homebrew-sized test title under `ux0/app` and see whether the promoter registers it, or whether dbrecovery's pass over `vs0/app` fills the list.
+3. Input: pad and touch into the shell, so the home can be moved.
+4. The unnamed imports above.
+
+New env vars in `0008` (debug only): `V3K_WAITMEM=pc:addr[:ms]`, `V3K_HOOKMEM=addr` (pointer chain on each `V3K_HOOKPC` hit), `V3K_POLLMEM=addr`.
 
 ## Estimate to a usable LiveArea
 

@@ -13,6 +13,7 @@ NIDs; no firmware, Sony code or assets. The user's firmware and every screenshot
 | 0005 | `sceAppMgrGetAppMgrState` zero-fills, `V3K_AUTOSHOT=<secs>` periodic screenshots in the SDL frontend |
 | 0006 | Shell gate: `sceSblUsGetSpkgInfo` answer for kind 0x17 (the fix for the shell's "damaged" error path), debug env vars `V3K_LOG_NIDS`, `V3K_TRACE_REG`, `V3K_REG_INT`, `V3K_HOOKPC`, `V3K_COVER`, `V3K_PEEK`, `V3K_POKE`, `V3K_THREADS` |
 | 0007 | Shell gate 2: the system-core bit and system priorities in thread creation (the thread stall), `/CONFIG/SYSTEM initialize` read as 1 by default, `IPMI::Client::invokeSyncMethod` answers success, `waitEventFlag` sleeps, `V3K_TRACE_LW`, `V3K_FULL_FAULT` |
+| 0008 | Shell gate 3: debug aids `V3K_WAITMEM=pc:addr[:ms]` (hold a guest thread at a pc until a guest word is non-zero), `V3K_HOOKMEM=addr` (print a pointer chain at each `V3K_HOOKPC` hit), `V3K_POLLMEM=addr` (log changes of a guest word) |
 
 IPMI export names in 0003 are inferred from call patterns, not from published symbols.
 
@@ -25,5 +26,5 @@ IPMI export names in 0003 are inferred from call patterns, not from published sy
 5. Make the shell bootable: create `ux0/app/SHELL0001/` in the data dir, copy `vs0/app/NPXS10015/sce_sys` into it and `vs0/vsh/shell/shell.self` as `eboot.bin`.
 6. `vita3k/scripts/run-shell.sh 30 shell.log`. The log says "Game started: Settings (SHELL0001)" and screenshots land in `xdg/Vita3K/screenshots/`.
 
-Config needed in `xdgc/Vita3K/config.yml`: `modules-mode: 2` and `lle-modules: [libpaf, ini_file_processor, sqlite, dbutil, common_gui_dialog]`. No env var is needed for the registry any more (patch 0007 makes `/CONFIG/SYSTEM initialize` 1 by default).
+Config needed in `xdgc/Vita3K/config.yml`: `modules-mode: 2` and `lle-modules: [libpaf, ini_file_processor, sqlite, dbutil, common_gui_dialog, activity_db, bXCe]`. No env var is needed for the registry any more (patch 0007 makes `/CONFIG/SYSTEM initialize` 1 by default).
 RADV works only with a real display (the Deck's headless gamescope plus the host X socket); Xvfb gets lavapipe.
