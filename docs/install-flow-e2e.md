@@ -15,7 +15,7 @@ tests/install-flow-e2e.sh [--card <release tag | rgds-card-*.img.xz>] [--site <C
 ```
 
 Needs `node` and Playwright (from the site's `node_modules`), `gh` for the card download (cached in `~/.cache/eternalos-vh`), passwordless `sudo` (loop mount, scratch disk), `qemu-system-x86_64` and `/dev/kvm`.
-The site is the CL repo's `site/upstream/web` (`VH_SITE`), built from `develop` with the folder-pick branch until it lands. `--doc` rewrites the table below. A run takes about 7 minutes.
+The site is the CL repo's `<Connect site source>` (`VH_SITE`), built from `develop`. `--doc` rewrites the table below. A run takes about 7 minutes.
 Rows the x86 image cannot run are **blocked**, not red; `--strict` makes them red. No real firmware, BIOS or commercial game is used anywhere: the stand-ins are invented files with the
 right names, sizes and headers (`tests/e2e/vh/vh_fakefiles.py`).
 
