@@ -35,12 +35,13 @@ jobs:
         run: |
           python3 tools/gen-pages.py --check
           python3 tools/check_user_strings.py
-      - name: C and C++ host tests (settings app, DS applets, games cart, Azahar and melonDS headers)
+      - name: C and C++ host tests (settings app, DS applets, games cart, first-start wizard, Azahar and melonDS headers)
         run: |
           set -euo pipefail
           bash tests/settings-app/run.sh
           bash tests/settings-app/nds/run.sh "$RUNNER_TEMP/shots-nds"
           bash tests/gamescart/run.sh "$RUNNER_TEMP/shots-games"
+          bash tests/firstboot/run.sh
           bash tests/azahar/run.sh
           bash tests/melonds/run.sh
       - name: Release tooling (rc-build.sh and the CI release steps)
