@@ -223,3 +223,32 @@ Only what no headless test can show. Debug build, volume 0, asleep after. Each s
 20. Power off and reboot from the overlay and with the power key: the logo fades to black on both panels and no console text appears.
 21. Appearance dark and light: both applets, and the overlay follow; both panels change together.
 22. Classic consoles page: Games found counts match the card; a console missing its BIOS is listed under Needs BIOS until the file is added.
+
+### Results on the RG DS, fulltest.25 (2026-12-18, `eternalos-rgds-ft25-check`)
+
+One-shot file mode, no network, no hands. "needs ft26" = needs code main has and fulltest.25 does not. Evidence: `devices/rgds.md` STATUS 12-18.
+
+| Step | Result |
+|---|---|
+| 1 First start, no system files | not run (the card already had files; image-only) |
+| 2 Connect copy and Retry | not run (needs a computer on Connect) |
+| 3 First run of each home | not run (state already set up) |
+| 4 Settings from each home | **pass** (3DS, DSi and DS applets open; pages open with the pad; Close returns). Touch in the DSi/DS applets seen; one possible reboot after closing the 3DS applet, unreproduced |
+| 5 Overlay page | not run (needs the hotkey and the lid) |
+| 6 RetroAchievements | not run (needs the network and a keyboard session) |
+| 7 Hardcore | not run |
+| 8 Name across homes | not run |
+| 9 Time zone | not run |
+| 10 Wi-Fi networks | not run (no network) |
+| 11 Updates | **pass for Wi-Fi off** on 3DS, DSi and DS ("Couldn't check for updates…"); Wi-Fi on and Install/Roll back not run |
+| 12 Report a problem | not run |
+| 13 Crash reports | not run |
+| 14 Developer | **partial**: SSH-over-Wi-Fi shows the L + R hold prompt, expires, value unchanged; the physical hold and B need a person |
+| 15 Connect over Wi-Fi | not run (no network) |
+| 16 Backups | not run |
+| 17 Games cart | **partial**: DS cart shows "No games yet"; B -> Settings twice restarted the session into 3DS HOME (open item) |
+| 18 Forwarders | not run |
+| 19 Switch System | **pass**: rows start their home (3DS, DSi, DS, PSP), PSP works end to end and returns; the PSP row only appears once the PSP file is staged |
+| 20 Power off and reboot | not run (needs the power key; no reboot from the overlay tried) |
+| 21 Appearance dark/light | not run |
+| 22 Classic consoles page | not run; the launches themselves are in the STATUS table (Dreamcast now hidden, so it is not listed) |
