@@ -1,12 +1,12 @@
 # DSperate as the DSi home (prototype, RG DS only)
 
-Kyle 2026-12-17: prototype DSperate as the DSi home on the RG DS; melonDS keeps the DS home and every game, and stays the fallback. Not for beta.1. Numbers and the reasons are in
+A prototype: DSperate as the DSi home on the RG DS, off by default; melonDS keeps the DS home and every game, and stays the fallback. Not for beta.1. Numbers and the reasons are in
 `docs/performance.md` section 8.1 (the DSi Menu heavy scene: 6.4 ms/frame on DSperate against 23.5 ms on melonDS with the JIT).
 
 ## What is where
 | Piece | Where |
 |---|---|
-| Pinned build, unmodified | `dsperate/PIN` (commit `6e87946`), `dsperate/build.sh` (aarch64 cross build in a container, same recipe as the spike), GPL-3.0-or-later in `licences/` |
+| Pinned build, unmodified | `dsperate/PIN` (commit `6e87946`), `dsperate/build.sh` (aarch64 cross build in a container, same recipe as the measurements in `docs/performance.md`), GPL-3.0-or-later in `licences/` |
 | Device gate | `devices/<dev>/device.json` `capabilities` lists `dsperate-dsi` (the RG DS does). `tools/home_gate.py` drops the `dsperate` section of `modes.json` and `image/build-system.sh` drops the binary for any device without it (`tests/unit/test_dsperate_package.py`) |
 | Backend choice | `modes.json` `modes.dsi.home_backend` (`melonds` default) and the setting `dsi.home_backend` (Developer page of the DS/DSi applet, only on a device with the capability). `modes/common/dsperatehome.py` `pick` |
 | Supervisor shim | `modes/common/dsperateshim.py`: DSperate's `OSPERATE` contract, spoken from outside, no patch to DSperate |
