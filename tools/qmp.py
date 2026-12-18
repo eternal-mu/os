@@ -10,12 +10,13 @@ class Q:
             try: self.s.connect(path); break
             except OSError: time.sleep(0.2)
         else: raise SystemExit('no qmp socket')
-        self.f = self.s.makefile('rw'); self.f.readline()
+        self.f = self.s.makefile('rw'); self.f.readline(); self.events = []
         self.cmd('qmp_capabilities')
     def cmd(self, name, **args):
         self.f.write(json.dumps({'execute': name, 'arguments': args}) + '\n'); self.f.flush()
         while True:
             r = json.loads(self.f.readline())
+            if 'event' in r: self.events.append(r)
             if 'return' in r or 'error' in r: return r
     def shot(self, png):
         ppm = tempfile.mktemp(suffix='.ppm', dir='/tmp')
