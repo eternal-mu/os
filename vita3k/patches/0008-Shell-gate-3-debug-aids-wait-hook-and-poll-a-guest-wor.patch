@@ -1,0 +1,98 @@
+From 58cc43edf74410ff6f2206f5e01bd7e840bbda0d Mon Sep 17 00:00:00 2001
+From: EternalOS agent <agent@example.invalid>
+Date: Thu, 17 Dec 2026 19:41:58 -0600
+Subject: [PATCH] Shell gate 3: debug aids V3K_WAITMEM, V3K_HOOKMEM,
+ V3K_POLLMEM
+
+Our own spike code: block a guest thread at a pc until a guest word is non-zero,
+print a pointer chain at hooked pcs, and log changes of a guest word.
+---
+ vita3k/cpu/src/dynarmic_cpu.cpp | 50 +++++++++++++++++++++++++++++++++
+ 1 file changed, 50 insertions(+)
+
+diff --git a/vita3k/cpu/src/dynarmic_cpu.cpp b/vita3k/cpu/src/dynarmic_cpu.cpp
+index 9f1dd21..6d4078a 100644
+--- a/vita3k/cpu/src/dynarmic_cpu.cpp
++++ b/vita3k/cpu/src/dynarmic_cpu.cpp
+@@ -21,6 +21,7 @@
+ #include <cpu/state.h>
+ #include <util/log.h>
+ 
++#include <mem/functions.h>
+ #include <mem/ptr.h>
+ 
+ #include <dynarmic/frontend/A32/a32_ir_emitter.h>
+@@ -28,6 +29,8 @@
+ #include <dynarmic/interface/exclusive_monitor.h>
+ 
+ #include <bit>
++#include <chrono>
++#include <thread>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <vector>
+@@ -130,14 +133,61 @@ public:
+     // addresses with r0-r3/lr; V3K_COVER="lo-hi" logs each guest address in [lo,hi) the first time it is translated
+     static void HookHit(uint64_t self_, uint64_t address, uint64_t) {
+         ArmDynarmicCallback &self = *reinterpret_cast<ArmDynarmicCallback *>(self_);
++        // V3K_WAITMEM="pc:addr[:ms]": at that pc, block this guest thread until the u32 at addr is non-zero (spike aid)
++        if (const char *w = std::getenv("V3K_WAITMEM")) {
++            unsigned wpc = 0, waddr = 0, wms = 5000;
++            if (std::sscanf(w, "%i:%i:%u", &wpc, &waddr, &wms) >= 2 && (wpc & ~1u) == address) {
++                int waited = 0;
++                while (self.MemoryRead32(waddr) == 0 && waited < static_cast<int>(wms)) {
++                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
++                    ++waited;
++                }
++                LOG_INFO("WAITMEM {} waited {} ms, value {}", log_hex(static_cast<uint32_t>(address)), waited, log_hex(self.MemoryRead32(waddr)));
++            }
++        }
++        static const unsigned hookmem = std::getenv("V3K_HOOKMEM") ? static_cast<unsigned>(std::strtoul(std::getenv("V3K_HOOKMEM"), nullptr, 0)) : 0;
++        if (hookmem)
++        {
++            // follow the pointer chain from hookmem up to 4 levels
++            uint32_t a = hookmem;
++            std::string chain = log_hex(a);
++            for (int lvl = 0; lvl < 4 && is_valid_addr_len(self.cpu.mem, a, 4); ++lvl) {
++                a = *Ptr<uint32_t>(a).get(self.cpu.mem);
++                chain += " -> " + log_hex(a);
++            }
++            LOG_INFO("HOOKMEM chain {}", chain);
++        }
+         LOG_INFO("HOOKPC {} tid {} r0={} r1={} r2={} r3={} lr={}", log_hex(static_cast<uint32_t>(address)), self.cpu.thread_id,
+             log_hex(self.cpu.get_reg(0)), log_hex(self.cpu.get_reg(1)), log_hex(self.cpu.get_reg(2)), log_hex(self.cpu.get_reg(3)), log_hex(self.cpu.get_lr()));
+     }
+ 
++    // V3K_POLLMEM=addr: a host thread logs each change of the guest u32 at addr (spike aid; timestamps only)
++    void StartPollOnce() {
++        static const unsigned pm = std::getenv("V3K_POLLMEM") ? static_cast<unsigned>(std::strtoul(std::getenv("V3K_POLLMEM"), nullptr, 0)) : 0;
++        static bool started = false;
++        if (!pm || started)
++            return;
++        started = true;
++        MemState *memp = &cpu.mem;
++        std::thread([memp] {
++            std::this_thread::sleep_for(std::chrono::milliseconds(1500));
++            uint32_t last = 0xFFFFFFFF;
++            for (;;) {
++                const uint32_t v = is_valid_addr_len(*memp, pm, 4) ? *Ptr<uint32_t>(pm).get(*memp) : 0xFFFFFFFE;
++                if (v != last) {
++                    LOG_INFO("POLLMEM [{}] = {} -> {}", log_hex(pm), log_hex(last), log_hex(v));
++                    last = v;
++                }
++                std::this_thread::sleep_for(std::chrono::microseconds(100));
++            }
++        }).detach();
++    }
++
+     void PreCodeTranslationHook(bool is_thumb, Dynarmic::A32::VAddr pc, Dynarmic::A32::IREmitter &ir) override {
+         if (cpu.log_code) {
+             ir.CallHostFunction(&TraceInstruction, ir.Imm64(reinterpret_cast<uint64_t>(this)), ir.Imm64(pc), ir.Imm64(is_thumb));
+         }
++        StartPollOnce();
+         static const std::vector<uint32_t> hook_pcs = [] {
+             std::vector<uint32_t> v;
+             if (const char *env = std::getenv("V3K_HOOKPC")) {
+-- 
+2.55.0
+
