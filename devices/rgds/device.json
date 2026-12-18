@@ -3,7 +3,7 @@
   "name": "rgds",
   "display_name": "RG DS",
   "buttons": "rgds",
-  "capabilities": ["psp-home"],
+  "capabilities": ["dsperate-dsi", "psp-home"],
   "_note": "Anbernic RG DS (RK3568), read on the device 2026-12-16. devices/rgds/boot/build.sh installs it into the devpack as /etc/eternalos/device.json, over the shared image's generic profile. `capabilities` is the device gate for the homes (tools/home_gate.py): `psp-home` is the one-line switch for the PSP home (on: home, tile, Settings row, PPSSPP in the image and the FAQ line; to turn it off set `[]`, run `python3 tools/gen-pages.py` and delete the FAQ block marked home:psp, tests/unit/test_homes_gate.py names whatever is left). `other-home` is not listed: too slow here, so the RG DS image has no Other home or Other.",
   "screens": [
     {

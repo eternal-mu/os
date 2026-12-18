@@ -574,6 +574,9 @@ def switch(mode, modes, ctl, game=None, missing=None, caps=None):
     elif eng == "ppsspp":
         getattr(ctl, "prepare", lambda m: None)(mode)     # the private NAND, installed from the user's updater when there is none yet (modes/common/psphome.py)
         ctl.write_config(mode, game)
+    elif eng == "dsperate":
+        getattr(ctl, "prepare_dsperate", lambda m: None)(mode)     # its own NAND and firmware copies (modes/common/dsperatehome.py); no settings sync: those read melonDS' copy
+        ctl.write_config(mode, game)
     elif eng == "retroarch":
         if m["emulator"] == "melonds": getattr(ctl, "prepare", lambda m: None)(mode)   # a DS or DSi game on RetroArch: the core runs on the same firmware and NAND work copies
         ctl.write_config(mode, game)
@@ -581,4 +584,4 @@ def switch(mode, modes, ctl, game=None, missing=None, caps=None):
         ctl.write_config(mode, game)           # settings.xml: the user's store, offline (modes/common/otherhome.py)
     ctl.start(mode, game)
     ctl.set_mode(mode)
-    if eng in ("melonds", "retroarch", "ppsspp", "other"): ctl.agent(True)
+    if eng in ("melonds", "retroarch", "ppsspp", "other", "dsperate"): ctl.agent(True)

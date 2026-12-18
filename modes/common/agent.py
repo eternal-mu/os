@@ -59,10 +59,16 @@ def other_patched():
 
 
 def emulator_process(info):
-    """The process this session's keeper watches: PPSSPP in the PSP home, Other in the Other home, RetroArch while an older-console game or a hardcore DS or DSi game runs, else melonDS."""
+    """The process this session's keeper watches: DSperate while it is the DSi home, PPSSPP in the PSP home, Other in the Other home, RetroArch while an older-console game or a hardcore DS or DSi game runs, else melonDS."""
+    if info.get("engine") == "dsperate" and MODES.get("dsperate"): return MODES["dsperate"]["process"]
     if (MODES["modes"].get(info.get("mode")) or {}).get("emulator") == "ppsspp": return MODES["ppsspp"]["process"]
     if (MODES["modes"].get(info.get("mode")) or {}).get("emulator") == "other": return MODES["other"]["process"]
     return MODES["retroarch"]["process"] if (MODES["modes"].get(info.get("mode")) or {}).get("game_only") or info.get("engine") == "retroarch" else MEL["process"]
+
+
+def home_command(info):
+    """What HOME runs: `return` (the home the game was launched from), except in DSperate's DSi Menu, which opens the settings applet."""
+    return "applet" if info.get("engine") == "dsperate" else "return"
 
 
 class Agent:
@@ -114,6 +120,7 @@ class Agent:
     def self_beating(self, info):
         """The patched emulator beats from its own loop (a hung one must stop the beats): melonDS, PPSSPP in the PSP home and Other in the Other home. Else this process stands in for it."""
         ep = emulator_process(info)
+        if info.get("engine") == "dsperate": return True      # the shim beats from DSperate's CPU progress (modes/common/dsperateshim.py)
         if ep == MODES.get("ppsspp", {}).get("process"): return bool(psp_patched())
         if ep == MODES.get("other", {}).get("process"): return bool(other_patched())
         return ep == MEL["process"] and bool(patched())
@@ -121,7 +128,8 @@ class Agent:
     def sync_origin(self, info):
         """Other's session only: while a title runs inside the Other Menu the origin on record is `other`, so HOME / Return (eternalos-mode return) and a crash
         restart land in a fresh menu; back at the menu it is spent. A stock, stale or absent status changes nothing; no other origin is touched."""
-        if emulator_process(info) != MODES["other"]["process"]: return
+        cp = (MODES.get("other") or {}).get("process")      # an image without the Other home (the RG DS) has no other section: this is a no-op there, not a KeyError that ends the keeper
+        if not cp or emulator_process(info) != cp: return
         st = other_patched()
         if not st or "in_menu" not in st: return
         cur = runtime.read_origin(self.storage)
@@ -224,10 +232,11 @@ class Agent:
             if not self.beat(): return
             info = launch_info()
             if emulator_process(info) == MEL["process"] and time.time() - self.last_arrange > 3: self.last_arrange = time.time(); self.real.arrange(0)
-            if info.get("engine") == "retroarch" or modelib.agent_handles_home(info["mode"], MODES, runtime.read_plan()):   # RetroArch has no DSi power-button binding: HOME is ours
+            if info.get("engine") in ("retroarch", "dsperate") or modelib.agent_handles_home(info["mode"], MODES, runtime.read_plan()):   # RetroArch and DSperate have no DSi power-button binding: HOME is ours
                 if self.home_pressed(fds, 0.5) and time.time() - self.last_home > 3:
                     self.last_home = time.time()
-                    subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "eternalos-mode"), "return"],
+                    # DSperate's DSi Menu has nowhere to go from itself: HOME opens the settings applet (on melonDS), whose Switch System page is the home picker, and Close comes back here
+                    subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "eternalos-mode"), home_command(info)],
                                      start_new_session=True)
             else:
                 time.sleep(0.5)

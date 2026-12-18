@@ -1,0 +1,4 @@
+# DSperate pin: repo and the commit (the project has no release tags) (the build refuses a checkout at any other commit). Same scheme as ppsspp/PIN.
+# GPL-3.0-or-later (its LICENSE). Bumping: change commit; re-run the dsperate tests and a device pass (docs/dsperate-home.md).
+repo=https://github.com/beebono/DSperate
+commit=6e87946d10732cd6d56b6399bdf4d53029086b42

@@ -46,7 +46,7 @@ def no(doc, h, e, msg=""):
 class Rgds(unittest.TestCase):
     """The RG DS file as committed: the PSP home is switched on (`capabilities`), the Other home is not offered."""
     def test_the_rgds_switch_is_psp_on_other_off(self):
-        self.assertEqual(home_gate.capabilities(os.path.join(ROOT, "devices", "rgds", "device.json")), {"psp-home"})
+        self.assertEqual(home_gate.capabilities(os.path.join(ROOT, "devices", "rgds", "device.json")), {"psp-home", "dsperate-dsi"})
 
     def test_the_rgds_image_has_the_psp_home_and_ppsspp_and_no_other_home_or_other(self):
         for dev in ("rgds", None):    # the default image device is the RG DS
@@ -124,7 +124,7 @@ class NotOffered(unittest.TestCase):
 class CapableDevice(unittest.TestCase):
     def test_a_device_that_lists_them_gets_both_homes_and_both_binaries(self):
         doc, _, dirs = stage("deck")
-        self.assertEqual(doc, FULL)
+        self.assertEqual(doc, {k: v for k, v in FULL.items() if k != "dsperate"})      # the Deck does not list dsperate-dsi: no DSperate section (tests/unit/test_dsperate_package.py)
         self.assertEqual(dirs, "DIRS=/x/ppsspp|/x/other")
         self.assertEqual({"psp", "other"} & {h["id"] for h in homes.status(doc, [], caps={"psp-home", "other-home"})}, {"psp", "other"})
 
@@ -159,7 +159,7 @@ class Profiles(unittest.TestCase):
             if os.path.isfile(p):
                 have[d] = sorted(json.load(open(p)).get("capabilities") or [])
         self.assertEqual(have["deck"], ["psp-home", "other-home"])
-        self.assertEqual(have["rgds"], ["psp-home"])
+        self.assertEqual(have["rgds"], ["dsperate-dsi", "psp-home"])
         self.assertEqual(have["rp5"], ["3ds-home", "ds-home", "dsi-home", "psp-home"])   # the Retroid Pocket 5: the PSP home plus the DS family homes, no Other home
         self.assertEqual(sorted(d for d, c in have.items() if c), ["deck", "rgds", "rp5"])
         self.assertEqual([d for d, c in have.items() if "other-home" in c], ["deck"])

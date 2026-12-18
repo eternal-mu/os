@@ -20,6 +20,7 @@
       "files": {"bios9": "ds/bios9.bin", "bios7": "ds/bios7.bin", "bios9i": "dsi/bios9i.bin", "bios7i": "dsi/bios7i.bin",
                 "firmware": "dsi/firmware.bin", "nand": "dsi/nand.bin"},
       "home": "power_button", "games": [".dsi", ".nds", ".srl"],
+      "home_backend": "melonds",
       "workcopy": "state/dsi/nand.bin", "fwcopy": "state/dsi/firmware.bin",
       "tiles": [{"code": "ZDSA", "name": "EternalOS Settings", "nds": "eternalos-settings-dsi.nds"},
                 {"code": "ZDGC", "name": "EternalOS Games", "nds": "eternalos-games-dsi.nds"}]
@@ -74,6 +75,11 @@
   "ppsspp": {
     "binary": "/opt/ppsspp/PPSSPPSDL", "headless": "/opt/ppsspp/PPSSPPHeadless", "process": "PPSSPPSDL", "app_id": "PPSSPPSDL",
     "_note": "Pinned PPSSPP plus ppsspp/patches (ppsspp/build.sh), installed under /opt/ppsspp (PPSSPPSDL runs the home, PPSSPPHeadless is the firmware installer). Its control line and status file are $ETERNALOS_RUN/ppsspp.sock and ppsspp-status.json (ppsspp/eternalos/)."
+  },
+  "dsperate": {
+    "requires": ["dsperate-dsi"], "binary": "/opt/dsperate/dsperate", "process": "dsperate", "app_id": "dsperate",
+    "shim": "/opt/eternalos/modes/common/dsperateshim.py",
+    "_note": "DSperate as the DSi Menu's second backend (prototype, docs/dsperate-home.md). Only a device that lists dsperate-dsi has this section (tools/home_gate.py); modes.dsi.home_backend and the dsi.home_backend setting pick melonds (default) or dsperate for the DSi Menu itself, never for a game."
   },
   "other": {
     "binary": "/opt/other/bin/Other", "process": "other", "app_id": "info.other.Other",

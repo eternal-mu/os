@@ -65,10 +65,10 @@ def _copy(user, work):
         raise WorkcopyError(f"could not make the DSi NAND working copy: {e}")
 
 
-def prepare_firmware(mode, modes, storage):
+def prepare_firmware(mode, modes, storage, m=None):
     """DS/DSi/TWiLight: the firmware copy melonDS runs on and writes back to (the guest's settings screen, Internet settings; modes.json "fwcopy").
     Made from the user's firmware on first use, or again when that file changed (size and mtime recorded, as for the NAND). -> path, or None."""
-    m = modes["modes"].get(mode, {})
+    m = m if m is not None else modes["modes"].get(mode, {})   # `m`: another backend's entry for the same files (dsperatehome.mode_def)
     work = modelib.fwcopy_path(storage, m)
     if not work: return None
     user = modelib.file_path(storage, m, "firmware")
@@ -87,9 +87,9 @@ def prepare_firmware(mode, modes, storage):
     return work
 
 
-def prepare(mode, modes, storage, run=subprocess_run, log=print):
+def prepare(mode, modes, storage, run=subprocess_run, log=print, m=None):
     """-> {"path": working copy or None, "ran": [codes imported now], "copied": bool}. Raises WorkcopyError (nothing written) when the user's NAND is missing/empty."""
-    m = modes["modes"].get(mode, {})
+    m = m if m is not None else modes["modes"].get(mode, {})   # `m`: DSperate's own copy (dsperatehome.mode_def): same files, its own folder, no tiles
     work = modelib.workcopy_path(storage, m)
     if not work: return {"path": None, "ran": [], "copied": False}
     user = modelib.file_path(storage, m, "nand")

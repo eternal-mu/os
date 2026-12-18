@@ -13,7 +13,7 @@ import argparse, json, os, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "common"))
-import dshardcore, modelib, runtime, sbclient, swapview, transition
+import dshardcore, dsperatehome, homes, modelib, runtime, sbclient, swapview, transition
 
 
 def main(argv=None):
@@ -95,7 +95,7 @@ def main(argv=None):
             cart = modelib.cart_path(modes, mode)
             if cart and os.path.isfile(cart): game = cart
         a.game = game
-        plan = modelib.return_plan(origin, mode, modes)
+        plan = dsperatehome.home_plan(modelib.return_plan(origin, mode, modes), dsperatehome.pick(modes, sbclient.settings(), homes.capabilities()), mode, a.game)   # the applet reached from DSperate's DSi Menu returns to it
         modelib.validate(mode, modes, a.game, missing)
         real.native_home = plan["native"]
         if origin and modes["modes"][mode]["emulator"] in ("melonds", "retroarch", "other"): runtime.write_origin(storage, origin, plan)
