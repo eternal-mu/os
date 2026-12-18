@@ -1,0 +1,281 @@
+From 1af97c67f75aadf57bd2e711696c4fb724471fa1 Mon Sep 17 00:00:00 2001
+From: EternalOS <noreply@example.invalid>
+Date: Fri, 18 Dec 2026 08:52:04 -0600
+Subject: [PATCH 2/2] Shell gate 5 debug aids: V3K_TOUCH swipes that wait for
+ the home, V3K_LOG_SHUTDOWN
+
+---
+ vita3k/app/src/app_init.cpp      | 77 ++++++++++++++++++++++++++++++++
+ vita3k/kernel/src/kernel.cpp     | 10 ++++-
+ vita3k/modules/SceGxm/SceGxm.cpp | 16 +++++++
+ vita3k/touch/src/touch.cpp       | 21 ++++++++-
+ 4 files changed, 122 insertions(+), 2 deletions(-)
+
+diff --git a/vita3k/app/src/app_init.cpp b/vita3k/app/src/app_init.cpp
+index cc476da..a540885 100644
+--- a/vita3k/app/src/app_init.cpp
++++ b/vita3k/app/src/app_init.cpp
+@@ -478,68 +478,145 @@ bool init(EmuEnvState &state, Config &cfg, const Root &root_paths) {
+ }
+ 
+ void shutdown_app_runtime(EmuEnvState &state) {
++    // our own debug aid: V3K_LOG_SHUTDOWN names each step, to find the one that hangs
++    const bool v3k_log = std::getenv("V3K_LOG_SHUTDOWN") != nullptr;
++    int v3k_step = 0;
+     state.audio.stop_all_ports();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.audio.stop_all_ports();");
+ 
+     gxm::shutdown(state);
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "gxm::shutdown(state);");
+ 
+     state.net.abort_all();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.net.abort_all();");
+     state.http.shutdown_connections();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.http.shutdown_connections();");
+ 
+     state.kernel.process_exit();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.kernel.process_exit();");
+ 
+     state.motion.reset_runtime();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.motion.reset_runtime();");
+ 
+     state.audio.deinit();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.audio.deinit();");
+ 
+     state.renderer->preclose_action();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.renderer->preclose_action();");
+     renderer::stop_render_thread(*state.renderer);
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "renderer::stop_render_thread(*state.rend");
+     gxm::destroy_all_contexts(state, true);
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "gxm::destroy_all_contexts(state, true);");
+     gxm::destroy_all_render_targets(state, true);
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "gxm::destroy_all_render_targets(state, t");
+     state.gxm.deinit();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.gxm.deinit();");
+     state.overlay_manager.reset();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.overlay_manager.reset();");
+ 
+     state.display.deinit(state.kernel);
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.display.deinit(state.kernel);");
+ 
+     state.netctl.deinit();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.netctl.deinit();");
+ 
+     ngs::deinit(state.ngs, state.mem);
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "ngs::deinit(state.ngs, state.mem);");
+ 
+     // trophy (maybe namespace this?)
+     deinit(state.np);
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "deinit(state.np);");
+ 
+     state.http.deinit();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.http.deinit();");
+ 
+     state.net.deinit();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.net.deinit();");
+ 
+     io_deinit(state.io);
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "io_deinit(state.io);");
+ 
+     state.camera.deinit();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.camera.deinit();");
+ 
+     state.common_dialog.deinit();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.common_dialog.deinit();");
+ 
+     state.ime.deinit();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.ime.deinit();");
+ 
+     state.touch.reset_runtime();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.touch.reset_runtime();");
+ 
+     state.sfo_handle.header = {};
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.sfo_handle.header = {};");
+     state.sfo_handle.entries.clear();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.sfo_handle.entries.clear();");
+ 
+     state.license_content_id.clear();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.license_content_id.clear();");
+     state.license_title_id.clear();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.license_title_id.clear();");
+ 
+     state.app_info = {};
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.app_info = {};");
+ 
+     state.regmgr.system_dreg.clear();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.regmgr.system_dreg.clear();");
+     state.regmgr.system_dreg_path.clear();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.regmgr.system_dreg_path.clear();");
+     state.regmgr.reg_category_template.clear();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.regmgr.reg_category_template.clear");
+     state.regmgr.reg_template.clear();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.regmgr.reg_template.clear();");
+ 
+     state.kernel.deinit(state.mem);
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.kernel.deinit(state.mem);");
+ 
+     state.renderer->cleanup();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.renderer->cleanup();");
+     state.renderer.reset();
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "state.renderer.reset();");
+ 
+     deinit_mem(state.mem);
++    if (v3k_log)
++        LOG_INFO("SHUTDOWN after step {}: {}", ++v3k_step, "deinit_mem(state.mem);");
+ }
+ 
+ void reset_app_state(EmuEnvState &state) {
+diff --git a/vita3k/kernel/src/kernel.cpp b/vita3k/kernel/src/kernel.cpp
+index ef057f9..1caae24 100644
+--- a/vita3k/kernel/src/kernel.cpp
++++ b/vita3k/kernel/src/kernel.cpp
+@@ -16,6 +16,8 @@
+ // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ 
+ #ifdef TRACY_ENABLE
++#include <chrono>
++#include <cstdlib>
+ #include <tracy/Tracy.hpp>
+ #endif
+ 
+@@ -273,7 +275,13 @@ void KernelState::process_exit() {
+     remove_threads();
+ 
+     std::unique_lock<std::mutex> lock(mutex);
+-    thread_deleted_cond.wait(lock, [this] { return threads.empty(); });
++    // our own debug aid: V3K_LOG_SHUTDOWN names the threads that have not ended after a few seconds
++    while (!thread_deleted_cond.wait_for(lock, std::chrono::seconds(4), [this] { return threads.empty(); })) {
++        if (!std::getenv("V3K_LOG_SHUTDOWN"))
++            continue;
++        for (const auto &[id, thread] : threads)
++            LOG_INFO("SHUTDOWN waiting for thread {:#x} '{}'", id, thread->name);
++    }
+ }
+ 
+ SceUID KernelState::register_thread_event_handler(ThreadEventHandlerRef handler) {
+diff --git a/vita3k/modules/SceGxm/SceGxm.cpp b/vita3k/modules/SceGxm/SceGxm.cpp
+index 703c9da..73b6d7c 100644
+--- a/vita3k/modules/SceGxm/SceGxm.cpp
++++ b/vita3k/modules/SceGxm/SceGxm.cpp
+@@ -15,6 +15,10 @@
+ // with this program; if not, write to the Free Software Foundation, Inc.,
+ // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ 
++#include <atomic>
++#include <chrono>
++#include <set>
++#include <tuple>
+ #include "SceGxm.h"
+ #include "../SceProcessmgr/SceProcessmgr.h"
+ 
+@@ -2842,6 +2846,7 @@ static void gxmSetUniformBuffers(renderer::State &state, GxmState &gxm, SceGxmCo
+     }
+ }
+ 
++extern std::atomic<int64_t> v3k_unlock_ms;
+ static std::atomic<int> v3k_scene_count{ 0 };
+ 
+ static int gxmDrawElementGeneral(EmuEnvState &emuenv, const char *export_name, const SceUID thread_id, SceGxmContext *context, SceGxmPrimitiveType primType, SceGxmIndexFormat indexType, Ptr<const void> indexData, uint32_t indexCount, uint32_t instanceCount) {
+@@ -4638,6 +4643,17 @@ EXPORT(int, sceGxmSetFragmentTexture, SceGxmContext *context, uint32_t textureIn
+     context->state.textures[textureIndex] = *texture;
+     context->is_frag_texture_dirty[textureIndex] = true;
+ 
++    static const bool watch_unlock = getenv("V3K_TOUCH") != nullptr;
++    if (watch_unlock && v3k_unlock_ms.load() == 0) {
++        // spike aid for V3K_TOUCH: the locked home binds about a dozen distinct textures, the unlocked one over thirty
++        static std::set<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>> unlock_seen;
++        unlock_seen.insert(std::make_tuple(gxm::get_width(*texture), gxm::get_height(*texture), static_cast<uint32_t>(texture->data_addr << 2), textureIndex));
++        if (unlock_seen.size() >= 30) {
++            v3k_unlock_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++            LOG_INFO("V3K_TOUCH: the home has drawn its bubbles");
++        }
++    }
++
+     if (getenv("V3K_TEXDUMP")) {
+         // debug aid: census of every distinct texture bound for fragment shading (size, format, address, unit)
+         static std::set<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t>> seen;
+diff --git a/vita3k/touch/src/touch.cpp b/vita3k/touch/src/touch.cpp
+index b2eb8a5..90f221c 100644
+--- a/vita3k/touch/src/touch.cpp
++++ b/vita3k/touch/src/touch.cpp
+@@ -24,6 +24,7 @@
+ #include <touch/functions.h>
+ #include <string>
+ #include <cstdlib>
++#include <atomic>
+ #include <chrono>
+ #include <touch/state.h>
+ #include <touch/touch.h>
+@@ -38,6 +39,9 @@ void set_rear_touchscreen(TouchState &state, bool is_back) {
+     state.touchscreen_port = static_cast<SceTouchPortType>(is_back);
+ }
+ 
++// our own spike aid: when the home first drew its bubbles (steady-clock ms), 0 while it is still locked
++std::atomic<int64_t> v3k_unlock_ms{ 0 };
++
+ static void reset_pinch(TouchState &state) {
+     state.pinch_dist = TouchState::initial_pinch_dist;
+ }
+@@ -427,7 +431,22 @@ int touch_get(const SceUID thread_id, EmuEnvState &emuenv, const SceUInt32 &port
+                 end = spec.size();
+             double t0 = 0, t1 = 0;
+             int x = 0, y = 0;
+-            if (sscanf(spec.substr(pos, end - pos).c_str(), "%lf-%lf:%d,%d", &t0, &t1, &x, &y) == 4 && now >= t0 && now < t1) {
++            std::string entry = spec.substr(pos, end - pos);
++            // an entry starting with 'l' is only live while the home is still locked, one starting with 'u' counts
++            // its seconds from the moment the home first drew its bubbles (set by the GXM module)
++            const char kind = (!entry.empty() && (entry[0] == 'l' || entry[0] == 'u')) ? entry[0] : 0;
++            if (kind)
++                entry.erase(0, 1);
++            const int64_t unlock_ms = v3k_unlock_ms.load();
++            double at = now;
++            bool live = true;
++            if (kind == 'l')
++                live = unlock_ms == 0;
++            else if (kind == 'u') {
++                live = unlock_ms != 0;
++                at = live ? (std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() - unlock_ms) / 1000.0 : 0;
++            }
++            if (live && sscanf(entry.c_str(), "%lf-%lf:%d,%d", &t0, &t1, &x, &y) == 4 && at >= t0 && at < t1) {
+                 for (int32_t i = 0; i < nb_returned_data; i++) {
+                     pData[i].reportNum = 1;
+                     pData[i].report[0].id = 0;
+-- 
+2.55.0
+
