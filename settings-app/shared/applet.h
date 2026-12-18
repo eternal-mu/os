@@ -29,7 +29,7 @@ typedef struct {
     int confirm, install;
 } Applet;
 typedef struct {
-    const char *label, *description;  /* a menu entry can inherit its label from the page model */
+    const char *label, *description;  /* generated from the schema: applet_text_gen.h */
     int model_row;
 } Item;
 

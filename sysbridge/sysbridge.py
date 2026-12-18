@@ -827,7 +827,18 @@ def make_server(path, bridge):
     return srv
 
 
-def main():
+LAUNCH_JSON = "/run/eternalos/launch.json"
+
+
+def hardcore_now(path=LAUNCH_JSON):
+    """The running game's launch.json (eternalos-mode): a hardcore RetroArch session saves no sleep state. Missing, unreadable or odd files are not hardcore."""
+    try:
+        d = json.loads(safeio.read_bounded(path, 64 * 1024))
+    except (OSError, ValueError): return False
+    return isinstance(d, dict) and d.get("engine") == "retroarch" and d.get("hardcore") is True
+
+
+def parse_args(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--socket", default="/run/sysbridge.sock")
     ap.add_argument("--profile", help="device profile JSON (default /etc/eternalos/device.json)")
@@ -838,8 +849,18 @@ def main():
     ap.add_argument("--watchdog", type=int, default=45, help="seconds without app.beat before the frontend is restarted")
     ap.add_argument("--health-timeout", type=int, default=240, help="seconds after start in which HOME's first frame must appear for the slot to be marked good")
     ap.add_argument("--fake", help="JSON file of fake networks {ssid:{security,signal,psk}} (no NetworkManager)")
-    a = ap.parse_args()
-    wifi = FakeWifi(json.load(open(a.fake))) if a.fake else NMWifi(rfkill_dir=RFKILL_SYS)
+    a = ap.parse_args(argv)
+    if a.fake:
+        try:
+            a.fake_networks = json.load(open(a.fake))
+        except (OSError, ValueError) as e:
+            ap.error("--fake %s: %s" % (a.fake, e))
+    return a
+
+
+def main(argv=None):
+    a = parse_args(argv)
+    wifi = FakeWifi(a.fake_networks) if a.fake else NMWifi(rfkill_dir=RFKILL_SYS)
     prof = load_profile(a.profile)
     try:
         screens = json.load(open("/etc/eternalos/screens.json"))
@@ -889,11 +910,6 @@ def main():
             print("motion: no DSU server:", e, file=sys.stderr)
     threading.Thread(target=sup.loop, daemon=True).start()
     battery, backlight, ota = SysfsBattery(bat.get("path")), SysfsBacklight(bl.get("path")), ota_hook.load(a.ota, prof.get("name"), a.state, SCHEMA)
-    def hardcore_now():   # the running game's launch.json (eternalos-mode): a hardcore RetroArch session saves no sleep state
-        try:
-            d = json.loads(safeio.read_bounded("/run/eternalos/launch.json", 64 * 1024))
-        except (OSError, ValueError): return False
-        return isinstance(d, dict) and d.get("engine") == "retroarch" and d.get("hardcore") is True
     sleeper = Sleeper(store, battery, PowerCtl(), EmuLink(), Marker(a.resume_marker), backlight=backlight, hardcore=hardcore_now)
     if ota is not None:
         ota.on_failure = lambda step, code: crashes.note_failure("ota", step, code)

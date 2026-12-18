@@ -34,7 +34,7 @@ The integer slider test uses a fixture because brightness and volume belong to t
 ## Pages (v1) and where each value lives
 All values are sysbridge keys or commands (`docs/sysbridge-api.md`); the app keeps no state of its own. The single source of
 keys, ranges, defaults, labels and page layout is `sysbridge/schema.py`; `tools/gen-pages.py` turns it into
-`settings-app/shared/pages_gen.c` (a test fails when it is stale).
+`settings-app/shared/pages_gen.c`, and the 3DS applet's labels and descriptions into `applet_text_gen.h` (a test fails when either is stale).
 
 | Page | Rows | sysbridge | Range / default | Read by |
 |---|---|---|---|---|
@@ -101,6 +101,7 @@ settings-app/shared/   portable C99, no console SDK      <- a DS/DSi build inclu
   draw.c               drawing, glyph metrics, wrapping and pagination
   pagemodel.h          row/page types
   pages_gen.c          GENERATED from sysbridge/schema.py (pages, labels, ranges, choices)
+  applet_text_gen.h    GENERATED from sysbridge/schema.py (home tiles, page menus and their descriptions; included by applet.c)
   palette.h            the one colour palette, dark and light (also the DS/DSi applets and the Games cart)
   model.c/.h           page engine: load values, toggle/cycle/step, run actions, confirm + prompt hooks (sb_ui)
   sbproto.c/.h         request/reply codec (JSON lines), host-unit-tested

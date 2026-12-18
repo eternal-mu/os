@@ -78,12 +78,19 @@ def main(argv=None):
         return 1
     try:
         name, token = login(user, password, args.host, args.timeout)
-        save(args.dir, name, token)
-    except PermissionError as e:
+    except PermissionError as e:   # login() only: a refused sign-in
         print(json.dumps({"ok": False, "error": str(e)}))
         return 1
-    except (ConnectionError, OSError) as e:
-        print(json.dumps({"ok": False, "error": str(e) if isinstance(e, ConnectionError) else "ra_unreachable"}))
+    except ConnectionError as e:
+        print(json.dumps({"ok": False, "error": str(e)}))
+        return 1
+    except OSError:
+        print(json.dumps({"ok": False, "error": "ra_unreachable"}))
+        return 1
+    try:
+        save(args.dir, name, token)
+    except OSError:   # an unwritable card or folder: not the network, and the message holds a path
+        print(json.dumps({"ok": False, "error": "ra_failed"}))
         return 1
     print(json.dumps({"ok": True, "user": name}))
     return 0
